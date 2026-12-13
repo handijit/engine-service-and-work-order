@@ -14,6 +14,7 @@ const LAYOUT = {
   mark: "SH",
   modules: [],
   addons: [],
+  tour: [],
   groups: [
     {
       id: "records",

@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
+import { money } from "./format";
 import { operationInvoke, valueOf } from "./bridge";
 
 /** A till's open session as `billing.cashSession.current` answers it (domain-treasury). */
@@ -19,12 +20,6 @@ const currentOf = (bridge: ServiceBridge): Promise<Summary | null> =>
   valueOf<Summary | null>(
     operationInvoke(bridge)("billing.cashSession.current", {})
   );
-
-const money = (kurus: number): string =>
-  new Intl.NumberFormat("tr-TR", {
-    style: "currency",
-    currency: "TRY",
-  }).format(kurus / 100);
 
 /**
  * Kasa kapanışı (`cash-close`, section 6.1, a wizard by hand): the default till's session is

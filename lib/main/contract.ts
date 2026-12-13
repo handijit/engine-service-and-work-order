@@ -55,6 +55,14 @@ const SERVICE_CONTRACT = {
         modules: z.array(z.string()),
         groups: z.array(navGroup),
         addons: z.array(z.string()),
+        tour: z.array(
+          z.object({
+            id: z.string(),
+            screen: z.string(),
+            title: z.string(),
+            text: z.string(),
+          })
+        ),
       }),
     },
     "backup:list": { output: z.array(backupEntry) },

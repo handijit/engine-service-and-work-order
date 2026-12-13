@@ -103,6 +103,18 @@ const SERVICE_OUTPUTS = Object.freeze({
     layouts: ["A4"],
     images: true,
   },
+  "commission-statement": {
+    name: "Prim dökümü",
+    module: "commission",
+    record: "commission.period",
+    layouts: ["A4"],
+  },
+  "call-list": {
+    name: "Arama listesi (hatırlatma)",
+    module: "recall",
+    record: "params.filter",
+    layouts: ["A4"],
+  },
 } as const);
 
 type ServiceOutputCode = keyof typeof SERVICE_OUTPUTS;
@@ -368,9 +380,35 @@ ${CUSTOMER_BOXES}
 {{> footer}}`,
 });
 
+/**
+ * Arama listesi (`call-list`, A4): the recall rows to call when the message add-on is off
+ * (`recall.callList.print`); its record is any text, its `params` the list's filter.
+ */
+const CALL_LIST_TEMPLATE: TemplateDefinition = Object.freeze({
+  key: "service.call-list",
+  name: "Arama listesi",
+  kind: "report",
+  paper: "A4",
+  source: `{{> letterhead}}
+<div class="hd-section">ARANACAK MÜŞTERİLER</div>
+<table class="hd-table">
+<thead><tr><th>#</th><th>Müşteri</th><th>Telefon</th><th>Konu</th><th>Vade</th><th>İleti izni</th><th>Not</th></tr></thead>
+<tbody>
+{{#each rows as row}}
+<tr><td>{{row.position}}</td><td>{{row.account}}</td><td class="hd-mono">{{row.phone | default:"–"}}</td><td>{{row.title}}</td><td>{{row.dueOn | day}}</td><td>{{row.consent}}</td><td></td></tr>
+{{else}}
+<tr><td colspan="7" class="hd-muted">Aranacak satır yok.</td></tr>
+{{/each}}
+</tbody>
+</table>
+<p class="hd-note">İleti izni olmayan müşteriye mesaj gönderilmez; aramada randevu verilirse listede işaretleyin.</p>
+{{> footer}}`,
+});
+
 export type { ServiceOutputCode };
 export {
   APPROVAL_LIST_TEMPLATES,
+  CALL_LIST_TEMPLATE,
   COMPARISON_TEMPLATE,
   DELIVERY_RECEIPT_TEMPLATES,
   INTAKE_RECEIPT_TEMPLATES,

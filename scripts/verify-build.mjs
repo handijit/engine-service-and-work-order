@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 // React or a SQLite layer; the SQLite entry adds the SQLite layers of the packages of the
 // migration chain, the pure entries it needs and Zod, and reaches the pure one by the package's
 // published name; the React entry only app-kit, ui, engine-kit and React; the
-// testing entry Node, data and the engine's own entries.
+// testing entry Node, data, the engine's own entries and domain-communication's fakes.
 const SQLITE = [
   "access",
   "doc-template",
@@ -56,6 +56,8 @@ const ALLOWED = {
     "@handijitcom/domain-asset",
     "@handijitcom/domain-attachment",
     "@handijitcom/domain-commercial-document",
+    "@handijitcom/domain-commission",
+    "@handijitcom/domain-communication",
     "@handijitcom/domain-customer-approval",
     "@handijitcom/domain-party",
     "@handijitcom/domain-safekeeping",
@@ -108,6 +110,7 @@ const ALLOWED = {
     "node:os",
     "node:path",
     "node:sqlite",
+    "@handijitcom/domain-communication/testing",
     "@handijitcom/data",
     "@handijitcom/engine-kit",
     "@handijitcom/engine-service-and-work-order",

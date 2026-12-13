@@ -5,12 +5,22 @@ import { modulePermissions } from "../permissions";
 
 /**
  * Ürün türü (section 4.2: parça, sarf, hizmet, işçilik) as domain-product's kinds `stock`,
- * `consumable` and `service`; a labour card is a service card (FAZ4 section 8).
+ * `consumable`, `service` and `labor` (domain-product 2.2; a service and labour keep no stock).
  */
 const PRODUCT_KIND_OPTIONS = Object.freeze([
   { value: "stock", label: "Parça" },
   { value: "consumable", label: "Sarf" },
-  { value: "service", label: "Hizmet ve işçilik" },
+  { value: "service", label: "Hizmet" },
+  { value: "labor", label: "İşçilik" },
+] as const);
+
+/**
+ * Parça kalite sınıfı (section 4.2): domain-product's `PART_QUALITY_CLASSES`. A sector's own
+ * classes (a phone repair's service pack) come with its package.
+ */
+const QUALITY_CLASS_OPTIONS = Object.freeze([
+  { value: "original", label: "Orijinal" },
+  { value: "equivalent", label: "Muadil" },
 ] as const);
 
 /** Seri/lot takibi (section 4.2): domain-product's tracking of a part. */
@@ -83,6 +93,17 @@ const PRODUCT = defineRecord({
       required: true,
       default: "none",
       options: TRACKING_OPTIONS,
+    },
+    quality_class: {
+      kind: "choice",
+      label: "Parça kalite sınıfı",
+      options: QUALITY_CLASS_OPTIONS,
+    },
+    support_days: {
+      kind: "integer",
+      label: "Destek süresi (gün)",
+      min: 0,
+      max: 36_500,
     },
   },
   title: "name",
@@ -199,6 +220,7 @@ export {
   FAULT_CODE,
   PRODUCT,
   PRODUCT_KIND_OPTIONS,
+  QUALITY_CLASS_OPTIONS,
   TRACKING_OPTIONS,
   UNIT_OPTIONS,
 };

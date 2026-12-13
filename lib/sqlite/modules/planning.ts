@@ -282,7 +282,37 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       });
     return entry.id;
   };
-  if (world.isModuleOn("planning")) world.registry.planning.assign = assign;
+  if (world.isModuleOn("planning")) {
+    world.registry.planning.assign = assign;
+    world.registry.tiles.push({
+      id: "planning.today",
+      module: "planning",
+      place: "today",
+      order: 10,
+      title: "Bugünün planı",
+      restricted: "service.planning.read",
+      kind: "list",
+      source: (values) => ({
+        sql: `SELECT p.id AS id, substr(p.starts_at, 12, 5) AS time, w.code AS code,
+                COALESCE(o.code, '') AS object, w.status AS status
+              FROM scheduling_plan p
+              JOIN workorder_work_order w ON w.id = p.owner_id AND p.owner_type = ?
+              LEFT JOIN asset_object o ON o.id = w.object_id
+             WHERE p.deleted_at IS NULL AND w.deleted_at IS NULL
+               AND substr(p.starts_at, 1, 10) = ?
+             ORDER BY p.starts_at, w.code`,
+        params: [WORK_ORDER_TYPE, values.today as string],
+      }),
+      rowKey: "id",
+      columns: [
+        { key: "time", label: "Saat", kind: "text" },
+        { key: "code", label: "İş emri", kind: "code" },
+        { key: "object", label: "Nesne", kind: "code" },
+      ],
+      limit: 20,
+      link: "day-plan",
+    });
+  }
 
   /** Open work orders as the board shows them, with the minutes since their last step. */
   const cards = () => {

@@ -7,6 +7,60 @@ step may change without a new step (ORTAK §8); it freezes at 1.0.0.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+FAZ4 M4, follow-up and the dashboard.
+
+### Added
+
+- `recall`: the scan (`recall.scan`; a maintenance plan on its reminder day, the earlier of the
+  calendar and domain-asset's meter forecast, and a deferred line within `recall.deferredLeadDays`
+  of its day; once per source and due day; a customer without consent marked
+  `excluded_no_consent` by the message add-on's register, re-read at each scan), the list as a
+  record (`recall.recall`: dismissed by hand, filters reason, status, consent), the call list
+  output `call-list` (the way without the add-on), the campaign (`recall.campaign.wizard`: only
+  the listed rows whose customer consents, domain-communication's campaign over the
+  `service_recall` audience, a daily capacity's worth a day; `NOT_ENTITLED` without the add-on),
+  `recall.markInvited`, `recall.markBooked`, a booked or invited row converted when a work order
+  is opened for its object, `recall.conversion`.
+- `feedback`: the satisfaction call's task `feedback.callAfterDays` after the delivery (with the
+  add-on the `feedback_score` template goes too), `feedback.score.record` (one score a work
+  order, domain-communication's `communication_satisfaction`), a score at or below
+  `feedback.lowScore` opens a `low_score` complaint with its task, the complaint as a record
+  (`feedback.complaint`, `service_complaint`), `feedback.complaint.open`, `.close` (only with its
+  resolution, which also closes the task).
+- `commission`: domain-commission's rules as a record (`commission.rule`: percent, per job,
+  hourly; scoped by repair type, service and staff member), rule periods computed from the work
+  orders (`commission.period.compute`: the labour after discount, VAT left out, of the work
+  orders completed in the period, on the line's staff member; a return job's labour left out; a
+  confirmed return job takes back its earlier job's prim within the rule's window),
+  `commission.period.approve` (`PERIOD_LOCKED` after), `.markPaid`, `.list`,
+  `commission.statement` and the package's `commission-statement` output.
+- `dashboard`: `dashboard.tiles`, the tiles each module registers (report's dashboard tiles,
+  each under its module's read key): four figures (open work orders, today's collection, waiting
+  approvals, waiting parts, recalls), today's plan and the attention list (overdue tasks, open
+  complaints); the `Dashboard` screen with ui `Stat`.
+- `messaging`: triggers as a record (`messaging.trigger`, E14: a work order's status or stage, a
+  part wait's status); with the add-on the matching triggers send (domain-communication's
+  `fire`), without it each opens a "Müşteriye bilgi ver" task.
+- `staff.availability.hours` and `.save`: a technician's weekly working hours
+  (domain-scheduling's availability of its resource).
+- `sample`: the workshop's set (25 vehicles with their plans, 40 work orders, 3 lifts, 4
+  technicians, 60 part cards, 6 deferred jobs, 8 tyre sets), marked sample data and out of the
+  trial counters; a script is told the day and the sector's stage set. The tour (`SERVICE_TOUR`,
+  eight stops of the modules on, the `tour` registration point; ui `Tour` in the shell).
+- Screens `Dashboard`, `Recalls`, `Feedback`, `Commission`; the triggers in Settings.
+- `/testing`: `createFakeMessageAddon` (a sender and a consent register; off and on) and the
+  test world's `restart`. Scenarios S05, S15, S16.
+
+### Changed
+
+- domain-product 2.2: the catalog's kinds are parça → `stock`, sarf → `consumable`, hizmet →
+  `service`, işçilik → `labor`; a card has its part quality class and its support days, printed
+  on the delivery receipt. domain-stock 1.1.1.
+- A sample load marks every registered table's new rows by its key (a work order's totals too),
+  so clearing the sample leaves nothing behind.
+
 ## [0.3.0] - 2026-12-13
 
 FAZ4 M3, the workshop's flow.

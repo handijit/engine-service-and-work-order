@@ -42,6 +42,7 @@ export {
   FAULT_CODE,
   PRODUCT,
   PRODUCT_KIND_OPTIONS,
+  QUALITY_CLASS_OPTIONS,
   TRACKING_OPTIONS,
   UNIT_OPTIONS,
 } from "./shared/records/catalog";
@@ -61,9 +62,12 @@ export { FORM_KIND_OPTIONS, FORM_TEMPLATE } from "./shared/records/forms";
 export {
   MESSAGE_CHANNEL_OPTIONS,
   MESSAGE_TEMPLATE,
+  MESSAGE_TRIGGER,
   NOTE_REQUIRED_TASK_KINDS,
   TASK,
   TASK_KIND_OPTIONS,
+  TRIGGER_EVENT_OPTIONS,
+  TRIGGER_STATUS_OPTIONS,
 } from "./shared/records/messaging";
 export { serviceRecord, SERVICE_RECORDS } from "./shared/records";
 export {
@@ -76,6 +80,17 @@ export {
   TAG_TONES,
 } from "./shared/records/party";
 export { VEHICLE } from "./shared/records/vehicle";
+export {
+  RECALL,
+  RECALL_REASON_OPTIONS,
+  RECALL_STATUS_OPTIONS,
+} from "./shared/records/recall";
+export { COMPLAINT, COMPLAINT_SOURCE_OPTIONS } from "./shared/records/feedback";
+export {
+  COMMISSION_METHOD_OPTIONS,
+  COMMISSION_PERIOD_STATUS_OPTIONS,
+  COMMISSION_RULE,
+} from "./shared/records/commission";
 export { EMPLOYEE, SKILL } from "./shared/records/staff";
 export {
   APPOINTMENT,
@@ -101,6 +116,7 @@ export {
 export type { ServiceOutputCode } from "./shared/outputs";
 export {
   APPROVAL_LIST_TEMPLATES,
+  CALL_LIST_TEMPLATE,
   COMPARISON_TEMPLATE,
   DELIVERY_RECEIPT_TEMPLATES,
   INTAKE_RECEIPT_TEMPLATES,
@@ -109,8 +125,8 @@ export {
   SERVICE_REPORT_TEMPLATE,
   WORK_ORDER_TEMPLATE,
 } from "./shared/outputs";
-export type { ServiceNavItem } from "./shared/shell";
-export { SERVICE_NAV, serviceShell } from "./shared/shell";
+export type { ServiceNavItem, ServiceTourStop } from "./shared/shell";
+export { SERVICE_NAV, SERVICE_TOUR, serviceShell } from "./shared/shell";
 export { SERVICE_TERMS, termOf } from "./shared/terms";
 export type { ServiceTexts } from "./shared/texts";
 export { SERVICE_TEXTS, serviceTexts } from "./shared/texts";

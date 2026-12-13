@@ -1,6 +1,8 @@
 import { defineRecord } from "@handijitcom/engine-kit";
 
 import { modulePermissions } from "../permissions";
+import { PART_WAIT_STATUS_OPTIONS } from "./parts";
+import { WORK_ORDER_STATUS_OPTIONS } from "./workorder";
 
 /**
  * A template's channel (domain-communication's `sms` and `email`).
@@ -16,8 +18,8 @@ const MESSAGE_CHANNEL_OPTIONS = Object.freeze([
 
 /**
  * Mesaj şablonu (`messaging.template`): domain-communication's template. Without the message
- * add-on it is a ready text the user copies or prints (`messaging.compose`). The trigger a
- * template answers comes with the triggers (FAZ4 M4).
+ * add-on it is a ready text the user copies or prints (`messaging.compose`). The events that send
+ * it are its triggers (`messaging.trigger`).
  */
 const MESSAGE_TEMPLATE = defineRecord({
   id: "message_template",
@@ -142,10 +144,93 @@ const TASK = defineRecord({
   permissions: modulePermissions("messaging"),
 });
 
+/**
+ * The events a trigger waits for (section 5.2 `messaging.trigger`, E14): a work order's status or
+ * stage change, and a part's wait.
+ */
+const TRIGGER_EVENT_OPTIONS = Object.freeze([
+  {
+    value: "workorder.work_order.transitioned",
+    label: "İş emri durumu ya da aşaması değişti",
+  },
+  { value: "parts.wait.changed", label: "Parça beklemesi değişti" },
+] as const);
+
+/** The statuses a trigger may wait for: a work order's, then a part wait's (each once). */
+const TRIGGER_STATUS_OPTIONS = Object.freeze(
+  [...WORK_ORDER_STATUS_OPTIONS, ...PART_WAIT_STATUS_OPTIONS].filter(
+    (option, index, all) =>
+      all.findIndex((other) => other.value === option.value) === index
+  )
+);
+
+/**
+ * Tetikleyici (`messaging.trigger`, Settings): domain-communication's trigger. When its event
+ * comes with its status and stage (empty: any), its template goes to the work order's customer
+ * through the message add-on; without the add-on a "Müşteriye bilgi ver" task opens instead.
+ */
+const MESSAGE_TRIGGER = defineRecord({
+  id: "message_trigger",
+  module: "messaging",
+  class: "main",
+  channel: "messaging.trigger",
+  terms: { one: "messageTrigger", many: "messageTrigger.plural" },
+  fields: {
+    name: { kind: "text", label: "Ad", required: true, search: true },
+    event: {
+      kind: "choice",
+      label: "Olay",
+      required: true,
+      default: "workorder.work_order.transitioned",
+      options: TRIGGER_EVENT_OPTIONS,
+    },
+    status: {
+      kind: "choice",
+      label: "Durum",
+      options: TRIGGER_STATUS_OPTIONS,
+    },
+    stage: { kind: "code", label: "Aşama kodu" },
+    template: {
+      kind: "code",
+      label: "Şablon kodu",
+      required: true,
+      search: true,
+    },
+    channel: {
+      kind: "choice",
+      label: "Kanal",
+      required: true,
+      default: "sms",
+      options: MESSAGE_CHANNEL_OPTIONS,
+    },
+    active: { kind: "boolean", label: "Etkin", default: true },
+  },
+  title: "name",
+  list: {
+    columns: [
+      { field: "name" },
+      { field: "event" },
+      { field: "status" },
+      { field: "stage" },
+      { field: "template" },
+      { field: "active" },
+    ],
+    defaultSort: { field: "name", direction: "asc" },
+    filters: [{ id: "event", label: "Olay", field: "event", kind: "choice" }],
+  },
+  import: false,
+  export: false,
+  print: false,
+  permissions: modulePermissions("messaging"),
+});
+
 export {
   MESSAGE_CHANNEL_OPTIONS,
   MESSAGE_TEMPLATE,
+  MESSAGE_TRIGGER,
   NOTE_REQUIRED_TASK_KINDS,
   TASK,
   TASK_KIND_OPTIONS,
+  TRIGGER_EVENT_OPTIONS,
+  TRIGGER_STATUS_OPTIONS,
 };

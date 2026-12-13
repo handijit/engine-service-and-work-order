@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, valueOf } from "./bridge";
+import { money } from "./format";
 
 type Queued = {
   id: string;
@@ -19,11 +20,6 @@ type Request = {
   lines: { lineId: string; position: number; label: string; amount: number }[];
 };
 type Outcome = "approved" | "rejected" | "deferred";
-
-const money = (kurus: number): string =>
-  new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" }).format(
-    kurus / 100
-  );
 
 /**
  * Onay kuyruğu (`approvals`, section 6.1, F8): the requests waiting for the customer, the longest

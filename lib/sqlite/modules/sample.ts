@@ -8,82 +8,38 @@ import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
+import type { SampleCall, SampleScript } from "./sample-script";
 import type { ModuleOps } from "../operation";
 import type { ServiceWorld } from "../world";
 
 /**
- * Calls one of the engine's operations from a sample script: its value, or its refusal thrown
- * (the whole load is then undone).
+ * The tables whose rows a sample load may write, each with its key column: every registered
+ * table of one key column (the engine's chain and the sector's modules; a derived one too, as a
+ * work order's totals: data's `removeSampleData` removes a marked row by that key, so nothing is
+ * left pointing at a removed row).
  */
-type SampleCall = <T = Record<string, unknown>>(
-  channel: string,
-  input?: unknown
-) => T;
-
-/**
- * A program's sample script (engine document section 10): it writes through the engine's
- * operations, never by SQL, so every rule and hook holds for sample rows too.
- */
-type SampleScript = (call: SampleCall) => void;
-
-/**
- * The engine's own tiny sample set, used when the sector gives no script (the host; the full
- * script of each program is M4): two customers, their vehicles, a labour card and a part.
- */
-const SERVICE_SAMPLE_SCRIPT: SampleScript = (call) => {
-  const ayse = call<{ row: { id: string } }>("party.account:save", {
-    name: "Ayşe Yılmaz (örnek)",
-    kind: "individual",
-    phone: "0532 111 22 33",
-  }).row;
-  const kaya = call<{ row: { id: string } }>("party.account:save", {
-    name: "Kaya Lojistik (örnek)",
-    kind: "fleet",
-    phone: "0212 444 55 66",
-  }).row;
-  call("vehicle.profile:save", { plate: "34 ORN 001", owner: ayse.id });
-  call("vehicle.profile:save", { plate: "06 ORN 002", owner: kaya.id });
-  call("catalog.product:save", {
-    code: "ORN-ISC",
-    name: "İşçilik (örnek)",
-    kind: "service",
-    unit: "adet",
-    sale_price: 1_000_000,
-    vat_rate: 2000,
-  });
-  call("catalog.product:save", {
-    code: "ORN-FLT",
-    name: "Yağ filtresi (örnek)",
-    kind: "stock",
-    unit: "adet",
-    sale_price: 350_000,
-    vat_rate: 2000,
-  });
-};
-
-/** The tables whose rows a sample load may write: the ones with a text `id`. */
-const idTables = (world: ServiceWorld): string[] =>
-  world.engine.db
-    .all<{ name: string }>(
-      `SELECT m.name FROM sqlite_master m
-        WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
-          AND m.name NOT LIKE 'data\\_%' ESCAPE '\\'
-          AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) c
-                       WHERE c.name = 'id' AND c.type = 'TEXT')
-        ORDER BY m.name`
-    )
-    .map((row) => row.name);
+const keyedTables = (
+  registry: TableRegistry
+): { table: string; key: string }[] =>
+  registry
+    .list()
+    .filter((table) => table.key.length === 1)
+    .map((table) => ({ table: table.name, key: table.key[0] as string }));
 
 /**
  * The sample module (`sample`): the frame of a program's sample data (engine document section
- * 10, ORTAK section 11). `sample.load` runs the program's script (or the engine's tiny set) in one
+ * 10, ORTAK section 11). `sample.load` runs the program's script (or the engine's workshop set) in one
  * transaction and marks every row it wrote in `data_sample`, so the trial counters skip them;
- * `sample.clear` removes exactly those rows. The full script of each program and the tour are M4.
+ * `sample.clear` removes exactly those rows. The tour is the shell's (`SERVICE_TOUR`).
  */
 const sampleOperations = (
   world: ServiceWorld,
   ops: ModuleOps,
-  { script, registry }: { script: SampleScript; registry: TableRegistry }
+  {
+    script,
+    registry,
+    stageSet,
+  }: { script: SampleScript; registry: TableRegistry; stageSet: string }
 ): ModuleOps => {
   const context = world.engine.context.data;
   const call: SampleCall = <T>(channel: string, input?: unknown): T => {
@@ -123,25 +79,20 @@ const sampleOperations = (
           throw serviceError("CONFLICT", world.texts.sampleLoaded, {
             details: { reason: "sampleLoaded" },
           });
-        const tables = idTables(world);
+        const tables = keyedTables(registry);
+        const keysOf = ({ table, key }: (typeof tables)[number]): string[] =>
+          world.engine.db
+            .all<{ key: string }>(`SELECT "${key}" AS key FROM "${table}"`)
+            .map((row) => row.key);
         const before = new Map(
-          tables.map((table) => [
-            table,
-            new Set(
-              world.engine.db
-                .all<{ id: string }>(`SELECT id FROM "${table}"`)
-                .map((row) => row.id)
-            ),
-          ])
+          tables.map((table) => [table.table, new Set(keysOf(table))])
         );
-        script(call);
+        script(call, { today: world.today(), stageSet });
         let rows = 0;
-        for (const table of tables) {
+        for (const keyed of tables) {
+          const { table } = keyed;
           const seen = before.get(table) as Set<string>;
-          const added = world.engine.db
-            .all<{ id: string }>(`SELECT id FROM "${table}"`)
-            .map((row) => row.id)
-            .filter((id) => !seen.has(id));
+          const added = keysOf(keyed).filter((id) => !seen.has(id));
           if (added.length === 0) continue;
           markSample(context, table, added);
           rows += added.length;
@@ -162,5 +113,4 @@ const sampleOperations = (
   });
 };
 
-export type { SampleCall, SampleScript };
-export { SERVICE_SAMPLE_SCRIPT, sampleOperations };
+export { sampleOperations };

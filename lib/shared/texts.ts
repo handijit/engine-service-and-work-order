@@ -82,6 +82,26 @@ const SERVICE_TEXTS = Object.freeze({
   labelKindUnknown: "Bu etiket türü tanımlı değil.",
   intakeDeclaration:
     "Aracımı/cihazımı yukarıdaki durumda teslim ettim. Onayım alınmadan ek iş yapılmaz; araçta bırakılan eşyadan servis sorumlu değildir.",
+  informCustomer: "Müşteriye bilgi ver: {code} ({template})",
+  recallFromScan:
+    "Hatırlatma satırı taramayla açılır; listeden vazgeçebilir ya da davet edebilirsiniz.",
+  recallStatus:
+    "Satırın durumu elle yalnız Listede ile Vazgeçildi arasında değişir; davet ve randevu kendi adımlarıyla işlenir.",
+  recallWrongStatus: "Bu satır bu adım için uygun durumda değil.",
+  recallNoConsent: "İleti izni olmayan müşteriye davet gönderilmez.",
+  recallNobody: "Kampanyaya girecek ileti izinli satır yok.",
+  recallMaintenance: "{plan} ({object})",
+  recallDeferred: "Ertelenen iş: {line}",
+  recallAudience: "Hatırlatma listesi",
+  feedbackCall: "Memnuniyet araması: {code}",
+  feedbackScored: "Bu iş emrinin puanı zaten girildi.",
+  feedbackNotDelivered: "Puan teslim edilmiş iş emrine girilir.",
+  complaintTask: "Şikâyet: {account}",
+  complaintClosed: "Şikâyet kapanmış; değiştirilemez.",
+  complaintResolution: "Şikâyeti kapatmak için çözümü yazın.",
+  commissionValue:
+    "Yüzde kuralında oranı, iş başı ve saatlik kuralda tutarı yazın.",
+  commissionPeriodDays: "Dönemin başlangıç ve bitiş gününü yazın.",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };

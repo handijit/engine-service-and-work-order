@@ -32,7 +32,14 @@ const COLLECT = "service.billing.collect";
  * list is `@handijitcom/subscription`'s channels. The scan inbox (main's watched folder) is not built yet;
  * the vehicle stock and the external service come with wave 2. `safekeeping.ready` marks an item
  * ready to be taken (the uncollected list's start); `approval.get` reads one request for the approval queue's code panel and its printed list. `messaging.send` and `messaging.outbox.*` answer
- * `NOT_ENTITLED` without the message add-on.
+ * `NOT_ENTITLED` without the message add-on, as does `recall.campaign.wizard`.
+ *
+ * M4: `recall.list` is the record's list (`recall.recall:list`, its filters the reason, the
+ * status and the consent); `recall.callList.print` is main's `outputs:print` of the `call-list`
+ * output (the list without the add-on); `commission.statement.print` is main's `outputs:print`
+ * of `commission-statement`, whose data `commission.statement` also gives the screen;
+ * `commission.period.list` lists the periods for the screen. `messaging.trigger` and
+ * `feedback.scheduleCall` are inner work: a work order's event runs them in its write.
  */
 const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
   Object.freeze({
@@ -109,6 +116,8 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     ),
     "messaging.task.create": op("messaging", "write"),
     "messaging.task.complete": op("messaging", "write"),
+    "staff.availability.hours": op("staff", "read"),
+    "staff.availability.save": op("staff", "write"),
     "staff.availability.markAbsent": op("staff", "write"),
     "planning.board": op("planning", "read"),
     "planning.appointment.cancel": op("planning", "write"),
@@ -134,6 +143,28 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "safekeeping.notice.record": op("safekeeping", "write"),
     "safekeeping.occupancy": op("safekeeping", "read"),
     "safekeeping.bin.save": op("safekeeping", "write"),
+    "recall.scan": op("recall", "write"),
+    "recall.campaign.wizard": op("recall", "write", "service.messaging.send"),
+    "recall.markInvited": op("recall", "write"),
+    "recall.markBooked": op("recall", "write"),
+    "recall.conversion": op("recall", "read"),
+    "feedback.score.record": op("feedback", "write"),
+    "feedback.complaint.open": op("feedback", "write"),
+    "feedback.complaint.close": op("feedback", "write"),
+    "commission.period.list": op("commission", "read"),
+    "commission.period.compute": op("commission", "write"),
+    "commission.period.approve": op(
+      "commission",
+      "write",
+      "service.commission.approve"
+    ),
+    "commission.period.markPaid": op(
+      "commission",
+      "write",
+      "service.commission.approve"
+    ),
+    "commission.statement": op("commission", "read"),
+    "dashboard.tiles": op("dashboard", "read"),
     "intake.start": op("intake", "read"),
     "intake.signature.capture": op("intake", "write"),
     "intake.finish": op("intake", "write"),

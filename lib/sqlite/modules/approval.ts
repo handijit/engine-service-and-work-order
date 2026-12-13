@@ -133,6 +133,22 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
   };
 
   if (world.isModuleOn("approval"))
+    world.registry.tiles.push({
+      id: "approval.waiting",
+      module: "approval",
+      place: "figure",
+      order: 30,
+      title: "Onay bekleyen",
+      description: "Müşteri onayı bekleyen iş emirleri",
+      restricted: "service.approval.read",
+      kind: "value",
+      source: `SELECT COUNT(DISTINCT l.work_order_id) AS count FROM workorder_line l
+                 JOIN workorder_work_order w ON w.id = l.work_order_id
+                WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.approval_status = 'pending'`,
+      columns: [{ key: "count", label: "İş emri", kind: "integer" }],
+      link: "approvals",
+    });
+  if (world.isModuleOn("approval"))
     world.registry.outputs.set("approval-list", {
       code: "approval-list",
       module: "approval",

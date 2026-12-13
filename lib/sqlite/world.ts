@@ -14,9 +14,12 @@ import type { AttachmentStore } from "@handijitcom/domain-attachment/sqlite";
 import { createCommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
 import { createCustomerApprovalService } from "@handijitcom/domain-customer-approval/sqlite";
 import type { CommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
+import { SCORE_RANGE } from "@handijitcom/domain-communication";
 import type {
   ConsentPort,
   MessageSender,
+  RecipientInput,
+  TaskRequest,
 } from "@handijitcom/domain-communication";
 import { createCommunicationService } from "@handijitcom/domain-communication/sqlite";
 import type { CommunicationService } from "@handijitcom/domain-communication/sqlite";
@@ -45,6 +48,7 @@ import type { VehicleService } from "@handijitcom/domain-vehicle/sqlite";
 import {
   compileWorkOrderWorkflows,
   WORK_ORDER_PERMISSIONS,
+  WORK_ORDER_STATES,
   WORK_ORDER_TYPE,
 } from "@handijitcom/domain-work-order";
 import type { WorkOrderRequirementCheck } from "@handijitcom/domain-work-order";
@@ -57,7 +61,9 @@ import type { WorkOrderService } from "@handijitcom/domain-work-order/sqlite";
 import { serviceRecordOps } from "@handijitcom/engine-kit";
 import type { RecordDefinition, RecordService } from "@handijitcom/engine-kit";
 import type { EngineWorld } from "@handijitcom/engine-kit/sqlite";
+import type { DashboardTile } from "@handijitcom/report";
 import {
+  PART_WAIT_STATUS_OPTIONS,
   SERVICE_PERMISSIONS,
   SERVICE_SETTINGS,
   serviceError,
@@ -171,7 +177,11 @@ type ServiceRegistry = {
    * A new open task about a record (`messaging` registers its `addTask`; `messaging` is a
    * required module of those that open tasks).
    */
-  readonly tasks: { add: ((task: NewTask) => string) | null };
+  readonly tasks: {
+    add: ((task: NewTask) => string) | null;
+    /** Closes an open task with its result note (a closed one is left as it is). */
+    complete: ((taskId: string, note: string) => void) | null;
+  };
   /**
    * The open goods kept for a work order or an object (`safekeeping` registers them): intake's
    * open custody, a delivery's labels. Null while `safekeeping` is off: intake skips the step.
@@ -183,6 +193,44 @@ type ServiceRegistry = {
   readonly planning: {
     assign: ((input: PlanAssignment) => string) | null;
   };
+  /**
+   * The dashboard's tiles (section 2: each module registers its own; `dashboard` lays them out):
+   * a figure among the four, today's plan, or a list of the attention list.
+   */
+  readonly tiles: ServiceTile[];
+  /**
+   * The recall rows a campaign sends to (`recall` registers them): domain-communication's
+   * audience source `service_recall`, the ids in the list's filter.
+   */
+  readonly recall: {
+    audience: ((ids: readonly string[]) => readonly RecipientInput[]) | null;
+  };
+  /**
+   * An account's consent to messages on its preferred channel (`party` registers it): the
+   * message add-on's consent register's answer, null without the register or a message channel.
+   */
+  readonly consent: {
+    of: ((account: string) => "granted" | "denied" | null) | null;
+  };
+  /** An account as a message's recipient, from its card (`messaging` registers it). */
+  readonly recipient: {
+    of: ((account: string) => RecipientInput) | null;
+  };
+  /**
+   * A low satisfaction score's task (`feedback` registers it): domain-communication's tasks
+   * port opens it through here.
+   */
+  readonly feedback: {
+    lowScore:
+      ((request: TaskRequest) => { type: string; id: string } | null) | null;
+  };
+};
+
+/** A dashboard tile a module registers: report's tile, where it goes, its order there. */
+type ServiceTile = DashboardTile & {
+  readonly module: string;
+  readonly place: "figure" | "today" | "attention";
+  readonly order: number;
 };
 
 /** A task to open (`messaging.task.create`'s fields). */
@@ -284,6 +332,17 @@ type ServiceWorldOptions = {
   readonly settings?: Readonly<Record<string, JsonValue>>;
 };
 
+/** The stage sets of the sector's work order flows, in the order the sector gives them. */
+const stageSetsOf = (
+  flows: WorkOrderLayers
+): readonly {
+  readonly key: string;
+  readonly stages: readonly { readonly key: string }[];
+}[] =>
+  (Object.values(flows) as NonNullable<WorkOrderLayers["workshop"]>[])
+    .flat()
+    .flatMap((layer) => layer.stageSets ?? []);
+
 /** A text, or null for an empty one. */
 const orNull = (value: string): string | null => (value === "" ? null : value);
 
@@ -316,6 +375,21 @@ const createServiceWorld = (
   const data = context.data;
   const emit = (event: { type: string; id: string }): void => {
     context.events.emit(event);
+  };
+  const registry: ServiceRegistry = {
+    outputs: new Map(),
+    subjects: new Map(),
+    workOrders: { summaries: null },
+    stock: { defaultWarehouse: null },
+    tasks: { add: null, complete: null },
+    safekeeping: null,
+    labels: new Map(),
+    planning: { assign: null },
+    tiles: [],
+    recall: { audience: null },
+    feedback: { lowScore: null },
+    consent: { of: null },
+    recipient: { of: null },
   };
   const today = (): string =>
     instantToZonedTime(Date.parse(context.now()), { timeZone }).date;
@@ -392,8 +466,10 @@ const createServiceWorld = (
       isPeriodLocked: (day) => access.periods.isLocked("stock", day),
     },
     onEvent: (event: WorkOrderEvent) => {
+      // The whole event goes on (a transition's states and stages, which the triggers and the
+      // satisfaction call read), with the record's id as every event's.
       emit({
-        type: event.type,
+        ...event,
         id:
           event.type === "workorder.line.saved"
             ? event.lineId
@@ -451,6 +527,50 @@ const createServiceWorld = (
         ? {}
         : { sender: addons.messageSender }),
       ...(addons.consent === undefined ? {} : { consent: addons.consent }),
+      // E14: the two events a trigger waits for, a work order's with the sector's stages.
+      events: {
+        "workorder.work_order.transitioned": {
+          label: "İş emri durumu ya da aşaması değişti",
+          subjectType: WORK_ORDER_TYPE,
+          statuses: WORK_ORDER_STATES,
+          stages: [
+            ...new Set(
+              stageSetsOf(workOrderFlows).flatMap((set) =>
+                set.stages.map((stage) => stage.key)
+              )
+            ),
+          ],
+        },
+        "parts.wait.changed": {
+          label: "Parça beklemesi değişti",
+          subjectType: "service.part_wait",
+          statuses: PART_WAIT_STATUS_OPTIONS.map((option) => option.value),
+        },
+      },
+      audienceSources: {
+        service_recall: {
+          label: texts.recallAudience,
+          // Only `recall` starts a campaign over this source, always with its rows' ids.
+          resolve: (filter) =>
+            (
+              registry.recall.audience as NonNullable<
+                ServiceRegistry["recall"]["audience"]
+              >
+            )(filter.ids as string[]),
+        },
+      },
+      // `feedback` decides by its setting (`feedback.lowScore`) whether a score opens a task, so
+      // every score is offered to the port.
+      lowScore: SCORE_RANGE.max,
+      // Only `feedback` records a score, so its port is there whenever one is asked.
+      tasks: {
+        open: (request) =>
+          (
+            registry.feedback.lowScore as NonNullable<
+              ServiceRegistry["feedback"]["lowScore"]
+            >
+          )(request),
+      },
     }),
     reminders: createSqliteReminderStore({ context: data }),
     workOrders,
@@ -481,16 +601,7 @@ const createServiceWorld = (
   return {
     engine,
     services,
-    registry: {
-      outputs: new Map(),
-      subjects: new Map(),
-      workOrders: { summaries: null },
-      stock: { defaultWarehouse: null },
-      tasks: { add: null },
-      safekeeping: null,
-      labels: new Map(),
-      planning: { assign: null },
-    },
+    registry,
     addons,
     isModuleOn,
     term,
@@ -550,6 +661,7 @@ const notFound = (
 };
 
 export type {
+  ServiceTile,
   LabelData,
   NewTask,
   OutputProvider,
@@ -563,4 +675,4 @@ export type {
   ServiceWorld,
   ServiceWorldOptions,
 };
-export { createServiceWorld, notFound, SYSTEM_ACTOR };
+export { createServiceWorld, notFound, stageSetsOf, SYSTEM_ACTOR };

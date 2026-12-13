@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, rowsOf, valueOf } from "./bridge";
+import { teller } from "./format";
 import { ServiceRecordScreen } from "./screens";
 
 type Grid = {
@@ -20,13 +21,6 @@ type Waiting = {
   waitingDays: number;
   notices: number;
 };
-
-/** A refusal's sentence shown, else what the work tells. */
-const teller =
-  (setNotice: (text: string) => void) =>
-  (work: Promise<string>): void => {
-    void work.then(setNotice, (error: Error) => setNotice(error.message));
-  };
 
 /**
  * Emanet ve raf (`safekeeping`, section 6.1; the sector's "Lastik oteli"): the items' record

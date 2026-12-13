@@ -6,23 +6,24 @@ schema and the migration chain of the domain packages, records, operations and s
 binding contract is the engine document (`program-docs/engines/engine-service-and-work-order-doc.md`)
 and FAZ4; this README says what the package has.
 
-> 0.x: the schema step may still change (ORTAK §8). Built so far (milestones M1 to M3): `core`,
+> 0.x: the schema step may still change (ORTAK §8). Built so far (milestones M1 to M4): `core`,
 > `party`, `attachments`, `catalog`, `asset`, `vehicle`, `forms`, `workorder`, `parts`,
-> `billing`, `messaging` (ready texts, tasks; sending through the message add-on only), `staff`,
-> `planning`, `approval`, `safekeeping`, `intake`, `outputs`, `transfer` (backup and restore,
-> Excel export, the records' imports), `sample` (the frame and a tiny set), `shell` (menu, Ctrl+K,
-> Ctrl+Shift+P, F2, F4, F8, Settings), the `/main` and `/preload` entries and the `host/` shell.
+> `billing`, `messaging` (ready texts, tasks, triggers; sending through the message add-on only),
+> `staff`, `planning`, `approval`, `safekeeping`, `recall`, `feedback`, `commission`, `dashboard`,
+> `intake`, `outputs`, `transfer` (backup and restore, Excel export, the records' imports),
+> `sample` (the frame and the workshop's set) and the tour, `shell` (menu, Ctrl+K, Ctrl+Shift+P,
+> F2, F4, F8, Settings), the `/main` and `/preload` entries and the `host/` shell.
 
 ## Entries
 
-| Entry                                        | Runs in          | What                                                                                                                                                                                                                                                                               |
-| -------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@handijitcom/engine-service-and-work-order` | every process    | Module catalog (`SERVICE_MODULES`, `assertModuleSet`), records (`ACCOUNT`, `WORK_ORDER`, `INVOICE`, …), outputs (`SERVICE_OUTPUTS`), operation names and channel rules, permissions, terms, texts, trial counters, refusals (`serviceError`)                                       |
-| `…/sqlite`                                   | the data process | `serveServiceDataProcess` (a program's data entry), `createServiceDataHost` (with the licence's `addons`, the `documentStylesheet` and the sector's `sample` script), `SERVICE_SCHEMA_SQL`, `SERVICE_MIGRATION_CHAIN`                                                              |
-| `…/react`                                    | the renderer     | `ServiceShell`, `ServiceSettings`, `ServiceRecordScreen`, the hand-made screens (`Intake`, `Approvals`, `DayPlan`, `WorkshopBoard`, `Reschedule`, `Safekeeping`, `Uncollected`, `CashClose`), `desktopBridge`, `createRefLookups`                                                  |
-| `…/main`                                     | Electron main    | `startServiceProgram({ product, identity, modules, sector, paths, auth })`: company registry, data process, backup (`createServiceBackup`, `transfer.backup.auto`, at close, the server upload queue), scheduler, tray, subscription and add-ons, updater hook; `SERVICE_CONTRACT` |
-| `…/preload`                                  | Electron preload | `exposeServiceBridge()`: `window.desktop` with the engine's, the session's, the updater's and the subscription's channels                                                                                                                                                          |
-| `…/testing`                                  | tests            | `createTestWorld`, `createHookProbe`, `HOST_MODULES`, `SAMPLE_WORK_ORDER_FLOWS`                                                                                                                                                                                                    |
+| Entry                                        | Runs in          | What                                                                                                                                                                                                                                                                                |
+| -------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@handijitcom/engine-service-and-work-order` | every process    | Module catalog (`SERVICE_MODULES`, `assertModuleSet`), records (`ACCOUNT`, `WORK_ORDER`, `INVOICE`, …), outputs (`SERVICE_OUTPUTS`), operation names and channel rules, permissions, terms, texts, trial counters, refusals (`serviceError`)                                        |
+| `…/sqlite`                                   | the data process | `serveServiceDataProcess` (a program's data entry), `createServiceDataHost` (with the licence's `addons`, the `documentStylesheet` and the sector's `sample` script), `SERVICE_SCHEMA_SQL`, `SERVICE_MIGRATION_CHAIN`                                                               |
+| `…/react`                                    | the renderer     | `ServiceShell`, `ServiceSettings`, `ServiceRecordScreen`, the hand-made screens (`Dashboard`, `Intake`, `Approvals`, `DayPlan`, `WorkshopBoard`, `Reschedule`, `Safekeeping`, `Uncollected`, `CashClose`, `Recalls`, `Feedback`, `Commission`), `desktopBridge`, `createRefLookups` |
+| `…/main`                                     | Electron main    | `startServiceProgram({ product, identity, modules, sector, paths, auth })`: company registry, data process, backup (`createServiceBackup`, `transfer.backup.auto`, at close, the server upload queue), scheduler, tray, subscription and add-ons, updater hook; `SERVICE_CONTRACT`  |
+| `…/preload`                                  | Electron preload | `exposeServiceBridge()`: `window.desktop` with the engine's, the session's, the updater's and the subscription's channels                                                                                                                                                           |
+| `…/testing`                                  | tests            | `createTestWorld` (with `restart`), `createFakeMessageAddon`, `createHookProbe`, `HOST_MODULES`, `SAMPLE_WORK_ORDER_FLOWS`                                                                                                                                                          |
 
 ## Quick start
 
@@ -54,8 +55,9 @@ A record's channels are `<module>.<record>:<action>` (ORTAK §10: `party.account
 `workorder.work-order:list`); a record part of two words is joined by `-`. The hand-written
 operations keep the document's names (`workorder.transition`, `billing.payment.collect`) and
 answer `{ ok: true, value }` or a refusal (`{ ok: false, code, message, fields, details: { reason } }`,
-ORTAK §10). `messaging.send` and `messaging.outbox.*` answer `NOT_ENTITLED` without the message
-add-on's `MessageSender`.
+ORTAK §10). `messaging.send`, `messaging.outbox.*` and `recall.campaign.wizard` answer
+`NOT_ENTITLED` without the message add-on's `MessageSender`; without it a trigger opens a
+"Müşteriye bilgi ver" task and the recall list is called from its printed `call-list`.
 
 A record whose table is a domain package's (an account is domain-party's contact and account, a
 work order domain-work-order's) is served over its owner's service by engine-kit's

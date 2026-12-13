@@ -6,15 +6,19 @@ import {
   useCommandPalette,
   useNavigation,
 } from "@handijitcom/app-kit/react";
-import { CommandPalette } from "@handijitcom/ui";
+import { CommandPalette, Tour } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, valueOf } from "./bridge";
 import { SERVICE_RECORD_SCREENS, ServiceRecordScreen } from "./screens";
 import { Approvals } from "./approvals";
 import { CashClose } from "./cash-close";
+import { Commission } from "./commission";
+import { Dashboard } from "./dashboard";
+import { Feedback } from "./feedback";
+import { Recalls } from "./recalls";
 import { Intake } from "./intake";
 import { DayPlan, Reschedule, WorkshopBoard } from "./planning";
 import { Safekeeping, Uncollected } from "./safekeeping";
@@ -32,6 +36,38 @@ type Layout = {
     label?: string;
     items: { id: string; label: string }[];
   }[];
+  /** The licence's add-ons the program opened with. */
+  addons: string[];
+  /** The tour's stops (section 8 `tour`): the screen each opens and what it says there. */
+  tour: { id: string; screen: string; title: string; text: string }[];
+};
+
+/** Where the page remembers that the tour was seen (per computer, a convenience). */
+const TOUR_SEEN = "service.tour.seen";
+
+const tourSeen = (): boolean => {
+  try {
+    return window.localStorage.getItem(TOUR_SEEN) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const markTourSeen = (): void => {
+  try {
+    window.localStorage.setItem(TOUR_SEEN, "1");
+  } catch {
+    // A blocked storage only means the tour may open again next time.
+  }
+};
+
+const TOUR_LABELS = {
+  next: "İleri",
+  back: "Geri",
+  finish: "Bitir",
+  skip: "Turu geç",
+  progress: (current: number, total: number) =>
+    `${String(current)} / ${String(total)}`,
 };
 
 type Hit = { kind: string; id: string; title: string; subtitle?: string };
@@ -85,8 +121,32 @@ const Frame = ({
       })),
     [layout]
   );
+  const { navigate } = navigation;
+  const [touring, setTouring] = useState(false);
+  const startTour = useCallback(() => {
+    const first = layout.tour[0];
+    if (first === undefined) return;
+    navigate({ view: first.screen });
+    setTouring(true);
+  }, [layout, navigate]);
+  // The first start with sample data opens the tour once (section 10).
+  useEffect(() => {
+    if (layout.tour.length === 0 || tourSeen()) return;
+    void valueOf<{ rows: number }>(invoke("sample.status", {})).then(
+      (status) => {
+        if (status.rows > 0) startTour();
+      },
+      () => undefined
+    );
+  }, [invoke, layout, startTour]);
   const commands = [
     ...navCommands(groups, { group: "Git", navigate: navigation.navigate }),
+    {
+      id: "tour",
+      label: "Turu başlat",
+      group: "Eylemler",
+      onSelect: startTour,
+    },
     {
       id: "backup-now",
       label: "Şimdi yedek al",
@@ -101,7 +161,6 @@ const Frame = ({
     },
   ];
   // Section 6.1's keys: F2 the intake, F4 the day plan, F8 the approvals (when they are on).
-  const { navigate } = navigation;
   const [today] = useState(() => dayOf(Date.now()));
   useEffect(() => {
     const on = new Set(
@@ -143,6 +202,23 @@ const Frame = ({
         searchPlaceholder="Komut ara"
         emptyMessage="Komut bulunamadı."
       />
+      <Tour
+        steps={layout.tour.map((stop) => ({
+          id: stop.id,
+          target: null,
+          title: stop.title,
+          content: stop.text,
+        }))}
+        isOpen={touring}
+        onStepChange={(index) =>
+          navigate({ view: (layout.tour[index] as { screen: string }).screen })
+        }
+        onClose={() => {
+          setTouring(false);
+          markTourSeen();
+        }}
+        labels={TOUR_LABELS}
+      />
       {view === "settings" ? (
         <ServiceSettings bridge={bridge} />
       ) : view === "cash-close" ? (
@@ -161,6 +237,17 @@ const Frame = ({
         <Safekeeping bridge={bridge} invoke={invoke} />
       ) : view === "uncollected" ? (
         <Uncollected bridge={bridge} />
+      ) : view === "dashboard" ? (
+        <Dashboard
+          bridge={bridge}
+          onOpen={(target) => navigate({ view: target })}
+        />
+      ) : view === "recalls" ? (
+        <Recalls bridge={bridge} addons={layout.addons} />
+      ) : view === "feedback" ? (
+        <Feedback bridge={bridge} />
+      ) : view === "commission" ? (
+        <Commission bridge={bridge} />
       ) : view in SERVICE_RECORD_SCREENS ? (
         <ServiceRecordScreen key={view} screen={view} invoke={invoke} />
       ) : (
@@ -173,8 +260,9 @@ const Frame = ({
 /**
  * The frame of a service program (engine document section 6, `shell`): the sidebar main composed
  * at start, the global search (Ctrl+K: a plate, a phone, a work order's number, a name), the
- * command palette (Ctrl+Shift+P: every section, a backup now, the Excel file) and the screens:
- * the records, the workshop's hand-made screens and Settings.
+ * command palette (Ctrl+Shift+P: every section, a backup now, the Excel file, the tour), the
+ * tour (ui `Tour`, opened once on the first start with sample data) and the screens: the
+ * dashboard, the records, the workshop's and the follow-up's hand-made screens and Settings.
  */
 const ServiceShell = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
   const [layout, setLayout] = useState<Layout | null>(null);

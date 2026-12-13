@@ -58,6 +58,7 @@ const LISTS = [
   ["fault-codes", "Arıza kodları"],
   ["form-templates", "Form şablonları"],
   ["message-templates", "Mesaj şablonları"],
+  ["message-triggers", "Mesaj tetikleyicileri"],
   ["document-series", "Belge serileri"],
   ["tills", "Kasalar"],
   ["skills", "Uzmanlıklar"],

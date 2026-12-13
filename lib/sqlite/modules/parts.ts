@@ -119,6 +119,20 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       ) as NonNullable<ReturnType<typeof stock.warehouses.get>>)
     ).id;
   if (world.isModuleOn("parts")) {
+    world.registry.tiles.push({
+      id: "parts.waiting",
+      module: "parts",
+      place: "figure",
+      order: 40,
+      title: "Parça bekleyen",
+      description: "Sipariş edilecek ya da yolda olan parçalar",
+      restricted: "service.parts.read",
+      kind: "value",
+      source: `SELECT COUNT(*) AS count FROM service_part_wait
+                WHERE deleted_at IS NULL AND status IN ('to_order', 'ordered', 'in_transit')`,
+      columns: [{ key: "count", label: "Kalem", kind: "integer" }],
+      link: "parts-waiting",
+    });
     mainWarehouse();
     ensureSeries(world, {
       prefix: "SAS",

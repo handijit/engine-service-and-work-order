@@ -171,12 +171,20 @@ const intakeOperations = (
                 (line.approvalStatus === "approved" ||
                   line.approvalStatus === "not_required")
             )
-            // TODO(package): domain-product keeps no support period ("destek süresi gün",
-            // section 4.2); the column prints empty until a card has one.
+            // The card's support period ("destek süresi gün", section 4.2), none for a part
+            // without a card or a card without one.
             .map((line) => ({
               description: line.description,
               quantity: line.quantity,
-              supportDays: null,
+              supportDays:
+                (
+                  world.engine.context.db
+                    .prepare(
+                      `SELECT p.support_days AS days FROM product_variant v
+                         JOIN product_product p ON p.id = v.product_id WHERE v.id = ?`
+                    )
+                    .get(line.itemId) as { days: number | null } | undefined
+                )?.days ?? null,
             })),
           handedTo: delivered?.reason ?? null,
           deliveredAt: delivered?.occurredAt ?? null,

@@ -1,13 +1,18 @@
 import { PARTY_RECORD_TYPES } from "@handijitcom/domain-party";
 import type {
+  Channel,
   RecipientInput,
   Template,
+  Trigger,
 } from "@handijitcom/domain-communication";
+import type { WorkOrderEvent } from "@handijitcom/domain-work-order";
+import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { Task } from "@handijitcom/domain-reminder";
 import { createTaskService } from "@handijitcom/domain-reminder/sqlite";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import {
   MESSAGE_TEMPLATE,
+  MESSAGE_TRIGGER,
   NOTE_REQUIRED_TASK_KINDS,
   serviceError,
   TASK,
@@ -37,11 +42,23 @@ const TASK_KINDS = TASK_KIND_OPTIONS.map((kind) => kind.value) as [
   ...string[],
 ];
 
+/** A part wait's row as a trigger reads it. */
+type WaitEventRow = {
+  id: string;
+  version: number;
+  status: string;
+  work_order_id: string;
+  account_id: string;
+  code: string;
+};
+
 /**
- * The messaging module (`messaging`), M1: templates (a ready text the user copies or prints
- * without the message add-on, `messaging.compose`), sending and the outbox only through the
- * add-on's `MessageSender` (none in wave 1: `NOT_ENTITLED`), and tasks (domain-reminder). The
- * triggers come with M4 (FAZ4 section 2).
+ * The messaging module (`messaging`): templates (a ready text the user copies or prints without
+ * the message add-on, `messaging.compose`), sending and the outbox only through the add-on's
+ * `MessageSender` (none in wave 1: `NOT_ENTITLED`), tasks (domain-reminder) and the triggers
+ * (`messaging.trigger`, E14): a work order's transition or a part wait's change, in its write,
+ * sends each matching trigger's template to the work order's customer through the add-on, or,
+ * without it, opens a "Müşteriye bilgi ver" task per matching trigger.
  */
 const messagingOperations = (world: ServiceWorld): ModuleOps => {
   const { communication, reminders } = world.services;
@@ -151,6 +168,8 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
       recipientType: card.entity === "person" ? "BIREYSEL" : "TACIR",
     };
   };
+  if (world.isModuleOn("messaging"))
+    world.registry.recipient.of = (account) => recipientOf({ account });
   /** A record's data for a template (its module's registration), under what was given. */
   const dataOf = (
     about: z.output<typeof subject> | undefined,
@@ -217,7 +236,34 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
       assigneeUserId: fields.assignee,
       dueDate: fields.due,
     }).id;
-  if (world.isModuleOn("messaging")) world.registry.tasks.add = addTask;
+  if (world.isModuleOn("messaging")) {
+    world.registry.tiles.push({
+      id: "messaging.overdue",
+      module: "messaging",
+      place: "attention",
+      order: 10,
+      title: "Günü geçen görevler",
+      restricted: "service.messaging.read",
+      kind: "list",
+      source: (values) => ({
+        sql: `SELECT id, title, due_date FROM reminder_task
+               WHERE deleted_at IS NULL AND status = 'open' AND due_date < ?
+               ORDER BY due_date, id`,
+        params: [values.today as string],
+      }),
+      rowKey: "id",
+      columns: [
+        { key: "title", label: "Görev", kind: "text" },
+        { key: "due_date", label: "Son gün", kind: "date" },
+      ],
+    });
+    world.registry.tasks.add = addTask;
+    world.registry.tasks.complete = (taskId, note) => {
+      const task = reminders.getTask(taskId as never) as Task;
+      if (task.status === "open")
+        tasks.completeTask(task.id, task.version, note);
+    };
+  }
   const taskOps = world.bridge(TASK as never, {
     list: ({ search, filters, offset, limit }) => {
       const page = readPage<{ id: string }>(db, {
@@ -264,6 +310,169 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
       tasks.removeTask(taskId as never, stored);
     },
   });
+
+  // --- Triggers (`messaging.trigger`, E14) ----------------------------------------------------
+  const triggerRow = (trigger: Trigger): RecordServiceRow => ({
+    id: trigger.id,
+    version: trigger.version,
+    created_at: trigger.createdAt,
+    updated_at: trigger.updatedAt,
+    deleted_at: null,
+    name: trigger.name,
+    event: trigger.event,
+    status: trigger.status,
+    stage: trigger.stage,
+    template: trigger.templateCode,
+    channel: trigger.channels[0] as Channel,
+    active: trigger.isActive,
+  });
+  const isLiveTrigger = (triggerId: string): boolean =>
+    db
+      .prepare(
+        "SELECT 1 FROM communication_trigger WHERE id = ? AND deleted_at IS NULL"
+      )
+      .get(triggerId) !== undefined;
+  const getTrigger = (triggerId: string): RecordServiceRow | null =>
+    isLiveTrigger(triggerId)
+      ? triggerRow(communication.getTrigger(triggerId as never))
+      : null;
+  const triggerOps = world.bridge(MESSAGE_TRIGGER as never, {
+    list: ({ search, filters, offset, limit }) => {
+      const page = readPage<{ id: string }>(db, {
+        select: "t.id AS id",
+        from: "communication_trigger t",
+        where: allOf([
+          { sql: "t.deleted_at IS NULL", params: [] },
+          searchClause("t.search", search),
+          inClause("t.event", filters.event),
+        ]),
+        orderBy: "t.name, t.id",
+        offset,
+        limit,
+      });
+      return {
+        rows: page.rows.map((row) => getTrigger(row.id) as RecordServiceRow),
+        total: page.total,
+      };
+    },
+    get: getTrigger,
+    save: ({ values, version: stored }, previous) => {
+      const value = fieldOf(values, previous);
+      const text = (field: string): string | null =>
+        textOf(value(field)) === "" ? null : textOf(value(field));
+      return communication.saveTrigger({
+        ...(previous === null
+          ? {}
+          : { id: previous.id as never, version: stored as number }),
+        name: textOf(value("name")),
+        event: textOf(value("event")),
+        status: text("status"),
+        stage: text("stage"),
+        templateCode: textOf(value("template")),
+        channels: [value("channel") as Channel],
+        isActive: value("active") !== false,
+      }).id;
+    },
+    remove: ({ id: triggerId, version: stored }) => {
+      communication.removeTrigger(triggerId as never, stored);
+    },
+  });
+
+  /** What an event concerns: its work order, customer, status, stage and occurrence. */
+  type Occurrence = {
+    event: string;
+    subjectType: string;
+    subjectId: string;
+    workOrder: string;
+    code: string;
+    /** The work order's customer (the engine opens a work order for an account only). */
+    account: string;
+    status: string;
+    stage: string | null;
+    key: string;
+  };
+  /**
+   * The occurrence's triggers: through the add-on each matching one sends (domain-communication's
+   * `fire`, once per occurrence); without it each matching one opens a task to tell the customer.
+   */
+  const onOccurrence = (occurrence: Occurrence): void => {
+    if (world.addons.messageSender !== undefined) {
+      communication.fire({
+        event: occurrence.event,
+        subjectType: occurrence.subjectType,
+        subjectId: occurrence.subjectId,
+        status: occurrence.status,
+        stage: occurrence.stage,
+        eventKey: occurrence.key,
+        data: dataOf({ type: WORK_ORDER_TYPE, id: occurrence.workOrder }),
+        recipients: [recipientOf({ account: occurrence.account })],
+      });
+      return;
+    }
+    for (const trigger of communication.listTriggers({
+      event: occurrence.event,
+      active: true,
+    }))
+      if (
+        (trigger.status === null || trigger.status === occurrence.status) &&
+        (trigger.stage === null || trigger.stage === occurrence.stage)
+      )
+        addTask({
+          title: world.texts.informCustomer
+            .replace("{code}", occurrence.code)
+            .replace("{template}", trigger.templateCode),
+          kind: "messaging.inform",
+          subjectType: WORK_ORDER_TYPE,
+          subjectId: occurrence.workOrder,
+          assignee: world.actor() ?? "system",
+          due: world.today(),
+        });
+  };
+  if (world.isModuleOn("messaging")) {
+    world.engine.context.events.on(
+      "workorder.work_order.transitioned",
+      (raised) => {
+        const event = raised as unknown as Extract<
+          WorkOrderEvent,
+          { type: "workorder.work_order.transitioned" }
+        >;
+        onOccurrence({
+          event: event.type,
+          subjectType: WORK_ORDER_TYPE,
+          subjectId: event.workOrderId,
+          workOrder: event.workOrderId,
+          code: event.code,
+          account: event.customerAccountId as string,
+          status: event.to,
+          stage: event.toStage,
+          key: `${event.workOrderId}:${event.occurredAt}:${event.to}:${event.toStage ?? ""}`,
+        });
+      }
+    );
+    world.engine.context.events.on("parts.wait.changed", (raised) => {
+      const wait = db
+        .prepare(
+          `SELECT p.id AS id, p.version AS version, p.status AS status,
+             w.id AS work_order_id, w.customer_account_id AS account_id, w.code AS code
+           FROM service_part_wait p
+           JOIN workorder_line l ON l.id = p.work_order_line_id
+           JOIN workorder_work_order w ON w.id = l.work_order_id
+           WHERE p.id = ?`
+        )
+        .get((raised as unknown as { id: string }).id) as WaitEventRow;
+      onOccurrence({
+        event: "parts.wait.changed",
+        subjectType: "service.part_wait",
+        subjectId: wait.id,
+        workOrder: wait.work_order_id,
+        code: wait.code,
+        account: wait.account_id,
+        status: wait.status,
+        stage: null,
+        key: `${wait.id}:${String(wait.version)}`,
+      });
+    });
+  }
 
   const handwritten = operationTable(world, "messaging", {
     "messaging.compose": operation({
@@ -376,7 +585,7 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
     }),
   });
 
-  return { ...templateOps, ...taskOps, ...handwritten };
+  return { ...templateOps, ...triggerOps, ...taskOps, ...handwritten };
 };
 
 export { messagingOperations };

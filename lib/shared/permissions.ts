@@ -6,7 +6,7 @@ import type { PermissionRegistry } from "@handijitcom/access";
  * `service.<module>.read` and `service.<module>.write`, and the special keys of section 5.2
  * (`service.core.settings.write`, `service.party.merge`, `service.forms.publish`,
  * `service.billing.issue`, `service.billing.collect`, `service.messaging.send`,
- * `service.outputs.design`). The domain packages' own keys (a reopening's `workorder.reopen`) are
+ * `service.commission.approve`, `service.outputs.design`). The domain packages' own keys (a reopening's `workorder.reopen`) are
  * merged by the program (`mergePermissions`).
  */
 const SERVICE_PERMISSION_SPECS = Object.freeze([
@@ -182,6 +182,46 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
     key: "service.intake.write",
     label: "Araç kabulü ve teslim",
     group: "Kabul ve teslim",
+  },
+  {
+    key: "service.recall.read",
+    label: "Hatırlatma listesini görme",
+    group: "Hatırlatma",
+  },
+  {
+    key: "service.recall.write",
+    label: "Hatırlatma taraması, davet ve randevu",
+    group: "Hatırlatma",
+  },
+  {
+    key: "service.feedback.read",
+    label: "Memnuniyet ve şikâyetleri görme",
+    group: "Memnuniyet ve şikâyet",
+  },
+  {
+    key: "service.feedback.write",
+    label: "Puan girme, şikâyet açma ve kapatma",
+    group: "Memnuniyet ve şikâyet",
+  },
+  {
+    key: "service.commission.read",
+    label: "Prim dönemlerini ve dökümü görme",
+    group: "Prim",
+  },
+  {
+    key: "service.commission.write",
+    label: "Prim kuralı ve dönem hesabı",
+    group: "Prim",
+  },
+  {
+    key: "service.commission.approve",
+    label: "Prim dönemini onaylama ve ödendi işaretleme",
+    group: "Prim",
+  },
+  {
+    key: "service.dashboard.read",
+    label: "Panoyu görme",
+    group: "Pano ve raporlar",
   },
   {
     key: "service.outputs.read",

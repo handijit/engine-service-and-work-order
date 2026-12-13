@@ -10,15 +10,17 @@ type ServiceNavItem = {
 };
 
 /**
- * The engine's sidebar (engine document section 6.1, the screens built in M1 to M3): the day's work,
- * the records, then Settings (the shell's: the company, the backup, the lists). A screen of a
- * module that is off is left out.
+ * The engine's sidebar (engine document section 6.1, the screens built in M1 to M4): the
+ * dashboard and the day's work, the follow-up (recalls, satisfaction, prim), the records, then
+ * Settings (the shell's: the company, the backup, the lists). A screen of a module that is off is
+ * left out.
  */
 const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
   {
     id: "daily",
     label: "Günlük",
     items: [
+      { id: "dashboard", label: "Pano", module: "dashboard" },
       { id: "intake", label: "Kabul ve teslim", module: "intake" },
       { id: "work-orders", label: "İş emirleri", module: "workorder" },
       { id: "workshop-board", label: "Atölye panosu", module: "planning" },
@@ -41,6 +43,15 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
     ],
   },
   {
+    id: "follow-up",
+    label: "Takip",
+    items: [
+      { id: "recalls", label: "Hatırlatma", module: "recall" },
+      { id: "feedback", label: "Memnuniyet ve şikâyet", module: "feedback" },
+      { id: "commission", label: "Prim", module: "commission" },
+    ],
+  },
+  {
     id: "records",
     label: "Kayıtlar",
     items: [
@@ -60,13 +71,92 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
   },
 ]);
 
+/** A stop of the tour (section 8 `tour`): the screen it opens and what it says there. */
+type ServiceTourStop = {
+  readonly id: string;
+  /** The screen it opens (a sidebar section's id). */
+  readonly screen: string;
+  readonly module: string;
+  readonly title: string;
+  readonly text: string;
+};
+
+/**
+ * The engine's tour (section 10, the first start; 5 to 8 stops): a workshop's day from the
+ * dashboard to the recall list. A stop of a module that is off is left out; a sector adds its
+ * own stops at the `tour` registration point.
+ */
+const SERVICE_TOUR: readonly ServiceTourStop[] = Object.freeze([
+  {
+    id: "dashboard",
+    screen: "dashboard",
+    module: "dashboard",
+    title: "Pano",
+    text: "Günün özeti: açık işler, bugünkü tahsilat, onay ve parça bekleyenler; altında bugünün planı ve ilgilenilmesi gerekenler.",
+  },
+  {
+    id: "intake",
+    screen: "intake",
+    module: "intake",
+    title: "Kabul ve teslim (F2)",
+    text: "Plakayı okutun ya da yazın; kabul formu, fotoğraflar ve imza ile iş emri açılır. Teslim de buradan yapılır.",
+  },
+  {
+    id: "workshop-board",
+    screen: "workshop-board",
+    module: "planning",
+    title: "Atölye panosu",
+    text: "İşler durumlarına ya da liftlere göre dizilir; kartı sürükleyerek ilerletin.",
+  },
+  {
+    id: "approvals",
+    screen: "approvals",
+    module: "approval",
+    title: "Onay kuyruğu (F8)",
+    text: "Müşteri onayı bekleyen işler en eskiden sıralanır; yanıtı kalem kalem girin.",
+  },
+  {
+    id: "work-orders",
+    screen: "work-orders",
+    module: "workorder",
+    title: "İş emirleri",
+    text: "Bütün iş emirleri, kalemleri ve geçmişi; tamamlanan iş buradan faturalanır.",
+  },
+  {
+    id: "cash-close",
+    screen: "cash-close",
+    module: "billing",
+    title: "Kasa kapanışı",
+    text: "Gün sonunda kasayı sayın; fark tutanağa yazılır.",
+  },
+  {
+    id: "recalls",
+    screen: "recalls",
+    module: "recall",
+    title: "Hatırlatma",
+    text: "Bakımı yaklaşan araçlar ve ertelenen işler burada listelenir; arama listesini basın ya da randevu verin.",
+  },
+  {
+    id: "settings",
+    screen: "settings",
+    module: "shell",
+    title: "Ayarlar",
+    text: "Firma bilgileri, yedek, şablonlar ve listeler. Örnek veriyi buradan silebilirsiniz.",
+  },
+]);
+
 /**
  * The engine's side of `composeSector` (engine-kit) for a module set: its sidebar with the
- * sections of the modules that are on, a sector section's entry, the engine's words.
+ * sections of the modules that are on, a sector section's entry, the engine's words and its tour
+ * (the `tour` registration point).
  */
 const serviceShell = (
   modules: readonly string[]
-): EngineShell<ServiceNavItem, unknown, Record<string, never>> => {
+): EngineShell<
+  ServiceNavItem,
+  unknown,
+  { readonly tour: readonly ServiceTourStop[] }
+> => {
   const on = new Set(modules);
   return {
     groups: SERVICE_NAV.map((group) => ({
@@ -80,8 +170,9 @@ const serviceShell = (
     }),
     terms: SERVICE_TERMS,
     sectorGroup: { before: "system" },
+    points: { tour: SERVICE_TOUR.filter((stop) => on.has(stop.module)) },
   };
 };
 
-export type { ServiceNavItem };
-export { SERVICE_NAV, serviceShell };
+export type { ServiceNavItem, ServiceTourStop };
+export { SERVICE_NAV, SERVICE_TOUR, serviceShell };

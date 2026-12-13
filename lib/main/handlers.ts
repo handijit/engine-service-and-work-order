@@ -26,6 +26,8 @@ type ServiceLayout = {
     items: { id: string; label: string }[];
   }[];
   readonly addons: string[];
+  /** The tour's stops (the engine's of the modules on, then the sector's). */
+  readonly tour: { id: string; screen: string; title: string; text: string }[];
 };
 
 /** The part of Electron's `dialog` the handlers use. */

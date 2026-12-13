@@ -657,6 +657,7 @@ describe("the workshop's screens", () => {
       mark: "SH",
       modules: [],
       addons: [],
+      tour: [],
       groups: [
         {
           id: "daily",
@@ -710,6 +711,7 @@ describe("the workshop's screens", () => {
       mark: "SH",
       modules: [],
       addons: [],
+      tour: [],
       groups: [
         { id: "daily", items: [{ id: "uncollected", label: "Bekleyen" }] },
       ],

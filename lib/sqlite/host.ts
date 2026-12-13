@@ -25,7 +25,10 @@ import { approvalOperations } from "./modules/approval";
 import { attachmentsOperations } from "./modules/attachments";
 import { billingOperations } from "./modules/billing";
 import { catalogOperations } from "./modules/catalog";
+import { commissionOperations } from "./modules/commission";
 import { coreOperations, SERVICE_TRIAL_COUNTS } from "./modules/core";
+import { dashboardOperations } from "./modules/dashboard";
+import { feedbackOperations } from "./modules/feedback";
 import { formsOperations } from "./modules/forms";
 import { intakeOperations } from "./modules/intake";
 import { messagingOperations } from "./modules/messaging";
@@ -33,15 +36,17 @@ import { outputsOperations } from "./modules/outputs";
 import { partsOperations } from "./modules/parts";
 import { partyOperations } from "./modules/party";
 import { planningOperations } from "./modules/planning";
+import { recallOperations } from "./modules/recall";
 import { safekeepingOperations } from "./modules/safekeeping";
-import { SERVICE_SAMPLE_SCRIPT, sampleOperations } from "./modules/sample";
-import type { SampleScript } from "./modules/sample";
+import { sampleOperations } from "./modules/sample";
+import { SERVICE_SAMPLE_SCRIPT } from "./modules/sample-script";
+import type { SampleScript } from "./modules/sample-script";
 import { shellOperations } from "./modules/shell";
 import { staffOperations } from "./modules/staff";
 import { transferOperations } from "./modules/transfer";
 import { vehicleOperations } from "./modules/vehicle";
 import { workorderOperations } from "./modules/workorder";
-import { createServiceWorld } from "./world";
+import { createServiceWorld, stageSetsOf } from "./world";
 import type { ServiceAddons, ServiceWorld } from "./world";
 
 /** A module's operations over one open file. */
@@ -71,7 +76,7 @@ type ServiceSector = {
   readonly settings?: Readonly<Record<string, JsonValue>>;
   /** Counters the engine's list does not have (section 10). */
   readonly trialCounters?: readonly SectorTrialCounter[];
-  /** The program's sample script (`sample.load`); default the engine's tiny set. */
+  /** The program's sample script (`sample.load`); default the engine's workshop set. */
   readonly sample?: SampleScript;
 };
 
@@ -114,6 +119,10 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   planning: planningOperations,
   approval: approvalOperations,
   safekeeping: safekeepingOperations,
+  recall: recallOperations,
+  feedback: feedbackOperations,
+  commission: commissionOperations,
+  dashboard: dashboardOperations,
 };
 
 /**
@@ -184,6 +193,7 @@ const createServiceDataHost = ({
         transferOperations(world, ops),
         sampleOperations(world, ops, {
           script: sector.sample ?? SERVICE_SAMPLE_SCRIPT,
+          stageSet: stageSetsOf(sector.workOrderFlows ?? {})[0]?.key ?? "",
           registry: moduleTables([
             ...SERVICE_MIGRATION_CHAIN,
             ...(sector.modules ?? []),

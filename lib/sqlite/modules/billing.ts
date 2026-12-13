@@ -326,6 +326,23 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     };
   };
   if (world.isModuleOn("billing")) {
+    world.registry.tiles.push({
+      id: "billing.collected",
+      module: "billing",
+      place: "figure",
+      order: 20,
+      title: "Bugünkü tahsilat",
+      restricted: "service.billing.read",
+      kind: "value",
+      source: (values) => ({
+        sql: `SELECT COALESCE(SUM(amount), 0) AS amount FROM treasury_movement
+               WHERE deleted_at IS NULL AND kind = 'collection' AND reversed_by IS NULL
+                 AND reversal_of IS NULL AND date = ?`,
+        params: [values.today as string],
+      }),
+      columns: [{ key: "amount", label: "Tutar", kind: "money" }],
+      link: "cash-close",
+    });
     world.registry.outputs.set("receipt", {
       code: "receipt",
       module: "billing",

@@ -88,6 +88,7 @@ const setup = () => {
       modules: [],
       groups: [],
       addons: [],
+      tour: [],
     }),
     channels: new Set(["party.account:list"]),
     dialog,

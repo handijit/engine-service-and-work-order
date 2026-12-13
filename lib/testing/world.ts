@@ -5,6 +5,15 @@ import { DatabaseSync } from "node:sqlite";
 
 import { serviceErrorFrom } from "@handijitcom/data";
 import type { DataFailure, DataReply, DataRequest } from "@handijitcom/data";
+import type { DataHost } from "@handijitcom/data/node";
+import {
+  createFakeSender,
+  createMemoryConsent,
+} from "@handijitcom/domain-communication/testing";
+import type {
+  FakeSender,
+  MemoryConsent,
+} from "@handijitcom/domain-communication/testing";
 import type { SqlValue } from "@handijitcom/data/sqlite";
 import type { WorkOrderLayers } from "@handijitcom/domain-work-order";
 import { EngineError } from "@handijitcom/engine-kit";
@@ -134,8 +143,40 @@ type TestWorld = {
     sql: string,
     ...params: SqlValue[]
   ) => R[];
+  /**
+   * Closes the data process and opens it again over the same folder, with these add-ons (a
+   * licence that brought an add-on asks for a restart, FAZ4 section 4).
+   */
+  readonly restart: (options?: { readonly addons?: ServiceAddons }) => void;
   /** Closes the file and removes the folder. */
   readonly close: () => void;
+};
+
+/**
+ * A fake message add-on (FAZ4 section 4: wave 1 has no add-on; the scenarios that need one run
+ * with this): its sender keeps what it is handed (domain-communication's `createFakeSender`), its
+ * consent register is the addresses given (`createMemoryConsent`). `off` is the licence without
+ * the add-on: nothing is sent, and the consent register the add-on keeps is still read; `on`
+ * sends through the sender.
+ */
+type FakeMessageAddon = {
+  readonly sender: FakeSender;
+  readonly consent: MemoryConsent;
+  readonly off: ServiceAddons;
+  readonly on: ServiceAddons;
+};
+
+const createFakeMessageAddon = (
+  consented: Iterable<string> = []
+): FakeMessageAddon => {
+  const sender = createFakeSender();
+  const consent = createMemoryConsent(consented);
+  return {
+    sender,
+    consent,
+    off: { consent },
+    on: { messageSender: sender, consent },
+  };
 };
 
 /** What `createTestWorld` takes. */
@@ -164,22 +205,26 @@ const createTestWorld = ({
   addons,
 }: TestWorldOptions = {}): TestWorld => {
   const directory = mkdtempSync(join(tmpdir(), "engine-service-"));
-  const host = createServiceDataHost({
-    modules,
-    sector: { workOrderFlows: SAMPLE_WORK_ORDER_FLOWS, ...sector },
-    ...(now === undefined ? {} : { now }),
-    ...(addons === undefined ? {} : { addons }),
-  });
   let id = 0;
-  const init = host.answer(++id, {
-    type: "init",
-    dataDirectory: join(directory, "data"),
-    backupDirectory: join(directory, "backups"),
-  });
-  if (!init.ok) {
-    rmSync(directory, { recursive: true, force: true });
-    throw errorOf(init.error);
-  }
+  const open = (given: ServiceAddons | undefined): DataHost => {
+    const opened = createServiceDataHost({
+      modules,
+      sector: { workOrderFlows: SAMPLE_WORK_ORDER_FLOWS, ...sector },
+      ...(now === undefined ? {} : { now }),
+      ...(given === undefined ? {} : { addons: given }),
+    });
+    const init = opened.answer(++id, {
+      type: "init",
+      dataDirectory: join(directory, "data"),
+      backupDirectory: join(directory, "backups"),
+    });
+    if (!init.ok) {
+      rmSync(directory, { recursive: true, force: true });
+      throw errorOf(init.error);
+    }
+    return opened;
+  };
+  let host = open(addons);
   const database = join(directory, "data", host.files.database);
   const reply = (
     channel: string,
@@ -213,6 +258,10 @@ const createTestWorld = ({
         reader.close();
       }
     },
+    restart: (options = {}) => {
+      host.close();
+      host = open(options.addons);
+    },
     close: () => {
       host.close();
       rmSync(directory, { recursive: true, force: true });
@@ -220,8 +269,9 @@ const createTestWorld = ({
   };
 };
 
-export type { HookProbe, TestWorld, TestWorldOptions };
+export type { FakeMessageAddon, HookProbe, TestWorld, TestWorldOptions };
 export {
+  createFakeMessageAddon,
   createHookProbe,
   createTestWorld,
   HOST_MODULES,

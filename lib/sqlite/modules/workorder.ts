@@ -504,6 +504,20 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     });
     world.registry.subjects.set(WORK_ORDER_TYPE, orderData);
     world.registry.workOrders.summaries = summaries;
+    world.registry.tiles.push({
+      id: "workorder.open",
+      module: "workorder",
+      place: "figure",
+      order: 10,
+      title: "Açık iş emirleri",
+      description: "Teslim edilmemiş işler",
+      restricted: "service.workorder.read",
+      kind: "value",
+      source: `SELECT COUNT(*) AS count FROM workorder_work_order
+                WHERE deleted_at IS NULL AND status NOT IN ('delivered', 'closed', 'cancelled')`,
+      columns: [{ key: "count", label: "İş emri", kind: "integer" }],
+      link: "work-orders",
+    });
   }
 
   const handwritten = operationTable(world, "workorder", {

@@ -294,6 +294,7 @@ const startServiceProgram = async (
     modules: [...modules],
     groups: [],
     addons: [],
+    tour: [],
   };
 
   const context = await startApp({
@@ -348,6 +349,12 @@ const startServiceProgram = async (
         addons: [...(subscription.license()?.claims.addons ?? [])].filter(
           isAddonEnabled
         ),
+        tour: composed.points.tour.map(({ id, screen, title, text }) => ({
+          id,
+          screen,
+          title,
+          text,
+        })),
       };
       await data.whenReady();
       await data.request({

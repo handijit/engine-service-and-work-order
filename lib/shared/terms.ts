@@ -61,6 +61,14 @@ const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
   "employee.plural": "Personel",
   appointment: "Randevu",
   "appointment.plural": "Randevular",
+  messageTrigger: "Tetikleyici",
+  "messageTrigger.plural": "Tetikleyiciler",
+  recall: "Hatırlatma",
+  "recall.plural": "Hatırlatmalar",
+  complaint: "Şikâyet",
+  "complaint.plural": "Şikâyetler",
+  commissionRule: "Prim kuralı",
+  "commissionRule.plural": "Prim kuralları",
 });
 
 /** A term in the sector's words, the engine's otherwise, the key itself when neither has it. */

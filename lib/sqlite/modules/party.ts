@@ -145,6 +145,9 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
       ? "granted"
       : "denied";
   };
+  if (world.isModuleOn("party"))
+    world.registry.consent.of = (account) =>
+      consentOf(readAccount(account) as AccountRaw);
   const accountRow = (raw: AccountRaw): RecordServiceRow => ({
     ...baseAccountRow(raw),
     message_consent: consentOf(raw),

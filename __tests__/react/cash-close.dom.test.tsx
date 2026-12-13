@@ -94,6 +94,7 @@ describe("the cash close", () => {
       mark: "SH",
       modules: [],
       addons: [],
+      tour: [],
       groups: [
         { id: "daily", items: [{ id: "cash-close", label: "Kasa kapanışı" }] },
       ],

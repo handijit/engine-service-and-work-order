@@ -4,6 +4,10 @@ import type { RecordDefinition } from "@handijitcom/engine-kit";
 import {
   ACCOUNT,
   APPOINTMENT,
+  COMMISSION_RULE,
+  COMPLAINT,
+  MESSAGE_TRIGGER,
+  RECALL,
   EMPLOYEE,
   RESOURCE,
   SAFEKEEPING_ITEM,
@@ -35,10 +39,11 @@ import { createRefLookups } from "./record-client";
  * The record screens of the modules built so far (engine document section 6.1, "tanım"): each
  * screen code, its module and its record. The settings lists (`object-types`, `brands`,
  * `fault-codes`, `work-order-types`, `message-templates`) are shown under Settings by the shell
- * (M1b-2), with the invoice series and the tills (M2) and the skills (M3). The cash close,
- * the intake, the approvals, the day plan, the workshop board, the re-planning, the safekeeping
- * grid and the uncollected list are hand-made screens; the safekeeping screen holds the items'
- * record screen.
+ * (M1b-2), with the invoice series and the tills (M2), the skills (M3) and the message
+ * triggers (M4). The cash close, the intake, the approvals, the day plan, the workshop board,
+ * the re-planning, the safekeeping grid, the uncollected list, the dashboard and M4's follow-up
+ * screens are hand-made; the safekeeping, recall, feedback and commission screens hold their
+ * records' screens.
  */
 const SERVICE_RECORD_SCREENS: Readonly<
   Record<string, { readonly module: string; readonly record: RecordDefinition }>
@@ -115,6 +120,19 @@ const SERVICE_RECORD_SCREENS: Readonly<
   safekeeping: {
     module: "safekeeping",
     record: SAFEKEEPING_ITEM as unknown as RecordDefinition,
+  },
+  "message-triggers": {
+    module: "messaging",
+    record: MESSAGE_TRIGGER as unknown as RecordDefinition,
+  },
+  recalls: { module: "recall", record: RECALL as unknown as RecordDefinition },
+  feedback: {
+    module: "feedback",
+    record: COMPLAINT as unknown as RecordDefinition,
+  },
+  "commission-rules": {
+    module: "commission",
+    record: COMMISSION_RULE as unknown as RecordDefinition,
   },
 });
 

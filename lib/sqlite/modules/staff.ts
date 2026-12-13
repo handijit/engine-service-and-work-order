@@ -30,7 +30,8 @@ const PERSON = "person";
 
 /**
  * The staff module (`staff`): domain-employee's skills and staff cards as records (a card over a
- * domain-party contact of its own), and the "could not come" mark (section 5.2,
+ * domain-party contact of its own), its working hours (domain-scheduling's weekly availability of
+ * its resource, `staff.availability.hours` and `.save`), and the "could not come" mark (section 5.2,
  * `staff.availability.markAbsent`): the staff member's resource is away on the days
  * (domain-scheduling's `markAway`) and the work orders planned on it are answered for re-planning.
  */
@@ -204,7 +205,66 @@ const staffOperations = (world: ServiceWorld): ModuleOps => {
       staffRow(employees.staff.restore(id, version)),
   });
 
+  /** A staff member's planning resource (domain-scheduling's person), or `NOT_FOUND`. */
+  const resourceOf = (employee: string) => {
+    const card =
+      employees.staff.get(employee) ??
+      notFound(world, "employee", "staffNotFound");
+    const resource = scheduling.resources
+      .list({ kind: PERSON })
+      .find(
+        (row) =>
+          row.subjectType === "employee.staff" && row.subjectId === card.id
+      );
+    if (resource === undefined)
+      throw serviceError("NOT_FOUND", world.texts.noResource, {
+        fields: [{ field: "employee", message: world.texts.noResource }],
+        details: { reason: "noResource" },
+      });
+    return resource;
+  };
+  /** The weekly open rows of a resource (its working hours, not a day away). */
+  const weeklyRows = (resourceId: string) =>
+    scheduling.availability
+      .list({ resourceId })
+      .filter((row) => row.weekday !== null && row.available);
+  const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+
   const handwritten = operationTable(world, "staff", {
+    // The staff member's working hours (section 4.2 Personel, "uygunluk"): domain-scheduling's
+    // weekly availability rows of its resource, replaced whole.
+    "staff.availability.hours": operation({
+      input: z.object({ employee: z.string().min(1) }),
+      run: ({ employee }) =>
+        weeklyRows(resourceOf(employee).id).map((row) => ({
+          weekday: row.weekday,
+          start: row.start,
+          end: row.end,
+        })),
+    }),
+    "staff.availability.save": operation({
+      input: z.object({
+        employee: z.string().min(1),
+        hours: z
+          .array(
+            z.object({
+              weekday: z.number().int().min(1).max(7),
+              start: time,
+              end: time,
+            })
+          )
+          .max(21),
+      }),
+      undo: "Çalışma saatleri kaydedildi",
+      run: ({ employee, hours }) => {
+        const resource = resourceOf(employee);
+        for (const row of weeklyRows(resource.id))
+          scheduling.availability.remove(row.id, row.version);
+        for (const row of hours)
+          scheduling.availability.save({ resourceId: resource.id, ...row });
+        return { hours: hours.length };
+      },
+    }),
     "staff.availability.markAbsent": operation({
       input: z.object({
         employee: z.string().min(1),
@@ -214,20 +274,7 @@ const staffOperations = (world: ServiceWorld): ModuleOps => {
       }),
       undo: "Gelemedi işaretlendi",
       run: ({ employee, from, to, reason }) => {
-        const card =
-          employees.staff.get(employee) ??
-          notFound(world, "employee", "staffNotFound");
-        const resource = scheduling.resources
-          .list({ kind: PERSON })
-          .find(
-            (row) =>
-              row.subjectType === "employee.staff" && row.subjectId === card.id
-          );
-        if (resource === undefined)
-          throw serviceError("NOT_FOUND", world.texts.noResource, {
-            fields: [{ field: "employee", message: world.texts.noResource }],
-            details: { reason: "noResource" },
-          });
+        const resource = resourceOf(employee);
         const away = scheduling.availability.markAway({
           resourceId: resource.id,
           from,

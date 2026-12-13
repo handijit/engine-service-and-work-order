@@ -18,7 +18,37 @@ describe("sample: the frame of a program's sample data", () => {
       const world = createTestWorld();
       try {
         const loaded = valueOf<{ rows: number }>(world.call("sample.load"));
-        expect(loaded.rows).toBeGreaterThan(5);
+        // FAZ4 section 1's workshop: 25 vehicles, 40 work orders, 3 lifts, 4 technicians, 60
+        // parts, 6 deferred jobs, 8 tyre sets.
+        const count = (sql: string): number =>
+          world.read<{ n: number }>(`SELECT COUNT(*) AS n FROM ${sql}`)[0]
+            ?.n as number;
+        expect({
+          vehicles: count("vehicle_profile"),
+          workOrders: count("workorder_work_order"),
+          delivered: count("workorder_work_order WHERE status = 'delivered'"),
+          lifts: count("scheduling_resource WHERE kind = 'lift'"),
+          technicians: count("employee_staff"),
+          parts: count("product_product WHERE kind = 'stock'"),
+          deferred: count("workorder_line WHERE deferred_outcome = 'open'"),
+          tyreSets: count("safekeeping_item"),
+        }).toEqual({
+          vehicles: 25,
+          workOrders: 40,
+          delivered: 34,
+          lifts: 3,
+          technicians: 4,
+          parts: 60,
+          deferred: 6,
+          tyreSets: 8,
+        });
+        // The sample rows count toward no trial counter (section 10).
+        expect(valueOf(world.call("core.trial.usage", {}))).toMatchObject({
+          is_emri: 0,
+          arac: 0,
+          parca: 0,
+          saklama_kaydi: 0,
+        });
         expect(valueOf(world.call("sample.status"))).toEqual(loaded);
         expect(refusalOf(world.call("sample.load"))).toMatchObject({
           code: "CONFLICT",
@@ -41,11 +71,30 @@ describe("sample: the frame of a program's sample data", () => {
   );
 
   it(
+    "refuses the workshop set when the sector's flows have no stage set",
+    () => {
+      const world = createTestWorld({
+        sector: { workOrderFlows: { workshop: [{ source: "bare" }] } },
+      });
+      try {
+        expect(refusalOf(world.call("sample.load"))).toMatchObject({
+          code: "BLOCKED",
+          reason: "sampleRefused",
+        });
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
     "runs a sector's script through the operations and undoes all of it on a refusal",
     () => {
       const world = createTestWorld({
         sector: {
-          sample: (call) => {
+          sample: (call, { today }) => {
+            expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
             const value = call<{ value: string }>("core.settings.save", {
               key: "sector.demo.ready",
               value: true,

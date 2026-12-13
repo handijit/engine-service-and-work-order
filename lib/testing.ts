@@ -1,6 +1,12 @@
 // Tests of a program or a package built on the engine: a world over a temporary file.
-export type { HookProbe, TestWorld, TestWorldOptions } from "./testing/world";
+export type {
+  FakeMessageAddon,
+  HookProbe,
+  TestWorld,
+  TestWorldOptions,
+} from "./testing/world";
 export {
+  createFakeMessageAddon,
   createHookProbe,
   createTestWorld,
   HOST_MODULES,
