@@ -25,6 +25,7 @@ import { coreOperations, SERVICE_TRIAL_COUNTS } from "./modules/core";
 import { formsOperations } from "./modules/forms";
 import { messagingOperations } from "./modules/messaging";
 import { outputsOperations } from "./modules/outputs";
+import { partsOperations } from "./modules/parts";
 import { partyOperations } from "./modules/party";
 import { SERVICE_SAMPLE_SCRIPT, sampleOperations } from "./modules/sample";
 import type { SampleScript } from "./modules/sample";
@@ -98,6 +99,7 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   vehicle: vehicleOperations,
   forms: formsOperations,
   workorder: workorderOperations,
+  parts: partsOperations,
   billing: billingOperations,
   messaging: messagingOperations,
   // Last: it installs the templates of the outputs the modules above registered.

@@ -51,6 +51,16 @@ const setup = () => {
   };
   const dialog = { showOpenDialog: vi.fn(), showSaveDialog: vi.fn() };
   const writeFile = vi.fn(async () => undefined);
+  const print = {
+    toPdf: vi.fn(async () => new Uint8Array([37, 80, 68, 70])),
+    print: vi.fn(async () => undefined),
+    printers: vi.fn(async () => [
+      { name: "HP", displayName: "HP LaserJet", description: "" },
+    ]),
+  };
+  const attachments = {
+    attachFiles: vi.fn(async () => [{ status: "added" }]),
+  };
   const store = settings();
   const handlers = createServiceHandlers({
     data: { request } as never,
@@ -68,12 +78,23 @@ const setup = () => {
     window: () => "window",
     writeFile,
     today: () => "2026-12-13",
+    print,
+    attachments,
   });
   const call = (channel: string, input?: unknown) =>
     (handlers as Record<string, (input: unknown, event: unknown) => unknown>)[
       channel
     ]?.(input, {});
-  return { request, backup, dialog, writeFile, store, call };
+  return {
+    request,
+    backup,
+    dialog,
+    writeFile,
+    store,
+    call,
+    print,
+    attachments,
+  };
 };
 
 describe("main's handlers of a service program", () => {
@@ -247,6 +268,141 @@ describe("main's handlers of a service program", () => {
       fileName: "y.xlsx",
       sheets: [],
       error: "Dosya bozuk.",
+    });
+  });
+
+  it("prints, saves PDFs and Excel files of the outputs and attaches files", async () => {
+    const { call, request, dialog, writeFile, print, attachments } = setup();
+    const printed = {
+      ok: true,
+      value: { html: "<p>x</p>", paper: "A4", widthMm: 210, heightMm: 297 },
+    };
+    const refused = { ok: false, message: "Bu belge çıktısı tanımlı değil." };
+    request.mockResolvedValueOnce(printed as never);
+    expect(
+      await call("outputs:print", {
+        output: "invoice",
+        record: "1",
+        printer: "HP",
+      })
+    ).toEqual({ printed: true, error: null });
+    expect(print.print).toHaveBeenLastCalledWith({
+      html: "<p>x</p>",
+      widthMm: 210,
+      heightMm: 297,
+      deviceName: "HP",
+    });
+    request.mockResolvedValueOnce({
+      ok: true,
+      value: { ...printed.value, paper: "receipt-80", widthMm: 80 },
+    } as never);
+    await call("outputs:print", { output: "receipt", record: "1" });
+    expect(print.print).toHaveBeenLastCalledWith({
+      html: "<p>x</p>",
+      widthMm: 80,
+      heightMm: "content",
+    });
+    request.mockResolvedValueOnce(refused as never);
+    expect(await call("outputs:print", { output: "yok", record: "1" })).toEqual(
+      {
+        printed: false,
+        error: "Bu belge çıktısı tanımlı değil.",
+      }
+    );
+    request.mockResolvedValueOnce({ ok: false } as never);
+    expect(await call("outputs:print", { output: "yok", record: "1" })).toEqual(
+      {
+        printed: false,
+        error: null,
+      }
+    );
+
+    request.mockResolvedValueOnce(printed as never);
+    dialog.showSaveDialog.mockResolvedValueOnce({
+      canceled: false,
+      filePath: "/d/fatura.pdf",
+    });
+    expect(
+      await call("outputs:pdf", { output: "invoice", record: "1" })
+    ).toEqual({
+      fileName: "fatura.pdf",
+      error: null,
+    });
+    expect(writeFile).toHaveBeenLastCalledWith(
+      "/d/fatura.pdf",
+      new Uint8Array([37, 80, 68, 70])
+    );
+    request.mockResolvedValueOnce(printed as never);
+    dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true });
+    expect(
+      await call("outputs:merge", {
+        items: [{ output: "receipt", record: "1" }],
+      })
+    ).toEqual({ fileName: null, error: null });
+    expect(request).toHaveBeenLastCalledWith(
+      expect.objectContaining({ channel: "outputs.merge" })
+    );
+    request.mockResolvedValueOnce(refused as never);
+    expect(await call("outputs:pdf", { output: "yok", record: "1" })).toEqual({
+      fileName: null,
+      error: "Bu belge çıktısı tanımlı değil.",
+    });
+    request.mockResolvedValueOnce({ ok: false } as never);
+    expect(await call("outputs:pdf", { output: "yok", record: "1" })).toEqual({
+      fileName: null,
+      error: null,
+    });
+
+    request.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        fileName: "siparis.xlsx",
+        tables: [
+          { name: "Sipariş", columns: [{ header: "Kod" }], rows: [["A"]] },
+        ],
+      },
+    } as never);
+    dialog.showSaveDialog.mockResolvedValueOnce({
+      canceled: false,
+      filePath: "/d/siparis.xlsx",
+    });
+    expect(
+      await call("outputs:excel", { output: "purchase-order", record: "1" })
+    ).toEqual({ fileName: "siparis.xlsx", error: null });
+    request.mockResolvedValueOnce(refused as never);
+    expect(
+      await call("outputs:excel", { output: "receipt", record: "1" })
+    ).toEqual({ fileName: null, error: "Bu belge çıktısı tanımlı değil." });
+    request.mockResolvedValueOnce({ ok: false } as never);
+    expect(
+      await call("outputs:excel", { output: "receipt", record: "1" })
+    ).toEqual({ fileName: null, error: null });
+    expect(await call("outputs:printers")).toEqual([
+      { name: "HP", displayName: "HP LaserJet", description: "" },
+    ]);
+
+    dialog.showOpenDialog.mockResolvedValueOnce({
+      canceled: true,
+      filePaths: [],
+    });
+    const entity = { type: "party.account", id: "1" };
+    expect(await call("attachments:add", { entity })).toEqual({ outcomes: [] });
+    dialog.showOpenDialog.mockResolvedValueOnce({
+      canceled: false,
+      filePaths: [],
+    });
+    expect(await call("attachments:add", { entity })).toEqual({ outcomes: [] });
+    dialog.showOpenDialog.mockResolvedValueOnce({
+      canceled: false,
+      filePaths: ["/d/on.jpg"],
+    });
+    expect(
+      await call("attachments:add", { entity, tag: "intake", angle: undefined })
+    ).toEqual({ outcomes: [{ status: "added" }] });
+    expect(attachments.attachFiles).toHaveBeenLastCalledWith({
+      entity,
+      paths: ["/d/on.jpg"],
+      tag: "intake",
     });
   });
 

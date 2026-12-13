@@ -10,7 +10,7 @@ type ServiceNavItem = {
 };
 
 /**
- * The engine's sidebar (engine document section 6.1, the screens built in M1): the day's work,
+ * The engine's sidebar (engine document section 6.1, the screens built in M1 and M2): the day's work,
  * the records, then Settings (the shell's: the company, the backup, the lists). A screen of a
  * module that is off is left out.
  */
@@ -20,7 +20,14 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
     label: "Günlük",
     items: [
       { id: "work-orders", label: "İş emirleri", module: "workorder" },
+      { id: "parts-waiting", label: "Parça bekleyenler", module: "parts" },
+      {
+        id: "purchase-orders",
+        label: "Tedarikçi siparişleri",
+        module: "parts",
+      },
       { id: "invoices", label: "Faturalar", module: "billing" },
+      { id: "cash-close", label: "Kasa kapanışı", module: "billing" },
     ],
   },
   {

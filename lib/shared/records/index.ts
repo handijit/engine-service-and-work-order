@@ -1,11 +1,12 @@
 import type { RecordDefinition } from "@handijitcom/engine-kit";
 
 import { ASSET_OBJECT, ASSET_PLAN, ASSET_TYPE } from "./asset";
-import { INVOICE } from "./billing";
+import { DOCUMENT_SERIES, INVOICE, TILL } from "./billing";
 import { BRAND, FAULT_CODE, PRODUCT } from "./catalog";
 import { FORM_TEMPLATE } from "./forms";
 import { MESSAGE_TEMPLATE, TASK } from "./messaging";
 import { ACCOUNT, CONTACT_PERSON, LOCATION, TAG } from "./party";
+import { PART_WAIT, PURCHASE_ORDER } from "./parts";
 import { VEHICLE } from "./vehicle";
 import { WORK_ORDER, WORK_ORDER_TYPE_RECORD } from "./workorder";
 
@@ -30,7 +31,11 @@ const SERVICE_RECORDS: readonly RecordDefinition[] = Object.freeze([
   FORM_TEMPLATE,
   WORK_ORDER_TYPE_RECORD,
   WORK_ORDER,
+  PART_WAIT,
+  PURCHASE_ORDER,
   INVOICE,
+  DOCUMENT_SERIES,
+  TILL,
   MESSAGE_TEMPLATE,
   TASK,
 ] as unknown as readonly RecordDefinition[]);

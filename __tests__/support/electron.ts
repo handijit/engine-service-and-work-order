@@ -42,6 +42,13 @@ class FakeTray {
   }
 }
 const Tray = FakeTray;
+/** A hidden print window (`@handijitcom/print/electron` drives it; the tests mock that). */
+class BrowserWindow {
+  readonly options: unknown;
+  constructor(options: unknown) {
+    this.options = options;
+  }
+}
 const contextBridge = { exposeInMainWorld: vi.fn() };
 const ipcRenderer = { invoke: vi.fn(), on: vi.fn(), removeListener: vi.fn() };
 const ipcMain = { handle: vi.fn(), removeHandler: vi.fn() };
@@ -58,7 +65,7 @@ export {
   trays,
   Tray,
   utilityProcess,
-  stub as BrowserWindow,
+  BrowserWindow,
   stub as net,
   stub as nativeTheme,
   stub as powerMonitor,

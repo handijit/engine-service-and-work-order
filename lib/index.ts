@@ -46,9 +46,21 @@ export {
   FAULT_CODE,
   PRODUCT,
   PRODUCT_KIND_OPTIONS,
+  TRACKING_OPTIONS,
   UNIT_OPTIONS,
 } from "./shared/records/catalog";
-export { INVOICE, INVOICE_STATUS_OPTIONS } from "./shared/records/billing";
+export {
+  DOCUMENT_SERIES,
+  INVOICE,
+  INVOICE_STATUS_OPTIONS,
+  SERIES_TYPE_OPTIONS,
+  TILL,
+} from "./shared/records/billing";
+export {
+  PART_WAIT,
+  PART_WAIT_STATUS_OPTIONS,
+  PURCHASE_ORDER,
+} from "./shared/records/parts";
 export { FORM_KIND_OPTIONS, FORM_TEMPLATE } from "./shared/records/forms";
 export {
   MESSAGE_CHANNEL_OPTIONS,

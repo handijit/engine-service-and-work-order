@@ -126,7 +126,11 @@ describe("the pure surface", () => {
       "form_template",
       "work_order_type",
       "work_order",
+      "part_wait",
+      "purchase_order",
       "invoice",
+      "document_series",
+      "till",
       "message_template",
       "task",
     ]);

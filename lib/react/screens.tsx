@@ -3,6 +3,10 @@ import type { RecordInvoke } from "@handijitcom/app-kit/records";
 import type { RecordDefinition } from "@handijitcom/engine-kit";
 import {
   ACCOUNT,
+  DOCUMENT_SERIES,
+  PART_WAIT,
+  PURCHASE_ORDER,
+  TILL,
   ASSET_OBJECT,
   ASSET_TYPE,
   BRAND,
@@ -26,8 +30,8 @@ import { createRefLookups } from "./record-client";
  * The record screens of the modules built so far (engine document section 6.1, "tanım"): each
  * screen code, its module and its record. The settings lists (`object-types`, `brands`,
  * `fault-codes`, `work-order-types`, `message-templates`) are shown under Settings by the shell
- * (M1b-2). The hand-made screens (the work order's document editor, the cash close) come with
- * the shell.
+ * (M1b-2), with the invoice series and the tills (M2). The cash close is a hand-made screen
+ * (`CashClose`); the work order's document editor comes with M3.
  */
 const SERVICE_RECORD_SCREENS: Readonly<
   Record<string, { readonly module: string; readonly record: RecordDefinition }>
@@ -75,6 +79,19 @@ const SERVICE_RECORD_SCREENS: Readonly<
     module: "messaging",
     record: MESSAGE_TEMPLATE as unknown as RecordDefinition,
   },
+  "parts-waiting": {
+    module: "parts",
+    record: PART_WAIT as unknown as RecordDefinition,
+  },
+  "purchase-orders": {
+    module: "parts",
+    record: PURCHASE_ORDER as unknown as RecordDefinition,
+  },
+  "document-series": {
+    module: "billing",
+    record: DOCUMENT_SERIES as unknown as RecordDefinition,
+  },
+  tills: { module: "billing", record: TILL as unknown as RecordDefinition },
 });
 
 type ScreenProps = ComponentProps<typeof RecordScreen>;

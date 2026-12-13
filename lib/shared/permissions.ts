@@ -93,6 +93,16 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
     group: "İş emri",
   },
   {
+    key: "service.parts.read",
+    label: "Parça bekleyenleri ve siparişleri görme",
+    group: "Parça ve stok",
+  },
+  {
+    key: "service.parts.write",
+    label: "Sipariş, mal kabul ve tedarikçiye dönüş",
+    group: "Parça ve stok",
+  },
+  {
     key: "service.billing.read",
     label: "Faturaları ve tahsilatları görme",
     group: "Fatura ve tahsilat",
@@ -109,7 +119,7 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   },
   {
     key: "service.billing.collect",
-    label: "Tahsilat alma",
+    label: "Tahsilat, kapora ve kasa kapanışı",
     group: "Fatura ve tahsilat",
   },
   {

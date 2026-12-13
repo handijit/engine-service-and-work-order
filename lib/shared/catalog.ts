@@ -355,6 +355,7 @@ const SERVICE_BUILT_MODULES: readonly string[] = Object.freeze([
   "vehicle",
   "forms",
   "workorder",
+  "parts",
   "billing",
   "messaging",
   "outputs",

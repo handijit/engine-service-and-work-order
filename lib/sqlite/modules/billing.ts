@@ -1,144 +1,331 @@
-import type { CommercialDocument } from "@handijitcom/domain-commercial-document";
+import {
+  commercialDocumentPrintData,
+  commercialDocumentTemplates,
+} from "@handijitcom/domain-commercial-document";
+import type {
+  CommercialDocument,
+  LineInput,
+  Series,
+} from "@handijitcom/domain-commercial-document";
 import {
   receiptPrintData,
+  sessionPrintData,
   TREASURY_RECORD_TYPES,
   treasuryTemplates,
 } from "@handijitcom/domain-treasury";
-import type { TreasuryAccountId } from "@handijitcom/domain-treasury";
+import type {
+  Account as Till,
+  TreasuryAccountId,
+} from "@handijitcom/domain-treasury";
 import { isCounted, WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
-import type { WorkOrderCoverage } from "@handijitcom/domain-work-order";
-import type { RecordServiceRow } from "@handijitcom/engine-kit";
+import type {
+  WorkOrder,
+  WorkOrderCoverage,
+} from "@handijitcom/domain-work-order";
+import type {
+  RecordServiceRow,
+  RecordServiceSave,
+} from "@handijitcom/engine-kit";
 import {
+  DOCUMENT_SERIES,
   INVOICE,
   serviceError,
+  TILL,
 } from "@handijitcom/engine-service-and-work-order";
+import { defineReport } from "@handijitcom/report";
+import type { FilterValues } from "@handijitcom/report";
+import {
+  reportPrintData,
+  reportTemplate,
+  toReportDocument,
+} from "@handijitcom/report/print";
+import { readReport } from "@handijitcom/report/sqlite";
+import { toReportTables } from "@handijitcom/report";
 import { z } from "zod";
 
+import {
+  DOCUMENT_TYPE,
+  documentRecordOps,
+  documentRow,
+  ensureSeries,
+  requiredDocument,
+} from "../documents";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { fieldOf } from "../values";
+import { splitPayers } from "../payer-split";
+import type { DraftPlan, PlanLine } from "../payer-split";
+import { fieldOf, textOf } from "../values";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
 const id = z.string().min(1);
 const version = z.number().int().min(1);
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const kurus = z.number().int().min(0);
 
 /** The invoice type of domain-commercial-document the module issues. */
 const SALES_INVOICE = "sales_invoice";
-/** A document's polymorphic type (its movements' and links' source). */
-const DOCUMENT_TYPE = "commercialdocument.document";
 /** A work order line's polymorphic type: an invoice line's origin. */
 const LINE_TYPE = "workorder.line";
+/** The work order states an invoice is made in (owner's decision, 13 Dec 2026). */
+const INVOICED_STATES = ["completed", "delivered", "closed"] as const;
 
 /** The payment methods a collection takes (section 5.2: nakit, kart, havale). */
 const COLLECT_METHODS = ["cash", "card", "wire_transfer"] as const;
 
+/** A day as the printouts write it (`12.11.2026`). */
+const dayText = (value: string): string => value.split("-").reverse().join(".");
+
 /**
- * The billing module (`billing`), M1: a work order's invoice draft (`paid` coverage, one draft to
- * the customer; a free revisit has none), its issue (domain-commercial-document's `finalize`,
- * which posts to domain-party's ledger) and a collection (domain-treasury's movement posted to
- * the same ledger and allocated to the invoice). The payer split of the other coverage types,
- * deposits, cash sessions, the day end and the fleet's period invoice are M2 (FAZ4 section 2).
+ * Filo dönem raporu (`period-report`, section 6.4): an account's completed work orders of a
+ * period, as the payer (a fleet's parent, an insurer) or as the customer (a company), one row a
+ * work order by its vehicle: `report`'s definition, printed with its layout and written to Excel.
+ */
+const PERIOD_REPORT = defineReport({
+  id: "service.period-report",
+  title: "Dönem servis dökümü",
+  source: (values: FilterValues) => ({
+    sql: `SELECT w.id AS id, COALESCE(o.code, '') AS object_code, COALESCE(o.name, '') AS object_name,
+        w.code AS code, w.completed_on AS completed_on, t.name AS type_name,
+        w.work_done AS work_done, tot.labour_net AS labour_net, tot.part_net AS part_net,
+        tot.net AS net, tot.vat AS vat, tot.gross AS gross
+      FROM workorder_work_order w
+      JOIN workorder_type t ON t.id = w.type_id
+      JOIN workorder_total tot ON tot.work_order_id = w.id
+      LEFT JOIN workorder_coverage c ON c.work_order_id = w.id AND c.deleted_at IS NULL
+      LEFT JOIN asset_object o ON o.id = w.object_id
+      WHERE w.deleted_at IS NULL AND w.status IN ('completed', 'delivered', 'closed')
+        AND (w.customer_account_id = ? OR c.payer_account_id = ?)
+        AND w.completed_on BETWEEN ? AND ?`,
+    params: [
+      values.account as string,
+      values.account as string,
+      values.from as string,
+      values.to as string,
+    ],
+  }),
+  rowKey: "id",
+  columns: [
+    { key: "object_code", label: "Plaka / kimlik", kind: "code", sort: true },
+    { key: "object_name", label: "Nesne", kind: "text" },
+    { key: "code", label: "İş emri", kind: "code", sort: true },
+    { key: "completed_on", label: "Tamamlanma", kind: "date", sort: true },
+    { key: "type_name", label: "Tür", kind: "text" },
+    { key: "work_done", label: "Yapılan işlem", kind: "text", width: 40 },
+    { key: "labour_net", label: "İşçilik", kind: "money", total: "sum" },
+    { key: "part_net", label: "Parça", kind: "money", total: "sum" },
+    { key: "net", label: "Matrah", kind: "money", total: "sum" },
+    { key: "vat", label: "KDV", kind: "money", total: "sum" },
+    { key: "gross", label: "Toplam", kind: "money", total: "sum" },
+  ],
+  filters: [
+    { key: "account", label: "Hesap", type: "text" },
+    { key: "from", label: "İlk gün", type: "date" },
+    { key: "to", label: "Son gün", type: "date" },
+  ],
+  sort: { key: "object_code", direction: "asc" },
+});
+
+/**
+ * The billing module (`billing`, section 5.2): the invoices of a work order split by its
+ * coverage (the payer split, K-1), a fleet's or a company's period invoice, the issue
+ * (domain-commercial-document's `finalize`, posted to domain-party's ledger), collections and
+ * deposits (domain-treasury's movements posted to the same ledger, allocated to an invoice), the
+ * till's cash session and its close, the day end; the series and tills of Settings; the
+ * `invoice`, `receipt`, `period-report` and `cash-close` printouts.
+ *
+ * Owner's decision (13 Dec 2026): the invoice series' prefix `SFT` and the till "Kasa" are
+ * presets made at the first start; Settings edits them.
  */
 const billingOperations = (world: ServiceWorld): ModuleOps => {
   const { documents, treasury, workOrders, party } = world.services;
+  const db = world.engine.context.db;
 
-  // Owner's decision (13 Dec 2026): the invoice series' prefix `SFT` and the till "Kasa" are
-  // presets the module installs at its first start; Settings edits them (the series and till
-  // lists come with the rest of billing, M2).
-  if (world.isModuleOn("billing")) {
-    if (documents.series.list({ documentType: SALES_INVOICE }).length === 0)
-      documents.series.create({
-        prefix: "SFT",
-        name: "Satış faturası",
-        documentType: SALES_INVOICE,
-        isDefault: true,
-      });
-  }
-  /** The till a collection goes to when none is named: the first cash account, made once. */
+  if (world.isModuleOn("billing"))
+    ensureSeries(world, {
+      prefix: "SFT",
+      name: "Satış faturası",
+      type: SALES_INVOICE,
+    });
+  /** The till a collection goes to when none is named: the first active one, made once. */
   const defaultTill = (): TreasuryAccountId =>
     (
       treasury.listAccounts({ kind: "cash" })[0] ??
       treasury.createAccount({ kind: "cash", name: "Kasa" })
     ).id;
-
-  const requiredInvoice = (invoiceId: string): CommercialDocument => {
-    const invoice =
-      documents.get(invoiceId) ?? notFound(world, "invoice", "invoiceNotFound");
-    if (invoice.type !== SALES_INVOICE)
-      throw serviceError("WRONG_STATUS", world.texts.notInvoice, {
-        details: { reason: "notInvoice" },
+  if (world.isModuleOn("billing")) defaultTill();
+  const tillOf = (till: string | undefined): TreasuryAccountId => {
+    if (till === undefined) return defaultTill();
+    const account = treasury
+      .listAccounts({ kind: "cash", includeInactive: true })
+      .find((known) => known.id === till);
+    if (account === undefined)
+      throw serviceError("NOT_FOUND", world.texts.tillUnknown, {
+        fields: [{ field: "till", message: world.texts.tillUnknown }],
+        details: { reason: "tillNotFound" },
       });
-    return invoice;
+    return account.id;
   };
 
-  const invoiceRow = (
-    invoice: Omit<CommercialDocument, "lines" | "taxes">
-  ): RecordServiceRow => ({
-    id: invoice.id,
-    version: invoice.version,
-    created_at: invoice.createdAt,
-    updated_at: invoice.updatedAt,
+  const requiredInvoice = (invoiceId: string): CommercialDocument =>
+    requiredDocument(world, invoiceId, SALES_INVOICE, {
+      message: world.texts.notInvoice,
+      reason: "notInvoice",
+      missing: ["invoice", "invoiceNotFound"],
+    });
+  const requiredOrder = (orderId: string): WorkOrder =>
+    workOrders.getWorkOrder({ id: orderId }) ??
+    notFound(world, "workOrder", "workOrderNotFound");
+
+  // --- Records: invoices, series, tills --------------------------------------------------------
+  const invoiceOps = documentRecordOps(world, {
+    definition: INVOICE as never,
+    type: SALES_INVOICE,
+    row: documentRow((invoice) => ({
+      due_date: invoice.dueDate,
+      work_order:
+        invoice.origin?.type === WORK_ORDER_TYPE ? invoice.origin.id : null,
+      open_amount: invoice.openAmount,
+    })),
+    header: (value) => ({
+      date: value("date"),
+      dueDate: value("due_date"),
+      note: value("note"),
+    }),
+  });
+
+  const seriesRow = (series: Series): RecordServiceRow => ({
+    id: series.id,
+    version: series.version,
     deleted_at: null,
-    number: invoice.number,
-    date: invoice.date,
-    due_date: invoice.dueDate,
-    account: invoice.accountId,
-    party_name: invoice.party?.name ?? null,
-    work_order:
-      invoice.origin?.type === WORK_ORDER_TYPE ? invoice.origin.id : null,
-    status: invoice.status,
-    subtotal: invoice.totals.subtotal,
-    vat_total: invoice.totals.vatTotal,
-    payable: invoice.totals.payable,
-    open_amount: invoice.openAmount,
-    note: invoice.note,
-    finalized_at: invoice.finalizedAt,
+    prefix: series.prefix,
+    name: series.name,
+    document_type: series.documentType,
+    is_default: series.isDefault,
+    is_active: series.isActive,
   });
-  const getInvoice = (invoiceId: string): RecordServiceRow | null => {
-    const invoice = documents.get(invoiceId);
-    return invoice === null || invoice.type !== SALES_INVOICE
-      ? null
-      : invoiceRow(invoice);
-  };
-  const invoiceOps = world.bridge(INVOICE as never, {
-    list: ({ search, filters, offset, limit }) => {
-      const accounts = (filters.account ?? []) as readonly string[];
-      const page = documents.list({
-        types: [SALES_INVOICE],
-        ...(search === "" ? {} : { search }),
-        ...(Array.isArray(filters.status)
-          ? { status: filters.status as never }
-          : {}),
-        ...(accounts.length === 0 ? {} : { accountIds: accounts }),
-        offset,
-        limit,
-      });
-      return { rows: page.rows.map(invoiceRow), total: page.total };
+  const allSeries = (): Series[] =>
+    ["sales_invoice", "purchase_order", "purchase_dispatch"].flatMap((type) =>
+      documents.series.list({ documentType: type })
+    );
+  const seriesOps = world.bridge(DOCUMENT_SERIES as never, {
+    list: ({ offset, limit }) => {
+      const rows = allSeries().map(seriesRow);
+      return { rows: rows.slice(offset, offset + limit), total: rows.length };
     },
-    get: getInvoice,
-    // A draft's day, due day and note; a final invoice refuses (data's DOCUMENT_FINAL).
-    save: ({ values, version: stored }, previous) => {
+    get: (seriesId) => {
+      const series = documents.series.get(seriesId);
+      return series === null ? null : seriesRow(series);
+    },
+    save: (
+      { values, version: stored }: RecordServiceSave,
+      previous: RecordServiceRow | null
+    ) => {
       const value = fieldOf(values, previous);
-      return documents.updateDraft(
-        (previous as RecordServiceRow).id,
-        stored as number,
-        {
-          date: value("date") as string,
-          dueDate: value("due_date") as string | null,
-          note: value("note") as string | null,
-        }
-      ).id;
+      const fields = {
+        prefix: textOf(value("prefix")),
+        name: textOf(value("name")),
+        isDefault: value("is_default") === true,
+        isActive: value("is_active") !== false,
+      };
+      if (previous === null)
+        return documents.series.create({
+          ...fields,
+          documentType: textOf(value("document_type")),
+        }).id;
+      if (value("document_type") !== previous.document_type)
+        throw serviceError("INVALID", world.texts.seriesTypeFixed, {
+          fields: [
+            {
+              field: "document_type",
+              message: world.texts.seriesTypeFixed,
+            },
+          ],
+          details: { reason: "seriesTypeFixed" },
+        });
+      return documents.series.update(previous.id, stored as number, fields).id;
     },
-    remove: ({ id: invoiceId, version: stored }) => {
-      documents.removeDraft(invoiceId, stored);
+    remove: ({ id: seriesId, version: stored }) => {
+      documents.series.remove(seriesId, stored);
     },
-    restore: ({ id: invoiceId, version: stored }) =>
-      invoiceRow(documents.restoreDraft(invoiceId, stored)),
   });
 
+  const tillRow = (till: Till): RecordServiceRow => ({
+    id: till.id,
+    version: till.version,
+    created_at: till.createdAt,
+    updated_at: till.updatedAt,
+    deleted_at: null,
+    name: till.name,
+    code: till.code,
+    is_active: till.isActive,
+    balance: till.balance,
+  });
+  const tills = (): Till[] =>
+    treasury.listAccounts({ kind: "cash", includeInactive: true });
+  const tillOps = world.bridge(TILL as never, {
+    list: ({ search, offset, limit }) => {
+      const words = search.toLocaleLowerCase("tr");
+      const rows = tills()
+        .filter((till) => till.name.toLocaleLowerCase("tr").includes(words))
+        .map(tillRow);
+      return { rows: rows.slice(offset, offset + limit), total: rows.length };
+    },
+    get: (tillId) => {
+      const till = tills().find((known) => known.id === tillId);
+      return till === undefined ? null : tillRow(till);
+    },
+    save: (
+      { values, version: stored }: RecordServiceSave,
+      previous: RecordServiceRow | null
+    ) => {
+      const value = fieldOf(values, previous);
+      const fields = {
+        name: textOf(value("name")),
+        code: (value("code") ?? null) as string | null,
+      };
+      if (previous === null)
+        return treasury.createAccount({ kind: "cash", ...fields }).id;
+      const changed = treasury.updateAccount(
+        previous.id as TreasuryAccountId,
+        stored as number,
+        fields
+      );
+      const active = value("is_active") !== false;
+      return active === changed.isActive
+        ? changed.id
+        : treasury.setAccountActive(changed.id, changed.version, active).id;
+    },
+    // A till keeps its history: it is made passive, never removed (domain-treasury).
+    remove: ({ id: tillId, version: stored }) => {
+      treasury.setAccountActive(tillId as TreasuryAccountId, stored, false);
+    },
+  });
+
+  // --- Printouts -------------------------------------------------------------------------------
   const receiptTemplates = treasuryTemplates();
-  if (world.isModuleOn("billing"))
+  const reportOf = (
+    account: string,
+    params: Readonly<Record<string, unknown>>
+  ) => {
+    const values = {
+      account,
+      from: params.from,
+      to: params.to,
+    } as FilterValues;
+    return {
+      values,
+      reading: readReport(
+        db,
+        PERIOD_REPORT,
+        { filters: values },
+        {
+          timeZone: world.timeZone,
+        }
+      ),
+    };
+  };
+  if (world.isModuleOn("billing")) {
     world.registry.outputs.set("receipt", {
       code: "receipt",
       module: "billing",
@@ -151,61 +338,223 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           company,
         }),
     });
+    world.registry.outputs.set("invoice", {
+      code: "invoice",
+      module: "billing",
+      layouts: { A4: commercialDocumentTemplates().invoice },
+      data: (invoiceId, company) =>
+        commercialDocumentPrintData(requiredInvoice(invoiceId), { company }),
+    });
+    world.registry.outputs.set("cash-close", {
+      code: "cash-close",
+      module: "billing",
+      layouts: {
+        A4: receiptTemplates.closing,
+        "receipt-80": receiptTemplates.closingRoll,
+      },
+      data: (sessionId, company) =>
+        sessionPrintData(treasury.sessionSummary(sessionId as never), {
+          company,
+        }),
+    });
+    world.registry.outputs.set("period-report", {
+      code: "period-report",
+      module: "billing",
+      layouts: { "A4-landscape": reportTemplate() },
+      data: (account, company, params) => {
+        const { values, reading } = reportOf(account, params);
+        return reportPrintData(
+          toReportDocument(PERIOD_REPORT, {
+            rows: [...reading.pages()].flat(),
+            total: reading.total,
+            totals: reading.totals,
+            filters: { values },
+            company,
+            printedAt: world.engine.context.now(),
+          })
+        );
+      },
+      excel: (account, params) => {
+        const { reading } = reportOf(account, params);
+        return {
+          fileName: `donem-dokumu-${String(params.from)}-${String(params.to)}.xlsx`,
+          tables: toReportTables(PERIOD_REPORT, reading, {
+            format: "xlsx",
+            timeZone: world.timeZone,
+          }),
+        };
+      },
+    });
+  }
+
+  // --- The payer split -------------------------------------------------------------------------
+  /** A planned line as an invoice line; a share's description names the order. */
+  const invoiceLine = (order: WorkOrder, line: PlanLine): LineInput =>
+    line.kind === "line"
+      ? {
+          description: line.line.description,
+          quantity: line.line.quantity as never,
+          unitCode: line.line.unitCode,
+          unitPrice: line.line.unitPrice as never,
+          discountRates:
+            line.line.discountRate === 0
+              ? []
+              : [line.line.discountRate as never],
+          vatRate: line.line.vatRate as never,
+          origin: { type: LINE_TYPE, id: line.line.id },
+        }
+      : {
+          description: (line.share === "covered"
+            ? world.texts.coveredLines
+            : line.share === "deductible"
+              ? world.texts.deductibleRest
+              : world.texts.capRest
+          ).replace("{code}", order.code),
+          quantity: 10_000 as never,
+          unitCode: "C62",
+          // One unit at the share: Price4 is the kuruş amount × 100.
+          unitPrice: (line.amount * 100) as never,
+          vatRate: line.vatRate as never,
+          origin: { type: WORK_ORDER_TYPE, id: order.id },
+        };
+  /** The drafts of a work order by its coverage, each with the account it is issued to. */
+  const plansOf = (
+    order: WorkOrder
+  ): { account: string; plan: DraftPlan }[] => {
+    // Every order the engine opens has its coverage (its record requires the type).
+    const coverage = workOrders.getCoverage({
+      workOrderId: order.id,
+    }) as WorkOrderCoverage;
+    const lines = workOrders
+      .listLines({ workOrderId: order.id })
+      .filter((line) => isCounted(line.approvalStatus));
+    return splitPayers(coverage, lines).map((plan) => ({
+      account:
+        plan.payer === "payer"
+          ? (coverage.payerAccountId as string)
+          : (order.customerAccountId as string),
+      plan,
+    }));
+  };
+  /** Whether the account has a live invoice of the order already. */
+  const isInvoiced = (orderId: string, account: string): boolean =>
+    documents
+      .list({
+        types: [SALES_INVOICE],
+        origin: { type: WORK_ORDER_TYPE, id: orderId },
+        accountId: account,
+      })
+      .rows.some(
+        (invoice) =>
+          invoice.status !== "cancelled" && invoice.status !== "rejected"
+      );
+
+  // --- Deposits --------------------------------------------------------------------------------
+  /** A deposit (`down_payment`) with what is left of it to apply. */
+  const depositOf = (movementId: string) => {
+    const movement = treasury.getMovement(movementId as never);
+    if (movement.kind !== "down_payment")
+      throw serviceError("WRONG_STATUS", world.texts.notDeposit, {
+        details: { reason: "notDeposit" },
+      });
+    const posting = party.ledger.findBySource(
+      TREASURY_RECORD_TYPES.movement,
+      movement.id
+    );
+    // A deposit always posts to its account's ledger (domain-treasury's `down_payment`).
+    return {
+      movement,
+      posting,
+      open: (posting as { openAmount: number }).openAmount,
+    };
+  };
 
   const handwritten = operationTable(world, "billing", {
     "billing.invoice.fromWorkOrder": operation({
       input: z.object({ workOrder: id }),
       undo: "Fatura taslağı hazırlandı",
       run: ({ workOrder: orderId }) => {
-        const order =
-          workOrders.getWorkOrder({ id: orderId }) ??
-          notFound(world, "workOrder", "workOrderNotFound");
+        const order = requiredOrder(orderId);
         // Owner's decision (13 Dec 2026): only a completed (delivered, closed) work order is
-        // invoiced, its lines no longer changing; deposits before completion are M2's.
-        if (!["completed", "delivered", "closed"].includes(order.status))
+        // invoiced, its lines no longer changing; a deposit is taken before (`billing.deposit`).
+        if (!(INVOICED_STATES as readonly string[]).includes(order.status))
           throw serviceError("WRONG_STATUS", world.texts.invoiceNotCompleted, {
             details: { reason: "notCompleted" },
           });
-        const origin = { type: WORK_ORDER_TYPE, id: order.id };
-        if (
-          documents
-            .list({ types: [SALES_INVOICE], origin })
-            .rows.some((invoice) => invoice.status !== "cancelled")
-        )
+        const plans = plansOf(order);
+        const open = plans.filter(
+          ({ account }) => !isInvoiced(order.id, account)
+        );
+        // A fleet's part already on its period invoice leaves the owner's draft only.
+        if (open.length === 0 && plans.length > 0)
           throw serviceError("CONFLICT", world.texts.invoiceExists, {
             details: { reason: "invoiceExists" },
           });
-        // Every order the engine opens has its coverage (its record requires the type).
-        const coverage = (
-          workOrders.getCoverage({ workOrderId: order.id }) as WorkOrderCoverage
-        ).type;
-        // Section 5.2, payer split: a free revisit has no draft; the split of the others is M2.
-        if (coverage === "free_revisit") return [];
-        if (coverage !== "paid")
-          throw serviceError("WRONG_STATUS", world.texts.coverageLater, {
-            details: { reason: "payerSplitLater" },
+        return open.map(
+          ({ account, plan }) =>
+            documents.createDraft({
+              type: SALES_INVOICE,
+              date: world.today(),
+              accountId: account,
+              origin: { type: WORK_ORDER_TYPE, id: order.id },
+              lines: plan.lines.map((line) => invoiceLine(order, line)),
+            }).id
+        );
+      },
+    }),
+    "billing.invoice.periodic": operation({
+      input: z.object({ account: id, from: day, to: day }),
+      undo: "Dönem faturası taslağı hazırlandı",
+      run: ({ account, from, to }) => {
+        if (from > to)
+          throw serviceError("INVALID", world.texts.periodDays, {
+            fields: [{ field: "to", message: world.texts.periodDays }],
+            details: { reason: "periodDays" },
           });
-        const lines = workOrders
-          .listLines({ workOrderId: order.id })
-          .filter((line) => isCounted(line.approvalStatus));
-        // A draft whose payer owes nothing is not opened (section 5.2).
-        if (lines.every((line) => line.net === 0)) return [];
-        const draft = documents.createDraft({
-          type: SALES_INVOICE,
-          date: world.today(),
-          accountId: order.customerAccountId,
-          origin,
-          lines: lines.map((line) => ({
-            description: line.description,
-            quantity: line.quantity,
-            unitCode: line.unitCode,
-            unitPrice: line.unitPrice,
-            discountRates: line.discountRate === 0 ? [] : [line.discountRate],
-            vatRate: line.vatRate,
-            origin: { type: LINE_TYPE, id: line.id },
-          })) as never,
+        if (party.accounts.get(account) === null)
+          notFound(world, "account", "accountNotFound");
+        const orders = db
+          .prepare(
+            `SELECT DISTINCT w.id AS id FROM workorder_work_order w
+             LEFT JOIN workorder_coverage c ON c.work_order_id = w.id AND c.deleted_at IS NULL
+             WHERE w.deleted_at IS NULL AND w.status IN ('completed', 'delivered', 'closed')
+               AND (w.customer_account_id = ? OR c.payer_account_id = ?)
+               AND w.completed_on BETWEEN ? AND ?
+             ORDER BY w.completed_on, w.code_key`
+          )
+          .all(account, account, from, to) as { id: string }[];
+        // Each order's lines owed by this account, carried with the order as their origin.
+        const lines = orders.flatMap(({ id: orderId }) => {
+          const order = requiredOrder(orderId);
+          if (isInvoiced(order.id, account)) return [];
+          return plansOf(order)
+            .filter((plan) => plan.account === account)
+            .flatMap(({ plan }) =>
+              plan.lines.map((line) => {
+                const printed = invoiceLine(order, line);
+                return {
+                  ...printed,
+                  description:
+                    line.kind === "line"
+                      ? `${order.code} · ${printed.description as string}`
+                      : printed.description,
+                  origin: { type: WORK_ORDER_TYPE, id: order.id },
+                };
+              })
+            );
         });
-        return [draft.id];
+        if (lines.length === 0) return [];
+        return [
+          documents.createDraft({
+            type: SALES_INVOICE,
+            date: world.today(),
+            accountId: account,
+            note: world.texts.periodNote
+              .replace("{from}", dayText(from))
+              .replace("{to}", dayText(to)),
+            lines,
+          }).id,
+        ];
       },
     }),
     "billing.invoice.issue": operation({
@@ -251,7 +600,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             details: { reason: "accountRequired" },
           });
         const movement = treasury.recordMovement({
-          accountId: (till as TreasuryAccountId | undefined) ?? defaultTill(),
+          accountId: tillOf(till),
           kind: "collection",
           amount: amount as never,
           date: world.today(),
@@ -277,9 +626,151 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         return { id: movement.id, number: movement.number };
       },
     }),
+    "billing.deposit.take": operation({
+      input: z.object({
+        workOrder: id,
+        amount: z.number().int().positive(),
+        method: z.enum(COLLECT_METHODS),
+        till: id.optional(),
+        description: z.string().optional(),
+      }),
+      write: true,
+      run: ({ workOrder: orderId, amount, method, till, description }) => {
+        const order = requiredOrder(orderId);
+        if (order.status === "cancelled")
+          throw serviceError("WRONG_STATUS", world.texts.depositWorkOrder, {
+            details: { reason: "cancelled" },
+          });
+        // A down payment: the cash comes in, the customer's ledger is credited, unallocated
+        // until the invoice comes (`billing.deposit.apply`); its receipt is the deposit's.
+        const movement = treasury.recordMovement({
+          accountId: tillOf(till),
+          kind: "down_payment",
+          amount: amount as never,
+          date: world.today(),
+          method,
+          partyAccountId: order.customerAccountId as never,
+          sourceType: WORK_ORDER_TYPE,
+          sourceId: order.id,
+          ...(description === undefined ? {} : { description }),
+        });
+        return { id: movement.id, number: movement.number };
+      },
+    }),
+    "billing.deposit.apply": operation({
+      input: z.object({
+        deposit: id,
+        invoice: id,
+        amount: z.number().int().positive().optional(),
+      }),
+      write: true,
+      run: ({ deposit, invoice: invoiceId, amount }) => {
+        const invoice = requiredInvoice(invoiceId);
+        const { posting } = depositOf(deposit);
+        if (invoice.movementId === null)
+          throw serviceError("WRONG_STATUS", world.texts.notInvoice, {
+            details: { reason: "notFinal" },
+          });
+        const allocation = party.ledger.allocate(
+          invoice.movementId as never,
+          (posting as { id: string }).id as never,
+          amount as never
+        );
+        return { amount: allocation.amount };
+      },
+    }),
+    "billing.deposit.list": operation({
+      input: z.object({ workOrder: id.optional(), account: id.optional() }),
+      run: ({ workOrder, account }) =>
+        (
+          db
+            .prepare(
+              `SELECT id FROM treasury_movement
+               WHERE deleted_at IS NULL AND kind = 'down_payment' AND reversed_by IS NULL
+                 AND (? IS NULL OR (source_type = ? AND source_id = ?))
+                 AND (? IS NULL OR party_account_id = ?)
+               ORDER BY date, created_at, id`
+            )
+            .all(
+              workOrder ?? null,
+              WORK_ORDER_TYPE,
+              workOrder ?? null,
+              account ?? null,
+              account ?? null
+            ) as { id: string }[]
+        ).map(({ id: movementId }) => {
+          const { movement, open } = depositOf(movementId);
+          return {
+            id: movement.id,
+            number: movement.number,
+            date: movement.date,
+            amount: movement.amount,
+            open,
+            workOrder: movement.sourceId,
+          };
+        }),
+    }),
+    "billing.cashSession.open": operation({
+      input: z.object({
+        till: id.optional(),
+        openingCount: kurus.optional(),
+      }),
+      write: true,
+      run: ({ till, openingCount }) =>
+        treasury.openSession({
+          accountId: tillOf(till),
+          date: world.today(),
+          ...(openingCount === undefined
+            ? {}
+            : { openingCount: openingCount as never }),
+        }),
+    }),
+    "billing.cashSession.current": operation({
+      input: z.object({ till: id.optional() }),
+      run: ({ till }) => {
+        const session = treasury.currentSession(tillOf(till));
+        return session === null ? null : treasury.sessionSummary(session.id);
+      },
+    }),
+    "billing.cashSession.close": operation({
+      input: z.object({
+        session: id,
+        counted: kurus.optional(),
+        breakdown: z
+          .array(z.object({ value: kurus, count: z.number().int().min(0) }))
+          .optional(),
+        note: z.string().nullable().optional(),
+        handoverTill: id.optional(),
+      }),
+      write: true,
+      run: ({ session, counted, breakdown, note, handoverTill }) =>
+        treasury.closeSession({
+          sessionId: session as never,
+          date: world.today(),
+          ...(counted === undefined ? {} : { counted: counted as never }),
+          ...(breakdown === undefined ? {} : { breakdown: breakdown as never }),
+          ...(note === undefined ? {} : { note }),
+          ...(handoverTill === undefined
+            ? {}
+            : { handover: { accountId: tillOf(handoverTill) } }),
+        }),
+    }),
+    "billing.dayEnd": operation({
+      input: z.object({
+        date: day.optional(),
+        tills: z.array(id).optional(),
+      }),
+      run: ({ date, tills: accounts }) =>
+        treasury.daySummary({
+          date: date ?? world.today(),
+          ...(accounts === undefined
+            ? {}
+            : { accountIds: accounts.map(tillOf) }),
+        }),
+    }),
   });
 
-  return { ...invoiceOps, ...handwritten };
+  return { ...invoiceOps, ...seriesOps, ...tillOps, ...handwritten };
 };
 
-export { billingOperations };
+export { billingOperations, PERIOD_REPORT };

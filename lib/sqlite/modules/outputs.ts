@@ -12,7 +12,9 @@ const text = (value: string | null): string | null =>
 
 /**
  * The outputs module (`outputs`): the printed outputs the modules registered with `core`
- * (section 6.4: `work-order`, `receipt` so far), their templates installed in
+ * (section 6.4: `work-order`, `receipt`, `invoice`, `purchase-order`, `period-report`, the
+ * cash close's `cash-close`), their Excel files (`outputs.excel`), several records of one output
+ * merged (`outputs.merge`), their templates installed in
  * `@handijitcom/doc-template`'s store at every start (idempotent) in
  * `@handijitcom/document-theme`'s look, rendered as a printable HTML document with the company's
  * identity at its head (D30), and a template's change published as its next revision. A PDF and a
@@ -59,36 +61,94 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
     return provider;
   };
 
+  const layoutOf = (provider: OutputProvider, layout: string | undefined) => {
+    const papers = Object.keys(provider.layouts);
+    const paper = layout ?? (papers[0] as string);
+    const template = provider.layouts[paper];
+    if (template === undefined)
+      throw serviceError("INVALID", world.texts.layoutUnknown, {
+        fields: [{ field: "layout", message: world.texts.layoutUnknown }],
+        details: { reason: "layoutUnknown", layouts: papers },
+      });
+    return { paper, template };
+  };
+  const printedOf = (
+    paper: string,
+    printed: ReturnType<typeof templates.render>
+  ) => ({
+    html: printed.html,
+    paper,
+    widthMm: printed.widthMm,
+    heightMm: printed.heightMm,
+    missing: printed.missing,
+    revisionId: printed.revisionId,
+  });
+  const item = z.object({
+    output: z.string().min(1),
+    record: z.string().min(1),
+    layout: z.string().min(1).optional(),
+    params: z.record(z.string(), z.unknown()).optional(),
+  });
+
   return operationTable(world, "outputs", {
     "outputs.render": operation({
-      input: z.object({
-        output: z.string().min(1),
-        record: z.string().min(1),
-        layout: z.string().min(1).optional(),
-      }),
-      run: ({ output, record, layout }) => {
+      input: item,
+      run: ({ output, record, layout, params }) => {
         const provider = providerOf(output);
-        const papers = Object.keys(provider.layouts);
-        const paper = layout ?? (papers[0] as string);
-        const template = provider.layouts[paper];
-        if (template === undefined)
-          throw serviceError("INVALID", world.texts.layoutUnknown, {
-            fields: [{ field: "layout", message: world.texts.layoutUnknown }],
-            details: { reason: "layoutUnknown", layouts: papers },
-          });
-        const printed = templates.render(
-          template.key,
-          provider.data(record, companyOf()),
-          { title: template.name, stylesheet: world.stylesheet }
-        );
-        return {
-          html: printed.html,
+        const { paper, template } = layoutOf(provider, layout);
+        return printedOf(
           paper,
-          widthMm: printed.widthMm,
-          heightMm: printed.heightMm,
-          missing: printed.missing,
-          revisionId: printed.revisionId,
-        };
+          templates.render(
+            template.key,
+            provider.data(record, companyOf(), params ?? {}),
+            { title: template.name, stylesheet: world.stylesheet }
+          )
+        );
+      },
+    }),
+    // Several records of one output in one document, each on its own page (main makes it one
+    // PDF). TODO(package): doc-template prints the pages of one template only
+    // (`renderPages`), so outputs of different templates are not merged.
+    "outputs.merge": operation({
+      input: z.object({ items: z.array(item).min(1).max(500) }),
+      run: ({ items }) => {
+        const first = items[0] as (typeof items)[number];
+        const provider = providerOf(first.output);
+        const { paper, template } = layoutOf(provider, first.layout);
+        if (
+          items.some(
+            (other) =>
+              other.output !== first.output ||
+              layoutOf(provider, other.layout).paper !== paper
+          )
+        )
+          throw serviceError("INVALID", world.texts.mergeMixed, {
+            fields: [{ field: "items", message: world.texts.mergeMixed }],
+            details: { reason: "mergeMixed" },
+          });
+        const company = companyOf();
+        return printedOf(
+          paper,
+          templates.renderPages(
+            template.key,
+            items.map((other) =>
+              provider.data(other.record, company, other.params ?? {})
+            ),
+            { title: template.name, stylesheet: world.stylesheet }
+          )
+        );
+      },
+    }),
+    "outputs.excel": operation({
+      input: item.omit({ layout: true }),
+      run: ({ output, record, params }) => {
+        const excel = providerOf(output).excel;
+        if (excel === undefined)
+          throw serviceError("INVALID", world.texts.excelUnknown, {
+            fields: [{ field: "output", message: world.texts.excelUnknown }],
+            details: { reason: "excelUnknown" },
+          });
+        return excel(record, params ?? {});
       },
     }),
     "outputs.template.save": operation({

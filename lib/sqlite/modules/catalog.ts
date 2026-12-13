@@ -103,6 +103,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       purchase_price: variant?.purchasePrice ?? null,
       vat_rate: card.vatRate,
       brand: card.brand === "" ? null : card.brand,
+      tracking: card.tracking,
     };
   };
   const getProduct = (id: string): RecordServiceRow | null => {
@@ -126,6 +127,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       baseUnitId: systemUnitId(text(value("unit"))),
       vatRate: value("vat_rate") as never,
       brand: text(value("brand")),
+      tracking: value("tracking") as never,
     };
     if (previous === null)
       return product.products.save({

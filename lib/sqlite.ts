@@ -15,7 +15,17 @@ export type {
   ServiceRegistry,
   ServiceServices,
   ServiceWorld,
+  WorkOrderSummary,
+  WorkOrderSummaryQuery,
 } from "./sqlite/world";
+export type {
+  DraftPlan,
+  PlanLine,
+  SplitCoverage,
+  SplitLine,
+} from "./sqlite/payer-split";
+export { splitPayers } from "./sqlite/payer-split";
+export { PERIOD_REPORT } from "./sqlite/modules/billing";
 export { SERVICE_SAMPLE_SCRIPT } from "./sqlite/modules/sample";
 export type { SampleCall, SampleScript } from "./sqlite/modules/sample";
 export type { ShellHit } from "./sqlite/modules/shell";

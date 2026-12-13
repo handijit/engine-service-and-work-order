@@ -232,13 +232,26 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
           throw serviceError("NOT_FOUND", world.texts.notFound, {
             details: { reason: "objectNotFound" },
           });
+        const summaries = world.registry.workOrders.summaries;
+        // Section 5.2: the work orders of the last 24 months (`workorder`'s, when it is on).
+        const [year, month, rest] = world.today().split("-") as [
+          string,
+          string,
+          string,
+        ];
+        const since = `${String(Number(year) - 2)}-${month}-${rest}`;
+        const workOrders =
+          summaries === null ? [] : summaries({ object, since });
         return {
           object: getObject(object),
           readings: asset.meters.history(object),
           owners: asset.ownership.history(object),
           plans: asset.plans.list(object, { today: world.today() }),
-          // TODO(owner) M1b: work orders, lines, changed parts, the repair total and the faults of
-          // the last 24 months come with the `workorder` module (section 5.2 asset.object.history).
+          workOrders,
+          repairTotal: workOrders.reduce(
+            (total, order) => total + order.gross,
+            0
+          ),
         };
       },
     }),

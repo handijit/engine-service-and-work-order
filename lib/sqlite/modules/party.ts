@@ -393,6 +393,24 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
   const id = z.string().min(1);
   const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
+  /** A caller's open work orders and the last one (`workorder`'s summaries, when it is on). */
+  const visitsOf = (
+    account: string | undefined
+  ): { openWorkOrders: readonly unknown[]; lastVisit: unknown } => {
+    const summaries = world.registry.workOrders.summaries;
+    if (summaries === null || account === undefined)
+      return { openWorkOrders: [], lastVisit: null };
+    const orders = summaries({ accounts: [account] });
+    return {
+      openWorkOrders: orders.filter(
+        (order) =>
+          !["completed", "delivered", "closed", "cancelled"].includes(
+            order.status
+          )
+      ),
+      lastVisit: orders[0] ?? null,
+    };
+  };
   const handwritten = operationTable(world, "party", {
     "party.contactPerson.replace": operation({
       input: z.object({
@@ -423,10 +441,18 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
               world.services.asset.ownership.byParty(child.id)
             )
           );
+        const summaries = world.registry.workOrders.summaries;
         return {
           children,
           objects: objects.map((row) => row.objectId),
-          // TODO(owner) M1b: the open work orders come with the `workorder` module.
+          // `workorder` registers its summaries; with it off the list stays empty.
+          openWorkOrders:
+            summaries === null
+              ? []
+              : summaries({
+                  accounts: [account, ...children.map((child) => child.id)],
+                  openOnly: true,
+                }),
           balance: children.reduce(
             (sum, child) => sum + (child.balance as number),
             (readAccount(account) as AccountRaw).balance
@@ -495,7 +521,7 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
                 : world.services.asset.ownership
                     .byParty(account)
                     .map((row) => row.objectId),
-            // TODO(owner) M1b: the last visit and the open work orders come with `workorder`.
+            ...visitsOf(account),
           };
         });
       },

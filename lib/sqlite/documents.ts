@@ -1,0 +1,149 @@
+import type { CommercialDocument } from "@handijitcom/domain-commercial-document";
+import type {
+  RecordDefinition,
+  RecordServiceRow,
+} from "@handijitcom/engine-kit";
+import { serviceError } from "@handijitcom/engine-service-and-work-order";
+
+import type { ModuleOps } from "./operation";
+import { fieldOf } from "./values";
+import { notFound } from "./world";
+import type { ServiceWorld } from "./world";
+
+/** A document's polymorphic type (its movements', links' and stock movements' source). */
+const DOCUMENT_TYPE = "commercialdocument.document";
+
+/** A document's header and amounts as a document record's row (an invoice, a purchase order). */
+type DocumentRow = (
+  document: Omit<CommercialDocument, "lines" | "taxes">
+) => RecordServiceRow;
+
+/** The row fields every document record has; a record adds its own (`extra`). */
+const documentRow =
+  (
+    extra: (
+      document: Omit<CommercialDocument, "lines" | "taxes">
+    ) => Record<string, unknown>
+  ): DocumentRow =>
+  (document) => ({
+    id: document.id,
+    version: document.version,
+    created_at: document.createdAt,
+    updated_at: document.updatedAt,
+    deleted_at: null,
+    number: document.number,
+    date: document.date,
+    account: document.accountId,
+    party_name: document.party?.name ?? null,
+    status: document.status,
+    subtotal: document.totals.subtotal,
+    vat_total: document.totals.vatTotal,
+    payable: document.totals.payable,
+    note: document.note,
+    finalized_at: document.finalizedAt,
+    ...extra(document),
+  });
+
+/**
+ * A document record of one domain-commercial-document type over the package's service (an
+ * invoice, a purchase order): its list (search, state and account filters), its row, a draft's
+ * header saved (`header` names the fields a record changes; a final document refuses, data's
+ * `DOCUMENT_FINAL`), a draft removed and brought back.
+ */
+const documentRecordOps = (
+  world: ServiceWorld,
+  {
+    definition,
+    type,
+    row,
+    header,
+  }: {
+    readonly definition: RecordDefinition;
+    readonly type: string;
+    readonly row: DocumentRow;
+    readonly header: (
+      value: (field: string) => unknown
+    ) => Readonly<Record<string, unknown>>;
+  }
+): ModuleOps => {
+  const { documents } = world.services;
+  return world.bridge(definition, {
+    list: ({ search, filters, offset, limit }) => {
+      const accounts = (filters.account ?? []) as readonly string[];
+      const page = documents.list({
+        types: [type],
+        ...(search === "" ? {} : { search }),
+        ...(Array.isArray(filters.status)
+          ? { status: filters.status as never }
+          : {}),
+        ...(accounts.length === 0 ? {} : { accountIds: accounts }),
+        offset,
+        limit,
+      });
+      return { rows: page.rows.map(row), total: page.total };
+    },
+    get: (id) => {
+      const document = documents.get(id);
+      return document === null || document.type !== type ? null : row(document);
+    },
+    save: ({ values, version }, previous) =>
+      documents.updateDraft(
+        (previous as RecordServiceRow).id,
+        version as number,
+        header(fieldOf(values, previous)) as never
+      ).id,
+    remove: ({ id, version }) => {
+      documents.removeDraft(id, version);
+    },
+    restore: ({ id, version }) => row(documents.restoreDraft(id, version)),
+  });
+};
+
+/** A document of `type`; another is refused `WRONG_STATUS` with `reason`. */
+const requiredDocument = (
+  world: ServiceWorld,
+  id: string,
+  type: string,
+  refusal: {
+    readonly message: string;
+    readonly reason: string;
+    /** The field and reason of a document that is not there. */
+    readonly missing: readonly [string, string];
+  }
+): CommercialDocument => {
+  const document =
+    world.services.documents.get(id) ?? notFound(world, ...refusal.missing);
+  if (document.type !== type)
+    throw serviceError("WRONG_STATUS", refusal.message, {
+      details: { reason: refusal.reason },
+    });
+  return document;
+};
+
+/** A series of a document type made once (a preset Settings changes). */
+const ensureSeries = (
+  world: ServiceWorld,
+  series: {
+    readonly prefix: string;
+    readonly name: string;
+    readonly type: string;
+  }
+): void => {
+  const { documents } = world.services;
+  if (documents.series.list({ documentType: series.type }).length === 0)
+    documents.series.create({
+      prefix: series.prefix,
+      name: series.name,
+      documentType: series.type,
+      isDefault: true,
+    });
+};
+
+export type { DocumentRow };
+export {
+  DOCUMENT_TYPE,
+  documentRecordOps,
+  documentRow,
+  ensureSeries,
+  requiredDocument,
+};

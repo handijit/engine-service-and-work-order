@@ -18,13 +18,18 @@ const op = (
   permission = `service.${module}.${access}`
 ): ServiceOperationSpec => ({ module, access, permission });
 
+/** A collection's key (section 5.2: payments, deposits, the cash session). */
+const COLLECT = "service.billing.collect";
+
 /**
  * The hand-written operations built so far (section 5.2), by channel name. The channel name is
- * the operation's name. Main's own channels (the backup, the Excel file, the layout) are the
- * `/main` entry's contract; the add-ons list is `@handijitcom/subscription`'s channels. Main's
- * `attachments.add`, `attachments.scanInbox`, `outputs.print` and `outputs.merge` come with the
- * screens that use them (FAZ4 M2, M3; a page prints `outputs.render`'s HTML meanwhile); `billing`'s payer split, deposits, cash sessions, day end and period invoice
- * with M2; the external service with wave 2. `messaging.send` and `messaging.outbox.*` answer
+ * the operation's name. Main's own channels (the backup, the Excel file, the layout, printing,
+ * a PDF, attaching files) are the `/main` entry's contract: `outputs.print` and `outputs.merge`
+ * are main's `outputs:print` and `outputs:merge` over `outputs.render` and `outputs.merge` here,
+ * `attachments.add` is main's `attachments:add`, `parts.purchaseOrder.print` is main's
+ * `outputs:pdf` and `outputs:excel` of the `purchase-order` output. The add-ons list is
+ * `@handijitcom/subscription`'s channels. The scan inbox and the vehicle stock come with M3 and
+ * wave 2, the external service with wave 2. `messaging.send` and `messaging.outbox.*` answer
  * `NOT_ENTITLED` without the message add-on.
  */
 const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
@@ -71,13 +76,27 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "workorder.coverage.save": op("workorder", "write"),
     "workorder.timeline": op("workorder", "read"),
     "workorder.profitability": op("workorder", "read"),
+    "parts.toOrder.list": op("parts", "read"),
+    "parts.toOrder.retry": op("parts", "write"),
+    "parts.purchaseOrder.draft": op("parts", "write"),
+    "parts.purchaseOrder.issue": op("parts", "write"),
+    "parts.wait.update": op("parts", "write"),
+    "parts.receive": op("parts", "write"),
+    "parts.serial.assign": op("parts", "write"),
+    "parts.supplierReturn": op("parts", "write"),
+    "parts.supplierReturn.list": op("parts", "read"),
+    "parts.countVariance.usage": op("parts", "read"),
     "billing.invoice.fromWorkOrder": op("billing", "write"),
+    "billing.invoice.periodic": op("billing", "write"),
     "billing.invoice.issue": op("billing", "write", "service.billing.issue"),
-    "billing.payment.collect": op(
-      "billing",
-      "write",
-      "service.billing.collect"
-    ),
+    "billing.payment.collect": op("billing", "write", COLLECT),
+    "billing.deposit.take": op("billing", "write", COLLECT),
+    "billing.deposit.apply": op("billing", "write", COLLECT),
+    "billing.deposit.list": op("billing", "read"),
+    "billing.cashSession.open": op("billing", "write", COLLECT),
+    "billing.cashSession.current": op("billing", "read"),
+    "billing.cashSession.close": op("billing", "write", COLLECT),
+    "billing.dayEnd": op("billing", "read"),
     "messaging.compose": op("messaging", "read"),
     "messaging.send": op("messaging", "write", "service.messaging.send"),
     "messaging.outbox.list": op("messaging", "read"),
@@ -89,6 +108,8 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "messaging.task.create": op("messaging", "write"),
     "messaging.task.complete": op("messaging", "write"),
     "outputs.render": op("outputs", "read"),
+    "outputs.merge": op("outputs", "read"),
+    "outputs.excel": op("outputs", "read"),
     "outputs.template.save": op("outputs", "write", "service.outputs.design"),
     "transfer.export.tables": op("transfer", "read"),
     "transfer.import.kinds": op("transfer", "read"),

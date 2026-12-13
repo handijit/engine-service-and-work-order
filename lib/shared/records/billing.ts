@@ -107,4 +107,102 @@ const INVOICE = defineRecord({
   permissions: modulePermissions("billing"),
 });
 
-export { INVOICE, INVOICE_STATUS_OPTIONS };
+/** The document types a series numbers in this engine (domain-commercial-document's types). */
+const SERIES_TYPE_OPTIONS = Object.freeze([
+  { value: "sales_invoice", label: "Satış faturası" },
+  { value: "purchase_order", label: "Tedarikçi siparişi" },
+  { value: "purchase_dispatch", label: "Mal kabul" },
+] as const);
+
+/**
+ * Belge serisi (`billing.series`, Settings): a number series of domain-commercial-document (a
+ * prefix of three capital letters or digits, GİB's), one default a document type. Owner's
+ * decision (13 Dec 2026): the sales invoice's `SFT` is a preset the module installs.
+ */
+const DOCUMENT_SERIES = defineRecord({
+  id: "document_series",
+  module: "billing",
+  class: "main",
+  channel: "billing.series",
+  terms: { one: "documentSeries", many: "documentSeries.plural" },
+  fields: {
+    prefix: { kind: "text", label: "Önek", required: true, search: true },
+    name: { kind: "text", label: "Ad", required: true, search: true },
+    document_type: {
+      kind: "choice",
+      label: "Belge türü",
+      required: true,
+      default: "sales_invoice",
+      options: SERIES_TYPE_OPTIONS,
+    },
+    is_default: { kind: "boolean", label: "Varsayılan" },
+    is_active: { kind: "boolean", label: "Kullanımda", default: true },
+  },
+  title: "name",
+  list: {
+    columns: [
+      { field: "prefix" },
+      { field: "name" },
+      { field: "document_type" },
+      { field: "is_default" },
+      { field: "is_active" },
+    ],
+    defaultSort: { field: "prefix", direction: "asc" },
+  },
+  import: false,
+  export: false,
+  print: false,
+  permissions: {
+    read: "service.billing.read",
+    write: "service.core.settings.write",
+  },
+});
+
+/**
+ * Kasa (`billing.till`, Settings): a cash register of domain-treasury where collections and
+ * deposits go and a cash session is counted. Owner's decision (13 Dec 2026): "Kasa" is a preset
+ * the module installs; a passive till keeps its history and takes no new money.
+ */
+const TILL = defineRecord({
+  id: "till",
+  module: "billing",
+  class: "main",
+  channel: "billing.till",
+  terms: { one: "till", many: "till.plural" },
+  fields: {
+    name: { kind: "text", label: "Ad", required: true, search: true },
+    code: { kind: "code", label: "Kod" },
+    is_active: { kind: "boolean", label: "Kullanımda", default: true },
+    balance: {
+      kind: "number",
+      label: "Bakiye",
+      scale: "kurus",
+      readOnly: true,
+    },
+  },
+  title: "name",
+  list: {
+    columns: [
+      { field: "name" },
+      { field: "code" },
+      { field: "is_active" },
+      { field: "balance", sortable: false },
+    ],
+    defaultSort: { field: "name", direction: "asc" },
+  },
+  import: false,
+  export: false,
+  print: false,
+  permissions: {
+    read: "service.billing.read",
+    write: "service.core.settings.write",
+  },
+});
+
+export {
+  DOCUMENT_SERIES,
+  INVOICE,
+  INVOICE_STATUS_OPTIONS,
+  SERIES_TYPE_OPTIONS,
+  TILL,
+};

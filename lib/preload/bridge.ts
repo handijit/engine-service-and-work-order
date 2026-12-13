@@ -18,6 +18,12 @@ const SERVICE_PRELOAD_CHANNELS = {
     "backup:choose-folder": true,
     "transfer:export-excel": true,
     "transfer:read-sheet": true,
+    "outputs:print": true,
+    "outputs:pdf": true,
+    "outputs:merge": true,
+    "outputs:excel": true,
+    "outputs:printers": true,
+    "attachments:add": true,
   },
   events: {},
 } as const;

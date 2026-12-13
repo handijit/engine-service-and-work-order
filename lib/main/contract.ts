@@ -23,11 +23,24 @@ const navGroup = z.object({
   items: z.array(z.object({ id: z.string(), label: z.string() })),
 });
 
+/** An output of a record (section 6.4) as main prints, saves or merges it. */
+const outputItem = z.object({
+  output: z.string().min(1),
+  record: z.string().min(1),
+  layout: z.string().min(1).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
+});
+const savedFile = z.object({
+  fileName: z.string().nullable(),
+  error: z.string().nullable(),
+});
+
 /**
  * Main's channels of a service program (ELECTRON_APP section 6), beside the data process's
  * operations, which `service:invoke` passes on by their channel name (ORTAK section 10) after
  * checking it is a page's channel: the layout composed at start, the backup (ORTAK section 12),
- * the Excel file out and the spreadsheet read for an import's dry run.
+ * the Excel file out and the spreadsheet read for an import's dry run, a document printed, saved
+ * as a PDF, merged or written to Excel, and files attached to a record.
  */
 const SERVICE_CONTRACT = {
   invoke: {
@@ -80,6 +93,37 @@ const SERVICE_CONTRACT = {
           })
         ),
       }),
+    },
+    "outputs:print": {
+      input: outputItem.extend({ printer: z.string().min(1).optional() }),
+      output: z.object({ printed: z.boolean(), error: z.string().nullable() }),
+    },
+    "outputs:pdf": { input: outputItem, output: savedFile },
+    "outputs:merge": {
+      input: z.object({ items: z.array(outputItem).min(1).max(500) }),
+      output: savedFile,
+    },
+    "outputs:excel": {
+      input: outputItem.omit({ layout: true }),
+      output: savedFile,
+    },
+    "outputs:printers": {
+      output: z.array(
+        z.object({
+          name: z.string(),
+          displayName: z.string(),
+          description: z.string(),
+        })
+      ),
+    },
+    "attachments:add": {
+      input: z.object({
+        entity: z.object({ type: z.string().min(1), id: z.string().min(1) }),
+        tag: z.string().min(1).optional(),
+        angle: z.string().min(1).optional(),
+        category: z.string().min(1).optional(),
+      }),
+      output: z.object({ outcomes: z.array(z.unknown()) }),
     },
   },
   events: {},

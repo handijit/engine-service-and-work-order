@@ -11,6 +11,12 @@ import { createDataClient, forkDataProcess } from "@handijitcom/data/electron";
 import type { DataClient } from "@handijitcom/data/electron";
 import { createCompanyRegistry } from "@handijitcom/data/node";
 import type { BackupService } from "@handijitcom/data/node";
+import {
+  createAttachmentService,
+  createFileStore,
+} from "@handijitcom/domain-attachment/node";
+import { createNativeImageCodec } from "@handijitcom/domain-attachment/electron";
+import { createRecordsOverData } from "@handijitcom/domain-attachment";
 import { authContract, createAuth } from "@handijitcom/electron/auth";
 import type { Auth, AuthOptions } from "@handijitcom/electron/auth";
 import { createSettingsStore, startApp } from "@handijitcom/electron/main";
@@ -36,7 +42,21 @@ import type {
   Subscription,
   SubscriptionOptions,
 } from "@handijitcom/subscription/main";
-import { app, dialog, Menu, nativeImage, Tray, utilityProcess } from "electron";
+import {
+  listSystemPrinters,
+  printHtmlSilently,
+  printHtmlToPdf,
+  PRINT_WINDOW_OPTIONS,
+} from "@handijitcom/print/electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  nativeImage,
+  Tray,
+  utilityProcess,
+} from "electron";
 import { z } from "zod";
 
 import { createServiceBackup } from "./backup";
@@ -250,6 +270,20 @@ const startServiceProgram = async (
     auth,
     ...options.subscription,
   });
+  // domain-attachment's service in main: its records through the data process, its files in
+  // the company's folder, thumbnails from Electron's nativeImage.
+  const attachments = createAttachmentService({
+    records: createRecordsOverData({
+      request: (message) => data.request(message),
+    }),
+    files: createFileStore({ directory: folders.attachments }),
+    codec: createNativeImageCodec(nativeImage as never, {
+      platform: process.platform,
+    }),
+    openDirectory: join(userData, "acilan-belgeler"),
+    timeZone,
+  });
+  const printWindow = () => new BrowserWindow(PRINT_WINDOW_OPTIONS) as never;
   const internal = new Set(SERVICE_INTERNAL_CHANNELS);
   const channels = new Set(
     [...serviceChannels(), ...(options.channels ?? [])].filter(
@@ -285,6 +319,12 @@ const startServiceProgram = async (
         window: () => app.showWindow(),
         writeFile: (path, bytes) => writeFile(path, bytes),
         today: () => dayIn(timeZone),
+        print: {
+          toPdf: (job) => printHtmlToPdf(printWindow, job),
+          print: (job) => printHtmlSilently(printWindow, job),
+          printers: () => listSystemPrinters(app.showWindow().webContents),
+        },
+        attachments,
       }),
     }),
     beforeWindow: async (started) => {

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -42,6 +42,16 @@ vi.mock("@handijitcom/data/electron", async (original) => ({
       };
     }
   ),
+}));
+
+vi.mock("@handijitcom/print/electron", async (original) => ({
+  ...(await original<object>()),
+  printHtmlToPdf: vi.fn(async (createWindow: () => unknown) => {
+    createWindow();
+    return new Uint8Array([37, 80, 68, 70]);
+  }),
+  printHtmlSilently: vi.fn(async () => undefined),
+  listSystemPrinters: vi.fn(async () => []),
 }));
 
 vi.mock("@handijitcom/electron/auth", async (original) => ({
@@ -202,6 +212,45 @@ describe("startServiceProgram", () => {
         fileName: "aktarim.xlsx",
       });
       expect(existsSync(join(directory, "aktarim.xlsx"))).toBe(true);
+      // Printing and the PDF go through the hidden print window; files attach through main.
+      const account = (state.world as TestWorld).call<{ row: { id: string } }>(
+        "party.account:save",
+        { name: "Ek Sahibi", kind: "individual" }
+      ).row;
+      expect(await handlers["outputs:printers"]?.(undefined)).toEqual([]);
+      const note = join(directory, "not.txt");
+      writeFileSync(note, "ruhsat fotokopisi");
+      vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({
+        canceled: false,
+        filePaths: [note],
+      });
+      expect(
+        await handlers["attachments:add"]?.({
+          entity: { type: "party.account", id: account.id },
+          tag: "intake",
+        })
+      ).toMatchObject({ outcomes: [{ status: "added" }] });
+      const receipt = (state.world as TestWorld).call<{
+        value: { id: string };
+      }>("billing.payment.collect", {
+        account: account.id,
+        amount: 1_000,
+        method: "cash",
+      }).value.id;
+      expect(
+        await handlers["outputs:print"]?.({
+          output: "receipt",
+          record: receipt,
+          layout: "receipt-80",
+        })
+      ).toEqual({ printed: true, error: null });
+      vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({
+        canceled: false,
+        filePath: join(directory, "makbuz.pdf"),
+      });
+      expect(
+        await handlers["outputs:pdf"]?.({ output: "receipt", record: receipt })
+      ).toEqual({ fileName: "makbuz.pdf", error: null });
       state.logger?.warn("slow");
       state.logger?.error("gone");
       expect(running.scheduler.statuses().map((job) => job.id)).toEqual([

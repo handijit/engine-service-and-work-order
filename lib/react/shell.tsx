@@ -13,6 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, valueOf } from "./bridge";
 import { SERVICE_RECORD_SCREENS, ServiceRecordScreen } from "./screens";
+import { CashClose } from "./cash-close";
 import { ServiceSettings } from "./settings";
 
 /** A screen of the shell: a record screen's code or `settings`, with a record's id. */
@@ -113,6 +114,8 @@ const Frame = ({
       />
       {view === "settings" ? (
         <ServiceSettings bridge={bridge} />
+      ) : view === "cash-close" ? (
+        <CashClose bridge={bridge} />
       ) : view in SERVICE_RECORD_SCREENS ? (
         <ServiceRecordScreen key={view} screen={view} invoke={invoke} />
       ) : (

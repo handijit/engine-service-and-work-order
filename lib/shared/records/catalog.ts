@@ -13,6 +13,13 @@ const PRODUCT_KIND_OPTIONS = Object.freeze([
   { value: "service", label: "Hizmet ve işçilik" },
 ] as const);
 
+/** Seri/lot takibi (section 4.2): domain-product's tracking of a part. */
+const TRACKING_OPTIONS = Object.freeze([
+  { value: "none", label: "Yok" },
+  { value: "lot", label: "Lot (parti)" },
+  { value: "serial", label: "Seri no" },
+] as const);
+
 /** The shipped units of domain-product, by symbol. */
 const UNIT_OPTIONS = Object.freeze(
   SYSTEM_UNITS.map((unit) => ({ value: unit.symbol, label: unit.name }))
@@ -20,8 +27,10 @@ const UNIT_OPTIONS = Object.freeze(
 
 /**
  * Ürün ve hizmet (`catalog.product`): a domain-product card with one variant (`default`), its
- * sale and purchase prices and its VAT rate. Barcodes, supplier codes, the critical level and
- * serial or lot tracking come with the `parts` module (M2).
+ * sale and purchase prices, its VAT rate and its serial or lot tracking (a serial-tracked part's
+ * work order line holds one unit and its stock serial, `parts.serial.assign`; a lot-tracked
+ * part short of its lots stops the completion, `BLOCKED`). Barcodes, supplier codes and the
+ * critical level come with the screens that use them.
  */
 const PRODUCT = defineRecord({
   id: "product",
@@ -68,6 +77,13 @@ const PRODUCT = defineRecord({
       max: 10_000,
     },
     brand: { kind: "text", label: "Marka", search: true },
+    tracking: {
+      kind: "choice",
+      label: "Seri/lot takibi",
+      required: true,
+      default: "none",
+      options: TRACKING_OPTIONS,
+    },
   },
   title: "name",
   list: {
@@ -179,4 +195,11 @@ const FAULT_CODE = defineRecord({
   permissions: modulePermissions("catalog"),
 });
 
-export { BRAND, FAULT_CODE, PRODUCT, PRODUCT_KIND_OPTIONS, UNIT_OPTIONS };
+export {
+  BRAND,
+  FAULT_CODE,
+  PRODUCT,
+  PRODUCT_KIND_OPTIONS,
+  TRACKING_OPTIONS,
+  UNIT_OPTIONS,
+};

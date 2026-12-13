@@ -4,6 +4,7 @@ import type { AccessStore } from "@handijitcom/access/sqlite";
 import { instantToZonedTime } from "@handijitcom/date";
 import { createDocTemplateStore } from "@handijitcom/doc-template/sqlite";
 import type { DocTemplateStore } from "@handijitcom/doc-template/sqlite";
+import type { DataTable } from "@handijitcom/data";
 import type { TemplateDefinition } from "@handijitcom/doc-template";
 import type { DocumentCompany } from "@handijitcom/document-theme";
 import { createAssetService } from "@handijitcom/domain-asset/sqlite";
@@ -90,11 +91,44 @@ type OutputProvider = {
   readonly module: string;
   /** The template of each layout by its paper (`A4`, `A5-landscape`, `receipt-80`). */
   readonly layouts: Readonly<Record<string, TemplateDefinition>>;
-  /** The record's data as its templates read it, the company's identity at its head (D30). */
+  /**
+   * The record's data as its templates read it, the company's identity at its head (D30);
+   * `params` are the output's own choices (a period report's days).
+   */
   readonly data: (
     id: string,
-    company: DocumentCompany
+    company: DocumentCompany,
+    params: Readonly<Record<string, unknown>>
   ) => Readonly<Record<string, unknown>>;
+  /** The record as an Excel file's tables and its name, for an output that has one (A4 + Excel). */
+  readonly excel?: (
+    id: string,
+    params: Readonly<Record<string, unknown>>
+  ) => { readonly fileName: string; readonly tables: readonly DataTable[] };
+};
+
+/** A work order as another module's summary shows it (an account's, a caller's, an object's). */
+type WorkOrderSummary = {
+  readonly id: string;
+  readonly code: string;
+  readonly status: string;
+  readonly openedOn: string;
+  readonly completedOn: string | null;
+  readonly account: string | null;
+  readonly object: string | null;
+  readonly complaint: string;
+  readonly workDone: string;
+  /** The counted lines' total with VAT. */
+  readonly gross: number;
+};
+
+/** Which work orders a summary reads: of these accounts or of this object, open ones only. */
+type WorkOrderSummaryQuery = {
+  readonly accounts?: readonly string[];
+  readonly object?: string;
+  readonly openOnly?: boolean;
+  /** Completed on or after this day (an object's last 24 months). */
+  readonly since?: string;
 };
 
 /**
@@ -108,6 +142,19 @@ type ServiceRegistry = {
     string,
     (id: string) => Readonly<Record<string, unknown>>
   >;
+  /**
+   * The work orders' summaries (`workorder` registers them): an account's open orders, a
+   * caller's last visit, an object's history. Null while `workorder` is off.
+   */
+  readonly workOrders: {
+    summaries:
+      ((query: WorkOrderSummaryQuery) => readonly WorkOrderSummary[]) | null;
+  };
+  /**
+   * The warehouse a part line from the catalog comes out of when it names none (`parts`
+   * registers its main warehouse). Null while `parts` is off: the line keeps no stock.
+   */
+  readonly stock: { defaultWarehouse: (() => string) | null };
 };
 
 /** The add-ons the program's licence turns on (engine document section 7.4). */
@@ -306,7 +353,12 @@ const createServiceWorld = (
   return {
     engine,
     services,
-    registry: { outputs: new Map(), subjects: new Map() },
+    registry: {
+      outputs: new Map(),
+      subjects: new Map(),
+      workOrders: { summaries: null },
+      stock: { defaultWarehouse: null },
+    },
     addons,
     isModuleOn,
     term,
@@ -347,6 +399,8 @@ const notFound = (
 
 export type {
   OutputProvider,
+  WorkOrderSummary,
+  WorkOrderSummaryQuery,
   ServiceAddons,
   ServiceRegistry,
   ServiceServices,

@@ -3,7 +3,8 @@ import type { TemplateDefinition } from "@handijitcom/doc-template";
 /**
  * The printed outputs built so far (engine document section 6.4): each code's name, the module
  * that owns its data, the record it prints (a polymorphic type) and its layouts, the first the
- * default. The other outputs come with their modules (FAZ4 section 2).
+ * default, and whether it also gives an Excel file (`outputs.excel`; a period report takes its
+ * days as `params: { from, to }`). The other outputs come with their modules (FAZ4 section 2).
  */
 const SERVICE_OUTPUTS = Object.freeze({
   "work-order": {
@@ -13,10 +14,36 @@ const SERVICE_OUTPUTS = Object.freeze({
     layouts: ["A4"],
   },
   receipt: {
-    name: "Tahsilat makbuzu",
+    name: "Tahsilat makbuzu / kapora makbuzu",
     module: "billing",
     record: "treasury.movement",
     layouts: ["A5-landscape", "receipt-80"],
+  },
+  invoice: {
+    name: "Fatura görünümü / dönem faturası dökümü",
+    module: "billing",
+    record: "commercialdocument.document",
+    layouts: ["A4"],
+  },
+  "purchase-order": {
+    name: "Tedarikçi sipariş formu",
+    module: "parts",
+    record: "commercialdocument.document",
+    layouts: ["A4"],
+    excel: true,
+  },
+  "period-report": {
+    name: "Dönem servis dökümü",
+    module: "billing",
+    record: "party.account",
+    layouts: ["A4-landscape"],
+    excel: true,
+  },
+  "cash-close": {
+    name: "Kasa kapanış tutanağı",
+    module: "billing",
+    record: "treasury.session",
+    layouts: ["A4", "receipt-80"],
   },
 } as const);
 

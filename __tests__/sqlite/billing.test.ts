@@ -170,7 +170,7 @@ describe("billing: invoice drafts and their issue", () => {
   );
 
   it(
-    "opens no draft for a free revisit or a free order; leaves the payer split to M2",
+    "opens no draft for a free revisit or a free order; splits an insured order to its insurer once",
     () => {
       const { order } = completedOrder(0);
       expect(
@@ -203,11 +203,18 @@ describe("billing: invoice drafts and their issue", () => {
         coverage_type: "insurance",
         payer: insurer.id,
       });
+      // The insurer pays all of K (no deductible, no cap): one draft, its own.
+      const [toInsurer] = valueOf<string[]>(
+        world.call("billing.invoice.fromWorkOrder", { workOrder: insured.id })
+      );
+      expect(
+        rowOf(world.call("billing.invoice:get", toInsurer as string))
+      ).toMatchObject({ account: insurer.id, subtotal: 9_000 });
       expect(
         refusalOf(
           world.call("billing.invoice.fromWorkOrder", { workOrder: insured.id })
         )
-      ).toMatchObject({ code: "WRONG_STATUS", reason: "payerSplitLater" });
+      ).toMatchObject({ code: "CONFLICT", reason: "invoiceExists" });
     },
     SLOW
   );

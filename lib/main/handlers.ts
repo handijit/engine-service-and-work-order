@@ -12,6 +12,8 @@ import type { Handlers } from "@handijitcom/electron/main";
 import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
 
 import type { SERVICE_CONTRACT } from "./contract";
+import { createOutputHandlers } from "./outputs";
+import type { AttachmentPort, PrintPort } from "./outputs";
 
 /** The layout composed at start (`composeSector`), as the page draws its frame. */
 type ServiceLayout = {
@@ -33,7 +35,9 @@ type DialogLike<Window> = {
     options: {
       title: string;
       filters?: { name: string; extensions: string[] }[];
-      properties: ("openFile" | "openDirectory" | "createDirectory")[];
+      properties: (
+        "openFile" | "openDirectory" | "createDirectory" | "multiSelections"
+      )[];
     }
   ) => Promise<{ canceled: boolean; filePaths: string[] }>;
   showSaveDialog: (
@@ -64,6 +68,10 @@ type ServiceHandlersOptions<Window> = {
   readonly writeFile: (path: string, bytes: Uint8Array) => Promise<void>;
   /** The company's day, for a file's default name. */
   readonly today: () => string;
+  /** The printer and the PDF (`@handijitcom/print/electron` over a hidden window). */
+  readonly print: PrintPort;
+  /** domain-attachment's service in main (files, thumbnails). */
+  readonly attachments: AttachmentPort;
 };
 
 type ServiceHandlers = Handlers<typeof SERVICE_CONTRACT>;
@@ -94,6 +102,8 @@ const createServiceHandlers = <Window>({
   window,
   writeFile,
   today,
+  print,
+  attachments,
 }: ServiceHandlersOptions<Window>): ServiceHandlers => {
   const openOne = async (
     title: string,
@@ -107,6 +117,14 @@ const createServiceHandlers = <Window>({
     return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
   };
   return {
+    ...createOutputHandlers({
+      data,
+      dialog,
+      window,
+      writeFile,
+      print,
+      attachments,
+    }),
     "service:invoke": async ({ channel, input }) =>
       channels.has(channel)
         ? data.request({ type: "op", channel, input, actorId: null })

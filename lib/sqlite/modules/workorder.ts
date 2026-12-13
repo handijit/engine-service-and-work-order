@@ -31,7 +31,11 @@ import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage, searchClause } from "../read";
 import { fieldOf, textOf } from "../values";
 import { notFound, SYSTEM_ACTOR } from "../world";
-import type { ServiceWorld } from "../world";
+import type {
+  ServiceWorld,
+  WorkOrderSummary,
+  WorkOrderSummaryQuery,
+} from "../world";
 
 const id = z.string().min(1);
 const version = z.number().int().min(1);
@@ -280,6 +284,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       description: card.name,
       unitPrice: variant.salePrice,
       vatRate: card.vatRate,
+      stocked: card.trackStock,
     };
   };
   type LineInput = {
@@ -290,14 +295,23 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     warehouse?: string | null | undefined;
     employee?: string | null | undefined;
   } & Record<string, unknown>;
-  /** A line's fields for the package: a card's defaults under what was given. */
-  const lineFieldsOf = ({
-    product: card,
-    warehouse,
-    employee,
-    ...given
-  }: LineInput) => {
+  /**
+   * A line's fields for the package: a card's defaults under what was given. A new part line of
+   * a stocked card naming no warehouse comes out of the main one (`parts`, when it is on).
+   */
+  const lineFieldsOf = (
+    { product: card, warehouse: givenWarehouse, employee, ...given }: LineInput,
+    isNewPart = false
+  ) => {
     const fromCard = card === undefined ? null : cardOf(card);
+    const defaultWarehouse = world.registry.stock.defaultWarehouse;
+    const warehouse =
+      givenWarehouse === undefined &&
+      isNewPart &&
+      fromCard?.stocked === true &&
+      defaultWarehouse !== null
+        ? defaultWarehouse()
+        : givenWarehouse;
     return {
       ...given,
       ...(fromCard === null
@@ -340,6 +354,75 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         details: { reason: "required" },
       });
   };
+
+  /** The work orders another module shows (an account's open ones, an object's history). */
+  const summaries = ({
+    accounts,
+    object,
+    openOnly = false,
+    since,
+  }: WorkOrderSummaryQuery): readonly WorkOrderSummary[] => {
+    const where = allOf([
+      { sql: "w.deleted_at IS NULL", params: [] },
+      inClause(
+        "w.customer_account_id",
+        accounts === undefined ? undefined : [...accounts]
+      ),
+      object === undefined
+        ? { sql: "", params: [] }
+        : { sql: "w.object_id = ?", params: [object] },
+      openOnly
+        ? {
+            sql: "w.status NOT IN ('completed', 'delivered', 'closed', 'cancelled')",
+            params: [],
+          }
+        : { sql: "", params: [] },
+      since === undefined
+        ? { sql: "", params: [] }
+        : {
+            sql: "COALESCE(w.completed_on, w.opened_on) >= ?",
+            params: [since],
+          },
+    ]);
+    return db
+      .prepare(
+        `SELECT w.id AS id, w.code AS code, w.status AS status, w.opened_on AS openedOn,
+           w.completed_on AS completedOn, w.customer_account_id AS account,
+           w.object_id AS object, w.complaint AS complaint, w.work_done AS workDone,
+           COALESCE(t.gross, 0) AS gross
+         FROM workorder_work_order w LEFT JOIN workorder_total t ON t.work_order_id = w.id
+         WHERE ${where.sql} ORDER BY w.opened_on DESC, w.code_key DESC LIMIT 200`
+      )
+      .all(...where.params) as WorkOrderSummary[];
+  };
+
+  /** The parts of an order whose stock went below zero (K-6: a warning, R37). */
+  const negativeStock = (orderId: string) =>
+    [
+      ...new Map(
+        workOrders
+          .listLines({ workOrderId: orderId })
+          .filter((line) => line.kind === "part" && line.stock !== null)
+          .map((line) => [line.itemId as string, line.description])
+      ).entries(),
+    ].flatMap(([variantId, description]) => {
+      const onHand = world.services.stock.onHand(variantId as never);
+      return onHand < 0
+        ? [
+            {
+              reason: "negativeStock",
+              message: world.texts.negativeStock
+                .replace("{product}", description)
+                .replace(
+                  "{quantity}",
+                  String(onHand / 10_000).replace(".", ",")
+                ),
+              product: variantId,
+              onHand,
+            },
+          ]
+        : [];
+    });
 
   /** The work order's data for its printout and its messages (without the company). */
   const orderData = (orderId: string): Readonly<Record<string, unknown>> => {
@@ -398,6 +481,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       data: (orderId, company) => ({ company, ...orderData(orderId) }),
     });
     world.registry.subjects.set(WORK_ORDER_TYPE, orderData);
+    world.registry.workOrders.summaries = summaries;
   }
 
   const handwritten = operationTable(world, "workorder", {
@@ -421,6 +505,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           status: result.state,
           stage: result.stage,
           version: result.version,
+          warnings: transition === "complete" ? negativeStock(subjectId) : [],
         };
       },
     }),
@@ -448,7 +533,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       }),
       undo: "Kalem eklendi",
       run: ({ workOrder, kind, quantity, ...input }) => {
-        const fields = lineFieldsOf(input);
+        const fields = lineFieldsOf(input, kind === "part");
         requireDescription(fields.description);
         requirePrice(fields);
         return workOrders.addLine({

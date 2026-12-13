@@ -10,6 +10,7 @@ export type {
   ServiceLayout,
 } from "./main/handlers";
 export { createServiceHandlers, MAX_IMPORT_ROWS } from "./main/handlers";
+export type { AttachmentPort, PrintJob, PrintPort } from "./main/outputs";
 export type { ServiceProgram, ServiceProgramOptions } from "./main/program";
 export { SERVICE_IPC_CONTRACT, startServiceProgram } from "./main/program";
 export type {

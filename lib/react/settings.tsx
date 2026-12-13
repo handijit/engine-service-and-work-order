@@ -51,6 +51,8 @@ const LISTS = [
   ["fault-codes", "Arıza kodları"],
   ["form-templates", "Form şablonları"],
   ["message-templates", "Mesaj şablonları"],
+  ["document-series", "Belge serileri"],
+  ["tills", "Kasalar"],
 ] as const;
 
 const dateTime = (instant: number): string =>
