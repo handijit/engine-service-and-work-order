@@ -21,7 +21,7 @@ import { formsOperations } from "./modules/forms";
 import { partyOperations } from "./modules/party";
 import { vehicleOperations } from "./modules/vehicle";
 import { createServiceWorld } from "./world";
-import type { ServiceWorld } from "./world";
+import type { ServiceAddons, ServiceWorld } from "./world";
 
 /** A module's operations over one open file. */
 type ModuleOperations = (
@@ -58,6 +58,13 @@ type ServiceDataHostOptions = {
   readonly timeZone?: string;
   readonly now?: () => number;
   readonly texts?: Partial<ServiceTexts>;
+  /** What the licence's add-ons give the data process (wave 1: none). */
+  readonly addons?: ServiceAddons;
+  /**
+   * The documents' stylesheet: `@handijitcom/print/node`'s `readDocumentCss()`, read once in
+   * main and passed in. Default none (a printout without the theme's look).
+   */
+  readonly documentStylesheet?: string;
 };
 
 /**
@@ -86,6 +93,8 @@ const createServiceDataHost = ({
   timeZone = "Europe/Istanbul",
   now,
   texts,
+  addons = {},
+  documentStylesheet = "",
 }: ServiceDataHostOptions): DataHost => {
   assertModuleSet(modules);
   const on = new Set(modules);
@@ -109,6 +118,8 @@ const createServiceDataHost = ({
         term: termOf(sector.terms),
         texts: sentences,
         timeZone,
+        addons,
+        stylesheet: documentStylesheet,
       });
       return Object.assign(
         {},

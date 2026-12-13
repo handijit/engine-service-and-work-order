@@ -1,11 +1,4 @@
 // The data process of the engine (Electron's utility process, or Node in a test).
-export type {
-  BridgeAdapter,
-  BridgeQuery,
-  BridgeRow,
-  BridgeSave,
-} from "./sqlite/bridge";
-export { bridgeRecordOps } from "./sqlite/bridge";
 export { SERVICE_MIGRATION_CHAIN, SERVICE_MODULE } from "./sqlite/chain";
 export type { ServiceDataHostOptions, ServiceSector } from "./sqlite/host";
 export { createServiceDataHost } from "./sqlite/host";
@@ -16,4 +9,10 @@ export {
   SERVICE_TABLE,
   SERVICE_TABLES,
 } from "./sqlite/schema";
-export type { ServiceServices, ServiceWorld } from "./sqlite/world";
+export type {
+  OutputProvider,
+  ServiceAddons,
+  ServiceRegistry,
+  ServiceServices,
+  ServiceWorld,
+} from "./sqlite/world";

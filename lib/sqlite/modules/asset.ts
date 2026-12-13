@@ -8,8 +8,8 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { fieldOf, textOf as text } from "../bridge";
-import type { BridgeRow } from "../bridge";
+import { fieldOf, textOf as text } from "../values";
+import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import { ownerSetter } from "../ownership";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
@@ -48,7 +48,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
   // Object types: few rows, listed by the service.
   const typeRow = (
     type: NonNullable<ReturnType<typeof asset.objectTypes.get>>
-  ): BridgeRow => ({
+  ): RecordServiceRow => ({
     id: type.id,
     version: type.version,
     created_at: "",
@@ -84,12 +84,12 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
         meterUnit: (value("meter_unit") ?? null) as never,
       });
     },
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       asset.objectTypes.remove(id, version);
     },
   });
 
-  const getObject = (id: string): BridgeRow | null => {
+  const getObject = (id: string): RecordServiceRow | null => {
     const select = OBJECT_SELECT(world.today());
     return (
       (db
@@ -142,7 +142,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
       if (has("owner")) setOwner(id, (values.owner as string | null) ?? null);
       return id;
     },
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       asset.objects.remove(id, version);
     },
   });
@@ -154,7 +154,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
     r.reminder_days AS reminder_days, r.active AS active, s.due_on AS due_on`;
   const PLAN_FROM =
     "asset_plan_rule r LEFT JOIN asset_plan_state s ON s.rule_id = r.id";
-  const planRow = (raw: Raw): BridgeRow => ({
+  const planRow = (raw: Raw): RecordServiceRow => ({
     ...raw,
     active: raw.active === 1,
     days_left:
@@ -162,7 +162,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
         ? daysBetween(world.today(), raw.due_on)
         : null,
   });
-  const getPlan = (id: string): BridgeRow | null => {
+  const getPlan = (id: string): RecordServiceRow | null => {
     const raw = db
       .prepare(
         `SELECT ${PLAN_SELECT} FROM ${PLAN_FROM} WHERE r.deleted_at IS NULL AND r.id = ?`
@@ -209,7 +209,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
         active: value("active") !== false,
       });
     },
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       asset.plans.remove(id, version);
     },
   });
@@ -222,7 +222,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
       run: ({ code }) =>
         asset.objects
           .lookup(code)
-          .map((objectId) => getObject(objectId) as BridgeRow),
+          .map((objectId) => getObject(objectId) as RecordServiceRow),
     }),
     "asset.object.history": operation({
       input: z.object({ object: id }),

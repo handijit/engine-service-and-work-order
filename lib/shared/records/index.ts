@@ -7,13 +7,11 @@ import { ACCOUNT, CONTACT_PERSON, LOCATION } from "./party";
 import { VEHICLE } from "./vehicle";
 
 /**
- * A record's channels are `<module>-<record>:<action>` (`party-account:save`).
- *
- * TODO(owner): ORTAK section 10 names a record's channel `modül.kayıt` (`party.account:save`);
- * engine-kit 1.1 takes a channel base of lower-case letters, digits and `-` only, so the dot is a
- * hyphen here (package gap). The hand-written operations keep section 5.2's dotted names.
+ * Every record of the engine built so far, in the order the settings list them. A record's
+ * channels are `<module>.<record>:<action>` (ORTAK section 10, `party.account:save`); a record
+ * part of two words is joined by `-` (`party.contact-person`), the channel base taking lower-case
+ * letters, digits and `-` only.
  */
-/** Every record of the engine built so far, in the order the settings list them. */
 const SERVICE_RECORDS: readonly RecordDefinition[] = Object.freeze([
   ACCOUNT,
   LOCATION,

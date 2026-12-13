@@ -99,7 +99,7 @@ describe("the pure surface", () => {
 
   it("has a rule for every page channel, each key in the registry", () => {
     const channels = serviceChannels();
-    expect(channels).toContain("party-account:save");
+    expect(channels).toContain("party.account:save");
     expect(channels).toContain("vehicle.validate");
     expect(channels).not.toContain(SERVICE_INTERNAL_CHANNELS[0]);
     expect(() =>
@@ -124,7 +124,7 @@ describe("the pure surface", () => {
       "vehicle",
       "form_template",
     ]);
-    expect(serviceRecord("brand")?.channel).toBe("catalog-brand");
+    expect(serviceRecord("brand")?.channel).toBe("catalog.brand");
     expect(serviceRecord("nothing")).toBeUndefined();
     expect(SERVICE_TRIAL_COUNTERS.keys).toEqual([
       "is_emri",

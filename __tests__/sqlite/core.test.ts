@@ -84,16 +84,16 @@ describe("core: settings, terms and the trial", () => {
         );
         expect([terms.object, terms.account]).toEqual(["Araç", "Hesap"]);
 
-        const owner = save(world, "party-account", {
+        const owner = save(world, "party.account", {
           name: "Sahip",
           kind: "individual",
         });
-        save(world, "vehicle-profile", {
+        save(world, "vehicle.profile", {
           plate: "34 ABC 123",
           owner: owner.id,
         });
-        save(world, "catalog-product", { code: "P1", name: "Parça" });
-        save(world, "catalog-product", {
+        save(world, "catalog.product", { code: "P1", name: "Parça" });
+        save(world, "catalog.product", {
           code: "H1",
           name: "Hizmet",
           kind: "service",

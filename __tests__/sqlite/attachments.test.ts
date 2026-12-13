@@ -14,7 +14,7 @@ describe("attachments: the records main's service keeps, listed and paired by an
     () => {
       const world = createTestWorld();
       try {
-        const owner = save(world, "party-account", {
+        const owner = save(world, "party.account", {
           name: "Sahip",
           kind: "individual",
         });

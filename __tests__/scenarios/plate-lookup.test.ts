@@ -37,12 +37,12 @@ describe("plate → vehicle → account", () => {
           ok: true,
         });
 
-        const owner = save(world, "party-account", {
+        const owner = save(world, "party.account", {
           name: "Ahmet Demir",
           kind: "individual",
           phone: "0532 987 65 43",
         });
-        const car = save(world, "vehicle-profile", {
+        const car = save(world, "vehicle.profile", {
           plate: "34 abc 123",
           vin: "WVWZZZ1JZ3W386752",
           make: "Volkswagen",
@@ -59,7 +59,7 @@ describe("plate → vehicle → account", () => {
           owner: owner.id,
           make: "Volkswagen",
         });
-        const van = save(world, "vehicle-profile", { plate: "06 AB 4321" });
+        const van = save(world, "vehicle.profile", { plate: "06 AB 4321" });
         expect(van).toMatchObject({
           owner: null,
           make: null,
@@ -67,7 +67,7 @@ describe("plate → vehicle → account", () => {
           color: null,
           vin: null,
         });
-        const updated = save(world, "vehicle-profile", {
+        const updated = save(world, "vehicle.profile", {
           id: van.id,
           version: van.version,
           owner: owner.id,
@@ -81,13 +81,13 @@ describe("plate → vehicle → account", () => {
           casco_ends_on: null,
         });
         expect(updated).toMatchObject({ owner: owner.id, make: "Ford" });
-        const renamed = save(world, "vehicle-profile", {
+        const renamed = save(world, "vehicle.profile", {
           id: van.id,
           version: updated.version,
           plate: "06 AB 4322",
         });
         expect(renamed.plate).toBe("06 AB 4322");
-        const blank = save(world, "vehicle-profile", {
+        const blank = save(world, "vehicle.profile", {
           id: van.id,
           version: renamed.version,
           make: null,
@@ -95,7 +95,7 @@ describe("plate → vehicle → account", () => {
         });
         expect(blank).toMatchObject({ make: null, model: null });
         expect(
-          refusalOf(world.call("vehicle-profile:save", { plate: "34-ABC-123" }))
+          refusalOf(world.call("vehicle.profile:save", { plate: "34-ABC-123" }))
             .code
         ).toBe("INVALID");
 
@@ -105,7 +105,7 @@ describe("plate → vehicle → account", () => {
           );
           expect(found).toMatchObject({ id: car.object, owner: owner.id });
         }
-        const account = rowOf(world.call("party-account:get", owner.id));
+        const account = rowOf(world.call("party.account:get", owner.id));
         expect(account.name).toBe("Ahmet Demir");
         const [caller] = valueOf<{ account: string; objects: string[] }[]>(
           world.call("party.caller.lookup", { phone: "05329876543" })
@@ -116,16 +116,16 @@ describe("plate → vehicle → account", () => {
         );
 
         expect(
-          world.call<Page>("vehicle-profile:list", { search: "golf" }).rows
+          world.call<Page>("vehicle.profile:list", { search: "golf" }).rows
         ).toMatchObject([{ id: car.id }]);
-        expect(world.call<Page>("vehicle-profile:list", {}).total).toBe(2);
+        expect(world.call<Page>("vehicle.profile:list", {}).total).toBe(2);
         rowOf(
-          world.call("vehicle-profile:remove", {
+          world.call("vehicle.profile:remove", {
             id: van.id,
             version: blank.version,
           })
         );
-        expect(refusalOf(world.call("vehicle-profile:get", van.id)).code).toBe(
+        expect(refusalOf(world.call("vehicle.profile:get", van.id)).code).toBe(
           "NOT_FOUND"
         );
       } finally {

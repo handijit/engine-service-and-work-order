@@ -1,3 +1,4 @@
+import { searchText } from "@handijitcom/data";
 import { normalizePhone } from "@handijitcom/tr";
 import {
   ACCOUNT,
@@ -8,11 +9,15 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { fieldOf, textOf } from "../bridge";
-import type { BridgeRow, BridgeSave } from "../bridge";
+import { fieldOf, textOf } from "../values";
+import type {
+  RecordServiceRow,
+  RecordServiceSave,
+} from "@handijitcom/engine-kit";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage, searchClause } from "../read";
+import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
 type KindValue = (typeof ACCOUNT_KINDS)[number]["value"];
@@ -35,7 +40,12 @@ const ACCOUNT_SELECT = `a.id AS id, c.version AS version, c.created_at AS create
   c.updated_at AS updated_at, NULL AS deleted_at, c.id AS contact_id, c.name AS name,
   c.kind AS contact_kind, c.roles AS roles, a.kind AS account_kind,
   NULLIF(c.tax_number, '') AS tax_number, NULLIF(c.phone_e164, '') AS phone,
-  NULLIF(c.email, '') AS email,
+  NULLIF(c.email, '') AS email, c.entity AS entity,
+  NULLIF(c.preferred_channel, '') AS preferred_channel, NULLIF(c.source, '') AS source,
+  (SELECT group_concat(name, ', ') FROM (SELECT t.name AS name FROM party_contact_tag ct
+    JOIN party_tag t ON t.id = ct.tag_id
+    WHERE ct.contact_id = c.id AND ct.deleted_at IS NULL AND t.deleted_at IS NULL
+    ORDER BY t.name_sort, t.name)) AS tags,
   (SELECT pa.id FROM party_account pa WHERE pa.contact_id = c.parent_id
     AND pa.currency = 'TRY' AND pa.deleted_at IS NULL ORDER BY pa.created_at, pa.id LIMIT 1)
     AS parent_account,
@@ -59,6 +69,10 @@ type AccountRaw = {
   tax_number: string | null;
   phone: string | null;
   email: string | null;
+  entity: string;
+  preferred_channel: string | null;
+  source: string | null;
+  tags: string | null;
   parent_account: string | null;
   balance: number;
 };
@@ -75,18 +89,20 @@ const kindOf = (raw: AccountRaw): KindValue => {
   return (kind?.[0] ?? "individual") as KindValue;
 };
 
-const accountRow = ({
+const baseAccountRow = ({
   contact_kind: _kind,
   roles: _roles,
   account_kind: _accountKind,
+  entity: _entity,
   ...raw
-}: AccountRaw): BridgeRow => ({
+}: AccountRaw): RecordServiceRow => ({
   ...raw,
   kind: kindOf({
     ...raw,
     contact_kind: _kind,
     roles: _roles,
     account_kind: _accountKind,
+    entity: _entity,
   }),
 });
 
@@ -97,13 +113,53 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
   const { party } = world.services;
   const db = world.engine.context.db;
 
+  /** The consent of the account's preferred message channel, when the add-on keeps consent. */
+  const consentOf = (raw: AccountRaw): "granted" | "denied" | null => {
+    const { consent } = world.addons;
+    const channel = raw.preferred_channel;
+    if (consent === undefined || channel === null || channel === "phone")
+      return null;
+    const to = channel === "email" ? raw.email : raw.phone;
+    if (to === null) return null;
+    return consent.allows({
+      channel: channel as "sms" | "whatsapp" | "email",
+      to,
+      recipientType: raw.entity === "person" ? "BIREYSEL" : "TACIR",
+      partyType: "party.account",
+      partyId: raw.id,
+    })
+      ? "granted"
+      : "denied";
+  };
+  const accountRow = (raw: AccountRaw): RecordServiceRow => ({
+    ...baseAccountRow(raw),
+    message_consent: consentOf(raw),
+  });
+  /** The ids of tags by their names (commas between), a name not used yet made a tag. */
+  const tagIdsOf = (names: string): string[] => {
+    // The folding of a tag's unique name (domain-party's `name_key`).
+    const fold = (name: string): string => searchText(name);
+    const tags = new Map(party.tags.list().map((tag) => [fold(tag.name), tag]));
+    // Each tag once, as it was first written.
+    const wanted = new Map(
+      names
+        .split(",")
+        .map((name) => name.trim())
+        .filter((name) => name !== "")
+        .reverse()
+        .map((name) => [fold(name), name])
+    );
+    return [...wanted]
+      .reverse()
+      .map(([key, name]) => (tags.get(key) ?? party.tags.save({ name })).id);
+  };
   const readAccount = (id: string): AccountRaw | null =>
     (db
       .prepare(
         `SELECT ${ACCOUNT_SELECT} FROM ${ACCOUNT_FROM} WHERE ${ACCOUNT_LIVE} AND a.id = ?`
       )
       .get(id) as AccountRaw | undefined) ?? null;
-  const getAccount = (id: string): BridgeRow | null => {
+  const getAccount = (id: string): RecordServiceRow | null => {
     const raw = readAccount(id);
     return raw === null ? null : accountRow(raw);
   };
@@ -131,8 +187,8 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     ).map((row) => row.id)[0];
 
   const saveAccount = (
-    save: BridgeSave,
-    previous: BridgeRow | null
+    save: RecordServiceSave,
+    previous: RecordServiceRow | null
   ): string => {
     const { values } = save;
     const kind = (values.kind ?? previous?.kind) as KindValue;
@@ -152,6 +208,11 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
       ...(has("tax_number") ? { taxNumber: text(values.tax_number) } : {}),
       ...(has("phone") ? { phone: text(values.phone) } : {}),
       ...(has("email") ? { email: text(values.email) } : {}),
+      ...(has("preferred_channel")
+        ? { preferredChannel: text(values.preferred_channel) as never }
+        : {}),
+      ...(has("source") ? { source: text(values.source) } : {}),
+      ...(has("tags") ? { tagIds: tagIdsOf(text(values.tags)) as never } : {}),
       ...(has("parent_account")
         ? { parentId: optionalContactOf(values.parent_account) }
         : {}),
@@ -196,8 +257,19 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     },
     get: getAccount,
     save: saveAccount,
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       party.contacts.remove(contactOf(id), version);
+    },
+    restore: ({ id, version }) => {
+      const removed = db
+        .prepare("SELECT contact_id FROM party_account WHERE id = ?")
+        .get(id) as { contact_id: string } | undefined;
+      if (removed === undefined) notFound(world);
+      party.contacts.restore(
+        (removed as { contact_id: string }).contact_id,
+        version
+      );
+      return getAccount(id) as RecordServiceRow;
     },
   });
 
@@ -208,7 +280,7 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     x.label AS label, x.kind AS kind, x.address AS address, x.city AS city,
     x.district AS district, NULLIF(x.neighborhood, '') AS neighborhood,
     NULLIF(x.access_note, '') AS access_note, x.parent_id AS parent`;
-  const getLocation = (id: string): BridgeRow | null =>
+  const getLocation = (id: string): RecordServiceRow | null =>
     (db
       .prepare(
         `SELECT ${LOCATION_SELECT} FROM party_contact_address x WHERE x.deleted_at IS NULL AND x.id = ?`
@@ -250,8 +322,12 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
         parentId: value("parent") as string | null,
       }).id;
     },
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       party.addresses.remove(id, version);
+    },
+    restore: ({ id, version }) => {
+      party.addresses.restore(id, version);
+      return getLocation(id) as RecordServiceRow;
     },
   });
 
@@ -261,7 +337,7 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     p.name AS name, NULLIF(p.title, '') AS title, NULLIF(p.phone_e164, '') AS phone,
     NULLIF(p.email, '') AS email, NULLIF(p.preferred_channel, '') AS preferred_channel,
     p.starts_on AS starts_on, p.ends_on AS ends_on, p.location_id AS location`;
-  const getPerson = (id: string): BridgeRow | null =>
+  const getPerson = (id: string): RecordServiceRow | null =>
     (db
       .prepare(
         `SELECT ${PERSON_SELECT} FROM party_contact_person p WHERE p.deleted_at IS NULL AND p.id = ?`
@@ -302,13 +378,17 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
         locationId: value("location") as string | null,
       }).id;
     },
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       // Section 4.2: a person with an end day stays (the history shows the name).
       if (getPerson(id)?.ends_on !== null)
         throw serviceError("WRONG_STATUS", world.texts.personEnded, {
           details: { reason: "personEnded" },
         });
       party.persons.remove(id, version);
+    },
+    restore: ({ id, version }) => {
+      party.persons.restore(id, version);
+      return getPerson(id) as RecordServiceRow;
     },
   });
 

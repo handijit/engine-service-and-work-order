@@ -1,4 +1,5 @@
-import { RecordScreen } from "@handijitcom/app-kit/records";
+import { createRecordClient, RecordScreen } from "@handijitcom/app-kit/records";
+import type { RecordInvoke } from "@handijitcom/app-kit/records";
 import type { RecordDefinition } from "@handijitcom/engine-kit";
 import {
   ACCOUNT,
@@ -14,8 +15,7 @@ import {
 import type { ComponentProps, ReactElement } from "react";
 import { useMemo } from "react";
 
-import { createRecordClient, createRefLookups } from "./record-client";
-import type { Invoke } from "./record-client";
+import { createRefLookups } from "./record-client";
 
 /**
  * The record screens of the modules built so far (engine document section 6.1, "tanım"): each
@@ -59,7 +59,7 @@ type ScreenProps = ComponentProps<typeof RecordScreen>;
 type ServiceRecordScreenProps = {
   /** A code of `SERVICE_RECORD_SCREENS`. */
   readonly screen: string;
-  readonly invoke: Invoke;
+  readonly invoke: RecordInvoke;
   readonly term?: ScreenProps["term"];
   readonly can?: ScreenProps["can"];
   readonly files?: ScreenProps["files"];
@@ -82,16 +82,16 @@ const ServiceRecordScreen = ({
     record: RecordDefinition;
   };
   const value = useMemo(() => {
-    const clientOf = (definition: RecordDefinition) =>
-      createRecordClient(invoke, definition);
     const children = Object.fromEntries(
       (record.children ?? []).map(({ record: id }) => {
         const definition = serviceRecord(id) as RecordDefinition;
-        return [id, { definition, client: clientOf(definition) }];
+        return [
+          id,
+          { definition, client: createRecordClient(definition, invoke) },
+        ];
       })
     );
     return {
-      client: clientOf(record),
       childRecords: children,
       ...createRefLookups(invoke),
     };
@@ -99,7 +99,7 @@ const ServiceRecordScreen = ({
   return (
     <RecordScreen
       definition={record}
-      client={value.client}
+      invoke={invoke}
       childRecords={value.childRecords}
       options={value.options}
       refLabels={value.refLabels}

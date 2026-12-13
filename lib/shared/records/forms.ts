@@ -20,7 +20,7 @@ const FORM_TEMPLATE = defineRecord({
   id: "form_template",
   module: "forms",
   class: "main",
-  channel: "forms-template",
+  channel: "forms.template",
   terms: { one: "formTemplate", many: "formTemplate.plural" },
   fields: {
     code: { kind: "code", label: "Kod", required: true, search: true },

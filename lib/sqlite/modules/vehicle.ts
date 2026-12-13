@@ -3,7 +3,7 @@ import type { Vehicle, VehicleListRow } from "@handijitcom/domain-vehicle";
 import { VEHICLE } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import type { BridgeRow } from "../bridge";
+import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { ownerSetter } from "../ownership";
@@ -29,7 +29,7 @@ const vehicleOperations = (world: ServiceWorld): ModuleOps => {
       ? owner.party.id
       : null;
   };
-  const row = (vehicle: VehicleListRow | Vehicle): BridgeRow => ({
+  const row = (vehicle: VehicleListRow | Vehicle): RecordServiceRow => ({
     id: vehicle.id,
     version: vehicle.version,
     created_at: vehicle.createdAt,
@@ -95,7 +95,7 @@ const vehicleOperations = (world: ServiceWorld): ModuleOps => {
         );
       return id;
     },
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       vehicles.remove(id, version);
     },
   });

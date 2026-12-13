@@ -68,15 +68,15 @@ describe("forms: templates and responses", () => {
     () => {
       expect(
         refusalOf(
-          world.call("forms-template:save", { code: "BOS", name: "Boş" })
+          world.call("forms.template:save", { code: "BOS", name: "Boş" })
         ).code
       ).toBe("INVALID");
       const id = installIntakeForm();
-      const template = rowOf(world.call("forms-template:get", id));
+      const template = rowOf(world.call("forms.template:get", id));
       expect(
         refusalOf(
           world.call(
-            "forms-template:get",
+            "forms.template:get",
             "01a26e49-0000-7000-8000-000000000000"
           )
         ).code
@@ -87,7 +87,7 @@ describe("forms: templates and responses", () => {
         work_order_type: "bakim",
         revision_no: null,
       });
-      const renamed = save(world, "forms-template", {
+      const renamed = save(world, "forms.template", {
         id,
         version: template.version,
         name: "Kabul formu",
@@ -97,31 +97,31 @@ describe("forms: templates and responses", () => {
         object_type: "vehicle",
       });
       expect(
-        world.call<Page>("forms-template:list", { search: "kabul" }).total
+        world.call<Page>("forms.template:list", { search: "kabul" }).total
       ).toBe(1);
       expect(
-        world.call<Page>("forms-template:list", {
+        world.call<Page>("forms.template:list", {
           filters: { kind: ["checklist"] },
         }).rows
       ).toMatchObject([{ object_type: null, work_order_type: null }]);
       expect(
-        world.call<Page>("forms-template:list", {
+        world.call<Page>("forms.template:list", {
           filters: { kind: ["field"] },
         }).total
       ).toBe(0);
       expect(
-        world.call<Page>("forms-template:list", {
+        world.call<Page>("forms.template:list", {
           filters: { kind: ["intake"] },
         }).total
       ).toBe(1);
-      expect(world.call<Page>("forms-template:list", {}).total).toBe(2);
+      expect(world.call<Page>("forms.template:list", {}).total).toBe(2);
 
       expect(
         valueOf<number>(
           world.call("forms.template.publish", { id, version: renamed.version })
         )
       ).toBe(1);
-      const published = rowOf(world.call("forms-template:get", id));
+      const published = rowOf(world.call("forms.template:get", id));
       expect(published.revision_no).toBe(1);
       expect(
         valueOf<number>(
@@ -133,11 +133,11 @@ describe("forms: templates and responses", () => {
         )
       ).toBe(1);
 
-      const owner = save(world, "party-account", {
+      const owner = save(world, "party.account", {
         name: "Sahip",
         kind: "individual",
       });
-      const car = save(world, "vehicle-profile", {
+      const car = save(world, "vehicle.profile", {
         plate: "35 KL 777",
         owner: owner.id,
       });
@@ -214,13 +214,13 @@ describe("forms: templates and responses", () => {
         )
       ).toHaveLength(1);
 
-      const current = rowOf(world.call("forms-template:get", id));
+      const current = rowOf(world.call("forms.template:get", id));
       const removed = rowOf(
-        world.call("forms-template:remove", { id, version: current.version })
+        world.call("forms.template:remove", { id, version: current.version })
       );
       expect(
         rowOf(
-          world.call("forms-template:restore", { id, version: removed.version })
+          world.call("forms.template:restore", { id, version: removed.version })
         ).code
       ).toBe("KABUL");
     },

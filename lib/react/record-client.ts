@@ -1,50 +1,7 @@
-import { recordChannelNames } from "@handijitcom/engine-kit";
+import { createRecordClient } from "@handijitcom/app-kit/records";
+import type { RecordInvoke } from "@handijitcom/app-kit/records";
 import type { RecordClient, RecordDefinition } from "@handijitcom/engine-kit";
 import { serviceRecord } from "@handijitcom/engine-service-and-work-order";
-
-/** Sends one operation to main (the program's bridge: `window.desktop.invoke`). */
-type Invoke = (channel: string, input?: unknown) => Promise<unknown>;
-
-/**
- * A record's client over its channels (engine-kit's `RecordClient` for app-kit's
- * `RecordScreen`): each call is the channel of its action; an action the record does not declare
- * (an import, a bulk update) is refused before anything is sent.
- *
- * TODO(owner): neither engine-kit nor app-kit has this client yet; it belongs beside
- * `recordChannels` (package gap).
- */
-const createRecordClient = (
-  invoke: Invoke,
-  definition: RecordDefinition
-): RecordClient => {
-  const names = recordChannelNames(definition) as Readonly<
-    Partial<Record<string, string>>
-  >;
-  const call =
-    (action: string) =>
-    (input?: unknown): Promise<never> => {
-      const channel = names[action];
-      return channel === undefined
-        ? Promise.reject(
-            new TypeError(`${definition.id} has no ${action} channel`)
-          )
-        : (invoke(channel, input) as Promise<never>);
-    };
-  return {
-    list: call("list"),
-    get: call("get"),
-    save: call("save"),
-    remove: call("remove"),
-    restore: call("restore"),
-    bulkUpdate: call("bulk-update"),
-    bulkRemove: call("bulk-remove"),
-    export: call("export"),
-    importPreview: call("import-preview"),
-    importCommit: call("import-commit"),
-    importUndo: call("import-undo"),
-    print: call("print"),
-  };
-};
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -54,7 +11,7 @@ type Row = Readonly<Record<string, unknown>>;
  * named record's title field.
  */
 const createRefLookups = (
-  invoke: Invoke
+  invoke: RecordInvoke
 ): {
   options: (
     record: string,
@@ -70,7 +27,7 @@ const createRefLookups = (
   ): { client: RecordClient; title: (row: Row) => string } => {
     const definition = serviceRecord(record) as RecordDefinition;
     return {
-      client: createRecordClient(invoke, definition),
+      client: createRecordClient(definition, invoke) as RecordClient,
       title: (row) => String(row[definition.title] ?? ""),
     };
   };
@@ -102,5 +59,4 @@ const createRefLookups = (
   };
 };
 
-export type { Invoke };
-export { createRecordClient, createRefLookups };
+export { createRefLookups };

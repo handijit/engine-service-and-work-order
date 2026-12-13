@@ -32,7 +32,7 @@ describe("catalog: products", () => {
   it(
     "keeps a card with one variant, its prices and VAT, and writes it back whole",
     () => {
-      const pad = save(world, "catalog-product", {
+      const pad = save(world, "catalog.product", {
         code: "FB-01",
         name: "Fren balatası",
         kind: "stock",
@@ -47,7 +47,7 @@ describe("catalog: products", () => {
         sale_price: 1_500_000,
         brand: "Bosch",
       });
-      const oil = save(world, "catalog-product", {
+      const oil = save(world, "catalog.product", {
         code: "YG-01",
         name: "Motor yağı",
         kind: "consumable",
@@ -58,12 +58,12 @@ describe("catalog: products", () => {
         vat_rate: 2000,
         brand: null,
       });
-      save(world, "catalog-product", {
+      save(world, "catalog.product", {
         code: "SRV",
         name: "Arıza tespiti",
         kind: "service",
       });
-      const changed = save(world, "catalog-product", {
+      const changed = save(world, "catalog.product", {
         id: pad.id,
         version: pad.version,
         sale_price: 1_650_000,
@@ -74,33 +74,33 @@ describe("catalog: products", () => {
         unit: "takım",
       });
       expect(
-        world.call<Page>("catalog-product:list", { search: "fren" }).rows
+        world.call<Page>("catalog.product:list", { search: "fren" }).rows
       ).toMatchObject([{ id: pad.id }]);
       expect(
-        world.call<Page>("catalog-product:list", {
+        world.call<Page>("catalog.product:list", {
           filters: { kind: ["service"] },
         }).total
       ).toBe(1);
       expect(
-        world.call<Page>("catalog-product:list", {
+        world.call<Page>("catalog.product:list", {
           filters: { kind: ["service", "stock"] },
         }).total
       ).toBe(3);
       expect(
         refusalOf(
-          world.call("catalog-product:remove", { id: oil.id, version: 9 })
+          world.call("catalog.product:remove", { id: oil.id, version: 9 })
         )
       ).toMatchObject({ code: "CONFLICT", reason: "versionConflict" });
       rowOf(
-        world.call("catalog-product:remove", {
+        world.call("catalog.product:remove", {
           id: oil.id,
           version: oil.version,
         })
       );
-      expect(refusalOf(world.call("catalog-product:get", oil.id)).code).toBe(
+      expect(refusalOf(world.call("catalog.product:get", oil.id)).code).toBe(
         "NOT_FOUND"
       );
-      expect(world.call<Page>("catalog-product:list", {}).total).toBe(2);
+      expect(world.call<Page>("catalog.product:list", {}).total).toBe(2);
     },
     SLOW
   );
@@ -125,8 +125,8 @@ describe("catalog: products", () => {
         codes: [{ kind: "oem", code: "OEM-1" }],
       });
       db.close();
-      const card = rowOf(world.call("catalog-product:get", id));
-      const again = save(world, "catalog-product", {
+      const card = rowOf(world.call("catalog.product:get", id));
+      const again = save(world, "catalog.product", {
         id,
         version: card.version,
         sale_price: 11_000,
@@ -153,11 +153,11 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
   it(
     "keeps brands with a unique name and fault codes with their causes",
     () => {
-      const account = save(world, "party-account", {
+      const account = save(world, "party.account", {
         name: "Bosch Türkiye",
         kind: "supplier",
       });
-      const bosch = save(world, "catalog-brand", {
+      const bosch = save(world, "catalog.brand", {
         name: "Bosch",
         warranty_months: 36,
         visit_fee_text: "Ziyaret ücreti 500 TL",
@@ -169,19 +169,19 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
         account: account.id,
         active: true,
       });
-      const plain = save(world, "catalog-brand", { name: "Vaillant" });
+      const plain = save(world, "catalog.brand", { name: "Vaillant" });
       expect(plain).toMatchObject({
         warranty_months: 24,
         visit_fee_text: null,
         active: true,
       });
       expect(
-        refusalOf(world.call("catalog-brand:save", { name: "BOSCH" }))
+        refusalOf(world.call("catalog.brand:save", { name: "BOSCH" }))
       ).toMatchObject({
         code: "CONFLICT",
         fields: ["name"],
       });
-      const off = save(world, "catalog-brand", {
+      const off = save(world, "catalog.brand", {
         id: plain.id,
         version: plain.version,
         active: false,
@@ -195,17 +195,17 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
         name: "Vaillant",
       });
       expect(
-        world.call<Page>("catalog-brand:list", { filters: { active: false } })
+        world.call<Page>("catalog.brand:list", { filters: { active: false } })
           .rows
       ).toMatchObject([{ id: plain.id }]);
       expect(
-        world.call<Page>("catalog-brand:list", { search: "bos" }).total
+        world.call<Page>("catalog.brand:list", { search: "bos" }).total
       ).toBe(1);
       expect(
-        world.call<Page>("catalog-brand:list", { filters: { active: true } })
+        world.call<Page>("catalog.brand:list", { filters: { active: true } })
           .total
       ).toBe(1);
-      const renamed = save(world, "catalog-brand", {
+      const renamed = save(world, "catalog.brand", {
         id: bosch.id,
         version: bosch.version,
         name: "Bosch TR",
@@ -214,7 +214,7 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
       expect(
         refusalOf(
           world.call(
-            "catalog-brand:get",
+            "catalog.brand:get",
             "01a26e49-0000-7000-8000-000000000000"
           )
         ).code
@@ -222,13 +222,13 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
       expect(
         refusalOf(
           world.call(
-            "catalog-fault-code:get",
+            "catalog.fault-code:get",
             "01a26e49-0000-7000-8000-000000000000"
           )
         ).code
       ).toBe("NOT_FOUND");
 
-      const f1 = save(world, "catalog-fault-code", {
+      const f1 = save(world, "catalog.fault-code", {
         brand: bosch.id,
         object_type_code: "kombi",
         code: "F28",
@@ -239,7 +239,7 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
         causes: "Gaz yok\nElektrot arızası",
         object_type_code: "kombi",
       });
-      const general = save(world, "catalog-fault-code", {
+      const general = save(world, "catalog.fault-code", {
         code: "F28",
         description: "Genel ateşleme",
       });
@@ -250,7 +250,7 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
       });
       expect(
         refusalOf(
-          world.call("catalog-fault-code:save", {
+          world.call("catalog.fault-code:save", {
             code: "f28",
             description: "İkinci",
           })
@@ -258,7 +258,7 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
       ).toMatchObject({ code: "CONFLICT", fields: ["code"] });
       expect(
         refusalOf(
-          world.call("catalog-fault-code:save", {
+          world.call("catalog.fault-code:save", {
             code: "F99",
             description: "Çok neden",
             causes: Array.from(
@@ -268,13 +268,13 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
           })
         )
       ).toMatchObject({ code: "INVALID", reason: "tooManyCauses" });
-      const edited = save(world, "catalog-fault-code", {
+      const edited = save(world, "catalog.fault-code", {
         id: general.id,
         version: general.version,
         description: "Genel ateşleme hatası",
       });
       expect(edited.code).toBe("F28");
-      const caused = save(world, "catalog-fault-code", {
+      const caused = save(world, "catalog.fault-code", {
         id: edited.id,
         version: edited.version,
         causes: "Pil",
@@ -284,7 +284,7 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
         description: "Genel ateşleme hatası",
       });
       expect(
-        world.call<Page>("catalog-fault-code:list", {
+        world.call<Page>("catalog.fault-code:list", {
           search: "atesleme",
           filters: { brand: [bosch.id] },
         }).rows
@@ -302,14 +302,14 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
       ).toHaveLength(1);
 
       const removed = rowOf(
-        world.call("catalog-fault-code:remove", {
+        world.call("catalog.fault-code:remove", {
           id: f1.id,
           version: f1.version,
         })
       );
       expect(
         rowOf(
-          world.call("catalog-fault-code:restore", {
+          world.call("catalog.fault-code:restore", {
             id: f1.id,
             version: removed.version,
           })
@@ -318,11 +318,11 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
         code: "F28",
       });
       const gone = rowOf(
-        world.call("catalog-brand:remove", { id: off.id, version: off.version })
+        world.call("catalog.brand:remove", { id: off.id, version: off.version })
       );
       expect(
         rowOf(
-          world.call("catalog-brand:restore", {
+          world.call("catalog.brand:restore", {
             id: off.id,
             version: gone.version,
           })

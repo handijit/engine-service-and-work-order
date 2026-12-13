@@ -31,7 +31,7 @@ describe("S31: the module set", () => {
             .code
         ).toBe("ENGINE_MODULE_OFF");
         expect(
-          refusalOf(world.call("vehicle-profile:save", { plate: "34 ABC 123" }))
+          refusalOf(world.call("vehicle.profile:save", { plate: "34 ABC 123" }))
             .code
         ).toBe("ENGINE_MODULE_OFF");
         expect(world.read("SELECT code FROM asset_type")).toEqual([]);

@@ -21,11 +21,25 @@ const ACCOUNT_KINDS = Object.freeze([
   { value: "insurance", label: "Sigorta" },
 ] as const);
 
+/** domain-party's preferred channels, as a contact person's choice. */
+const PREFERRED_CHANNELS = Object.freeze([
+  { value: "phone", label: "Telefon" },
+  { value: "email", label: "E-posta" },
+  { value: "sms", label: "SMS" },
+  { value: "whatsapp", label: "WhatsApp" },
+] as const);
+
+/** The message consent of an account's preferred channel, as the add-on's record says. */
+const CONSENT_OPTIONS = Object.freeze([
+  { value: "granted", label: "Var" },
+  { value: "denied", label: "Yok" },
+] as const);
+
 const ACCOUNT = defineRecord({
   id: "account",
   module: "party",
   class: "main",
-  channel: "party-account",
+  channel: "party.account",
   terms: { one: "account", many: "account.plural" },
   fields: {
     name: { kind: "text", label: "Ad", required: true, search: true },
@@ -58,9 +72,27 @@ const ACCOUNT = defineRecord({
       scale: "kurus",
       readOnly: true,
     },
-    // TODO(owner): the document's "tercih kanalı", "ileti izni", "kaynak" and "etiketler" have no
-    // place on a domain-party card yet (preferred channel is a contact person's; consent comes
-    // with the message add-on); they wait for a decision.
+    preferred_channel: {
+      kind: "choice",
+      label: "Tercih kanalı",
+      options: PREFERRED_CHANNELS,
+    },
+    source: { kind: "text", label: "Kaynak", maxLength: 100 },
+    // TODO(package): engine-kit has no many-valued field (nor a filter of one): the card's tags
+    // (domain-party `tagIds`) are their names joined by commas, a name not used yet making a
+    // new tag; section 4.2's "etiket" filter waits for that field.
+    tags: {
+      kind: "text",
+      label: "Etiketler",
+      help: "Virgülle ayırın.",
+    },
+    // Not stored (FAZ4 section 8): read from the message add-on's consent record when it is on.
+    message_consent: {
+      kind: "choice",
+      label: "İleti izni",
+      readOnly: true,
+      options: CONSENT_OPTIONS,
+    },
   },
   title: "name",
   children: [
@@ -108,7 +140,7 @@ const LOCATION = defineRecord({
   id: "location",
   module: "party",
   class: "main",
-  channel: "party-location",
+  channel: "party.location",
   terms: { one: "location", many: "location.plural" },
   fields: {
     account: {
@@ -165,20 +197,12 @@ const LOCATION = defineRecord({
   permissions: modulePermissions("party"),
 });
 
-/** domain-party's preferred channels, as a contact person's choice. */
-const PREFERRED_CHANNELS = Object.freeze([
-  { value: "phone", label: "Telefon" },
-  { value: "email", label: "E-posta" },
-  { value: "sms", label: "SMS" },
-  { value: "whatsapp", label: "WhatsApp" },
-] as const);
-
 /** İlgili kişi (`party.contactPerson`): `party_contact_person`; a person with an end day stays. */
 const CONTACT_PERSON = defineRecord({
   id: "contact_person",
   module: "party",
   class: "main",
-  channel: "party-contact-person",
+  channel: "party.contact-person",
   terms: { one: "contactPerson", many: "contactPerson.plural" },
   fields: {
     account: {

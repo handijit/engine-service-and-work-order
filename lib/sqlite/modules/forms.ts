@@ -8,8 +8,8 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { fieldOf, textOf as text } from "../bridge";
-import type { BridgeRow } from "../bridge";
+import { fieldOf, textOf as text } from "../values";
+import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import type { ServiceWorld } from "../world";
@@ -29,7 +29,7 @@ const reference = z.object({ type: z.string().min(1), id: z.string().min(1) });
 const formsOperations = (world: ServiceWorld): ModuleOps => {
   const { forms } = world.services;
 
-  const row = (template: TemplateRow | TemplateDetail): BridgeRow => {
+  const row = (template: TemplateRow | TemplateDetail): RecordServiceRow => {
     const latest = forms.templates.latestRevision(template.id);
     return {
       id: template.id,
@@ -80,10 +80,10 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
         fields: (draft?.fields ?? []) as never,
       }).id;
     },
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       forms.templates.remove(id, version);
     },
-    restore: (id, version) => row(forms.templates.restore(id, version)),
+    restore: ({ id, version }) => row(forms.templates.restore(id, version)),
   });
 
   const id = z.string().min(1);

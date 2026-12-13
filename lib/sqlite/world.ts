@@ -1,24 +1,55 @@
+import { mergePermissions } from "@handijitcom/access";
+import { createAccessStore } from "@handijitcom/access/sqlite";
+import type { AccessStore } from "@handijitcom/access/sqlite";
 import { instantToZonedTime } from "@handijitcom/date";
+import { createDocTemplateStore } from "@handijitcom/doc-template/sqlite";
+import type { DocTemplateStore } from "@handijitcom/doc-template/sqlite";
+import type { TemplateDefinition } from "@handijitcom/doc-template";
 import { createAssetService } from "@handijitcom/domain-asset/sqlite";
 import type { AssetService } from "@handijitcom/domain-asset/sqlite";
 import { createAttachmentStore } from "@handijitcom/domain-attachment/sqlite";
 import type { AttachmentStore } from "@handijitcom/domain-attachment/sqlite";
+import { createCommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
+import type { CommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
+import type {
+  ConsentPort,
+  MessageSender,
+} from "@handijitcom/domain-communication";
 import { createCommunicationService } from "@handijitcom/domain-communication/sqlite";
 import type { CommunicationService } from "@handijitcom/domain-communication/sqlite";
 import { registerCustomFieldFunctions } from "@handijitcom/domain-custom-field/sqlite";
 import { createDynamicFormService } from "@handijitcom/domain-dynamic-form/sqlite";
 import type { DynamicFormService } from "@handijitcom/domain-dynamic-form/sqlite";
+import type { LedgerService } from "@handijitcom/domain-party";
 import { createPartyStore } from "@handijitcom/domain-party/sqlite";
 import { createProductService } from "@handijitcom/domain-product/sqlite";
 import type { ProductService } from "@handijitcom/domain-product/sqlite";
+import { createSqliteReminderStore } from "@handijitcom/domain-reminder/sqlite";
+import { createStockService } from "@handijitcom/domain-stock/sqlite";
+import type { StockService } from "@handijitcom/domain-stock/sqlite";
+import { createTreasuryService } from "@handijitcom/domain-treasury/sqlite";
+import type { TreasuryService } from "@handijitcom/domain-treasury/sqlite";
 import { createVehicleService } from "@handijitcom/domain-vehicle/sqlite";
 import type { VehicleService } from "@handijitcom/domain-vehicle/sqlite";
-import type { RecordDefinition } from "@handijitcom/engine-kit";
+import {
+  compileWorkOrderWorkflows,
+  WORK_ORDER_PERMISSIONS,
+} from "@handijitcom/domain-work-order";
+import type { WorkOrderEvent } from "@handijitcom/domain-work-order";
+import { createWorkOrderService } from "@handijitcom/domain-work-order/sqlite";
+import type { WorkOrderService } from "@handijitcom/domain-work-order/sqlite";
+import { serviceRecordOps } from "@handijitcom/engine-kit";
+import type { RecordDefinition, RecordService } from "@handijitcom/engine-kit";
 import type { EngineWorld } from "@handijitcom/engine-kit/sqlite";
+import {
+  SERVICE_PERMISSIONS,
+  serviceError,
+} from "@handijitcom/engine-service-and-work-order";
 import type { ServiceTexts } from "@handijitcom/engine-service-and-work-order";
+import { WORKFLOW_PERMISSIONS } from "@handijitcom/workflow";
+import type { WorkflowEngine } from "@handijitcom/workflow";
+import { createWorkflowService } from "@handijitcom/workflow/sqlite";
 
-import { bridgeRecordOps } from "./bridge";
-import type { BridgeAdapter } from "./bridge";
 import type { OperationWorld } from "./operation";
 
 /** The domain services of one open file, each over the engine context's data context. */
@@ -27,25 +58,76 @@ type ServiceServices = {
   readonly asset: AssetService;
   readonly vehicles: VehicleService["vehicles"];
   readonly product: ProductService;
+  readonly stock: StockService;
   readonly forms: DynamicFormService;
   readonly attachments: AttachmentStore;
   readonly communication: CommunicationService;
+  readonly reminders: ReturnType<typeof createSqliteReminderStore>;
+  readonly workOrders: WorkOrderService;
+  readonly workflow: WorkflowEngine;
+  readonly documents: CommercialDocumentService;
+  readonly treasury: TreasuryService;
+  readonly templates: DocTemplateStore;
+  readonly access: AccessStore;
+};
+
+/**
+ * A printed output a module gives (engine document section 6.4): its code, the record it
+ * prints, its layouts (each a `@handijitcom/doc-template` template, installed at the start) and
+ * the record's data for them. The owner module registers it with `core`; `outputs` renders it.
+ */
+type OutputProvider = {
+  readonly code: string;
+  readonly module: string;
+  /** The template of each layout (`A4`, `A5`, `80mm`), the first the default. */
+  readonly layouts: Readonly<Record<string, TemplateDefinition>>;
+  /** The record's data as its templates read it (without the company). */
+  readonly data: (id: string) => Readonly<Record<string, unknown>>;
+};
+
+/**
+ * Core's registration points (engine document section 2): an optional dependency's module
+ * registers what it gives here, so the module that uses it never imports it.
+ */
+type ServiceRegistry = {
+  readonly outputs: Map<string, OutputProvider>;
+  /** A record's data for a message (`messaging.compose`), by its polymorphic type. */
+  readonly subjects: Map<
+    string,
+    (id: string) => Readonly<Record<string, unknown>>
+  >;
+};
+
+/** The add-ons the program's licence turns on (engine document section 7.4). */
+type ServiceAddons = {
+  /** The message add-on's sender (`domain-communication`'s `MessageSender`). */
+  readonly messageSender?: MessageSender;
+  /** The message add-on's consent record (İYS, or consent marked by hand). */
+  readonly consent?: ConsentPort;
 };
 
 /** What every module's operations are made over (one open file). */
 type ServiceWorld = OperationWorld & {
   readonly engine: EngineWorld;
   readonly services: ServiceServices;
+  readonly registry: ServiceRegistry;
+  readonly addons: ServiceAddons;
   readonly term: (key: string) => string;
   readonly texts: ServiceTexts;
   readonly timeZone: string;
   /** The company's day now (ORTAK section 5). */
   readonly today: () => string;
-  /** A record's channels over its owner's service. */
+  /** The signed-in user, or null for the system. */
+  readonly actor: () => string | null;
+  /** The document stylesheet (`@handijitcom/print/node`'s `readDocumentCss()`, given by main). */
+  readonly stylesheet: string;
+  /** Raises an event in the open write's transaction, where a sector's hooks may refuse it. */
+  readonly emit: (event: { type: string; id: string }) => void;
+  /** A record's channels over its owner's service (engine-kit's `serviceRecordOps`). */
   readonly bridge: (
     definition: RecordDefinition,
-    adapter: BridgeAdapter
-  ) => Record<string, (input?: unknown) => unknown>;
+    service: RecordService
+  ) => Readonly<Record<string, (input?: unknown) => unknown>>;
 };
 
 /** What `createServiceWorld` takes besides engine-kit's world. */
@@ -54,55 +136,175 @@ type ServiceWorldOptions = {
   readonly term: (key: string) => string;
   readonly texts: ServiceTexts;
   readonly timeZone: string;
+  readonly addons?: ServiceAddons;
+  readonly stylesheet?: string;
 };
 
+/** The flow's actor for the system (no one signed in): users are off then. */
+const SYSTEM_ACTOR = "system";
+
 /**
- * The services and helpers of one open file. A hook of the sector raised by a bridge write runs
- * in the write's transaction (`context.events`).
+ * The services and helpers of one open file. A hook of the sector raised by a record write runs
+ * in the write's transaction (`context.events`). The work order's flow is `@handijitcom/workflow`'s
+ * over domain-work-order's two flows; a part's reservation is domain-stock's under the `warn`
+ * negative stock policy (K-6, the package's engine duty); a collection posts to domain-party's
+ * ledger through domain-treasury.
  */
 const createServiceWorld = (
   engine: EngineWorld,
-  { isModuleOn, term, texts, timeZone }: ServiceWorldOptions
+  {
+    isModuleOn,
+    term,
+    texts,
+    timeZone,
+    addons = {},
+    stylesheet = "",
+  }: ServiceWorldOptions
 ): ServiceWorld => {
   const { context, undo } = engine;
   // domain-custom-field's text folding, which an object's custom field search and sort use.
   registerCustomFieldFunctions(context.db as never);
   const data = context.data;
-  const asset = createAssetService(data, { timeZone });
-  const services: ServiceServices = {
-    party: createPartyStore(data, { timeZone }),
-    asset,
-    vehicles: createVehicleService(data, { asset, timeZone }).vehicles,
-    product: createProductService(data),
-    forms: createDynamicFormService(data, { timeZone }),
-    attachments: createAttachmentStore(data),
-    communication: createCommunicationService(data),
-  };
-  const track = <T>(label: string, work: () => T): T => undo.track(label, work);
   const emit = (event: { type: string; id: string }): void => {
     context.events.emit(event);
   };
+  const today = (): string =>
+    instantToZonedTime(Date.parse(context.now()), { timeZone }).date;
+
+  const asset = createAssetService(data, { timeZone });
+  const stock = createStockService(data, {
+    negativeStock: () => "warn",
+    timeZone,
+  });
+  const product = createProductService(data, {
+    onEvent: (event) => {
+      stock.onProductEvent(event);
+    },
+  });
+  const link: { ledger?: LedgerService } = {};
+  const ledger = (): LedgerService => link.ledger as LedgerService;
+  const treasury = createTreasuryService(data, { ledger, timeZone });
+  const party = createPartyStore(data, { timeZone, cash: treasury.cashBridge });
+  link.ledger = party.ledger;
+  const permissionRegistry = mergePermissions(
+    SERVICE_PERMISSIONS,
+    WORKFLOW_PERMISSIONS,
+    WORK_ORDER_PERMISSIONS
+  );
+  const access = createAccessStore(data, { permissions: permissionRegistry });
+  const flow: { engine?: WorkflowEngine } = {};
+  const workOrders = createWorkOrderService(data, {
+    workflow: () => flow.engine as WorkflowEngine,
+    party,
+    stock,
+    today,
+    hooks: {
+      // TODO(owner): the period lock's domain of a completion's stock day is not named in the
+      // documents; `stock` is access's domain of the stock ledger.
+      isPeriodLocked: (day) => access.periods.isLocked("stock", day),
+    },
+    onEvent: (event: WorkOrderEvent) => {
+      emit({
+        type: event.type,
+        id:
+          event.type === "workorder.line.saved"
+            ? event.lineId
+            : event.workOrderId,
+      });
+    },
+  });
+  const workflow = createWorkflowService(data, {
+    workflows: compileWorkOrderWorkflows(),
+    permissions: {
+      // Main's guard checks a channel's key; a flow's own key (a reopening's `workorder.reopen`)
+      // is checked here, against the signed-in user's role. With users off anyone may.
+      has: (userId, permission) => {
+        const session = access.session(userId === SYSTEM_ACTOR ? null : userId);
+        if (!session.enabled) return true;
+        const user = session.user;
+        return (
+          user !== null &&
+          (user.isAdmin || user.permissions.includes(permission))
+        );
+      },
+    },
+    permissionRegistry,
+    ...workOrders.workflowParts,
+  });
+  flow.engine = workflow;
+  const documents = createCommercialDocumentService(data, { ledger });
+
+  const services: ServiceServices = {
+    party,
+    asset,
+    vehicles: createVehicleService(data, { asset, timeZone }).vehicles,
+    product,
+    stock,
+    forms: createDynamicFormService(data, { timeZone }),
+    attachments: createAttachmentStore(data),
+    communication: createCommunicationService(data, {
+      timeZone,
+      ...(addons.messageSender === undefined
+        ? {}
+        : { sender: addons.messageSender }),
+      ...(addons.consent === undefined ? {} : { consent: addons.consent }),
+    }),
+    reminders: createSqliteReminderStore({ context: data }),
+    workOrders,
+    workflow,
+    documents,
+    treasury,
+    templates: createDocTemplateStore(data),
+    access,
+  };
+  const track = <T>(label: string, work: () => T): T => undo.track(label, work);
   return {
     engine,
     services,
+    registry: { outputs: new Map(), subjects: new Map() },
+    addons,
     isModuleOn,
     term,
     texts,
     timeZone,
+    stylesheet,
     track,
+    emit,
     transaction: (work) => context.transaction(work),
-    today: () =>
-      instantToZonedTime(Date.parse(context.now()), { timeZone }).date,
-    bridge: (definition, adapter) =>
-      bridgeRecordOps(definition, adapter, {
-        isModuleOn,
+    today,
+    actor: () => context.actor(),
+    bridge: (definition, service) =>
+      serviceRecordOps(definition, service, {
         track,
-        emit,
-        term,
-        texts,
+        emit: (event, row) => {
+          emit({ type: `service.${definition.id}.${event}`, id: row.id });
+        },
+        isModuleOn,
+        text: (ref) => (typeof ref === "string" ? ref : term(ref.term)),
       }),
   };
 };
 
-export type { ServiceServices, ServiceWorld, ServiceWorldOptions };
-export { createServiceWorld };
+/** Refuses a record that is not there (any more). */
+const notFound = (
+  world: ServiceWorld,
+  field?: string,
+  reason = "notFound"
+): never => {
+  throw serviceError("NOT_FOUND", world.texts.notFound, {
+    ...(field === undefined
+      ? {}
+      : { fields: [{ field, message: world.texts.notFound }] }),
+    details: { reason },
+  });
+};
+
+export type {
+  OutputProvider,
+  ServiceAddons,
+  ServiceRegistry,
+  ServiceServices,
+  ServiceWorld,
+  ServiceWorldOptions,
+};
+export { createServiceWorld, notFound, SYSTEM_ACTOR };

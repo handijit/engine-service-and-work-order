@@ -18,7 +18,7 @@ const ASSET_TYPE = defineRecord({
   id: "asset_type",
   module: "asset",
   class: "main",
-  channel: "asset-type",
+  channel: "asset.type",
   terms: { one: "objectType", many: "objectType.plural" },
   fields: {
     code: { kind: "code", label: "Kod", required: true, search: true },
@@ -63,7 +63,7 @@ const ASSET_OBJECT = defineRecord({
   id: "asset_object",
   module: "asset",
   class: "main",
-  channel: "asset-object",
+  channel: "asset.object",
   terms: { one: "object", many: "object.plural" },
   fields: {
     type: {
@@ -142,7 +142,7 @@ const ASSET_PLAN = defineRecord({
   id: "asset_plan",
   module: "asset",
   class: "main",
-  channel: "asset-plan",
+  channel: "asset.plan",
   terms: { one: "plan", many: "plan.plural" },
   fields: {
     object: {

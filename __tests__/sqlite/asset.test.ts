@@ -20,7 +20,7 @@ describe("asset: types, objects and plans", () => {
   it(
     "keeps object types, objects with their owner, and their plans",
     () => {
-      const boiler = save(world, "asset-type", {
+      const boiler = save(world, "asset.type", {
         code: "kombi",
         name: "Kombi",
         identity_label: "Seri no",
@@ -31,7 +31,7 @@ describe("asset: types, objects and plans", () => {
         second_label: "Model kodu",
         meter_unit: "hour",
       });
-      const renamed = save(world, "asset-type", {
+      const renamed = save(world, "asset.type", {
         id: boiler.id,
         version: boiler.version,
         name: "Kombi cihazı",
@@ -42,19 +42,19 @@ describe("asset: types, objects and plans", () => {
         second_label: null,
         code: "kombi",
       });
-      const types = world.call<Page>("asset-type:list", { limit: 1 });
+      const types = world.call<Page>("asset.type:list", { limit: 1 });
       expect(types.total).toBe(2);
       expect(types.rows).toHaveLength(1);
 
-      const owner = save(world, "party-account", {
+      const owner = save(world, "party.account", {
         name: "Ev Sahibi",
         kind: "individual",
       });
-      const tenant = save(world, "party-account", {
+      const tenant = save(world, "party.account", {
         name: "Kiracı",
         kind: "individual",
       });
-      const unit = save(world, "asset-object", {
+      const unit = save(world, "asset.object", {
         type: boiler.id,
         code: "SN-001",
         second_code: "MX-24",
@@ -69,13 +69,13 @@ describe("asset: types, objects and plans", () => {
         label_code: null,
         note: "Balkon",
       });
-      const child = save(world, "asset-object", {
+      const child = save(world, "asset.object", {
         type: boiler.id,
         code: "SN-002",
         parent: unit.id,
       });
       expect(child.parent).toBe(unit.id);
-      const same = save(world, "asset-object", {
+      const same = save(world, "asset.object", {
         id: unit.id,
         version: unit.version,
         owner: owner.id,
@@ -84,14 +84,14 @@ describe("asset: types, objects and plans", () => {
       expect(same).toMatchObject({ status: "faulty", owner: owner.id });
       expect(
         refusalOf(
-          world.call("asset-object:save", {
+          world.call("asset.object:save", {
             id: unit.id,
             version: same.version,
             owner: "01a26e49-0000-7000-8000-000000000000",
           })
         )
       ).toMatchObject({ code: "NOT_FOUND", reason: "accountNotFound" });
-      const ended = save(world, "asset-object", {
+      const ended = save(world, "asset.object", {
         id: unit.id,
         version: same.version,
         owner: null,
@@ -104,7 +104,7 @@ describe("asset: types, objects and plans", () => {
           on: "2026-11-01",
         })
       );
-      const closed = save(world, "asset-object", {
+      const closed = save(world, "asset.object", {
         id: unit.id,
         version: ended.version,
         owner: null,
@@ -116,30 +116,30 @@ describe("asset: types, objects and plans", () => {
           unit.id
         )
       ).toEqual([{ to_date: "2026-11-11" }]);
-      save(world, "asset-object", {
+      save(world, "asset.object", {
         id: child.id,
         version: child.version,
         owner: null,
       });
-      const moved = save(world, "asset-object", {
+      const moved = save(world, "asset.object", {
         id: child.id,
         version: child.version,
         owner: tenant.id,
       });
       expect(moved.owner).toBe(tenant.id);
       expect(
-        world.call<Page>("asset-object:list", {
+        world.call<Page>("asset.object:list", {
           search: "sn 002",
           filters: { type: [boiler.id] },
         }).rows
       ).toMatchObject([{ id: child.id }]);
       expect(
-        world.call<Page>("asset-object:list", {
+        world.call<Page>("asset.object:list", {
           filters: { status: ["faulty"] },
         }).total
       ).toBe(1);
 
-      const plan = save(world, "asset-plan", {
+      const plan = save(world, "asset.plan", {
         object: unit.id,
         name: "Yıllık bakım",
         interval_unit: "month",
@@ -152,7 +152,7 @@ describe("asset: types, objects and plans", () => {
         days_left: 59,
         active: true,
       });
-      const meterPlan = save(world, "asset-plan", {
+      const meterPlan = save(world, "asset.plan", {
         object: unit.id,
         name: "Sayaç bakımı",
         meter_every: 1000,
@@ -160,44 +160,44 @@ describe("asset: types, objects and plans", () => {
         active: false,
       });
       expect(meterPlan.active).toBe(false);
-      const paused = save(world, "asset-plan", {
+      const paused = save(world, "asset.plan", {
         id: plan.id,
         version: plan.version,
         name: "Yıllık periyodik bakım",
       });
       expect(paused.interval_every).toBe(12);
       expect(
-        world.call<Page>("asset-plan:list", {
+        world.call<Page>("asset.plan:list", {
           search: "periyodik",
           filters: { object: [unit.id] },
         }).rows
       ).toMatchObject([{ id: plan.id }]);
       rowOf(
-        world.call("asset-plan:remove", {
+        world.call("asset.plan:remove", {
           id: meterPlan.id,
           version: meterPlan.version,
         })
       );
       rowOf(
-        world.call("asset-object:remove", {
+        world.call("asset.object:remove", {
           id: child.id,
           version: moved.version,
         })
       );
-      const spare = save(world, "asset-type", { code: "yedek", name: "Yedek" });
+      const spare = save(world, "asset.type", { code: "yedek", name: "Yedek" });
       rowOf(
-        world.call("asset-type:remove", {
+        world.call("asset.type:remove", {
           id: spare.id,
           version: spare.version,
         })
       );
-      expect(refusalOf(world.call("asset-type:get", spare.id)).code).toBe(
+      expect(refusalOf(world.call("asset.type:get", spare.id)).code).toBe(
         "NOT_FOUND"
       );
-      expect(refusalOf(world.call("asset-object:get", child.id)).code).toBe(
+      expect(refusalOf(world.call("asset.object:get", child.id)).code).toBe(
         "NOT_FOUND"
       );
-      expect(refusalOf(world.call("asset-plan:get", meterPlan.id)).code).toBe(
+      expect(refusalOf(world.call("asset.plan:get", meterPlan.id)).code).toBe(
         "NOT_FOUND"
       );
     },
@@ -209,15 +209,15 @@ describe("asset: section 5.2's operations", () => {
   it(
     "looks objects up, posts and voids readings, transfers, lists due plans, gives labels",
     () => {
-      const owner = save(world, "party-account", {
+      const owner = save(world, "party.account", {
         name: "Sürücü",
         kind: "individual",
       });
-      const buyer = save(world, "party-account", {
+      const buyer = save(world, "party.account", {
         name: "Alıcı",
         kind: "individual",
       });
-      const car = save(world, "vehicle-profile", {
+      const car = save(world, "vehicle.profile", {
         plate: "34 ABC 123",
         owner: owner.id,
       });
@@ -261,7 +261,7 @@ describe("asset: section 5.2's operations", () => {
         )
       ).toBe(fast.id);
 
-      save(world, "asset-plan", {
+      save(world, "asset.plan", {
         object,
         name: "Periyodik bakım",
         interval_unit: "month",

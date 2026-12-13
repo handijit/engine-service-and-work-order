@@ -23,7 +23,7 @@ describe("S30: the limit of a sector hook", () => {
       try {
         probe.refuse("service.brand.saved");
         expect(
-          refusalOf(world.call("catalog-brand:save", { name: "Bosch" }))
+          refusalOf(world.call("catalog.brand:save", { name: "Bosch" }))
         ).toMatchObject({
           code: "BLOCKED",
           reason: "hook",
@@ -33,7 +33,7 @@ describe("S30: the limit of a sector hook", () => {
         probe.refuse("service.account.saved");
         expect(
           refusalOf(
-            world.call("party-account:save", {
+            world.call("party.account:save", {
               name: "Ret",
               kind: "individual",
             })
@@ -43,18 +43,18 @@ describe("S30: the limit of a sector hook", () => {
         expect(world.read("SELECT id FROM party_account")).toEqual([]);
 
         probe.allow();
-        const brand = save(world, "catalog-brand", { name: "Bosch" });
-        const car = save(world, "vehicle-profile", { plate: "16 BB 222" });
+        const brand = save(world, "catalog.brand", { name: "Bosch" });
+        const car = save(world, "vehicle.profile", { plate: "16 BB 222" });
         probe.refuse("service.vehicle.removed");
         expect(
           refusalOf(
-            world.call("vehicle-profile:remove", {
+            world.call("vehicle.profile:remove", {
               id: car.id,
               version: car.version,
             })
           ).code
         ).toBe("BLOCKED");
-        expect(rowOf(world.call("vehicle-profile:get", car.id)).plate).toBe(
+        expect(rowOf(world.call("vehicle.profile:get", car.id)).plate).toBe(
           "16 BB 222"
         );
         expect(probe.seen()).toEqual([

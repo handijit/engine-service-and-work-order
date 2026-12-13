@@ -1,12 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import {
-  createRecordClient,
   createRefLookups,
   SERVICE_RECORD_SCREENS,
   ServiceRecordScreen,
 } from "@handijitcom/engine-service-and-work-order/react";
-import { ACCOUNT, VEHICLE } from "@handijitcom/engine-service-and-work-order";
-import type { RecordDefinition } from "@handijitcom/engine-kit";
 import { describe, expect, it, vi } from "vitest";
 
 const ROW = {
@@ -53,7 +50,7 @@ describe("the record screens", () => {
       0
     );
     expect(invoke).toHaveBeenCalledWith(
-      "party-account:list",
+      "party.account:list",
       expect.anything()
     );
   });
@@ -67,31 +64,13 @@ describe("the record screens", () => {
     expect(Object.keys(SERVICE_RECORD_SCREENS)).toContain("form-templates");
   });
 
-  it("refuses an action the record does not declare, before sending it", async () => {
-    const invoke = bridge([]);
-    const client = createRecordClient(
-      invoke,
-      VEHICLE as unknown as RecordDefinition
-    );
-    await expect(
-      client.importCommit({ fileName: "a.csv", rows: [], mapping: {} })
-    ).rejects.toThrow("vehicle has no import-commit channel");
-    await client.save({ plate: "34 ABC 123" });
-    expect(invoke).toHaveBeenCalledWith("vehicle-profile:save", {
-      plate: "34 ABC 123",
-    });
-    expect(
-      createRecordClient(invoke, ACCOUNT as unknown as RecordDefinition)
-    ).toBeDefined();
-  });
-
   it("finds the records a reference names, and their names by id", async () => {
     const invoke = bridge([{ ...ROW, name: "Ayşe Yılmaz" }]);
     const { options, refLabels } = createRefLookups(invoke);
     expect(await options("account", "ay")).toEqual([
       { value: ROW.id, label: "Ayşe Yılmaz" },
     ]);
-    expect(invoke).toHaveBeenCalledWith("party-account:list", {
+    expect(invoke).toHaveBeenCalledWith("party.account:list", {
       search: "ay",
       limit: 20,
     });

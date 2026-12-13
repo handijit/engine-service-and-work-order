@@ -11,8 +11,11 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { fieldOf, textOf as text } from "../bridge";
-import type { BridgeRow, BridgeSave } from "../bridge";
+import { fieldOf, textOf as text } from "../values";
+import type {
+  RecordServiceRow,
+  RecordServiceSave,
+} from "@handijitcom/engine-kit";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage, searchClause } from "../read";
@@ -84,7 +87,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         symbol: string;
       }
     ).symbol;
-  const productRow = (card: ProductDetail): BridgeRow => {
+  const productRow = (card: ProductDetail): RecordServiceRow => {
     const variant = card.variants[0];
     return {
       id: card.id,
@@ -102,13 +105,13 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       brand: card.brand === "" ? null : card.brand,
     };
   };
-  const getProduct = (id: string): BridgeRow | null => {
+  const getProduct = (id: string): RecordServiceRow | null => {
     const card = product.products.get(id);
     return card === null ? null : productRow(card);
   };
   const saveProduct = (
-    { values, version }: BridgeSave,
-    previous: BridgeRow | null
+    { values, version }: RecordServiceSave,
+    previous: RecordServiceRow | null
   ): string => {
     const value = fieldOf(values, previous);
     const code = text(value("code"));
@@ -183,13 +186,13 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         limit,
       });
       return {
-        rows: page.rows.map((row) => getProduct(row.id) as BridgeRow),
+        rows: page.rows.map((row) => getProduct(row.id) as RecordServiceRow),
         total: page.total,
       };
     },
     get: getProduct,
     save: saveProduct,
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       if (getProduct(id)?.version !== version)
         throw serviceError("CONFLICT", world.texts.staleVersion, {
           details: { reason: "versionConflict" },
@@ -199,7 +202,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
   });
 
   const brands = createStore<Raw>(data, SERVICE_TABLE.service_brand);
-  const brandRow = (raw: Raw): BridgeRow => ({
+  const brandRow = (raw: Raw): RecordServiceRow => ({
     id: raw.id,
     version: raw.version,
     created_at: raw.created_at,
@@ -211,7 +214,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
     account: raw.account_id,
     active: raw.active === 1,
   });
-  const getBrand = (id: string): BridgeRow | null => {
+  const getBrand = (id: string): RecordServiceRow | null => {
     const raw = brands.get(id);
     return raw === undefined ? null : brandRow(raw);
   };
@@ -263,14 +266,14 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
           }).id
         : brands.update(previous.id, version as number, columns).id;
     },
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       brands.remove(id, version);
     },
-    restore: (id, version) => brandRow(brands.restore(id, version)),
+    restore: ({ id, version }) => brandRow(brands.restore(id, version)),
   });
 
   const faultCodes = createStore<Raw>(data, SERVICE_TABLE.service_fault_code);
-  const faultRow = (raw: Raw): BridgeRow => ({
+  const faultRow = (raw: Raw): RecordServiceRow => ({
     id: raw.id,
     version: raw.version,
     created_at: raw.created_at,
@@ -283,7 +286,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
     causes:
       (JSON.parse(raw.causes_json as string) as string[]).join("\n") || null,
   });
-  const getFault = (id: string): BridgeRow | null => {
+  const getFault = (id: string): RecordServiceRow | null => {
     const raw = faultCodes.get(id);
     return raw === undefined ? null : faultRow(raw);
   };
@@ -334,10 +337,10 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         ? faultCodes.insert(columns).id
         : faultCodes.update(previous.id, version as number, columns).id;
     },
-    remove: (id, version) => {
+    remove: ({ id, version }) => {
       faultCodes.remove(id, version);
     },
-    restore: (id, version) => faultRow(faultCodes.restore(id, version)),
+    restore: ({ id, version }) => faultRow(faultCodes.restore(id, version)),
   });
 
   const handwritten = operationTable(world, "catalog", {

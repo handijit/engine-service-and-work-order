@@ -29,7 +29,7 @@ const PRODUCT = defineRecord({
   id: "product",
   module: "catalog",
   class: "main",
-  channel: "catalog-product",
+  channel: "catalog.product",
   terms: { one: "product", many: "product.plural" },
   fields: {
     code: { kind: "code", label: "Kod", required: true, search: true },
@@ -93,7 +93,7 @@ const BRAND = defineRecord({
   id: "brand",
   module: "catalog",
   class: "main",
-  channel: "catalog-brand",
+  channel: "catalog.brand",
   terms: { one: "brand", many: "brand.plural" },
   fields: {
     name: { kind: "text", label: "Ad", required: true, search: true },
@@ -142,7 +142,7 @@ const FAULT_CODE = defineRecord({
   id: "fault_code",
   module: "catalog",
   class: "main",
-  channel: "catalog-fault-code",
+  channel: "catalog.fault-code",
   terms: { one: "faultCode", many: "faultCode.plural" },
   fields: {
     brand: {

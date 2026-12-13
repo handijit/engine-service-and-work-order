@@ -46,7 +46,7 @@ import { ServiceRecordScreen } from "@handijitcom/engine-service-and-work-order/
 
 ## Channels
 
-A record's channels are `<module>-<record>:<action>` (`party-account:save`, `vehicle-profile:list`):
+A record's channels are `<module>-<record>:<action>` (`party.account:save`, `vehicle.profile:list`):
 engine-kit's channel base takes no dot. The hand-written operations keep the document's names
 (`party.caller.lookup`, `asset.meter.post`) and answer `{ ok: true, value }` or a refusal
 (`{ ok: false, code, message, fields, details: { reason } }`, ORTAK §10).

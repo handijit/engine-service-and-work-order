@@ -15,7 +15,7 @@ const VEHICLE = defineRecord({
   id: "vehicle",
   module: "vehicle",
   class: "main",
-  channel: "vehicle-profile",
+  channel: "vehicle.profile",
   terms: { one: "vehicle", many: "vehicle.plural" },
   fields: {
     plate: { kind: "text", label: "Plaka", required: true, search: true },

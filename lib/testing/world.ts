@@ -9,7 +9,10 @@ import type { SqlValue } from "@handijitcom/data/sqlite";
 import { EngineError } from "@handijitcom/engine-kit";
 import { SERVICE_MODULE_CODES } from "@handijitcom/engine-service-and-work-order";
 import { createServiceDataHost } from "@handijitcom/engine-service-and-work-order/sqlite";
-import type { ServiceSector } from "@handijitcom/engine-service-and-work-order/sqlite";
+import type {
+  ServiceAddons,
+  ServiceSector,
+} from "@handijitcom/engine-service-and-work-order/sqlite";
 
 /** The host's module set (engine document section 1): every module of the engine on. */
 const HOST_MODULES: readonly string[] = SERVICE_MODULE_CODES;
@@ -96,6 +99,8 @@ type TestWorldOptions = {
   readonly actorId?: string | null;
   /** The clock in milliseconds; default `Date.now()`. */
   readonly now?: () => number;
+  /** The add-ons the licence turns on; default none (wave 1). */
+  readonly addons?: ServiceAddons;
 };
 
 /**
@@ -108,12 +113,14 @@ const createTestWorld = ({
   sector,
   actorId = null,
   now,
+  addons,
 }: TestWorldOptions = {}): TestWorld => {
   const directory = mkdtempSync(join(tmpdir(), "engine-service-"));
   const host = createServiceDataHost({
     modules,
     ...(sector === undefined ? {} : { sector }),
     ...(now === undefined ? {} : { now }),
+    ...(addons === undefined ? {} : { addons }),
   });
   let id = 0;
   const init = host.answer(++id, {
