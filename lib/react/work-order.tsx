@@ -37,6 +37,7 @@ import { WorkOrderInvoices } from "./billing";
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, recordOf, valueOf } from "./bridge";
 import { money } from "./format";
+import { PartStockPanel } from "./part-stock";
 import { createRefLookups } from "./record-client";
 import { lower, useTerm } from "./terms";
 
@@ -265,6 +266,7 @@ const WorkOrderEditor = ({
   const [asking, setAsking] = useState<WorkOrderTransitionButton | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [cards, setCards] = useState<{ value: string; label: string }[]>([]);
+  const [stockLine, setStockLine] = useState<string | null>(null);
   const first = useRef<HTMLInputElement>(null);
 
   const read = useCallback(async (): Promise<Loaded> => {
@@ -414,6 +416,11 @@ const WorkOrderEditor = ({
   };
 
   const isLocked = LOCKED.has(order.status);
+  // A part line of a card: its warehouse, its serial or where it comes from (`PartStockPanel`).
+  const partLines = lines.lines.filter(
+    (line) => line.kind === "part" && line.itemId !== null
+  );
+  const chosenPart = partLines.find((line) => line.id === stockLine);
   const actions: DocumentAction[] = [
     ...transitions
       .filter((transition) => transition.from.includes(order.status))
@@ -557,6 +564,21 @@ const WorkOrderEditor = ({
                 />
                 <Button type="submit">Kalem ekle</Button>
               </form>
+            )}
+            {isLocked || partLines.length === 0 ? null : (
+              <Select
+                label="Parça stoğu"
+                placeholder="Parça kalemi seçin"
+                options={partLines.map((line) => ({
+                  value: line.id,
+                  label: line.description,
+                }))}
+                value={chosenPart === undefined ? null : chosenPart.id}
+                onChange={setStockLine}
+              />
+            )}
+            {isLocked || chosenPart === undefined ? null : (
+              <PartStockPanel invoke={invoke} line={chosenPart} write={write} />
             )}
             {notice === null ? null : (
               <p role="status" data-testid="work-order-notice">

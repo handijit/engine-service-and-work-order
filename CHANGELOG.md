@@ -7,6 +7,36 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-13
+
+The gaps M5b left: the form template's field editor and a part line's warehouse, serial and lot.
+Additive; no schema change (no new migration step).
+
+### Added
+
+- The form template's field editor (`FormFieldEditor`, section 6.1 `form-templates`, "alan
+  düzenleyici"): the draft's fields in order with their code, label, section, whether required
+  and each kind's own settings (yes/no's normal answer, a choice's options and `multiple`, a
+  number's unit and decimals, a measurement's normal band, a scale's ends, a text's lines, the
+  photos' count; a signature has none), added, moved up or down and removed, saved as the draft
+  (`forms.template.fields.save`) and published as a new revision from a day
+  (`forms.template.publish`). Settings' form templates list has it as the record's "Alanlar" tab
+  and makes a new template with its fields ("Alanlarıyla yeni form şablonu").
+- `forms.template.fields.get`: a template's draft fields and the version its save carries.
+- A part line's stock in the work order's editor (`PartStockPanel`, "Parça stoğu"): the warehouse
+  it comes out of, among those that hold it with what each can still give; a serial-tracked
+  part's serial picked among those in stock there that no other line holds
+  (`parts.serial.assign`: the line's `serial_id`, quantity 1), a fitted serial let go before the
+  line moves to another warehouse; otherwise where its quantity would come from (lot, expiry,
+  location, as the stock allocates it) and what is missing. A lot-tracked part short on
+  completion stays domain-work-order's `BLOCKED`, shown as the editor's problem.
+- `parts.line.stockOptions`: those choices for a stocked part line.
+
+### Changed
+
+- `@handijitcom/engine-kit` ^1.7.1: its `trialRefusal` gives `details.reason` (`trialLimit`,
+  `readOnly`); the engine's own addition of it is gone. The refusal is the same.
+
 ## [2.1.0] - 2026-12-13
 
 FAZ4 M5b: the screens the first program (oto servis) needed (FAZ4 §17). Additive; no schema

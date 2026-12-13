@@ -790,6 +790,90 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
         }).version;
       },
     }),
+    "parts.line.stockOptions": operation({
+      input: z.object({ line: id }),
+      run: ({ line: lineId }) => {
+        // The line editor's choices (section 6.1 `work-order`, parts): the warehouses with what
+        // each can still give, and in the line's one the serials in stock no other line holds
+        // (a serial-tracked part) or where its quantity would come from, lot and location, with
+        // what is missing (a lot shortage is domain-work-order's `BLOCKED` on completion).
+        const line = stockedLine(lineId);
+        const card = cardOfVariant(line.itemId);
+        const held = (workOrders.lineStock({ id: line.id }) as LineStock)
+          .reserved;
+        const where = (locationId: string | null): string | null =>
+          locationId === null
+            ? null
+            : (stock.locations.get(locationId as never) as { code: string })
+                .code;
+        const warehouses = stock.warehouses
+          .list()
+          .filter((row) => row.code !== "EMANET")
+          .map((row) => ({
+            id: row.id as string,
+            code: row.code,
+            name: row.name,
+            available:
+              stock.available(line.itemId as never, row.id) +
+              (row.id === line.warehouseId ? held : 0),
+          }));
+        const takenElsewhere = new Set(
+          (
+            db
+              .prepare(
+                `SELECT serial_id AS id FROM workorder_line
+                 WHERE serial_id IS NOT NULL AND deleted_at IS NULL AND id <> ?`
+              )
+              .all(line.id) as { id: string }[]
+          ).map((row) => row.id)
+        );
+        const serials =
+          card.tracking === "serial"
+            ? stock.serials
+                .available(line.itemId as never, line.warehouseId as never)
+                .filter((serial) => !takenElsewhere.has(serial.id))
+                .map((serial) => ({
+                  serialNo: serial.serialNo,
+                  location: where(serial.locationId),
+                }))
+            : [];
+        const allocation =
+          card.tracking === "serial"
+            ? null
+            : stock.allocate({
+                variantId: line.itemId as never,
+                warehouseId: line.warehouseId as never,
+                quantity: line.quantity as never,
+                today: world.today(),
+              });
+        return {
+          tracking: card.tracking,
+          warehouse: line.warehouseId,
+          serialNo: line.serialNo,
+          warehouses,
+          serials,
+          sources:
+            allocation === null
+              ? []
+              : allocation.parts.map((part) => {
+                  const lot =
+                    part.lotId === null
+                      ? { lotNo: null, expiresOn: null }
+                      : (stock.lots.get(part.lotId) as {
+                          lotNo: string;
+                          expiresOn: string | null;
+                        });
+                  return {
+                    lot: lot.lotNo,
+                    expiresOn: lot.expiresOn,
+                    location: where(part.locationId),
+                    quantity: part.quantity as number,
+                  };
+                }),
+          missing: allocation === null ? 0 : (allocation.missing as number),
+        };
+      },
+    }),
     "parts.supplierReturn": operation({
       input: z.object({
         product: id,

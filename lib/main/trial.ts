@@ -180,15 +180,7 @@ const createServiceGuard = ({
     check: async (channel, input) => {
       const verdict = await guard.check(channel, input);
       if (verdict.ok) return null;
-      const refusal = trialRefusal(verdict);
-      // TODO(package): engine-kit's `trialRefusal` gives no `details.reason` (ORTAK section 10).
-      return {
-        ...refusal,
-        details: {
-          ...refusal.details,
-          reason: verdict.code === "LIMIT_REACHED" ? "trialLimit" : "readOnly",
-        },
-      };
+      return trialRefusal(verdict);
     },
     limitImport: async (channel, input) => {
       const rule = rules[channel];

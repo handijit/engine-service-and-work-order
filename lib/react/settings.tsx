@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, valueOf } from "./bridge";
+import { FormFieldEditor } from "./form-fields";
 import { ServiceRecordScreen } from "./screens";
 import { useTerm } from "./terms";
 
@@ -366,6 +367,9 @@ const TransferSection = ({
 const ListsSection = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
   const term = useTerm();
   const [list, setList] = useState<string>(LISTS[0][0]);
+  const [isCreating, setCreating] = useState(false);
+  const [round, setRound] = useState(0);
+  const isForms = list === "form-templates";
   return (
     <>
       <SettingsGroup title="Listeler">
@@ -382,10 +386,43 @@ const ListsSection = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
           </SettingsRow>
         ))}
       </SettingsGroup>
+      {isForms ? (
+        <Button
+          variant={UIVariant.SECONDARY}
+          onClick={() => setCreating(!isCreating)}
+        >
+          Alanlarıyla yeni form şablonu
+        </Button>
+      ) : null}
+      {isForms && isCreating ? (
+        <FormFieldEditor
+          bridge={bridge}
+          id={null}
+          onSaved={() => setRound(round + 1)}
+        />
+      ) : null}
       <ServiceRecordScreen
-        key={list}
+        key={`${list}:${String(round)}`}
         screen={list}
         invoke={operationInvoke(bridge)}
+        // The form template's fields are its own tab (section 6.1 `form-templates`).
+        {...(isForms
+          ? {
+              detailTabs: [
+                {
+                  id: "form-fields",
+                  label: "Alanlar",
+                  render: (row) => (
+                    <FormFieldEditor
+                      bridge={bridge}
+                      id={String(row.id)}
+                      onSaved={() => undefined}
+                    />
+                  ),
+                },
+              ],
+            }
+          : {})}
       />
     </>
   );

@@ -109,6 +109,19 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
           effectiveFrom === undefined ? {} : { effectiveFrom }
         ).revisionNo,
     }),
+    "forms.template.fields.get": operation({
+      input: z.object({ id }),
+      run: ({ id: template }) => {
+        // The field editor's read: the draft's fields and the version its save carries.
+        const draft = forms.templates.get(template);
+        if (draft === null)
+          throw serviceError("NOT_FOUND", world.texts.notFound, {
+            fields: [{ field: "id", message: world.texts.notFound }],
+            details: { reason: "templateNotFound" },
+          });
+        return { id: draft.id, version: draft.version, fields: draft.fields };
+      },
+    }),
     "forms.template.fields.save": operation({
       input: z.union([
         z.object({ id, version: z.number().int().min(1), fields: fieldList }),
