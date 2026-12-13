@@ -2,6 +2,12 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import { initialValues } from "@handijitcom/report";
+import type {
+  FilterValues,
+  ReportDefinition,
+  ReportPage,
+} from "@handijitcom/report";
 import { expect } from "vitest";
 
 /** SQLite worlds are slow on CI: every test of one gets this much. */
@@ -57,5 +63,55 @@ const save = (world: TestWorld, channel: string, input: object): Row =>
 const writer = (world: TestWorld): DatabaseSync =>
   new DatabaseSync(join(world.directory, "data", "service.db"));
 
-export { refusalOf, rowOf, save, SLOW, valueOf, writer };
+/**
+ * A report's first page (`dashboard.report.page`) by its section 6.5 code (`R04`): the filters
+ * it opens with, a period left open (a required one from 2000 to 2100's first days), and these.
+ */
+const reportPage = (
+  world: TestWorld,
+  code: string,
+  filters: FilterValues = {}
+): ReportPage => {
+  const id = `service.${code.toLowerCase()}`;
+  const opened = valueOf<{ definition: ReportDefinition; today: string }>(
+    world.call("dashboard.report.get", { id })
+  );
+  const required =
+    opened.definition.filters?.find((each) => each.key === "period")
+      ?.required === true;
+  return valueOf<ReportPage>(
+    world.call("dashboard.report.page", {
+      id,
+      request: {
+        filters: {
+          ...initialValues(opened.definition, opened.today),
+          period: required
+            ? { from: `${opened.today.slice(0, 4)}-01-01`, to: opened.today }
+            : null,
+          ...filters,
+        },
+        limit: 2000,
+      },
+    })
+  );
+};
+
+/** A report page's rows' values. */
+const reportRows = (
+  world: TestWorld,
+  code: string,
+  filters?: FilterValues
+): Record<string, unknown>[] =>
+  reportPage(world, code, filters).rows.map((row) => row.values);
+
+export {
+  refusalOf,
+  reportPage,
+  reportRows,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+  writer,
+};
 export type { Row };

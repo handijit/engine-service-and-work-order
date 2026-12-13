@@ -9,8 +9,10 @@ import {
 const PREFIX = "service_";
 
 /**
- * The engine's tables (engine document section 3.1), as one migration step: eleven work tables
- * and, made by the migration itself, `service_schema` (twelve with it, FAZ4 R1). While the
+ * The engine's tables (engine document section 3.1), as one migration step: twelve work tables
+ * (the eleven of section 3.1 and `service_stage_work`, the staff who worked a work order's stage
+ * for a stage share prim, M4b) and, made by the migration itself, `service_schema` (thirteen with
+ * it, FAZ4 R1). While the
  * engine is 0.x this step may change without a new one (ORTAK section 8); from 1.0 every change
  * is a new step.
  */
@@ -185,6 +187,14 @@ CREATE TABLE service_complaint (
   CHECK (closed_at IS NULL OR resolution <> '')
 );
 CREATE INDEX service_complaint_closed_idx ON service_complaint (closed_at);
+
+CREATE TABLE service_stage_work (
+  ${COMMON_COLUMNS_SQL},
+  work_order_id TEXT NOT NULL REFERENCES workorder_work_order (id),
+  stage TEXT NOT NULL,
+  employee_id TEXT NOT NULL REFERENCES employee_staff (id)
+);
+${liveUniqueIndexSql("service_stage_work_idx", "service_stage_work", ["work_order_id", "stage", "employee_id"])};
 `;
 
 const table = (
@@ -370,6 +380,16 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
       resolution: text,
     },
   }),
+  table("service_stage_work", {
+    class: "main",
+    columns: {
+      work_order_id: requiredRef("workorder_work_order"),
+      stage: text,
+      employee_id: requiredRef("employee_staff"),
+    },
+    description:
+      "The staff who worked a stage of a work order: a stage share prim's split (commission).",
+  }),
 ]);
 
 /** The declarations of the engine's tables by name. */
@@ -384,7 +404,8 @@ type ServiceTableName =
   | "service_brand_claim"
   | "service_fault_code"
   | "service_recall"
-  | "service_complaint";
+  | "service_complaint"
+  | "service_stage_work";
 
 const SERVICE_TABLE = Object.freeze(
   Object.fromEntries(

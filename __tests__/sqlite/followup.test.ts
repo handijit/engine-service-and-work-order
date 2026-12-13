@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { partCard } from "../support/parts";
 import {
   refusalOf,
+  reportPage,
   rowOf,
   save,
   SLOW,
@@ -279,6 +280,29 @@ describe("feedback: the satisfaction call, the score and the complaints", () => 
         expect(
           refusalOf(world.call("feedback.complaint:get", changed.id)).code
         ).toBe("NOT_FOUND");
+
+        // R18: the three scores (two at or below the low mark) and the complaints left, those
+        // closed on the same morning in 0 hours.
+        const scores = reportPage(world, "R18", { kind: "score" });
+        expect(scores.rows.map((row) => row.values.score).sort()).toEqual([
+          1, 2, 4,
+        ]);
+        expect(scores.totals).toMatchObject({ low_score: { value: 2 } });
+        const filed = reportPage(world, "R18", { kind: "complaint" });
+        expect(filed.total).toBe(
+          world.call<Page>("feedback.complaint:list", {}).total
+        );
+        expect(filed.totals).toMatchObject({
+          open: {
+            value: world.call<Page>("feedback.complaint:list", {
+              filters: { open: true },
+            }).total,
+          },
+        });
+        for (const row of filed.rows)
+          expect(row.values.closing_hours).toBe(
+            row.values.open === 1 ? null : 0
+          );
       } finally {
         world.close();
       }

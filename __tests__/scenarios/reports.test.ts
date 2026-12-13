@@ -1,0 +1,308 @@
+import { mergePermissions } from "@handijitcom/access";
+import { builtinRoleId, createAccessStore } from "@handijitcom/access/sqlite";
+import { createDataContext } from "@handijitcom/data/sqlite";
+import { WORK_ORDER_PERMISSIONS } from "@handijitcom/domain-work-order";
+import { SERVICE_PERMISSIONS } from "@handijitcom/engine-service-and-work-order";
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import { initialValues } from "@handijitcom/report";
+import type { ReportDefinition, ReportPage } from "@handijitcom/report";
+import { WORKFLOW_PERMISSIONS } from "@handijitcom/workflow";
+import { describe, expect, it } from "vitest";
+
+import { refusalOf, SLOW, valueOf, writer } from "../support/world";
+
+type Catalogue = {
+  module: string;
+  label: string;
+  reports: { id: string; title: string; code: string }[];
+}[];
+type Opened = {
+  definition: ReportDefinition;
+  granted: string[];
+  today: string;
+  options: Record<string, { value: string; label: string }[]>;
+};
+
+/** The wave 1 reports of section 6.5 the oto servis module set has. */
+const BUILT = [
+  "R01",
+  "R02",
+  "R03",
+  "R04",
+  "R05",
+  "R08",
+  "R09",
+  "R10",
+  "R11",
+  "R16",
+  "R18",
+  "R20",
+  "R22",
+  "R24",
+  "R26",
+  "R31",
+  "R33",
+  "R37",
+  "R39",
+];
+
+// Section 6.5: every report of the module set over the sample workshop (FAZ4 section 1), its
+// page with the filters it opens with, a printout and its files; a user without a module's key
+// sees neither its reports nor their rows.
+describe("reports: the Reports screen's registry, pages, printouts and files", () => {
+  it(
+    "lists every report by module and reads each over the sample workshop",
+    () => {
+      const world = createTestWorld();
+      try {
+        valueOf(world.call("sample.load"));
+        const catalogue = valueOf<Catalogue>(
+          world.call("dashboard.report.list")
+        );
+        const all = catalogue.flatMap((group) => group.reports);
+        expect(all.map((each) => each.code).sort()).toEqual(BUILT);
+        expect(catalogue[0]).toMatchObject({
+          module: "asset",
+          label: expect.any(String),
+        });
+        expect(
+          valueOf<Catalogue>(
+            world.call("dashboard.report.list", { query: "avans" })
+          ).flatMap((group) => group.reports.map((each) => each.code))
+        ).toEqual(["R26"]);
+
+        const pages = new Map<string, ReportPage>();
+        for (const { id, code } of all) {
+          const opened = valueOf<Opened>(
+            world.call("dashboard.report.get", { id })
+          );
+          expect(opened.definition).not.toHaveProperty("source");
+          // Every row: a period it asks for is the last year, any other is left open.
+          const required =
+            opened.definition.filters?.find((each) => each.key === "period")
+              ?.required === true;
+          const filters = {
+            ...initialValues(opened.definition, opened.today),
+            period: required
+              ? {
+                  from: `${String(Number(opened.today.slice(0, 4)) - 1)}${opened.today.slice(4)}`,
+                  to: opened.today,
+                }
+              : null,
+          };
+          const page = valueOf<ReportPage>(
+            world.call("dashboard.report.page", { id, request: { filters } })
+          );
+          pages.set(code, page);
+          if (opened.definition.groupings !== undefined)
+            for (const grouping of opened.definition.groupings)
+              valueOf(
+                world.call("dashboard.report.page", {
+                  id,
+                  request: { filters, grouping: grouping.key },
+                })
+              );
+        }
+        const opened = valueOf<Opened>(
+          world.call("dashboard.report.get", { id: "service.r02" })
+        );
+        expect(opened.options.type).toHaveLength(5);
+        expect(opened.options.employee?.length).toBeGreaterThan(0);
+        // The sample's six open work orders, waiting since they were opened.
+        expect(pages.get("R02")?.total).toBe(6);
+        expect(
+          (pages.get("R02")?.rows ?? []).every(
+            (row) => typeof row.values.stage_label === "string"
+          )
+        ).toBe(true);
+        // Every delivered sample order is a row of the profitability, its margin net less cost.
+        const profit = pages.get("R16") as ReportPage;
+        expect(profit.total).toBe(34);
+        for (const row of profit.rows)
+          expect(row.values.margin).toBe(
+            Number(row.values.net) - Number(row.values.cost)
+          );
+        expect(pages.get("R10")?.total).toBe(25);
+        expect(pages.get("R24")?.rows.length).toBeGreaterThan(0);
+
+        // A printout and its files go through the `report` output.
+        const params = {
+          request: {
+            filters: { period: { from: "2020-01-01", to: opened.today } },
+          },
+        };
+        const printed = valueOf<{ html: string; paper: string }>(
+          world.call("outputs.render", {
+            output: "report",
+            record: "service.r16",
+            params,
+          })
+        );
+        expect(printed.paper).toBe("A4-landscape");
+        expect(printed.html).toContain("12.305,00 TL");
+        const excel = valueOf<{ fileName: string; tables: unknown[] }>(
+          world.call("outputs.excel", {
+            output: "report",
+            record: "service.r16",
+            params: { ...params, columns: ["code", "net"] },
+          })
+        );
+        expect(excel.fileName).toMatch(/\.xlsx$/);
+        expect(excel.tables).toHaveLength(1);
+        expect(
+          valueOf<{ fileName: string }>(
+            world.call("outputs.excel", {
+              output: "report",
+              record: "service.r01",
+              params: { ...params, format: "csv" },
+            })
+          ).fileName
+        ).toMatch(/\.csv$/);
+
+        // A request left out reads every row; a required period may have one end only.
+        expect(
+          valueOf<ReportPage>(
+            world.call("dashboard.report.page", { id: "service.r16" })
+          ).total
+        ).toBe(34);
+        expect(
+          valueOf<{ html: string }>(
+            world.call("outputs.render", {
+              output: "report",
+              record: "service.r16",
+            })
+          ).html
+        ).toContain("12.305,00 TL");
+        expect(
+          valueOf<{ tables: unknown[] }>(
+            world.call("outputs.excel", {
+              output: "report",
+              record: "service.r16",
+            })
+          ).tables
+        ).toHaveLength(1);
+        for (const period of [
+          { from: opened.today, to: null },
+          { from: null, to: opened.today },
+        ])
+          expect(
+            valueOf<ReportPage>(
+              world.call("dashboard.report.page", {
+                id: "service.r01",
+                request: { filters: { period } },
+              })
+            ).total
+          ).toBe(1);
+
+        expect(
+          refusalOf(world.call("dashboard.report.get", { id: "service.r99" }))
+        ).toMatchObject({ code: "NOT_FOUND", reason: "reportNotFound" });
+        expect(
+          refusalOf(
+            world.call("dashboard.report.page", {
+              id: "service.r02",
+              request: { filters: { nope: 1 } },
+            })
+          )
+        ).toMatchObject({ code: "INVALID", reason: "INVALID_REQUEST" });
+
+        // With users on, a role with the billing key alone sees billing's reports only.
+        const db = writer(world);
+        const access = createAccessStore(createDataContext(db), {
+          permissions: mergePermissions(
+            SERVICE_PERMISSIONS,
+            WORKFLOW_PERMISSIONS,
+            WORK_ORDER_PERMISSIONS
+          ),
+        });
+        access.roles.ensureBuiltins();
+        access.users.save({
+          name: "Yönetici",
+          code: "ADM",
+          roleId: builtinRoleId("admin"),
+          secretKind: "password",
+          secret: "Servis-Parola-2026",
+        });
+        const clerk = access.users.save({
+          name: "Kasa",
+          code: "KAS",
+          roleId: access.roles.save({
+            name: "Kasa",
+            permissions: [
+              "service.dashboard.read",
+              "service.billing.read",
+              "service.outputs.read",
+            ],
+          }).id,
+          secretKind: "pin",
+          secret: "4826",
+        }).id;
+        db.close();
+        expect(
+          valueOf<Catalogue>(
+            world.call("dashboard.report.list", {}, clerk)
+          ).map((group) => group.module)
+        ).toEqual(["billing"]);
+        expect(
+          refusalOf(
+            world.call(
+              "dashboard.report.page",
+              { id: "service.r16", request: {} },
+              clerk
+            )
+          )
+        ).toMatchObject({ code: "FORBIDDEN", reason: "RESTRICTED" });
+        expect(
+          refusalOf(
+            world.call(
+              "outputs.render",
+              { output: "report", record: "service.r16", params },
+              clerk
+            )
+          )
+        ).toMatchObject({ code: "FORBIDDEN", reason: "RESTRICTED" });
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "leaves out the reports of a module that is off",
+    () => {
+      const world = createTestWorld({
+        modules: [
+          "core",
+          "party",
+          "attachments",
+          "messaging",
+          "catalog",
+          "asset",
+          "vehicle",
+          "forms",
+          "workorder",
+          "billing",
+          "outputs",
+          "transfer",
+          "sample",
+          "shell",
+          "dashboard",
+        ],
+      });
+      try {
+        const codes = valueOf<Catalogue>(
+          world.call("dashboard.report.list")
+        ).flatMap((group) => group.reports.map((each) => each.code));
+        expect(codes).not.toContain("R04");
+        expect(codes).toContain("R16");
+        expect(
+          refusalOf(world.call("dashboard.report.get", { id: "service.r04" }))
+        ).toMatchObject({ code: "NOT_FOUND" });
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+});

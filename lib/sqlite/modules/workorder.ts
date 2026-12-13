@@ -516,7 +516,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       source: `SELECT COUNT(*) AS count FROM workorder_work_order
                 WHERE deleted_at IS NULL AND status NOT IN ('delivered', 'closed', 'cancelled')`,
       columns: [{ key: "count", label: "İş emri", kind: "integer" }],
-      link: "work-orders",
+      // The open jobs' report (R02: status, stage, waiting days).
+      link: "reports/service.r02",
     });
   }
 

@@ -2,7 +2,7 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import { describe, expect, it } from "vitest";
 
 import { lineOf, orderSetup, partCard, partLine, step } from "../support/parts";
-import { rowOf, save, SLOW, valueOf } from "../support/world";
+import { reportRows, rowOf, save, SLOW, valueOf } from "../support/world";
 
 type Group = { supplier: string | null; lines: { line: string }[] };
 
@@ -141,6 +141,22 @@ describe("S07: a part waits, is ordered and arrives", () => {
           { status: "arrived" },
           { status: "arrived" },
         ]);
+        // R04: the three waits, by supplier, each arrived on the day it began.
+        const waited = reportRows(world, "R04");
+        expect(
+          waited.map((row) => [row.supplier, row.status_label]).sort()
+        ).toEqual([
+          ["Yedek Parça A", "Geldi"],
+          ["Yedek Parça A", "Geldi"],
+          ["Yedek Parça B", "Geldi"],
+        ]);
+        for (const row of waited)
+          expect(row).toMatchObject({
+            since: "2026-11-12",
+            expected_on: "2026-11-14",
+            arrived_on: "2026-11-12",
+            waited_days: 0,
+          });
         // The order is delivered whole: closed by its receipts (domain-commercial-document).
         expect(
           rowOf(world.call("parts.purchase-order:get", orderA)).status

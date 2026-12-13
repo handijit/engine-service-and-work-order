@@ -38,8 +38,15 @@ const COLLECT = "service.billing.collect";
  * status and the consent); `recall.callList.print` is main's `outputs:print` of the `call-list`
  * output (the list without the add-on); `commission.statement.print` is main's `outputs:print`
  * of `commission-statement`, whose data `commission.statement` also gives the screen;
- * `commission.period.list` lists the periods for the screen. `messaging.trigger` and
+ * `commission.period.list` lists the periods for the screen. M4b: `commission.stageWork.get` and
+ * `.save` keep the staff who worked each stage of a work order, a stage share rule's split.
+ * `messaging.trigger` and
  * `feedback.scheduleCall` are inner work: a work order's event runs them in its write.
+ *
+ * M4b: the Reports screen (section 6.5) reads `dashboard.report.list`, `.get` and `.page`; each
+ * report also asks its own module's read key. A report's printout and its Excel or CSV file are
+ * main's `outputs:print`, `outputs:pdf` and `outputs:excel` of the `report` output (the report's
+ * id as the record, the screen's request and columns as the params).
  */
 const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
   Object.freeze({
@@ -164,7 +171,12 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
       "service.commission.approve"
     ),
     "commission.statement": op("commission", "read"),
+    "commission.stageWork.get": op("commission", "read"),
+    "commission.stageWork.save": op("commission", "write"),
     "dashboard.tiles": op("dashboard", "read"),
+    "dashboard.report.list": op("dashboard", "read"),
+    "dashboard.report.get": op("dashboard", "read"),
+    "dashboard.report.page": op("dashboard", "read"),
     "intake.start": op("intake", "read"),
     "intake.signature.capture": op("intake", "write"),
     "intake.finish": op("intake", "write"),

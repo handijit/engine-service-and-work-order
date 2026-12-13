@@ -4,7 +4,14 @@ import {
 } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  refusalOf,
+  reportPage,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 type Page = { rows: Record<string, unknown>[]; total: number };
 
@@ -165,6 +172,17 @@ describe("S16: the recall list, without the message add-on and with it", () => {
             })
           )
         ).toEqual({ listed: 100, invited: 70, booked: 10, workOrders: 6 });
+        // R11 opens grouped by reason: the same funnel as `recall.conversion`.
+        const funnel = reportPage(world, "R11");
+        expect(funnel.rows.map((row) => row.values)).toEqual([
+          expect.objectContaining({
+            reason_label: "Periyodik bakım",
+            listed: 100,
+            invited: 70,
+            booked: 10,
+            converted: 6,
+          }),
+        ]);
         expect(objects).toHaveLength(100);
       } finally {
         world.close();

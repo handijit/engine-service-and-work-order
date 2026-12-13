@@ -1,23 +1,32 @@
+import { uniqueKey } from "@handijitcom/data";
+import { createStore } from "@handijitcom/data/sqlite";
 import { instantToZonedTime } from "@handijitcom/date";
 import {
+  pickRule,
   statementDocumentData,
   statementTemplate,
 } from "@handijitcom/domain-commission";
 import type {
   ReturnFact,
   Rule,
+  StageShare,
   WorkFact,
 } from "@handijitcom/domain-commission";
 import { createCommissionService } from "@handijitcom/domain-commission/sqlite";
 import { lineNet, WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
-import { COMMISSION_RULE } from "@handijitcom/engine-service-and-work-order";
+import {
+  COMMISSION_RULE,
+  serviceError,
+} from "@handijitcom/engine-service-and-work-order";
+import type { WorkflowStageSet } from "@handijitcom/workflow";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
+import { SERVICE_TABLE } from "../schema";
 import { fieldOf, textOf } from "../values";
-import { notFound } from "../world";
+import { notFound, SYSTEM_ACTOR } from "../world";
 import type { ServiceWorld } from "../world";
 
 const id = z.string().min(1);
@@ -31,7 +40,7 @@ const LINE_TYPE = "workorder.line";
 type LabourRow = {
   id: string;
   work_order_id: string;
-  employee_id: string;
+  employee_id: string | null;
   quantity: number;
   unit_price: number;
   discount_rate: number;
@@ -55,6 +64,62 @@ type ReturnRow = {
 const REPAIR_TYPE = "repairType";
 const SERVICE = "service";
 
+/** A staff member recorded on a stage of a work order (`service_stage_work`). */
+type StageWorkRow = {
+  id: string;
+  version: number;
+  work_order_id: string;
+  stage: string;
+  employee_id: string;
+};
+
+/** Parts per million in one per cent, and the decimals a share is written with. */
+const PPM_PER_PERCENT = 10_000;
+const SHARE_DECIMALS = 4;
+
+/** One share as written: a stage key, its percentage (comma or point), an optional `%`. */
+const SHARE_PATTERN = /^([A-Za-z0-9_-]+)\s+(\d{1,3})(?:[.,](\d{1,4}))?\s*%?$/;
+
+/**
+ * A stage share rule's shares from the rule's text (`kabul 20; onarim 80`), each percentage in
+ * parts per million exactly (`33,3333` is 333 333); null for text that is not such a list. The
+ * package checks the stage keys and that the shares make 100 %.
+ */
+const parseStageShares = (text: string): StageShare[] | null => {
+  const shares: StageShare[] = [];
+  for (const part of text.split(/[;\n]/)) {
+    const item = part.trim();
+    if (item === "") continue;
+    const match = SHARE_PATTERN.exec(item);
+    if (match === null) return null;
+    const [, stage, whole, fraction = ""] = match as unknown as [
+      string,
+      string,
+      string,
+      string | undefined,
+    ];
+    shares.push({
+      stage,
+      sharePpm:
+        Number(whole) * PPM_PER_PERCENT +
+        Number(fraction.padEnd(SHARE_DECIMALS, "0")),
+    });
+  }
+  return shares;
+};
+
+/** The shares as the rule's text writes them back (`kabul 20; onarim 33,3333`). */
+const formatStageShares = (shares: readonly StageShare[]): string =>
+  shares
+    .map(({ stage, sharePpm }) => {
+      const whole = Math.floor(sharePpm / PPM_PER_PERCENT);
+      const fraction = String(sharePpm % PPM_PER_PERCENT)
+        .padStart(SHARE_DECIMALS, "0")
+        .replace(/0+$/, "");
+      return `${stage} ${String(whole)}${fraction === "" ? "" : `,${fraction}`}`;
+    })
+    .join("; ");
+
 /**
  * The commission module (`commission`, section 5.2): domain-commission's rules as a record
  * (`commission.rule`) and its rule periods computed from the work orders. A period's facts are the
@@ -68,9 +133,14 @@ const SERVICE = "service";
 const commissionOperations = (world: ServiceWorld): ModuleOps => {
   const { employees } = world.services;
   const db = world.engine.context.db;
+  const { workOrders, workflow } = world.services;
   const commission = createCommissionService(world.engine.context.data, {
     staff: employees.staff,
   });
+  const stageWork = createStore<StageWorkRow>(
+    world.engine.context.data,
+    SERVICE_TABLE.service_stage_work
+  );
   const dayOf = (instant: string): string =>
     instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;
 
@@ -84,6 +154,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     method: rule.method,
     rate: rule.ratePpm === null ? null : rule.ratePpm / 100,
     amount: rule.amount,
+    stage_shares: formatStageShares(rule.stageShares),
     return_window_days: rule.returnWindowDays,
     repair_types: rule.scope[REPAIR_TYPE] ?? [],
     services: rule.scope[SERVICE] ?? [],
@@ -126,13 +197,27 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
         ).filter(([, values]) => values.length > 0)
       );
       const employee = textOf(value("employee"));
+      const method = value("method") as Rule["method"];
+      // Only a stage share rule keeps shares; another method's are dropped with it.
+      const stageShares =
+        method === "stage_share"
+          ? parseStageShares(textOf(value("stage_shares")))
+          : [];
+      if (stageShares === null)
+        throw serviceError("INVALID", world.texts.stageSharesText, {
+          fields: [
+            { field: "stage_shares", message: world.texts.stageSharesText },
+          ],
+          details: { reason: "stageSharesText" },
+        });
       return commission.rules.save({
         ...(previous === null
           ? {}
           : { id: previous.id, version: stored as number }),
         name: textOf(value("name")),
-        method: value("method") as Rule["method"],
+        method,
         ratePpm: rate === null ? null : rate * 100,
+        stageShares,
         amount: value("amount") as number | null,
         returnWindowDays: window,
         scope,
@@ -145,7 +230,28 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     },
   });
 
-  /** The facts of a period's days: its labour lines and its confirmed return jobs. */
+  /** The staff recorded on each stage of these work orders, by work order. */
+  const stageWorkersOf = (
+    orderIds: readonly string[]
+  ): Map<string, StageWorkRow[]> => {
+    const byOrder = new Map<string, StageWorkRow[]>();
+    for (const row of stageWork.list({
+      where: `work_order_id IN (SELECT value FROM json_each(?))`,
+      params: [JSON.stringify(orderIds)],
+      orderBy: "work_order_id, stage, created_at, id",
+    }))
+      byOrder.set(row.work_order_id, [
+        ...(byOrder.get(row.work_order_id) ?? []),
+        row,
+      ]);
+    return byOrder;
+  };
+
+  /**
+   * The facts of a period's days: its labour lines and its confirmed return jobs. A line paid by
+   * a stage share rule (domain-commission's `pickRule`) is one fact for each staff member of each
+   * stage of its work order; a line without a staff member counts only that way.
+   */
   const factsOf = (
     startsOn: string,
     endsOn: string
@@ -160,36 +266,55 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
          JOIN workorder_work_order w ON w.id = l.work_order_id
          LEFT JOIN product_variant v ON v.id = l.item_id AND l.item_type = 'product.variant'
          WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.kind = 'labour'
-           AND l.employee_id IS NOT NULL
            AND l.approval_status IN ('not_required', 'approved')
            AND w.status IN ('completed', 'delivered', 'closed')
            AND w.completed_on BETWEEN ? AND ?
          ORDER BY w.completed_on, l.work_order_id, l.sort_order, l.id`
       )
       .all(startsOn, endsOn) as LabourRow[];
-    const facts = labour.map((line): WorkFact => ({
-      staffId: line.employee_id,
-      date: line.completed_on,
-      sourceType: LINE_TYPE,
-      sourceId: line.id,
-      jobType: WORK_ORDER_TYPE,
-      jobId: line.work_order_id,
-      amount: lineNet(
-        {
-          quantity: line.quantity,
-          unitPrice: line.unit_price,
-          discountRate: line.discount_rate,
+    const rules = commission.rules.list({ active: true });
+    const workers = stageWorkersOf([
+      ...new Set(labour.map((line) => line.work_order_id)),
+    ]);
+    const facts = labour.flatMap((line): WorkFact[] => {
+      const fact: WorkFact = {
+        staffId: line.employee_id ?? "",
+        date: line.completed_on,
+        sourceType: LINE_TYPE,
+        sourceId: line.id,
+        jobType: WORK_ORDER_TYPE,
+        jobId: line.work_order_id,
+        amount: lineNet(
+          {
+            quantity: line.quantity,
+            unitPrice: line.unit_price,
+            discountRate: line.discount_rate,
+          },
+          line.currency
+        ),
+        // A labour line's quantity is its hours (`Qty4`), an hourly rule's measure.
+        minutes: Math.round((line.quantity * 60) / 10_000),
+        returnJob: line.return_job === 1,
+        attributes: {
+          [REPAIR_TYPE]: line.type_id,
+          ...(line.product_id === null ? {} : { [SERVICE]: line.product_id }),
         },
-        line.currency
-      ),
-      // A labour line's quantity is its hours (`Qty4`), an hourly rule's measure.
-      minutes: Math.round((line.quantity * 60) / 10_000),
-      returnJob: line.return_job === 1,
-      attributes: {
-        [REPAIR_TYPE]: line.type_id,
-        ...(line.product_id === null ? {} : { [SERVICE]: line.product_id }),
-      },
-    }));
+      };
+      // A stage share line is paid to the staff of its work order's stages (one fact a stage
+      // and staff member, the package splits it); without them its own staff member's fact has
+      // no stage (the package warns `unknown_stage`).
+      const stages =
+        pickRule(rules, fact)?.method === "stage_share"
+          ? (workers.get(line.work_order_id) ?? [])
+          : [];
+      if (stages.length > 0)
+        return stages.map(({ stage, employee_id }) => ({
+          ...fact,
+          staffId: employee_id,
+          stage,
+        }));
+      return line.employee_id === null ? [] : [{ ...fact, stage: null }];
+    });
     const returns = (
       db
         .prepare(
@@ -229,6 +354,57 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     return { facts, returns };
   };
 
+  /** A work order by its id or its number (`IE000012`), else `NOT_FOUND`. */
+  const requiredOrder = (reference: string) => {
+    const found = db
+      .prepare(
+        `SELECT id FROM workorder_work_order
+          WHERE deleted_at IS NULL AND (id = ? OR code_key = ?)`
+      )
+      .get(reference, uniqueKey(reference)) as { id: string } | undefined;
+    return (
+      (found === undefined
+        ? undefined
+        : workOrders.getWorkOrder({ id: found.id })) ??
+      notFound(world, "workOrder", "workOrderNotFound")
+    );
+  };
+
+  /**
+   * A work order's stages (its stage set's, in their order) and the staff recorded on each: what
+   * a stage share rule splits its labour among.
+   */
+  const stageWorkOf = (reference: string) => {
+    const order = requiredOrder(reference);
+    const actor = world.actor() ?? SYSTEM_ACTOR;
+    const status = workflow.status(actor, {
+      subjectType: WORK_ORDER_TYPE,
+      subjectId: order.id,
+    });
+    // A work order opens only in a stage set its flow has (workflow refuses another).
+    const set = workflow
+      .getWorkflow(actor, { workflow: status.workflow })
+      .stageSets.find(
+        (candidate) => candidate.key === status.stageSet
+      ) as WorkflowStageSet;
+    const rows = stageWork.list({
+      where: "work_order_id = ?",
+      params: [order.id],
+      orderBy: "created_at, id",
+    });
+    return {
+      workOrder: { id: order.id, code: order.code, version: order.version },
+      stages: set.stages.map((stage) => ({
+        stage: stage.key,
+        label: stage.label,
+        employees: rows
+          .filter((row) => row.stage === stage.key)
+          .map((row) => row.employee_id),
+      })),
+      rows,
+    };
+  };
+
   const requiredPeriod = (periodId: string) =>
     commission.periods.get(periodId) ?? notFound(world, "id", "periodNotFound");
 
@@ -251,6 +427,64 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
   }
 
   const handwritten = operationTable(world, "commission", {
+    "commission.stageWork.get": operation({
+      input: z.object({ workOrder: id }),
+      run: ({ workOrder }) => {
+        const { workOrder: order, stages } = stageWorkOf(workOrder);
+        return { workOrder: order, stages };
+      },
+    }),
+    "commission.stageWork.save": operation({
+      input: z.object({
+        workOrder: id,
+        stages: z.array(
+          z.object({ stage: z.string().min(1), employees: z.array(id) })
+        ),
+      }),
+      undo: "Aşama çalışanları kaydedildi",
+      run: ({ workOrder, stages }) => {
+        const current = stageWorkOf(workOrder);
+        const known = new Set(current.stages.map((stage) => stage.stage));
+        const unknown = stages.find((stage) => !known.has(stage.stage));
+        if (unknown !== undefined) {
+          const message = world.texts.stageUnknown.replace(
+            "{stage}",
+            unknown.stage
+          );
+          throw serviceError("INVALID", message, {
+            fields: [{ field: "stages", message }],
+            details: { reason: "stageUnknown" },
+          });
+        }
+        const wanted = new Set(
+          stages.flatMap((stage) =>
+            stage.employees.map((employee) => `${stage.stage}|${employee}`)
+          )
+        );
+        const kept = new Set<string>();
+        for (const row of current.rows) {
+          const key = `${row.stage}|${row.employee_id}`;
+          if (wanted.has(key)) kept.add(key);
+          else stageWork.remove(row.id, row.version);
+        }
+        for (const stage of stages)
+          for (const employee of new Set(stage.employees))
+            if (!kept.has(`${stage.stage}|${employee}`)) {
+              // A staff member who is not on file is refused by its reference.
+              if (employees.staff.get(employee) === null)
+                notFound(world, "employees", "employeeNotFound");
+              stageWork.insert({
+                work_order_id: current.workOrder.id,
+                stage: stage.stage,
+                employee_id: employee,
+              });
+            }
+        const { workOrder: order, stages: saved } = stageWorkOf(
+          current.workOrder.id
+        );
+        return { workOrder: order, stages: saved };
+      },
+    }),
     "commission.period.list": operation({
       input: z.object({}).optional(),
       run: () =>

@@ -40,7 +40,8 @@ const savedFile = z.object({
  * operations, which `service:invoke` passes on by their channel name (ORTAK section 10) after
  * checking it is a page's channel: the layout composed at start, the backup (ORTAK section 12),
  * the Excel file out and the spreadsheet read for an import's dry run, a document printed, saved
- * as a PDF, merged or written to Excel, files attached to a record and a signature's image.
+ * as a PDF, merged or written to Excel, files attached to a record, an attachment's preview (the
+ * before and after screen) and a signature's image.
  */
 const SERVICE_CONTRACT = {
   invoke: {
@@ -132,6 +133,17 @@ const SERVICE_CONTRACT = {
         category: z.string().min(1).optional(),
       }),
       output: z.object({ outcomes: z.array(z.unknown()) }),
+    },
+    "attachments:preview": {
+      input: z.object({
+        documentId: z.string().min(1),
+        no: z.number().int().min(1).optional(),
+      }),
+      output: z.object({
+        image: z.string().nullable(),
+        thumbnail: z.string().nullable(),
+        error: z.string().nullable(),
+      }),
     },
     "intake:signature": {
       input: z.object({

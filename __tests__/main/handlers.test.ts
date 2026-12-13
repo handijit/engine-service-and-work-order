@@ -3,6 +3,7 @@ import {
   SERVICE_CONTRACT,
 } from "@handijitcom/engine-service-and-work-order/main";
 import { SERVICE_PRELOAD_CHANNELS } from "@handijitcom/engine-service-and-work-order/preload";
+import { attachmentError } from "@handijitcom/domain-attachment";
 import { describe, expect, it, vi } from "vitest";
 
 const settings = () => {
@@ -76,6 +77,15 @@ const setup = () => {
         image: "data:image/png;base64,AA==",
       },
     ]),
+    preview: vi.fn<
+      (input: {
+        documentId: string;
+        no?: number;
+      }) => Promise<{ image: string | null; thumbnail: string | null }>
+    >(async () => ({
+      image: "data:image/jpeg;base64,AA==",
+      thumbnail: "data:image/png;base64,AA==",
+    })),
   };
   const store = settings();
   const handlers = createServiceHandlers({
@@ -386,6 +396,32 @@ describe("main's handlers of a service program", () => {
     expect(
       await call("outputs:excel", { output: "purchase-order", record: "1" })
     ).toEqual({ fileName: "siparis.xlsx", error: null });
+    // A report asked for as CSV is written as CSV.
+    request.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        fileName: "Açık işler.csv",
+        tables: [
+          { name: "Rapor", columns: [{ header: "Kod" }], rows: [["A"]] },
+        ],
+      },
+    } as never);
+    dialog.showSaveDialog.mockResolvedValueOnce({
+      canceled: false,
+      filePath: "/d/Açık işler.csv",
+    });
+    expect(
+      await call("outputs:excel", {
+        output: "report",
+        record: "service.r02",
+        params: { format: "csv" },
+      })
+    ).toEqual({ fileName: "Açık işler.csv", error: null });
+    expect(dialog.showSaveDialog).toHaveBeenLastCalledWith(expect.anything(), {
+      title: "CSV dosyasını kaydedin",
+      defaultPath: "Açık işler.csv",
+      filters: [{ name: "CSV", extensions: ["csv"] }],
+    });
     request.mockResolvedValueOnce(refused as never);
     expect(
       await call("outputs:excel", { output: "receipt", record: "1" })
@@ -421,6 +457,39 @@ describe("main's handlers of a service program", () => {
       paths: ["/d/on.jpg"],
       tag: "intake",
     });
+  });
+
+  it("previews an attachment for a page, a missing one as its sentence", async () => {
+    const { call, attachments } = setup();
+    expect(await call("attachments:preview", { documentId: "d1" })).toEqual({
+      image: "data:image/jpeg;base64,AA==",
+      thumbnail: "data:image/png;base64,AA==",
+      error: null,
+    });
+    expect(attachments.preview).toHaveBeenLastCalledWith({ documentId: "d1" });
+    await call("attachments:preview", { documentId: "d1", no: 2 });
+    expect(attachments.preview).toHaveBeenLastCalledWith({
+      documentId: "d1",
+      no: 2,
+    });
+    attachments.preview.mockRejectedValueOnce(
+      attachmentError("Belge bulunamadı.", "notFound")
+    );
+    expect(await call("attachments:preview", { documentId: "d9" })).toEqual({
+      image: null,
+      thumbnail: null,
+      error: "Belge bulunamadı.",
+    });
+    attachments.preview.mockRejectedValueOnce(new TypeError("bozuk"));
+    await expect(
+      call("attachments:preview", { documentId: "d9" }) as Promise<unknown>
+    ).rejects.toThrow("bozuk");
+    expect(
+      SERVICE_CONTRACT.invoke["attachments:preview"].input.safeParse({
+        documentId: "d1",
+        no: 0,
+      }).success
+    ).toBe(false);
   });
 
   it("hands a printout its record's images and keeps a signature as the order's attachment", async () => {

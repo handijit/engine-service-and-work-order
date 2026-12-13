@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   refusalOf,
+  reportRows,
   rowOf,
   save,
   SLOW,
@@ -223,6 +224,77 @@ describe("forms: templates and responses", () => {
           world.call("forms.template:restore", { id, version: removed.version })
         ).code
       ).toBe("KABUL");
+    },
+    SLOW
+  );
+  it(
+    "compares a measurement by object, field and year in R39, marking those out of normal",
+    () => {
+      const db = writer(world);
+      const template = createDynamicFormService(
+        createDataContext(db)
+      ).templates.save({
+        id: null,
+        code: "FREN",
+        name: "Fren ölçümü",
+        kind: "inspection",
+        targetType: "asset.object",
+        fields: [
+          {
+            kind: "measurement",
+            code: "pad",
+            label: "Balata kalınlığı",
+            unit: "mm",
+            decimals: 1,
+            lower: 30_000 as never,
+          },
+        ],
+      });
+      db.close();
+      const version = rowOf(
+        world.call("forms.template:get", template.id)
+      ).version;
+      valueOf(
+        world.call("forms.template.publish", { id: template.id, version })
+      );
+      const owner = save(world, "party.account", {
+        name: "Sahip",
+        kind: "individual",
+      });
+      const car = save(world, "vehicle.profile", {
+        plate: "35 FR 101",
+        owner: owner.id,
+      });
+      for (const value of [80_000, 25_000]) {
+        const response = valueOf<string>(
+          world.call("forms.response.start", {
+            template: template.id,
+            owner: { type: "workorder.work_order", id: car.id },
+            target: { type: "asset.object", id: car.object as string },
+          })
+        );
+        valueOf(
+          world.call("forms.response.answer", {
+            id: response,
+            version: world.read<{ version: number }>(
+              "SELECT version FROM dynamicform_response WHERE id = ?",
+              response
+            )[0]?.version,
+            values: { pad: value },
+          })
+        );
+      }
+      // Grouped by object, field and year: 2,5 to 8,0 mm, one below the 3,0 mm mark.
+      expect(reportRows(world, "R39")).toEqual([
+        expect.objectContaining({
+          object: "35FR101",
+          field: "pad",
+          low: 25_000,
+          high: 80_000,
+          outside: 1,
+          count: 2,
+        }),
+      ]);
     },
     SLOW
   );

@@ -81,6 +81,7 @@ const ALLOWED = {
     "@handijitcom/ui",
     "@handijitcom/engine-kit",
     "@handijitcom/engine-service-and-work-order",
+    "@handijitcom/report/react",
     "react",
     "react/jsx-runtime",
   ],

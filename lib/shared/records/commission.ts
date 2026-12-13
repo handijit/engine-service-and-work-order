@@ -4,16 +4,16 @@ import { modulePermissions } from "../permissions";
 
 /**
  * A rule's method (section 4.2 Prim kuralı): domain-commission's `percent` (the labour after
- * discount, VAT left out, times the rate), `per_job` (an amount a job, split by the staff's labour)
- * and `hourly` (an amount an hour of labour; a labour line's quantity is its hours).
- *
- * TODO(owner): the document's fourth method, "aşama payı" (`stage_share`), needs each stage's
- * share of a job; no sector names them yet, so the choice is not offered.
+ * discount, VAT left out, times the rate), `per_job` (an amount a job, split by the staff's labour),
+ * `hourly` (an amount an hour of labour; a labour line's quantity is its hours) and `stage_share`
+ * (aşama payı: the rate of a labour line, or a fixed amount, split by the stages' shares, each
+ * stage's part among the staff who worked that stage of the work order).
  */
 const COMMISSION_METHOD_OPTIONS = Object.freeze([
   { value: "percent", label: "Yüzde" },
   { value: "per_job", label: "İş başı" },
   { value: "hourly", label: "Saatlik" },
+  { value: "stage_share", label: "Aşama payı" },
 ] as const);
 
 /** A period's status (domain-commission's `PERIOD_STATUSES`) in the user's words. */
@@ -30,7 +30,11 @@ const COMMISSION_PERIOD_STATUS_OPTIONS = Object.freeze([
  * percentage (`pct2`, 1000 is 10 %), the amount kuruş; the return window is the days from the
  * earlier job's delivery a return job takes its prim back within (empty: no deduction); the scope
  * is the repair types (work order types) and the services (catalog cards) it pays, and the staff
- * member it is for (empty: everyone).
+ * member it is for (empty: everyone). A stage share rule's shares are the work order's stage keys
+ * with their percentages (`kabul 20; onarim 80`).
+ *
+ * TODO(package): engine-kit has no field of repeating rows; the stage shares are one text field
+ * the module parses until it has one.
  */
 const COMMISSION_RULE = defineRecord({
   id: "commission_rule",
@@ -49,6 +53,7 @@ const COMMISSION_RULE = defineRecord({
     },
     rate: { kind: "number", label: "Oran", scale: "pct2", min: 0 },
     amount: { kind: "number", label: "Tutar", scale: "kurus", min: 0 },
+    stage_shares: { kind: "text", label: "Aşama payları" },
     return_window_days: {
       kind: "integer",
       label: "Geri dönüş penceresi (gün)",

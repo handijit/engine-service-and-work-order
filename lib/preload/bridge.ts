@@ -24,6 +24,7 @@ const SERVICE_PRELOAD_CHANNELS = {
     "outputs:excel": true,
     "outputs:printers": true,
     "attachments:add": true,
+    "attachments:preview": true,
     "intake:signature": true,
   },
   events: {},

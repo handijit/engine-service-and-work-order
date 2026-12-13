@@ -1,0 +1,1499 @@
+import { instantToZonedTime } from "@handijitcom/date";
+import {
+  FIELD_FLOW,
+  lineNet,
+  WORK_ORDER_TYPE,
+  WORKSHOP_FLOW,
+} from "@handijitcom/domain-work-order";
+import {
+  COVERAGE_TYPE_OPTIONS,
+  PART_WAIT_STATUS_OPTIONS,
+  PRODUCT_KIND_OPTIONS,
+  RECALL_REASON_OPTIONS,
+  RECALL_STATUS_OPTIONS,
+  SAFEKEEPING_STATUS_OPTIONS,
+  SAFEKEEPING_TYPE_OPTIONS,
+  SERVICE_MODULE_LIST,
+  WORK_ORDER_STATUS_OPTIONS,
+} from "@handijitcom/engine-service-and-work-order";
+import {
+  createReportRegistry,
+  defineReport,
+  exportFileName,
+  initialValues,
+  planReport,
+  toReportTables,
+} from "@handijitcom/report";
+import type {
+  FilterValues,
+  ReportChoice,
+  ReportDefinition,
+  ReportFilter,
+  ReportRequest,
+} from "@handijitcom/report";
+import {
+  reportPrintData,
+  reportTemplate,
+  toReportDocument,
+} from "@handijitcom/report/print";
+import { readReport, runReport } from "@handijitcom/report/sqlite";
+import { z } from "zod";
+
+import { operation } from "../operation";
+import type { OperationSpec } from "../operation";
+import { notFound, SYSTEM_ACTOR } from "../world";
+import type { ServiceWorld } from "../world";
+
+/** A list of choices as a `CASE` that writes each value's label (an unknown value as it is). */
+const labelSql = (
+  column: string,
+  options: readonly { value: string; label: string }[]
+): string =>
+  `CASE ${column} ${options
+    .map(
+      ({ value, label }) =>
+        `WHEN '${value}' THEN '${label.replace(/'/g, "''")}'`
+    )
+    .join(" ")} ELSE ${column} END`;
+
+/** A work order line's kind (domain-work-order's `LINE_KINDS`) in the user's words. */
+const LINE_KIND_OPTIONS = [
+  { value: "labour", label: "İşçilik" },
+  { value: "part", label: "Parça" },
+  { value: "service", label: "Hizmet" },
+  { value: "surcharge", label: "Ek ücret" },
+  { value: "external_service", label: "Dış servis" },
+] as const;
+/** A deferred line's urgency and outcome (domain-work-order's `DEFER_URGENCIES`, outcomes). */
+const URGENCY_OPTIONS = [
+  { value: "urgent", label: "Acil" },
+  { value: "soon", label: "Yakında" },
+  { value: "watch", label: "İzlenecek" },
+] as const;
+const OUTCOME_OPTIONS = [
+  { value: "open", label: "Bekliyor" },
+  { value: "moved", label: "İş emrine taşındı" },
+  { value: "abandoned", label: "Vazgeçildi" },
+] as const;
+/** A payment's method (domain-treasury) and the cash movements of the day end. */
+const METHOD_OPTIONS = [
+  { value: "cash", label: "Nakit" },
+  { value: "card", label: "Kart" },
+  { value: "wire_transfer", label: "Havale" },
+  { value: "eft", label: "EFT" },
+  { value: "cheque", label: "Çek" },
+  { value: "promissory_note", label: "Senet" },
+  { value: "other", label: "Diğer" },
+] as const;
+const CASH_KIND_OPTIONS = [
+  { value: "collection", label: "Tahsilat" },
+  { value: "down_payment", label: "Kapora" },
+  { value: "cheque_collection", label: "Çek tahsili" },
+] as const;
+const APPROVAL_CHANNEL_OPTIONS = [
+  { value: "sms", label: "SMS" },
+  { value: "whatsapp", label: "WhatsApp" },
+  { value: "email", label: "E-posta" },
+  { value: "phone", label: "Telefon" },
+  { value: "in_person", label: "Yüz yüze" },
+] as const;
+/** The rows of R37 and R08, R18: what each row is. */
+const STOCK_ROW_OPTIONS = [
+  { value: "count", label: "Sayım farkı" },
+  { value: "negative", label: "Eksiye düşen stok" },
+  { value: "usage", label: "Eksik parçanın kullanıldığı iş emri" },
+] as const;
+const REPEAT_ROW_OPTIONS = [
+  { value: "repeat", label: "Tekrarlayan arıza" },
+  { value: "complaint", label: "Şikâyet" },
+] as const;
+const FEEDBACK_ROW_OPTIONS = [
+  { value: "score", label: "Memnuniyet puanı" },
+  { value: "complaint", label: "Şikâyet" },
+] as const;
+
+/** The work order states that are done (no longer open work). */
+const DONE = `('completed', 'delivered', 'closed', 'cancelled')`;
+const COMPLETED = `('completed', 'delivered', 'closed')`;
+/** A line that counts in a work order's totals. */
+const COUNTED = `('not_required', 'approved')`;
+
+// --- Filters every report shares (section 6.5: tarih, kaynak, iş türü, hesap) ---------------------
+const period = (
+  column: string,
+  label = "Dönem",
+  quick?: "required"
+): ReportFilter =>
+  quick === undefined
+    ? { key: "period", label, type: "dateRange", column }
+    : {
+        key: "period",
+        label,
+        type: "dateRange",
+        required: true,
+        default: "month",
+        quickRanges: ["today", "last7", "last30", "month", "year", "custom"],
+      };
+const TYPE: ReportFilter = {
+  key: "type",
+  label: "İş türü",
+  type: "choice",
+  column: "type_id",
+};
+const ACCOUNT: ReportFilter = {
+  key: "account",
+  label: "Hesap",
+  type: "search",
+  column: "account_search",
+};
+/** The work type of a report that reads it in its own SQL (a summary over days or staff). */
+const TYPE_SOURCE: ReportFilter = {
+  key: "type",
+  label: "İş türü",
+  type: "choice",
+};
+/** A work order's resource (lift, technician): its plan holds it; the source reads the filter. */
+const RESOURCE: ReportFilter = {
+  key: "resource",
+  label: "Kaynak",
+  type: "choice",
+};
+/** The day a report counts days to (waiting, days left): today unless another is chosen. */
+const AS_OF: ReportFilter = {
+  key: "as_of",
+  label: "Gün",
+  type: "date",
+  required: true,
+  default: "today",
+};
+const choice = (
+  key: string,
+  label: string,
+  column: string,
+  options: readonly { value: string; label: string }[]
+): ReportFilter => ({
+  key,
+  label,
+  type: "choice",
+  column,
+  options: options.map(({ value, label: text }) => ({ value, label: text })),
+});
+
+/** The resource filter's SQL over a work order alias, with its two parameters. */
+const resourceOf = (
+  values: FilterValues,
+  alias = "w"
+): { sql: string; params: (string | null)[] } => {
+  const resource = (values.resource as string | undefined) ?? null;
+  return {
+    sql: `(? IS NULL OR EXISTS (SELECT 1 FROM scheduling_plan sp
+        JOIN scheduling_allocation sa ON sa.owner_type = 'scheduling.plan' AND sa.owner_id = sp.id
+        WHERE sp.deleted_at IS NULL AND sp.owner_id = ${alias}.id AND sa.resource_id = ?))`,
+    params: [resource, resource],
+  };
+};
+const asOf = (values: FilterValues): string => values.as_of as string;
+
+/** A period's two days, for a source that reads it itself (a required filter: one end at least). */
+const daysOf = (values: FilterValues): [string, string] => {
+  const range = values.period as { from: string | null; to: string | null };
+  const from = (range.from ?? range.to) as string;
+  return [from, range.to ?? from];
+};
+
+const COUNT = {
+  key: "count",
+  label: "Adet",
+  kind: "integer",
+  total: "sum",
+} as const;
+const money = (key: string, label: string, currency: string = "currency") =>
+  ({
+    key,
+    label,
+    kind: "money",
+    currency: currency === "TRY" ? "TRY" : { field: currency },
+    total: "sum",
+    sort: true,
+  }) as const;
+const day = (key: string, label: string) =>
+  ({ key, label, kind: "date", sort: true }) as const;
+const text = (key: string, label: string, width?: number) =>
+  ({
+    key,
+    label,
+    kind: "text",
+    ...(width === undefined ? {} : { width }),
+  }) as const;
+const code = (key: string, label: string) =>
+  ({ key, label, kind: "code", sort: true }) as const;
+const integer = (
+  key: string,
+  label: string,
+  aggregate: "sum" | "max" | "min"
+) =>
+  ({
+    key,
+    label,
+    kind: "integer",
+    sort: true,
+    ...(aggregate === "sum" ? { total: "sum" as const } : { aggregate }),
+  }) as const;
+
+/** The joins of a work order row: its type, customer and object. */
+const ORDER_JOINS = `JOIN workorder_type t ON t.id = w.type_id
+  LEFT JOIN party_account a ON a.id = w.customer_account_id
+  LEFT JOIN asset_object o ON o.id = w.object_id`;
+const ORDER_COLUMNS = `w.code AS code, COALESCE(a.name, '') AS account,
+  COALESCE(a.search, '') AS account_search, COALESCE(o.code, '') AS object, t.name AS type_name,
+  w.type_id AS type_id`;
+const ORDER_VIEW = [
+  code("code", "İş emri"),
+  text("account", "Hesap", 28),
+  code("object", "Plaka / kimlik"),
+  text("type_name", "İş türü"),
+] as const;
+
+/**
+ * The reports of section 6.5 the service engine builds (wave 1; R17 and R23 come with the
+ * vehicle stock and the external service, R19 with the message add-on), each its owner module's,
+ * guarded by that module's read key. `R0n` is the document's code, in the keywords.
+ */
+const serviceReports = ({
+  lowScore,
+  stages,
+}: {
+  /** The stage sets' stages as `<set>|<stage>` and their labels (the sector's flows). */
+  readonly stages: () => readonly { value: string; label: string }[];
+  /** The score at or below which a satisfaction score is low (`feedback.lowScore`). */
+  readonly lowScore: () => number;
+}): readonly (ReportDefinition & {
+  readonly module: string;
+})[] => {
+  const report = (
+    module: string,
+    no: string,
+    definition: Omit<
+      ReportDefinition,
+      "id" | "group" | "restricted" | "description" | "keywords"
+    > & { readonly description: string; readonly keywords: string }
+  ) => ({
+    ...defineReport({
+      ...definition,
+      id: `service.${no.toLowerCase()}`,
+      group: module,
+      restricted: `service.${module}.read`,
+      keywords: `${no} ${definition.keywords}`,
+    }),
+    module,
+  });
+
+  return [
+    report("workorder", "R01", {
+      title: "Günlük iş özeti",
+      description:
+        "Gün gün giren, tamamlanan, teslim edilen ve gün sonunda bekleyen işler; kasaya giren tahsilat.",
+      keywords: "kabul teslim kasa",
+      source: (values) => {
+        const [from, to] = daysOf(values);
+        const type = (values.type as string | undefined) ?? null;
+        const typed = `(? IS NULL OR w.type_id = ?)`;
+        return {
+          sql: `WITH RECURSIVE days(day) AS (
+              SELECT ? UNION ALL SELECT date(day, '+1 day') FROM days WHERE day < ?)
+            SELECT d.day AS id, d.day AS day,
+              (SELECT COUNT(*) FROM workorder_work_order w WHERE w.deleted_at IS NULL
+                 AND w.status <> 'cancelled' AND w.opened_on = d.day AND ${typed}) AS opened,
+              (SELECT COUNT(*) FROM workorder_work_order w WHERE w.deleted_at IS NULL
+                 AND w.completed_on = d.day AND ${typed}) AS completed,
+              (SELECT COUNT(*) FROM workflow_transition x
+                 JOIN workorder_work_order w ON w.id = x.subject_id
+                 WHERE x.deleted_at IS NULL AND x.transition_key = 'deliver'
+                   AND service_day(x.occurred_at) = d.day AND ${typed}) AS delivered,
+              (SELECT COUNT(*) FROM workorder_work_order w WHERE w.deleted_at IS NULL
+                 AND w.status <> 'cancelled' AND w.opened_on <= d.day
+                 AND (w.completed_on IS NULL OR w.completed_on > d.day) AND ${typed}) AS waiting,
+              (SELECT COALESCE(SUM(m.amount_base), 0) FROM treasury_movement m
+                 WHERE m.deleted_at IS NULL AND m.kind IN ('collection', 'down_payment')
+                   AND m.reversed_by IS NULL AND m.reversal_of IS NULL AND m.date = d.day)
+                AS collected
+            FROM days d`,
+          params: [from, to, ...Array<string | null>(8).fill(type)],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        day("day", "Gün"),
+        integer("opened", "Kabul", "sum"),
+        integer("completed", "Tamamlanan", "sum"),
+        integer("delivered", "Teslim", "sum"),
+        integer("waiting", "Bekleyen (gün sonu)", "max"),
+        money("collected", "Tahsilat", "TRY"),
+      ],
+      filters: [period("", "Dönem", "required"), TYPE_SOURCE],
+      sort: { key: "day", direction: "asc" },
+    }),
+    report("workorder", "R02", {
+      title: "Açık işler",
+      description: "Bitmemiş iş emirleri; durum, aşama ve bekleme günü.",
+      keywords: "durum aşama bekleme",
+      source: (values) => {
+        const resource = resourceOf(values);
+        return {
+          sql: `SELECT w.id AS id, ${ORDER_COLUMNS}, w.opened_on AS opened_on, w.status AS status,
+              ${labelSql("w.status", WORK_ORDER_STATUS_OPTIONS)} AS status_label,
+              COALESCE(${labelSql("t.stage_set || '|' || w.stage", stages())}, '') AS stage_label,
+              CAST(julianday(?) - julianday(w.opened_on) AS INTEGER) AS waiting_days,
+              COALESCE(tot.gross, 0) AS gross, w.currency AS currency, 1 AS count
+            FROM workorder_work_order w ${ORDER_JOINS}
+            LEFT JOIN workorder_total tot ON tot.work_order_id = w.id
+            WHERE w.deleted_at IS NULL AND w.status NOT IN ${DONE} AND ${resource.sql}`,
+          params: [asOf(values), ...resource.params],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        ...ORDER_VIEW,
+        day("opened_on", "Açılış"),
+        text("status_label", "Durum"),
+        text("stage_label", "Aşama"),
+        integer("waiting_days", "Bekleme (gün)", "max"),
+        money("gross", "Tutar"),
+        COUNT,
+      ],
+      filters: [
+        period("opened_on", "Açılış"),
+        choice(
+          "status",
+          "Durum",
+          "status",
+          WORK_ORDER_STATUS_OPTIONS.filter(
+            (option) => !DONE.includes(`'${option.value}'`)
+          )
+        ),
+        TYPE,
+        RESOURCE,
+        ACCOUNT,
+        AS_OF,
+      ],
+      groupings: [
+        { key: "status", label: "Duruma göre", columns: ["status_label"] },
+        { key: "stage", label: "Aşamaya göre", columns: ["stage_label"] },
+      ],
+      sort: { key: "waiting_days", direction: "desc" },
+    }),
+    report("approval", "R03", {
+      title: "Onay bekleyenler",
+      description:
+        "Müşteri onayı bekleyen kalemleri olan iş emirleri; onayın istendiği an ve bekleme.",
+      keywords: "müşteri onayı",
+      source: (values) => {
+        const resource = resourceOf(values);
+        return {
+          sql: `SELECT q.*, CAST(julianday(?) - julianday(COALESCE(CASE WHEN q.asked_at IS NULL
+                THEN NULL ELSE service_day(q.asked_at) END,
+                q.opened_on)) AS INTEGER) AS waiting_days
+            FROM (SELECT w.id AS id, ${ORDER_COLUMNS}, w.opened_on AS opened_on,
+                tot.pending_count AS pending_count, tot.pending_net AS pending_net,
+                w.currency AS currency,
+                (SELECT MAX(r.created_at) FROM customerapproval_request r
+                   WHERE r.deleted_at IS NULL AND r.subject_id = w.id) AS asked_at,
+                COALESCE((SELECT ${labelSql("r.channel", APPROVAL_CHANNEL_OPTIONS)}
+                   FROM customerapproval_request r WHERE r.deleted_at IS NULL AND r.subject_id = w.id
+                   ORDER BY r.created_at DESC, r.id DESC LIMIT 1), '') AS channel
+              FROM workorder_work_order w ${ORDER_JOINS}
+              JOIN workorder_total tot ON tot.work_order_id = w.id
+              WHERE w.deleted_at IS NULL AND w.status NOT IN ${DONE} AND tot.pending_count > 0
+                AND ${resource.sql}) q`,
+          params: [asOf(values), ...resource.params],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        ...ORDER_VIEW,
+        integer("pending_count", "Bekleyen kalem", "sum"),
+        money("pending_net", "Bekleyen tutar"),
+        { key: "asked_at", label: "Onay istendi", kind: "instant", sort: true },
+        text("channel", "Kanal"),
+        integer("waiting_days", "Bekleme (gün)", "max"),
+      ],
+      filters: [period("opened_on", "Açılış"), TYPE, RESOURCE, ACCOUNT, AS_OF],
+      sort: { key: "waiting_days", direction: "desc" },
+    }),
+    report("parts", "R04", {
+      title: "Parça bekleyenler ve bekleme süresi",
+      description:
+        "Sipariş edilen ya da beklenen parçalar, tedarikçi, beklenen gün ve geçen süre.",
+      keywords: "tedarikçi sipariş",
+      source: (values) => {
+        const resource = resourceOf(values);
+        return {
+          sql: `SELECT q.*, CAST(julianday(COALESCE(q.arrived_on, ?)) - julianday(q.since)
+                AS INTEGER) AS waited_days
+            FROM (SELECT pw.id AS id, ${ORDER_COLUMNS}, l.description AS part,
+                COALESCE(s.name, '') AS supplier, COALESCE(s.search, '') AS supplier_search,
+                pw.status AS status, ${labelSql("pw.status", PART_WAIT_STATUS_OPTIONS)} AS status_label,
+                pw.wait_reason AS reason, service_day(pw.created_at) AS since,
+                pw.expected_on AS expected_on, CASE WHEN pw.arrived_at IS NULL THEN NULL
+                  ELSE service_day(pw.arrived_at) END AS arrived_on, 1 AS count
+              FROM service_part_wait pw
+              JOIN workorder_line l ON l.id = pw.work_order_line_id
+              JOIN workorder_work_order w ON w.id = l.work_order_id ${ORDER_JOINS}
+              LEFT JOIN party_account s ON s.id = pw.supplier_account_id
+              WHERE pw.deleted_at IS NULL AND pw.status <> 'cancelled' AND ${resource.sql}) q`,
+          params: [asOf(values), ...resource.params],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        code("code", "İş emri"),
+        code("object", "Plaka / kimlik"),
+        text("part", "Parça", 32),
+        text("supplier", "Tedarikçi", 24),
+        text("status_label", "Durum"),
+        day("since", "Bekleme başladı"),
+        day("expected_on", "Beklenen gün"),
+        day("arrived_on", "Geldi"),
+        integer("waited_days", "Bekleme (gün)", "max"),
+        COUNT,
+      ],
+      filters: [
+        period("since", "Bekleme başladı"),
+        choice(
+          "status",
+          "Durum",
+          "status",
+          PART_WAIT_STATUS_OPTIONS.filter(
+            (option) => option.value !== "cancelled"
+          )
+        ),
+        {
+          key: "supplier",
+          label: "Tedarikçi",
+          type: "search",
+          column: "supplier_search",
+        },
+        TYPE,
+        RESOURCE,
+        ACCOUNT,
+        AS_OF,
+      ],
+      groupings: [
+        { key: "supplier", label: "Tedarikçiye göre", columns: ["supplier"] },
+        { key: "status", label: "Duruma göre", columns: ["status_label"] },
+      ],
+      sort: { key: "waited_days", direction: "desc" },
+    }),
+    report("planning", "R05", {
+      title: "Kaynak iş yükü ve tamamlanan iş",
+      description:
+        "Lift ve ustaların dönemdeki planlı süresi, günlük kapasiteye göre doluluğu ve tamamlanan iş emirleri.",
+      keywords: "doluluk lift usta",
+      source: (values) => {
+        const [from, to] = daysOf(values);
+        return {
+          sql: `SELECT q.*, CASE WHEN q.capacity_min IS NULL OR q.capacity_min = 0 THEN NULL
+                ELSE CAST(q.planned_min * 10000 / q.capacity_min AS INTEGER) END AS occupancy
+            FROM (SELECT r.id AS id, r.name AS name, r.name_sort AS name_sort,
+                r.kind AS kind, r.daily_capacity_min * (julianday(?) - julianday(?) + 1)
+                  AS capacity_min,
+                COALESCE((SELECT SUM(CAST(round((julianday(sa.ends_at) - julianday(sa.starts_at))
+                    * 1440) AS INTEGER)) FROM scheduling_allocation sa
+                  WHERE sa.resource_id = r.id AND substr(sa.starts_at, 1, 10) BETWEEN ? AND ?), 0)
+                  AS planned_min,
+                (SELECT COUNT(DISTINCT w.id) FROM scheduling_allocation sa
+                  JOIN scheduling_plan sp ON sa.owner_type = 'scheduling.plan' AND sp.id = sa.owner_id
+                  JOIN workorder_work_order w ON w.id = sp.owner_id
+                  WHERE sa.resource_id = r.id AND sp.deleted_at IS NULL AND w.deleted_at IS NULL
+                    AND w.status IN ${COMPLETED} AND w.completed_on BETWEEN ? AND ?
+                    AND (? IS NULL OR w.type_id = ?)) AS completed
+              FROM scheduling_resource r WHERE r.deleted_at IS NULL) q`,
+          params: [
+            to,
+            from,
+            from,
+            to,
+            from,
+            to,
+            (values.type as string | undefined) ?? null,
+            (values.type as string | undefined) ?? null,
+          ],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        {
+          key: "name",
+          label: "Kaynak",
+          kind: "text",
+          sort: "name_sort",
+          width: 24,
+        },
+        integer("planned_min", "Planlı süre (dk)", "sum"),
+        integer("capacity_min", "Kapasite (dk)", "sum"),
+        { key: "occupancy", label: "Doluluk", kind: "pct", sort: true },
+        integer("completed", "Tamamlanan iş", "sum"),
+      ],
+      filters: [
+        period("", "Dönem", "required"),
+        { key: "resource", label: "Kaynak", type: "choice", column: "id" },
+        TYPE_SOURCE,
+      ],
+      sort: { key: "name", direction: "asc" },
+    }),
+    report("workorder", "R08", {
+      title: "Tekrarlayan arızalar ve şikâyetler",
+      description:
+        "Önceki işe bağlanan tekrar işleri (geri dönüş onayıyla) ve açılan şikâyetler.",
+      keywords: "geri dönüş tekrar şikayet",
+      source: (values) => {
+        const resource = resourceOf(values);
+        return {
+          sql: `SELECT 'r:' || w.id AS id, 'repeat' AS kind,
+              '${REPEAT_ROW_OPTIONS[0].label}' AS kind_label, w.opened_on AS day, ${ORDER_COLUMNS},
+              e.code AS related, CAST(julianday(w.opened_on) - julianday(e.completed_on) AS INTEGER)
+                AS days, w.return_job AS settled, w.complaint AS detail, 1 AS count
+            FROM workorder_work_order w ${ORDER_JOINS}
+            JOIN workorder_work_order e ON e.id = w.repeat_of_id
+            WHERE w.deleted_at IS NULL AND ${resource.sql}
+            UNION ALL
+            SELECT 'c:' || c.id, 'complaint', '${REPEAT_ROW_OPTIONS[1].label}',
+              service_day(c.opened_at), COALESCE(w.code, ''), a.name, a.search,
+              COALESCE(o.code, ''), COALESCE(t.name, ''), w.type_id, '',
+              CASE WHEN c.closed_at IS NULL THEN NULL
+                ELSE CAST(julianday(c.closed_at) - julianday(c.opened_at) AS INTEGER) END,
+              CASE WHEN c.closed_at IS NULL THEN 0 ELSE 1 END, c.description, 1
+            FROM service_complaint c JOIN party_account a ON a.id = c.account_id
+            LEFT JOIN workorder_work_order w ON w.id = c.work_order_id
+            LEFT JOIN workorder_type t ON t.id = w.type_id
+            LEFT JOIN asset_object o ON o.id = w.object_id
+            WHERE c.deleted_at IS NULL AND (? IS NULL OR w.id IS NOT NULL AND ${resource.sql})`,
+          params: [
+            ...resource.params,
+            (values.resource as string | undefined) ?? null,
+            ...resource.params,
+          ],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        text("kind_label", "Tür"),
+        day("day", "Gün"),
+        ...ORDER_VIEW,
+        code("related", "Önceki iş emri"),
+        integer("days", "Gün farkı", "max"),
+        { key: "settled", label: "Onaylandı / kapandı", kind: "boolean" },
+        text("detail", "Açıklama", 40),
+        COUNT,
+      ],
+      filters: [
+        period("day"),
+        choice("kind", "Tür", "kind", REPEAT_ROW_OPTIONS),
+        TYPE,
+        RESOURCE,
+        ACCOUNT,
+      ],
+      groupings: [
+        { key: "kind", label: "Türe göre", columns: ["kind_label"] },
+        { key: "object", label: "Plakaya göre", columns: ["object"] },
+      ],
+      sort: { key: "day", direction: "desc" },
+    }),
+    report("workorder", "R09", {
+      title: "Ertelenen işler ve geri kazanım",
+      description:
+        "Müşterinin ertelediği kalemler; aciliyet, hatırlatma günü ve sonraki iş emrine taşınanların tutarı.",
+      keywords: "ertelenen geri kazanım",
+      source: (values) => {
+        const resource = resourceOf(values);
+        return {
+          sql: `SELECT q.*, CASE WHEN q.outcome = 'moved' THEN q.net ELSE 0 END AS recovered
+            FROM (SELECT l.id AS id, ${ORDER_COLUMNS}, l.description AS description,
+                ${labelSql("l.defer_urgency", URGENCY_OPTIONS)} AS urgency, l.defer_until AS defer_until,
+                l.deferred_outcome AS outcome,
+                ${labelSql("l.deferred_outcome", OUTCOME_OPTIONS)} AS outcome_label,
+                service_line_net(l.quantity, l.unit_price, l.discount_rate, w.currency) AS net,
+                w.currency AS currency, COALESCE(mw.code, '') AS moved_to, 1 AS count
+              FROM workorder_line l JOIN workorder_work_order w ON w.id = l.work_order_id
+              ${ORDER_JOINS}
+              LEFT JOIN workorder_line ml ON ml.id = l.moved_to_line_id
+              LEFT JOIN workorder_work_order mw ON mw.id = ml.work_order_id
+              WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL
+                AND l.approval_status = 'deferred' AND ${resource.sql}) q`,
+          params: resource.params,
+        };
+      },
+      rowKey: "id",
+      columns: [
+        ...ORDER_VIEW,
+        text("description", "Kalem", 32),
+        text("urgency", "Aciliyet"),
+        day("defer_until", "Hatırlatma günü"),
+        text("outcome_label", "Sonuç"),
+        code("moved_to", "Taşındığı iş emri"),
+        money("net", "Tutar"),
+        money("recovered", "Geri kazanılan"),
+        COUNT,
+      ],
+      filters: [
+        period("defer_until", "Hatırlatma günü"),
+        choice("outcome", "Sonuç", "outcome", OUTCOME_OPTIONS),
+        TYPE,
+        RESOURCE,
+        ACCOUNT,
+      ],
+      groupings: [
+        { key: "outcome", label: "Sonuca göre", columns: ["outcome_label"] },
+      ],
+      sort: { key: "defer_until", direction: "asc" },
+    }),
+    report("asset", "R10", {
+      title: "Yaklaşan periyodik işler",
+      description:
+        "Bakım, muayene ve sigorta gibi periyodik işlerin gelen ve geçen günleri.",
+      keywords: "bakım muayene sigorta süresi geçen",
+      source: (values) => ({
+        sql: `SELECT r.id AS id, o.code AS object, o.name AS object_name, r.name AS plan,
+            r.name_sort AS plan_sort, r.kind AS kind, s.due_on AS due_on,
+            s.forecast_on AS forecast_on, s.remind_on AS remind_on,
+            CAST(julianday(s.due_on) - julianday(?) AS INTEGER) AS days_left,
+            CASE WHEN s.due_on < ? THEN 1 ELSE 0 END AS overdue,
+            COALESCE(a.name, '') AS account, COALESCE(a.search, '') AS account_search, 1 AS count
+          FROM asset_plan_rule r JOIN asset_plan_state s ON s.rule_id = r.id
+          JOIN asset_object o ON o.id = r.object_id
+          LEFT JOIN party_account a ON a.id = (SELECT ow.party_id FROM asset_ownership ow
+            WHERE ow.object_id = o.id AND ow.deleted_at IS NULL AND ow.role = 'owner'
+              AND ow.party_type = 'party.account' AND ow.to_date IS NULL
+            ORDER BY ow.from_date DESC LIMIT 1)
+          WHERE r.deleted_at IS NULL AND r.active = 1 AND o.deleted_at IS NULL
+            AND s.due_on IS NOT NULL`,
+        params: [asOf(values), asOf(values)],
+      }),
+      rowKey: "id",
+      columns: [
+        code("object", "Plaka / kimlik"),
+        text("object_name", "Nesne"),
+        { key: "plan", label: "Periyodik iş", kind: "text", sort: "plan_sort" },
+        text("kind", "Tür"),
+        day("due_on", "Gün"),
+        day("forecast_on", "Sayaçtan tahmin"),
+        integer("days_left", "Kalan gün", "min"),
+        { key: "overdue", label: "Süresi geçti", kind: "boolean" },
+        text("account", "Hesap", 28),
+        COUNT,
+      ],
+      filters: [
+        period("due_on", "Gün"),
+        {
+          key: "overdue",
+          label: "Süresi geçenler",
+          type: "boolean",
+          column: "overdue",
+        },
+        ACCOUNT,
+        AS_OF,
+      ],
+      groupings: [{ key: "kind", label: "Türe göre", columns: ["kind"] }],
+      sort: { key: "due_on", direction: "asc" },
+    }),
+    report("recall", "R11", {
+      title: "Hatırlatma dönüşümü",
+      description:
+        "Hatırlatma listesine girenlerden davet edilen, randevu alan ve iş emrine dönüşenler.",
+      keywords: "kampanya davet randevu",
+      source: `SELECT r.id AS id, r.due_on AS due_on, strftime('%Y-%m', r.due_on) AS month,
+          r.reason_code AS reason, ${labelSql("r.reason_code", RECALL_REASON_OPTIONS)} AS reason_label,
+          r.status AS status, ${labelSql("r.status", RECALL_STATUS_OPTIONS)} AS status_label,
+          a.name AS account, a.search AS account_search, COALESCE(o.code, '') AS object,
+          COALESCE(w.code, '') AS work_order, 1 AS listed,
+          CASE WHEN r.invited_at IS NOT NULL OR r.status IN ('invited', 'booked', 'converted')
+            THEN 1 ELSE 0 END AS invited,
+          CASE WHEN r.status IN ('booked', 'converted') THEN 1 ELSE 0 END AS booked,
+          CASE WHEN r.status = 'converted' THEN 1 ELSE 0 END AS converted
+        FROM service_recall r JOIN party_account a ON a.id = r.account_id
+        LEFT JOIN asset_object o ON o.id = r.object_id
+        LEFT JOIN workorder_work_order w ON w.id = r.work_order_id
+        WHERE r.deleted_at IS NULL`,
+      rowKey: "id",
+      columns: [
+        day("due_on", "Gün"),
+        code("month", "Ay"),
+        text("reason_label", "Neden"),
+        text("account", "Hesap", 28),
+        code("object", "Plaka / kimlik"),
+        text("status_label", "Durum"),
+        code("work_order", "İş emri"),
+        integer("listed", "Listede", "sum"),
+        integer("invited", "Davet", "sum"),
+        integer("booked", "Randevu", "sum"),
+        integer("converted", "İş emri", "sum"),
+      ],
+      filters: [
+        period("due_on", "Gün"),
+        choice("reason", "Neden", "reason", RECALL_REASON_OPTIONS),
+        choice("status", "Durum", "status", RECALL_STATUS_OPTIONS),
+        ACCOUNT,
+      ],
+      groupings: [
+        { key: "reason", label: "Nedene göre", columns: ["reason_label"] },
+        { key: "month", label: "Aya göre", columns: ["month"] },
+      ],
+      defaultGrouping: "reason",
+      sort: { key: "due_on", direction: "asc" },
+    }),
+    report("workorder", "R16", {
+      title: "İş emri kârlılığı",
+      description:
+        "Tamamlanan iş emirlerinin işçilik, parça ve dış servis matrahı, kalem maliyeti ve kalan.",
+      keywords: "kâr maliyet marj",
+      source: (values) => {
+        const resource = resourceOf(values);
+        return {
+          sql: `SELECT q.*, q.net - q.cost AS margin
+            FROM (SELECT w.id AS id, ${ORDER_COLUMNS}, w.completed_on AS completed_on,
+                tot.labour_net AS labour_net, tot.part_net AS part_net,
+                tot.external_service_net AS external_net,
+                tot.service_net + tot.surcharge_net AS other_net, tot.net AS net,
+                service_order_cost(w.id) AS cost,
+                w.currency AS currency, 1 AS count
+              FROM workorder_work_order w ${ORDER_JOINS}
+              JOIN workorder_total tot ON tot.work_order_id = w.id
+              WHERE w.deleted_at IS NULL AND w.status IN ${COMPLETED} AND ${resource.sql}) q`,
+          params: resource.params,
+        };
+      },
+      rowKey: "id",
+      columns: [
+        ...ORDER_VIEW,
+        day("completed_on", "Tamamlanma"),
+        money("labour_net", "İşçilik"),
+        money("part_net", "Parça"),
+        money("external_net", "Dış servis"),
+        money("other_net", "Diğer"),
+        money("net", "Matrah"),
+        money("cost", "Maliyet"),
+        money("margin", "Kalan"),
+        COUNT,
+      ],
+      filters: [period("completed_on", "Tamamlanma"), TYPE, RESOURCE, ACCOUNT],
+      groupings: [
+        { key: "type", label: "İş türüne göre", columns: ["type_name"] },
+      ],
+      sort: { key: "completed_on", direction: "desc" },
+    }),
+    report("feedback", "R18", {
+      title: "Memnuniyet puanları ve şikâyet kapanış süresi",
+      description:
+        "Teslimden sonraki memnuniyet puanları ve şikâyetlerin açılıştan kapanışa geçen saati.",
+      keywords: "memnuniyet puan şikayet",
+      source: () => {
+        const low = lowScore();
+        return {
+          sql: `SELECT 's:' || s.id AS id, 'score' AS kind,
+              '${FEEDBACK_ROW_OPTIONS[0].label}' AS kind_label, service_day(s.recorded_at) AS day,
+              COALESCE(w.code, '') AS code, COALESCE(a.name, '') AS account,
+              COALESCE(a.search, '') AS account_search, w.type_id AS type_id, s.score AS score,
+              CASE WHEN s.score <= ? THEN 1 ELSE 0 END AS low_score, NULL AS closing_hours,
+              0 AS open, 1 AS count
+            FROM communication_satisfaction s
+            LEFT JOIN workorder_work_order w ON s.subject_type = ? AND w.id = s.subject_id
+            LEFT JOIN party_account a ON a.id = COALESCE(s.party_id, w.customer_account_id)
+            WHERE s.deleted_at IS NULL
+            UNION ALL
+            SELECT 'c:' || c.id, 'complaint', '${FEEDBACK_ROW_OPTIONS[1].label}',
+              service_day(c.opened_at), COALESCE(w.code, ''), a.name, a.search, w.type_id, NULL, 0,
+              CASE WHEN c.closed_at IS NULL THEN NULL
+                ELSE CAST(round((julianday(c.closed_at) - julianday(c.opened_at)) * 24) AS INTEGER)
+              END, CASE WHEN c.closed_at IS NULL THEN 1 ELSE 0 END, 1
+            FROM service_complaint c JOIN party_account a ON a.id = c.account_id
+            LEFT JOIN workorder_work_order w ON w.id = c.work_order_id
+            WHERE c.deleted_at IS NULL`,
+          params: [low, WORK_ORDER_TYPE],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        text("kind_label", "Tür"),
+        day("day", "Gün"),
+        code("code", "İş emri"),
+        text("account", "Hesap", 28),
+        integer("score", "Puan", "min"),
+        integer("low_score", "Düşük puan", "sum"),
+        integer("closing_hours", "Kapanış (saat)", "max"),
+        integer("open", "Açık şikâyet", "sum"),
+        COUNT,
+      ],
+      filters: [
+        period("day"),
+        choice("kind", "Tür", "kind", FEEDBACK_ROW_OPTIONS),
+        TYPE,
+        ACCOUNT,
+      ],
+      groupings: [{ key: "kind", label: "Türe göre", columns: ["kind_label"] }],
+      sort: { key: "day", direction: "desc" },
+    }),
+    report("billing", "R20", {
+      title: "Kapsam tipine göre iş dağılımı",
+      description:
+        "Tamamlanan iş emirlerinin ücretli, filo, sigorta, güvence ve sözleşme kapsamına dağılımı.",
+      keywords: "kapsam ödeyen sigorta filo",
+      source: (values) => {
+        const resource = resourceOf(values);
+        return {
+          sql: `SELECT q.*, ${labelSql("q.coverage", COVERAGE_TYPE_OPTIONS)} AS coverage_label,
+              COALESCE((SELECT p.name FROM party_account p WHERE p.id = q.payer_id), '') AS payer
+            FROM (SELECT w.id AS id, ${ORDER_COLUMNS}, w.completed_on AS completed_on,
+                COALESCE(c.coverage_type, 'paid') AS coverage, c.payer_account_id AS payer_id,
+                tot.net AS net, tot.gross AS gross, w.currency AS currency, 1 AS count
+              FROM workorder_work_order w ${ORDER_JOINS}
+              JOIN workorder_total tot ON tot.work_order_id = w.id
+              LEFT JOIN workorder_coverage c ON c.id = (SELECT c2.id FROM workorder_coverage c2
+                WHERE c2.work_order_id = w.id AND c2.deleted_at IS NULL
+                ORDER BY c2.created_at, c2.id LIMIT 1)
+              WHERE w.deleted_at IS NULL AND w.status IN ${COMPLETED} AND ${resource.sql}) q`,
+          params: resource.params,
+        };
+      },
+      rowKey: "id",
+      columns: [
+        text("coverage_label", "Kapsam"),
+        ...ORDER_VIEW,
+        text("payer", "Ödeyen", 24),
+        day("completed_on", "Tamamlanma"),
+        money("net", "Matrah"),
+        money("gross", "Toplam"),
+        COUNT,
+      ],
+      filters: [
+        period("completed_on", "Tamamlanma"),
+        choice("coverage", "Kapsam", "coverage", COVERAGE_TYPE_OPTIONS),
+        TYPE,
+        RESOURCE,
+        ACCOUNT,
+      ],
+      groupings: [
+        { key: "coverage", label: "Kapsama göre", columns: ["coverage_label"] },
+      ],
+      defaultGrouping: "coverage",
+      sort: { key: "completed_on", direction: "desc" },
+    }),
+    report("safekeeping", "R22", {
+      title: "Emanet doluluğu, teslim alınmayanlar ve bildirimler",
+      description:
+        "Emanetteki takımlar ve raf gözleri, teslim alınmayanların bekleme günü ve yapılan bildirimler.",
+      keywords: "lastik oteli raf göz bildirim",
+      source: (values) => ({
+        sql: `SELECT i.id AS id, i.label_code AS label, a.name AS account,
+            a.search AS account_search, i.type AS type,
+            ${labelSql("i.type", SAFEKEEPING_TYPE_OPTIONS)} AS type_label, p.status AS status,
+            ${labelSql("p.status", SAFEKEEPING_STATUS_OPTIONS)} AS status_label,
+            COALESCE(loc.code, '') AS bin, service_day(p.received_at) AS received_on,
+            p.waiting_since AS waiting_since,
+            CASE WHEN p.waiting_since IS NULL THEN NULL
+              ELSE CAST(julianday(?) - julianday(p.waiting_since) AS INTEGER) END AS waiting_days,
+            CASE WHEN p.waiting_since IS NOT NULL AND p.status NOT IN ('released', 'cancelled')
+              THEN 1 ELSE 0 END AS uncollected,
+            (SELECT COUNT(*) FROM safekeeping_notice n
+              WHERE n.item_id = i.id AND n.deleted_at IS NULL) AS notices,
+            (SELECT MAX(service_day(n.sent_at)) FROM safekeeping_notice n
+              WHERE n.item_id = i.id AND n.deleted_at IS NULL) AS last_notice,
+            CASE WHEN p.status IN ('received', 'stored', 'out') THEN 1 ELSE 0 END AS kept
+          FROM safekeeping_item i JOIN safekeeping_position p ON p.item_id = i.id
+          JOIN party_account a ON a.id = i.account_id
+          LEFT JOIN stock_location loc ON loc.id = p.bin_location_id
+          WHERE i.deleted_at IS NULL`,
+        params: [asOf(values)],
+      }),
+      rowKey: "id",
+      columns: [
+        code("label", "Etiket"),
+        text("account", "Hesap", 28),
+        text("type_label", "Tür"),
+        text("status_label", "Durum"),
+        code("bin", "Göz"),
+        day("received_on", "Giriş"),
+        integer("waiting_days", "Bekleme (gün)", "max"),
+        integer("notices", "Bildirim", "sum"),
+        day("last_notice", "Son bildirim"),
+        integer("kept", "Emanette", "sum"),
+        integer("uncollected", "Teslim alınmayan", "sum"),
+      ],
+      filters: [
+        period("received_on", "Giriş"),
+        choice("status", "Durum", "status", SAFEKEEPING_STATUS_OPTIONS),
+        choice("item_type", "Tür", "type", SAFEKEEPING_TYPE_OPTIONS),
+        {
+          key: "uncollected",
+          label: "Teslim alınmayanlar",
+          type: "boolean",
+          column: "uncollected",
+        },
+        ACCOUNT,
+        AS_OF,
+      ],
+      groupings: [
+        { key: "status", label: "Duruma göre", columns: ["status_label"] },
+      ],
+      sort: { key: "received_on", direction: "asc" },
+    }),
+    report("commission", "R24", {
+      title: "Usta ve teknisyen performansı ve prim",
+      description:
+        "Personelin dönemde tamamladığı işler, işçilik saati ve matrahı, geri dönüşleri ve primi.",
+      keywords: "usta teknisyen prim performans",
+      source: (values) => {
+        const [from, to] = daysOf(values);
+        const type = (values.type as string | undefined) ?? null;
+        return {
+          sql: `WITH lab AS (SELECT l.employee_id AS employee_id, w.currency AS currency,
+                COUNT(DISTINCT l.work_order_id) AS jobs, SUM(l.quantity) AS hours,
+                SUM(service_line_net(l.quantity, l.unit_price, l.discount_rate, w.currency)) AS net,
+                COUNT(DISTINCT CASE WHEN w.return_job = 1 THEN w.id END) AS returns
+              FROM workorder_line l JOIN workorder_work_order w ON w.id = l.work_order_id
+              WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.kind = 'labour'
+                AND l.employee_id IS NOT NULL AND l.approval_status IN ${COUNTED}
+                AND w.status IN ${COMPLETED} AND w.completed_on BETWEEN ? AND ?
+                AND (? IS NULL OR w.type_id = ?)
+              GROUP BY l.employee_id, w.currency),
+            prim AS (SELECT cl.staff_id AS staff_id, SUM(cl.amount) AS amount
+              FROM commission_line cl JOIN commission_period cp ON cp.id = cl.period_id
+              WHERE cl.deleted_at IS NULL AND cp.deleted_at IS NULL AND cl.date BETWEEN ? AND ?
+              GROUP BY cl.staff_id),
+            keys AS (SELECT employee_id, currency FROM lab
+              UNION SELECT staff_id, 'TRY' FROM prim)
+            SELECT k.employee_id || ':' || k.currency AS id, e.id AS employee, e.name AS name,
+              e.name_sort AS name_sort, k.currency AS currency, COALESCE(lab.jobs, 0) AS jobs,
+              COALESCE(lab.hours, 0) AS hours, COALESCE(lab.net, 0) AS labour_net,
+              COALESCE(lab.returns, 0) AS returns,
+              CASE WHEN k.currency = 'TRY' THEN COALESCE(prim.amount, 0) ELSE 0 END AS prim
+            FROM keys k JOIN employee_staff e ON e.id = k.employee_id
+            LEFT JOIN lab ON lab.employee_id = k.employee_id AND lab.currency = k.currency
+            LEFT JOIN prim ON prim.staff_id = k.employee_id`,
+          params: [from, to, type, type, from, to],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        {
+          key: "name",
+          label: "Personel",
+          kind: "text",
+          sort: "name_sort",
+          width: 24,
+        },
+        integer("jobs", "İş", "sum"),
+        {
+          key: "hours",
+          label: "İşçilik",
+          kind: "quantity",
+          unit: "saat",
+          decimals: 2,
+          total: "sum",
+          sort: true,
+        },
+        money("labour_net", "İşçilik matrahı"),
+        integer("returns", "Geri dönüş", "sum"),
+        money("prim", "Prim", "TRY"),
+      ],
+      filters: [
+        period("", "Dönem", "required"),
+        {
+          key: "employee",
+          label: "Personel",
+          type: "choice",
+          column: "employee",
+        },
+        TYPE_SOURCE,
+      ],
+      sort: { key: "name", direction: "asc" },
+    }),
+    report("billing", "R26", {
+      title: "Kapora ve kalan tahsilat",
+      description:
+        "İş emirlerinde alınan kapora, faturaya uygulanmayan kısmı, kesilen fatura ve kalan alacak.",
+      keywords: "kapora avans alacak",
+      source: (values) => {
+        const resource = resourceOf(values);
+        return {
+          sql: `WITH dep AS (SELECT m.source_id AS wo, SUM(m.amount) AS taken,
+                SUM(COALESCE(oi.open_amount, 0)) AS unapplied
+              FROM treasury_movement m
+              LEFT JOIN party_open_item oi ON oi.movement_id = m.party_movement_id
+              WHERE m.deleted_at IS NULL AND m.kind = 'down_payment' AND m.reversed_by IS NULL
+                AND m.reversal_of IS NULL AND m.source_type = ?
+              GROUP BY m.source_id),
+            inv AS (SELECT d.origin_id AS wo, SUM(d.payable_amount) AS invoiced,
+                SUM(COALESCE(oi.open_amount, 0)) AS open
+              FROM commercialdocument_document d
+              LEFT JOIN party_open_item oi ON oi.movement_id = d.movement_id
+              WHERE d.deleted_at IS NULL AND d.status = 'final' AND d.direction = 'sales'
+                AND d.origin_type = ?
+              GROUP BY d.origin_id)
+            SELECT w.id AS id, ${ORDER_COLUMNS}, w.opened_on AS opened_on, tot.gross AS gross,
+              COALESCE(dep.taken, 0) AS deposit, COALESCE(dep.unapplied, 0) AS unapplied,
+              COALESCE(inv.invoiced, 0) AS invoiced,
+              CASE WHEN inv.wo IS NULL THEN MAX(tot.gross - COALESCE(dep.taken, 0), 0)
+                ELSE COALESCE(inv.open, 0) END AS remaining,
+              w.currency AS currency, 1 AS count
+            FROM workorder_work_order w ${ORDER_JOINS}
+            JOIN workorder_total tot ON tot.work_order_id = w.id
+            LEFT JOIN dep ON dep.wo = w.id LEFT JOIN inv ON inv.wo = w.id
+            WHERE w.deleted_at IS NULL AND w.status <> 'cancelled'
+              AND (dep.wo IS NOT NULL OR inv.wo IS NOT NULL) AND ${resource.sql}`,
+          params: [WORK_ORDER_TYPE, WORK_ORDER_TYPE, ...resource.params],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        ...ORDER_VIEW,
+        day("opened_on", "Açılış"),
+        money("gross", "İş emri toplamı"),
+        money("deposit", "Kapora"),
+        money("unapplied", "Uygulanmayan kapora"),
+        money("invoiced", "Faturalanan"),
+        money("remaining", "Kalan tahsilat"),
+        COUNT,
+      ],
+      filters: [period("opened_on", "Açılış"), TYPE, RESOURCE, ACCOUNT],
+      sort: { key: "opened_on", direction: "desc" },
+    }),
+    report("billing", "R31", {
+      title: "Gün sonu kasa özeti",
+      description:
+        "Kasaya ve bankaya giren tahsilat ve kaporalar, ödeme türüne göre.",
+      keywords: "kasa nakit kart havale gün sonu",
+      source: `SELECT m.id AS id, m.date AS day, acc.name AS till, m.method AS method,
+          ${labelSql("COALESCE(m.method, 'other')", METHOD_OPTIONS)} AS method_label,
+          ${labelSql("m.kind", CASH_KIND_OPTIONS)} AS kind_label,
+          COALESCE(m.party_name, '') AS account, COALESCE(pa.search, '') AS account_search,
+          m.amount AS amount, m.currency AS currency, 1 AS count
+        FROM treasury_movement m JOIN treasury_account acc ON acc.id = m.account_id
+        LEFT JOIN party_account pa ON pa.id = m.party_account_id
+        WHERE m.deleted_at IS NULL AND m.kind IN ('collection', 'down_payment', 'cheque_collection')
+          AND m.reversed_by IS NULL AND m.reversal_of IS NULL`,
+      rowKey: "id",
+      columns: [
+        day("day", "Gün"),
+        text("method_label", "Ödeme türü"),
+        text("kind_label", "Tür"),
+        text("till", "Kasa / banka"),
+        text("account", "Hesap", 28),
+        money("amount", "Tutar"),
+        COUNT,
+      ],
+      filters: [
+        {
+          key: "period",
+          label: "Gün",
+          type: "dateRange",
+          column: "day",
+          default: "today",
+        },
+        choice("method", "Ödeme türü", "method", METHOD_OPTIONS),
+        ACCOUNT,
+      ],
+      groupings: [
+        {
+          key: "method",
+          label: "Gün ve ödeme türüne göre",
+          columns: ["day", "method_label"],
+        },
+      ],
+      defaultGrouping: "method",
+      sort: { key: "day", direction: "desc" },
+    }),
+    report("billing", "R33", {
+      title: "Hizmet ve ürün bazında ciro",
+      description:
+        "Kesilen satış faturalarının kalemleri; hizmet ve ürüne göre miktar ve matrah.",
+      keywords: "ciro satış hizmet ürün",
+      source: `SELECT l.id AS id, d.date AS day, COALESCE(d.number, '') AS number,
+          COALESCE(d.party_name, '') AS account, COALESCE(a.search, '') AS account_search,
+          COALESCE(p.code, l.item_code, '') AS item_code, l.description AS description,
+          COALESCE(${labelSql("p.kind", PRODUCT_KIND_OPTIONS)},
+            ${labelSql("wl.kind", LINE_KIND_OPTIONS)}, '') AS kind_label,
+          l.quantity AS quantity, COALESCE(l.unit_code, '') AS unit, l.base_amount AS net,
+          l.vat_amount AS vat, d.currency AS currency
+        FROM commercialdocument_line l JOIN commercialdocument_document d ON d.id = l.document_id
+        LEFT JOIN party_account a ON a.id = d.account_id
+        LEFT JOIN workorder_line wl ON l.origin_type = 'workorder.line' AND wl.id = l.origin_id
+        LEFT JOIN product_variant v ON v.id = COALESCE(
+          CASE WHEN l.item_type = 'product.variant' THEN l.item_id END,
+          CASE WHEN wl.item_type = 'product.variant' THEN wl.item_id END)
+        LEFT JOIN product_product p ON p.id = v.product_id
+        WHERE l.deleted_at IS NULL AND d.deleted_at IS NULL AND d.status = 'final'
+          AND d.direction = 'sales'`,
+      rowKey: "id",
+      columns: [
+        day("day", "Gün"),
+        code("number", "Fatura"),
+        text("account", "Hesap", 28),
+        code("item_code", "Kod"),
+        text("description", "Hizmet / ürün", 32),
+        text("kind_label", "Tür"),
+        {
+          key: "quantity",
+          label: "Miktar",
+          kind: "quantity",
+          unit: { field: "unit" },
+          decimals: 2,
+          total: "sum",
+        },
+        money("net", "Matrah"),
+        money("vat", "KDV"),
+      ],
+      filters: [period("day", "Fatura günü"), ACCOUNT],
+      groupings: [
+        {
+          key: "item",
+          label: "Hizmet ve ürüne göre",
+          columns: ["item_code", "description"],
+        },
+        { key: "kind", label: "Türe göre", columns: ["kind_label"] },
+      ],
+      defaultGrouping: "item",
+      sort: { key: "day", direction: "desc" },
+    }),
+    report("parts", "R37", {
+      title: "Sayım farkı, eksi stok ve eksik parçayla iş emirleri",
+      description:
+        "Sayım farkları, eksiye düşen kalemler ve bu kalemlerin çıktığı iş emirleri.",
+      keywords: "sayım eksi stok",
+      source: `SELECT 'c:' || m.id AS id, 'count' AS kind, '${STOCK_ROW_OPTIONS[0].label}' AS kind_label,
+          m.date AS day, p.code AS product_code, p.name AS product, wh.name AS warehouse,
+          m.direction * m.quantity AS quantity, '' AS work_order
+        FROM stock_movement m JOIN product_variant v ON v.id = m.variant_id
+        JOIN product_product p ON p.id = v.product_id
+        JOIN stock_warehouse wh ON wh.id = m.warehouse_id
+        WHERE m.deleted_at IS NULL AND m.kind = 'count'
+        UNION ALL
+        SELECT 'n:' || t.variant_id, 'negative', '${STOCK_ROW_OPTIONS[1].label}', NULL, p.code, p.name,
+          '', t.quantity, ''
+        FROM stock_item_total t JOIN product_variant v ON v.id = t.variant_id
+        JOIN product_product p ON p.id = v.product_id
+        WHERE t.quantity < 0
+        UNION ALL
+        SELECT 'u:' || m.id, 'usage', '${STOCK_ROW_OPTIONS[2].label}', m.date, p.code, p.name, wh.name,
+          m.direction * m.quantity, w.code
+        FROM stock_movement m JOIN product_variant v ON v.id = m.variant_id
+        JOIN product_product p ON p.id = v.product_id
+        JOIN stock_warehouse wh ON wh.id = m.warehouse_id
+        JOIN workorder_work_order w ON m.source_type = '${WORK_ORDER_TYPE}' AND w.id = m.source_id
+        WHERE m.deleted_at IS NULL AND m.kind = 'issue'
+          AND m.variant_id IN (SELECT variant_id FROM stock_item_total WHERE quantity < 0)`,
+      rowKey: "id",
+      columns: [
+        text("kind_label", "Tür"),
+        day("day", "Gün"),
+        code("product_code", "Kod"),
+        text("product", "Parça", 32),
+        text("warehouse", "Depo"),
+        {
+          key: "quantity",
+          label: "Miktar",
+          kind: "quantity",
+          decimals: 2,
+          sort: true,
+        },
+        code("work_order", "İş emri"),
+      ],
+      filters: [
+        period("day", "Gün"),
+        choice("kind", "Tür", "kind", STOCK_ROW_OPTIONS),
+      ],
+      groupings: [{ key: "kind", label: "Türe göre", columns: ["kind_label"] }],
+      sort: { key: "product_code", direction: "asc" },
+    }),
+    report("forms", "R39", {
+      title: "Ölçüm karşılaştırması",
+      description:
+        "Formların ölçüm alanları, nesne ve yıla göre; normal aralığın dışında kalanlar işaretli.",
+      keywords: "ölçüm form sınır",
+      source: `SELECT an.id AS id, COALESCE(o.code, '') AS object, COALESCE(o.name, '') AS object_name,
+          an.field_code AS field, service_day(r.filled_at) AS day,
+          substr(service_day(r.filled_at), 1, 4) AS year, an.value_number AS low,
+          an.value_number AS high, CASE WHEN an.normal = 0 THEN 1 ELSE 0 END AS outside,
+          COALESCE(w.code, '') AS work_order, w.type_id AS type_id,
+          COALESCE(a.search, '') AS account_search, 1 AS count
+        FROM dynamicform_answer an JOIN dynamicform_response r ON r.id = an.response_id
+        LEFT JOIN workorder_work_order w ON r.owner_type = '${WORK_ORDER_TYPE}' AND w.id = r.owner_id
+        LEFT JOIN asset_object o ON o.id = COALESCE(
+          CASE WHEN r.target_type = 'asset.object' THEN r.target_id END, w.object_id)
+        LEFT JOIN party_account a ON a.id = w.customer_account_id
+        WHERE an.deleted_at IS NULL AND r.deleted_at IS NULL AND an.kind = 'measurement'
+          AND an.value_number IS NOT NULL`,
+      rowKey: "id",
+      columns: [
+        code("object", "Plaka / kimlik"),
+        code("field", "Ölçüm"),
+        code("year", "Yıl"),
+        day("day", "Gün"),
+        {
+          key: "low",
+          label: "En düşük",
+          kind: "quantity",
+          decimals: 2,
+          aggregate: "min",
+        },
+        {
+          key: "high",
+          label: "En yüksek",
+          kind: "quantity",
+          decimals: 2,
+          aggregate: "max",
+        },
+        integer("outside", "Sınır dışı", "sum"),
+        code("work_order", "İş emri"),
+        COUNT,
+      ],
+      filters: [period("day", "Gün"), TYPE, ACCOUNT],
+      groupings: [
+        {
+          key: "year",
+          label: "Nesne, ölçüm ve yıla göre",
+          columns: ["object", "field", "year"],
+        },
+      ],
+      defaultGrouping: "year",
+      sort: { key: "day", direction: "desc" },
+    }),
+  ];
+};
+
+/** What a page needs of a definition: everything but its SQL (the source stays here). */
+const viewOf = (
+  definition: ReturnType<typeof serviceReports>[number]
+): Omit<ReportDefinition, "source"> =>
+  Object.fromEntries(
+    Object.entries(definition).filter(
+      ([key]) => key !== "source" && key !== "module"
+    )
+  ) as Omit<ReportDefinition, "source">;
+
+const request = z
+  .object({
+    filters: z.record(z.string(), z.unknown()).optional(),
+    sort: z
+      .object({ key: z.string(), direction: z.enum(["asc", "desc"]) })
+      .nullable()
+      .optional(),
+    grouping: z.string().nullable().optional(),
+    cursor: z.unknown().optional(),
+    limit: z.number().int().optional(),
+  })
+  .optional();
+
+/**
+ * The Reports screen's work (section 6.5, the `dashboard` module's report registry): the reports
+ * of the modules that are on, grouped by module, each guarded by its module's read key; a page
+ * (report's keyset `runReport`), and the printout (report's A4 layout through `outputs`, the
+ * `report` output) and the Excel or CSV file (`outputs:excel`) of the whole reading. The SQL
+ * helpers `service_day` (an instant's day in the company's zone) and `service_line_net` (a
+ * line's amount after discount, domain-work-order's `lineNet`) and `service_order_cost` (its
+ * profitability's cost) are registered on the file; a stage's label comes from the sector's flows.
+ */
+const reportOperations = (
+  world: ServiceWorld,
+  granted: () => readonly string[]
+): Record<string, OperationSpec> => {
+  const db = world.engine.context.db as unknown as {
+    function: (
+      name: string,
+      options: { deterministic: boolean },
+      fn: (...args: never[]) => unknown
+    ) => void;
+  };
+  db.function(
+    "service_day",
+    { deterministic: true },
+    // Never handed a null: a nullable column is guarded in the SQL (`CASE WHEN … IS NULL`).
+    (instant: string) =>
+      instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date
+  );
+  db.function(
+    "service_line_net",
+    { deterministic: true },
+    (
+      quantity: number,
+      unitPrice: number,
+      discountRate: number,
+      currency: string
+    ) => lineNet({ quantity, unitPrice, discountRate } as never, currency)
+  );
+  // A work order's cost as domain-work-order's profitability counts it (the parts at their
+  // issues' cost, the other lines at their own); null when a foreign order has stock costs.
+  db.function(
+    "service_order_cost",
+    { deterministic: false },
+    (workOrderId: string) =>
+      (
+        world.services.workOrders.profitability({
+          workOrderIds: [workOrderId],
+        })[0] as { cost: number | null }
+      ).cost
+  );
+  const definitions = serviceReports({
+    stages: () =>
+      [WORKSHOP_FLOW, FIELD_FLOW].flatMap((flow) =>
+        world.services.workflow
+          .getWorkflow(SYSTEM_ACTOR, { workflow: flow })
+          .stageSets.flatMap((set) =>
+            set.stages.map((stage) => ({
+              value: `${set.key}|${stage.key}`,
+              label: stage.label,
+            }))
+          )
+      ),
+    lowScore: () => Number(world.setting("feedback.lowScore")),
+  });
+  const on = () =>
+    definitions.filter((definition) => world.isModuleOn(definition.module));
+  const definitionOf = (id: string) =>
+    on().find((definition) => definition.id === id) ??
+    notFound(world, "id", "reportNotFound");
+  const options = {
+    granted: undefined as unknown as readonly string[],
+    timeZone: world.timeZone,
+  };
+  const readingOf = (id: string, params: Readonly<Record<string, unknown>>) => {
+    const definition = definitionOf(id);
+    const keys = granted();
+    const asked = (params.request ?? {}) as ReportRequest;
+    planReport(definition, asked, { granted: keys });
+    return {
+      definition,
+      keys,
+      asked,
+      reading: readReport(world.engine.context.db as never, definition, asked, {
+        ...options,
+        granted: keys,
+      }),
+      selected: (params.columns as string[] | undefined) ?? null,
+    };
+  };
+
+  if (world.isModuleOn("dashboard"))
+    world.registry.outputs.set("report", {
+      code: "report",
+      module: "dashboard",
+      layouts: { "A4-landscape": reportTemplate() },
+      data: (id, company, params) => {
+        const { definition, keys, asked, reading, selected } = readingOf(
+          id,
+          params
+        );
+        return reportPrintData(
+          toReportDocument(
+            definition,
+            {
+              rows: [...reading.pages()].flat(),
+              total: reading.total,
+              totals: reading.totals,
+              filters: {
+                values: asked.filters ?? {},
+                grouping: asked.grouping ?? null,
+              },
+              company,
+              printedAt: world.engine.context.now(),
+            },
+            { granted: keys, selected }
+          )
+        );
+      },
+      excel: (id, params) => {
+        const { definition, keys, asked, reading, selected } = readingOf(
+          id,
+          params
+        );
+        const format = params.format === "csv" ? "csv" : "xlsx";
+        return {
+          fileName: exportFileName(
+            definition.title,
+            world.engine.context.now(),
+            format,
+            world.timeZone
+          ),
+          tables: toReportTables(definition, reading, {
+            format,
+            granted: keys,
+            grouping: asked.grouping ?? null,
+            selected,
+            timeZone: world.timeZone,
+          }),
+        };
+      },
+    });
+
+  const registry = () => createReportRegistry(on());
+  return {
+    "dashboard.report.list": operation({
+      input: z.object({ query: z.string().optional() }).optional(),
+      run: (input) => {
+        const keys = granted();
+        const shown = registry()
+          .catalogue(input?.query ?? "", keys)
+          .flatMap((group) => group.reports);
+        return SERVICE_MODULE_LIST.flatMap((module) => {
+          const reports = shown.filter((each) => each.group === module.code);
+          return reports.length === 0
+            ? []
+            : [
+                {
+                  module: module.code,
+                  label: module.label,
+                  reports: reports.map((each) => ({
+                    id: each.id,
+                    title: each.title,
+                    description: each.description as string,
+                    code: (each.keywords as string).split(" ")[0] as string,
+                  })),
+                },
+              ];
+        });
+      },
+    }),
+    "dashboard.report.get": operation({
+      input: z.object({ id: z.string().min(1) }),
+      run: ({ id }) => {
+        const definition = definitionOf(id);
+        const keys = granted();
+        // The report's own key (FORBIDDEN without it), checked with the values it opens with.
+        planReport(
+          definition,
+          { filters: initialValues(definition, world.today()) },
+          { granted: keys }
+        );
+        const rows = (sql: string): ReportChoice[] =>
+          world.engine.context.db.prepare(sql).all() as ReportChoice[];
+        return {
+          definition: viewOf(definition),
+          granted: keys,
+          today: world.today(),
+          timeZone: world.timeZone,
+          options: {
+            type: rows(`SELECT id AS value, name AS label FROM workorder_type
+              WHERE deleted_at IS NULL ORDER BY code_key`),
+            resource:
+              rows(`SELECT id AS value, name AS label FROM scheduling_resource
+              WHERE deleted_at IS NULL ORDER BY sort_order, name_sort`),
+            employee:
+              rows(`SELECT id AS value, name AS label FROM employee_staff
+              WHERE deleted_at IS NULL ORDER BY name_sort`),
+          },
+        };
+      },
+    }),
+    "dashboard.report.page": operation({
+      input: z.object({ id: z.string().min(1), request }),
+      run: ({ id, request: asked }) =>
+        runReport(
+          world.engine.context.db as never,
+          definitionOf(id),
+          (asked ?? {}) as ReportRequest,
+          { ...options, granted: granted() }
+        ),
+    }),
+  };
+};
+
+export { reportOperations, serviceReports };

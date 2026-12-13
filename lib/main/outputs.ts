@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 
 import { exportTables } from "@handijitcom/data/sheet";
+import { isAttachmentError } from "@handijitcom/domain-attachment";
 import { SERVICE_OUTPUTS } from "@handijitcom/engine-service-and-work-order";
 import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
 
@@ -15,6 +16,7 @@ type OutputHandlers = Pick<
   | "outputs:excel"
   | "outputs:printers"
   | "attachments:add"
+  | "attachments:preview"
   | "intake:signature"
 >;
 
@@ -46,8 +48,8 @@ type Entity = { type: string; id: string };
 
 /**
  * The part of domain-attachment's `AttachmentService` (`/node`) main uses: files the user picks
- * (`attachments:add`), a signature's image (`intake:signature`) and a record's images for a
- * printout.
+ * (`attachments:add`), a signature's image (`intake:signature`), a record's images for a
+ * printout and a document's preview for a page (`attachments:preview`).
  */
 type AttachmentPort = {
   readonly attachFiles: (input: {
@@ -77,6 +79,10 @@ type AttachmentPort = {
       image: string | null;
     }[]
   >;
+  readonly preview: (input: { documentId: string; no?: number }) => Promise<{
+    image: string | null;
+    thumbnail: string | null;
+  }>;
 };
 
 /** The longest side of a photo on paper, in pixels. */
@@ -224,11 +230,18 @@ const createOutputHandlers = <Window>({
       );
       if (!answer.ok) return { fileName: null, error: answer.message ?? null };
       const file = answer.value as { fileName: string; tables: unknown[] };
+      // A report may be asked for as CSV (`params.format`); every other output is Excel.
+      const csv = item.params?.format === "csv";
       return saveAs(
-        "Excel dosyasını kaydedin",
+        csv ? "CSV dosyasını kaydedin" : "Excel dosyasını kaydedin",
         file.fileName,
-        { name: "Excel", extensions: ["xlsx"] },
-        () => Promise.resolve(exportTables(file.tables as never, "xlsx"))
+        csv
+          ? { name: "CSV", extensions: ["csv"] }
+          : { name: "Excel", extensions: ["xlsx"] },
+        () =>
+          Promise.resolve(
+            exportTables(file.tables as never, csv ? "csv" : "xlsx")
+          )
       );
     },
     "outputs:printers": () => print.printers(),
@@ -269,6 +282,26 @@ const createOutputHandlers = <Window>({
       return answer.ok
         ? { document: added.document.id, error: null }
         : { document: null, error: answer.message ?? null };
+    },
+    // A document's image and thumbnail as `data:` URLs (the before and after screen); a
+    // document that is gone or whose file is missing comes back as its sentence.
+    "attachments:preview": async ({
+      documentId,
+      no,
+    }: {
+      documentId: string;
+      no?: number | undefined;
+    }) => {
+      try {
+        const { image, thumbnail } = await attachments.preview({
+          documentId,
+          ...(no === undefined ? {} : { no }),
+        });
+        return { image, thumbnail, error: null };
+      } catch (error) {
+        if (!isAttachmentError(error)) throw error;
+        return { image: null, thumbnail: null, error: error.message };
+      }
     },
     "attachments:add": async ({
       entity,

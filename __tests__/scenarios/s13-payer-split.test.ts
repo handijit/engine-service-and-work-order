@@ -1,7 +1,14 @@
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
-import { rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  reportPage,
+  reportRows,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 import type { Row } from "../support/world";
 
 type Coverage = {
@@ -109,6 +116,22 @@ describe("S13: the payer split", () => {
         expect(
           world.read("SELECT COUNT(*) AS n FROM service_brand_claim")
         ).toEqual([{ n: 0 }]);
+        // R20 opens grouped by coverage: one order of each type, each 11.500,00 + VAT.
+        expect(
+          reportRows(world, "R20")
+            .map((row) => [row.coverage_label, row.count, row.net, row.gross])
+            .sort()
+        ).toEqual(
+          ["Filo", "Güvence", "Sigorta", "Sözleşme", "Ücretli"].map((label) => [
+            label,
+            1,
+            1_150_000,
+            1_380_000,
+          ])
+        );
+        expect(reportPage(world, "R20", { coverage: "insurance" }).total).toBe(
+          1
+        );
       } finally {
         world.close();
       }

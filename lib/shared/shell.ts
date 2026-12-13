@@ -21,7 +21,9 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
     label: "Günlük",
     items: [
       { id: "dashboard", label: "Pano", module: "dashboard" },
+      { id: "reports", label: "Raporlar", module: "dashboard" },
       { id: "intake", label: "Kabul ve teslim", module: "intake" },
+      { id: "compare", label: "Öncesi ve sonrası", module: "intake" },
       { id: "work-orders", label: "İş emirleri", module: "workorder" },
       { id: "workshop-board", label: "Atölye panosu", module: "planning" },
       { id: "day-plan", label: "Gün planı", module: "planning" },

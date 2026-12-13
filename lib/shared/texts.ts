@@ -102,6 +102,9 @@ const SERVICE_TEXTS = Object.freeze({
   commissionValue:
     "Yüzde kuralında oranı, iş başı ve saatlik kuralda tutarı yazın.",
   commissionPeriodDays: "Dönemin başlangıç ve bitiş gününü yazın.",
+  stageSharesText:
+    "Aşama paylarını aşama kodu ve yüzdesiyle, noktalı virgülle ayırarak yazın (ör. kabul 20; onarim 80).",
+  stageUnknown: "Bu aşama iş emrinin aşama setinde yok: {stage}.",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };

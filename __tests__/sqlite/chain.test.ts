@@ -40,7 +40,7 @@ describe("the migration chain", () => {
         "service",
       ]
     `);
-    // Section 3.1: eleven work tables and the version row (twelve, FAZ4 R1).
+    // Section 3.1: eleven work tables, the stage work (M4b) and the version row (FAZ4 R1).
     const tables = (
       db
         .prepare(
@@ -48,7 +48,8 @@ describe("the migration chain", () => {
         )
         .all() as { name: string }[]
     ).map((row) => row.name);
-    expect(tables).toHaveLength(12);
+    expect(tables).toHaveLength(13);
+    expect(tables).toContain("service_stage_work");
     expect(tables).toContain("service_schema");
     // A second run finds every module up to date and changes nothing.
     expect(

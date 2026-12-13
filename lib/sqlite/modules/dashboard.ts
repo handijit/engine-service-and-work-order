@@ -3,6 +3,7 @@ import { runDashboardTiles } from "@handijitcom/report/sqlite";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
+import { reportOperations } from "./reports";
 import type { ModuleOps } from "../operation";
 import type { ServiceTile, ServiceWorld } from "../world";
 
@@ -14,7 +15,8 @@ const FIGURES = 4;
  * registered with `core` (report's `defineDashboardTile` data, each guarded by its module's read
  * key), read with the signed-in user's keys: the first four figures the user may see, today's plan
  * and the attention list, each tile's rows or why it failed (a failing tile leaves the others).
- * The layout is the page's (`Dashboard`, ui `Stat` and `SummaryCard`).
+ * The layout is the page's (`Dashboard`, ui `Stat` and `SummaryCard`). The report registry and
+ * the Reports screen's work are `reportOperations`' (section 6.5).
  */
 const dashboardOperations = (world: ServiceWorld): ModuleOps => {
   const { access } = world.services;
@@ -30,6 +32,7 @@ const dashboardOperations = (world: ServiceWorld): ModuleOps => {
   };
 
   return operationTable(world, "dashboard", {
+    ...reportOperations(world, grantedKeys),
     "dashboard.tiles": operation({
       input: z.object({}).optional(),
       run: () => {

@@ -7,6 +7,40 @@ step may change without a new step (ORTAK §8); it freezes at 1.0.0.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+FAZ4 M4b: the reports, the stage share and the before and after screen.
+
+### Added
+
+- Reports (section 6.5, `@handijitcom/report`): the wave 1 reports of the oto servis module set
+  over the engine's SQL, each its owner module's and guarded by that module's read key: R01 daily
+  summary, R02 open jobs, R03 waiting for approval, R04 parts waiting, R05 resource load, R08
+  repeat faults and complaints, R09 deferred jobs and recovery, R10 periodic jobs due, R11 recall
+  conversion, R16 work order profitability, R18 satisfaction and complaint closing time, R20
+  coverage mix, R22 safekeeping, R24 technician performance and prim, R26 deposits and the rest
+  to collect, R31 day-end cash by payment method, R33 revenue by service and product, R37 count
+  variance and negative stock, R39 measurement comparison. Filters by period, work type, resource
+  and account where the rows have them; keyset pages; totals per currency and unit; groupings.
+  `dashboard.report.list` (by module), `.get` (the view without its SQL, the filter choices) and
+  `.page`; the printout (A4, report's layout) and the Excel or CSV file are the `report` output
+  through `outputs.render` / `outputs.excel`. The `Reports` screen (`ReportView`, nav `reports`)
+  and a tile link form `reports/<id>`: the open work orders figure opens R02.
+- Stage share ("aşama payı", domain-commission's `stage_share`): the rule's `stage_shares`
+  (`kabul 20; onarim 80`), the staff who worked each stage of a work order
+  (`commission.stageWork.get`, `.save`, the `service_stage_work` table), the calculation (a stage
+  share labour line is one fact per stage and staff member, by domain-commission's `pickRule`)
+  and the statement; the commission screen's "Aşama çalışanları" panel.
+- "Öncesi ve sonrası" (`Compare`, nav `compare`): a work order's intake and delivery photos side
+  by side by angle, printed or saved as the `comparison` output; main's `attachments:preview`
+  (domain-attachment's preview and thumbnail).
+
+### Changed
+
+- `intake.compare`'s pairs carry the angle's label.
+- `outputs:excel` writes a CSV file when `params.format` is `csv`.
+- The open work orders tile links to R02 instead of the work order list.
+
 ## [0.4.0] - 2026-12-13
 
 FAZ4 M4, follow-up and the dashboard.

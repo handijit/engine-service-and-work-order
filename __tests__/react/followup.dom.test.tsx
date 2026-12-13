@@ -429,6 +429,81 @@ describe("the prim periods", () => {
   );
 });
 
+describe("the stage staff", () => {
+  it(
+    "reads a work order's stages, picks their staff and saves them",
+    { timeout: 30_000 },
+    async () => {
+      const stages = [
+        { stage: "kabul", label: "Kabul", employees: ["e1"] },
+        { stage: "onarim", label: "Onarım", employees: [] },
+      ];
+      const bridge = fakeBridge({
+        "commission.period.list": ok([]),
+        "staff.employee:list": rows([
+          { id: "e1", name: "Usta A" },
+          { id: "e2", name: "Usta B" },
+        ]),
+        "commission.stageWork.get": (input) =>
+          (input as { workOrder: string }).workOrder === "IE000001"
+            ? {
+                ok: true,
+                value: { workOrder: { id: "w1", code: "IE000001" }, stages },
+              }
+            : { ok: false, message: "Kayıt bulunamadı." },
+        "commission.stageWork.save": (input) => ({
+          ok: true,
+          value: {
+            workOrder: { id: "w1", code: "IE000001" },
+            stages: (
+              input as { stages: { stage: string; employees: string[] }[] }
+            ).stages.map((stage, index) => ({
+              ...stage,
+              label: stages[index]?.label,
+            })),
+          },
+        }),
+      });
+      render(<Commission bridge={bridge} />);
+      const panel = screen.getByLabelText("Aşama çalışanları");
+      fireEvent.change(within(panel).getByLabelText("İş emri no"), {
+        target: { value: "IE999999" },
+      });
+      fireEvent.click(within(panel).getByText("Aşamaları getir"));
+      expect(
+        await within(panel).findByText("Kayıt bulunamadı.", {}, WAIT)
+      ).toBeTruthy();
+      fireEvent.change(within(panel).getByLabelText("İş emri no"), {
+        target: { value: " IE000001 " },
+      });
+      fireEvent.click(within(panel).getByText("Aşamaları getir"));
+      expect(
+        await within(panel).findByText("IE000001: 2 aşama.", {}, WAIT)
+      ).toBeTruthy();
+      const repair = within(panel).getByRole("group", { name: "Onarım" });
+      fireEvent.click(within(repair).getByText("Usta B"));
+      fireEvent.click(within(panel).getByText("Aşama çalışanlarını kaydet"));
+      expect(
+        await within(panel).findByText(
+          "IE000001 aşama çalışanları kaydedildi.",
+          {},
+          WAIT
+        )
+      ).toBeTruthy();
+      expect(bridge.invoke).toHaveBeenCalledWith("service:invoke", {
+        channel: "commission.stageWork.save",
+        input: {
+          workOrder: "w1",
+          stages: [
+            { stage: "kabul", employees: ["e1"] },
+            { stage: "onarim", employees: ["e2"] },
+          ],
+        },
+      });
+    }
+  );
+});
+
 const LAYOUT = {
   name: "Servis Host",
   mark: "SH",

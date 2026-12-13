@@ -264,7 +264,7 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
           valueOf<{ angle: string }[]>(
             world.call("intake.compare", { workOrder: order })
           )
-        ).toMatchObject([{ angle: "front" }]);
+        ).toMatchObject([{ angle: "front", label: "Ön" }]);
         expect(
           refusalOf(world.call("intake.compare", { workOrder: MISSING })).reason
         ).toBe("workOrderNotFound");

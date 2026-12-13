@@ -16,9 +16,11 @@ import { SERVICE_RECORD_SCREENS, ServiceRecordScreen } from "./screens";
 import { Approvals } from "./approvals";
 import { CashClose } from "./cash-close";
 import { Commission } from "./commission";
+import { Compare } from "./compare";
 import { Dashboard } from "./dashboard";
 import { Feedback } from "./feedback";
 import { Recalls } from "./recalls";
+import { Reports } from "./reports";
 import { Intake } from "./intake";
 import { DayPlan, Reschedule, WorkshopBoard } from "./planning";
 import { Safekeeping, Uncollected } from "./safekeeping";
@@ -225,6 +227,8 @@ const Frame = ({
         <CashClose bridge={bridge} />
       ) : view === "intake" ? (
         <Intake bridge={bridge} />
+      ) : view === "compare" ? (
+        <Compare bridge={bridge} workOrder={navigation.route.id} />
       ) : view === "approvals" ? (
         <Approvals bridge={bridge} />
       ) : view === "day-plan" ? (
@@ -240,7 +244,20 @@ const Frame = ({
       ) : view === "dashboard" ? (
         <Dashboard
           bridge={bridge}
-          onOpen={(target) => navigate({ view: target })}
+          onOpen={(target) =>
+            // A tile may lead to a report (`reports/<id>`) as well as to a screen.
+            navigate(
+              target.startsWith("reports/")
+                ? { view: "reports", id: target.slice("reports/".length) }
+                : { view: target }
+            )
+          }
+        />
+      ) : view === "reports" ? (
+        <Reports
+          key={navigation.route.id ?? "reports"}
+          bridge={bridge}
+          report={navigation.route.id}
         />
       ) : view === "recalls" ? (
         <Recalls bridge={bridge} addons={layout.addons} />

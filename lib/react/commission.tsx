@@ -1,10 +1,11 @@
 import { COMMISSION_PERIOD_STATUS_OPTIONS } from "@handijitcom/engine-service-and-work-order";
-import { Alert, Button, Input } from "@handijitcom/ui";
+import { Alert, Button, ChipGroup, Input } from "@handijitcom/ui";
+import type { ChipOption } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
-import { operationInvoke, valueOf } from "./bridge";
+import { operationInvoke, rowsOf, valueOf } from "./bridge";
 import { money, teller } from "./format";
 import { ServiceRecordScreen } from "./screens";
 
@@ -17,13 +18,103 @@ type Period = {
 };
 type Computed = { period: Period; warnings: unknown[] };
 
+/** A work order's stages and the staff on each (`commission.stageWork.get`). */
+type StageWork = {
+  workOrder: { id: string; code: string };
+  stages: { stage: string; label: string; employees: string[] }[];
+};
+
+/**
+ * Aşama çalışanları: the staff who worked each stage of a work order, what a stage share rule
+ * splits the work order's labour among (`commission.stageWork.get`, `.save`).
+ */
+const StageWorkPanel = ({
+  bridge,
+}: {
+  readonly bridge: ServiceBridge;
+}): ReactElement => {
+  const invoke = operationInvoke(bridge);
+  const [reference, setReference] = useState("");
+  const [work, setWork] = useState<StageWork | null>(null);
+  const [staff, setStaff] = useState<ChipOption[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const tell = teller(setNotice);
+  const open = (): void =>
+    tell(
+      Promise.all([
+        valueOf<StageWork>(
+          invoke("commission.stageWork.get", { workOrder: reference.trim() })
+        ),
+        rowsOf<{ id: string; name: string }>(
+          invoke("staff.employee:list", { limit: 200 })
+        ),
+      ]).then(([found, people]) => {
+        setWork(found);
+        setStaff(
+          people.map((person) => ({ value: person.id, label: person.name }))
+        );
+        return `${found.workOrder.code}: ${String(found.stages.length)} aşama.`;
+      })
+    );
+  const pick = (stage: string, employees: string[]): void =>
+    // Only a work order's open stages are picked from: one is on the screen.
+    setWork((current) => ({
+      ...(current as StageWork),
+      stages: (current as StageWork).stages.map((row) =>
+        row.stage === stage ? { ...row, employees } : row
+      ),
+    }));
+  const save = (current: StageWork): void =>
+    tell(
+      valueOf<StageWork>(
+        invoke("commission.stageWork.save", {
+          workOrder: current.workOrder.id,
+          stages: current.stages.map(({ stage, employees }) => ({
+            stage,
+            employees,
+          })),
+        })
+      ).then((saved) => {
+        setWork(saved);
+        return `${saved.workOrder.code} aşama çalışanları kaydedildi.`;
+      })
+    );
+  return (
+    <div aria-label="Aşama çalışanları">
+      <Input
+        aria-label="İş emri no"
+        value={reference}
+        onChange={(event) => setReference(event.target.value)}
+      />
+      <Button onClick={open}>Aşamaları getir</Button>
+      {work === null ? null : (
+        <div>
+          {work.stages.map((row) => (
+            <ChipGroup
+              key={row.stage}
+              isMultiple
+              label={row.label}
+              options={staff}
+              value={row.employees}
+              onChange={(employees) => pick(row.stage, employees)}
+            />
+          ))}
+          <Button onClick={() => save(work)}>Aşama çalışanlarını kaydet</Button>
+        </div>
+      )}
+      {notice === null ? null : <Alert>{notice}</Alert>}
+    </div>
+  );
+};
+
 const statusOf = (status: string): string =>
   COMMISSION_PERIOD_STATUS_OPTIONS.find((option) => option.value === status)
     ?.label ?? status;
 
 /**
  * Prim (`commission`, section 6.1): the periods with their flow (computed from the work orders,
- * approved and locked, paid), each period's statement printed, and the rules' record screen.
+ * approved and locked, paid), each period's statement printed, the staff of a work order's stages
+ * (a stage share rule's split) and the rules' record screen.
  */
 const Commission = ({
   bridge,
@@ -156,6 +247,7 @@ const Commission = ({
         ))}
       </ul>
       {notice === null ? null : <Alert>{notice}</Alert>}
+      <StageWorkPanel bridge={bridge} />
       <ServiceRecordScreen screen="commission-rules" invoke={invoke} />
     </section>
   );

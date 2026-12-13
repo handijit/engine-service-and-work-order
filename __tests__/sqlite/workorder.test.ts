@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   refusalOf,
+  reportPage,
   rowOf,
   save,
   SLOW,
@@ -498,6 +499,33 @@ describe("workorder: lines and the flow", () => {
         })
       );
       expect(linesOf(next.id).map((line) => line.id)).toEqual(moved);
+      // R09: the disc moved to the next order is recovered; the wiper still waits.
+      const deferredReport = reportPage(world, "R09");
+      expect(
+        deferredReport.rows
+          .map((row) => [
+            row.values.description,
+            row.values.outcome_label,
+            row.values.urgency,
+            row.values.moved_to,
+            row.values.net,
+            row.values.recovered,
+          ])
+          .sort()
+      ).toEqual([
+        [
+          "Fren diski",
+          "İş emrine taşındı",
+          "Yakında",
+          next.code,
+          10_000,
+          10_000,
+        ],
+        ["Silecek", "Bekliyor", "İzlenecek", "", 10_000, 0],
+      ]);
+      expect(deferredReport.totals).toMatchObject({
+        recovered: { value: 10_000 },
+      });
       expect(
         valueOf<unknown[]>(world.call("workorder.repeat.find", { id: next.id }))
       ).toEqual([]);

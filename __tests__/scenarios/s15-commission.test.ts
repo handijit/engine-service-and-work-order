@@ -1,7 +1,14 @@
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  refusalOf,
+  reportRows,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 type Line = {
   staffId: string;
@@ -314,6 +321,35 @@ describe("S15: a prim period from the work orders", () => {
         expect(
           refusalOf(world.call("commission.statement", { id: "yok" }))
         ).toMatchObject({ code: "NOT_FOUND", reason: "periodNotFound" });
+
+        // R24 over November: each one's jobs (A's return among them), labour and prim.
+        const staff = reportRows(world, "R24", {
+          period: { from: "2026-11-01", to: "2026-11-30" },
+        });
+        const of = (name: string) => staff.find((row) => row.name === name);
+        expect(of("Usta A")).toMatchObject({
+          jobs: 4,
+          hours: 40_000,
+          // 2.000 + 47.500 less 20 % + 500 + the return's 1.000.
+          labour_net: 4_150_000,
+          returns: 1,
+          prim: 383_334,
+        });
+        expect(of("Usta B")).toMatchObject({
+          jobs: 2,
+          labour_net: 4_050_000,
+          returns: 0,
+          prim: 403_333,
+        });
+        expect(of("Usta C")).toMatchObject({ jobs: 2, prim: 23_333 });
+        // R08: both return jobs, each with its earlier job and the days between.
+        const repeats = reportRows(world, "R08", { kind: "repeat" });
+        expect(
+          repeats.map((row) => [row.day, row.days, row.settled]).sort()
+        ).toEqual([
+          ["2026-11-21", 16, 1],
+          ["2026-12-02", 12, 1],
+        ]);
       } finally {
         world.close();
       }

@@ -14,6 +14,8 @@ import {
 } from "../support/parts";
 import {
   refusalOf,
+  reportPage,
+  reportRows,
   rowOf,
   save,
   SLOW,
@@ -391,6 +393,43 @@ describe("S01: the workshop end to end", () => {
         expect(
           rowOf(world.call("billing.invoice:get", invoice.id)).open_amount
         ).toBe(0);
+
+        // Section 6.5's reports over the day: the day summary, the lift's plan, the till, the
+        // invoice's lines and what is left to collect.
+        const day = { period: { from: "2026-11-12", to: "2026-11-12" } };
+        expect(reportRows(world, "R01", day)).toEqual([
+          expect.objectContaining({
+            day: "2026-11-12",
+            // The other car on Lift 1 came in too and is still open at the day's end.
+            opened: 2,
+            completed: 1,
+            delivered: 1,
+            waiting: 1,
+            collected: 192_000,
+          }),
+        ]);
+        expect(reportRows(world, "R05", { ...day, resource: free })).toEqual([
+          expect.objectContaining({ planned_min: 90, completed: 1 }),
+        ]);
+        // The day end opens grouped by day and payment method.
+        expect(reportRows(world, "R31", day)).toEqual([
+          expect.objectContaining({
+            method_label: "Nakit",
+            amount: 192_000,
+          }),
+        ]);
+        const sold = reportPage(world, "R33", { ...day });
+        expect(sold.totals).toMatchObject({
+          net: { value: 160_000 },
+          vat: { value: 32_000 },
+        });
+        expect(reportRows(world, "R26")).toEqual([
+          expect.objectContaining({
+            gross: 192_000,
+            invoiced: 192_000,
+            remaining: 0,
+          }),
+        ]);
 
         // The closed order is locked.
         expect(

@@ -9,7 +9,7 @@ import {
   partLine,
   step,
 } from "../support/parts";
-import { save, SLOW, valueOf } from "../support/world";
+import { reportPage, reportRows, save, SLOW, valueOf } from "../support/world";
 
 type Usage = {
   product: string;
@@ -112,6 +112,31 @@ describe("S14: reservation and profitability", () => {
           world.call("workorder.profitability", { workOrders: [first] })
         );
         expect(profit?.partCost).toBe(120_000);
+        // The same in R37: the short card, and its issues on the two orders.
+        const short = reportPage(world, "R37");
+        const quantities = (kind: string) =>
+          short.rows
+            .filter((row) => row.key.startsWith(`${kind}:`))
+            .reduce((total, row) => total + Number(row.values.quantity), 0);
+        expect(quantities("n")).toBe(-20_000);
+        expect(quantities("u")).toBe(-50_000);
+        expect(
+          short.rows
+            .filter((row) => row.key.startsWith("u:"))
+            .map((row) => row.values.kind_label)
+        ).toContain("Eksik parçanın kullanıldığı iş emri");
+        // R16 reads the part cost of the order's lines.
+        const profitRows = reportRows(world, "R16");
+        expect(
+          profitRows.find(
+            (row) =>
+              row.code ===
+              world.read<{ code: string }>(
+                "SELECT code FROM workorder_work_order WHERE id = ?",
+                first
+              )[0]?.code
+          )
+        ).toMatchObject({ cost: 120_000 });
       } finally {
         world.close();
       }

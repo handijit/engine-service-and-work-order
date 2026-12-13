@@ -3,7 +3,14 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { orderSetup, step } from "../support/parts";
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  refusalOf,
+  reportRows,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 import type { Row } from "../support/world";
 
 type Page = { rows: Row[]; total: number };
@@ -145,6 +152,18 @@ describe("billing: deposits, the till's session and the day end", () => {
       ).toEqual([
         expect.objectContaining({ id: deposit.id, open: 0 }),
         expect.objectContaining({ open: 1_000 }),
+      ]);
+      // R26: the order's deposits, what of them is not applied yet, the invoice and its rest
+      // (less the deposit applied and the 1.000 card collection the ledger allocated to it).
+      expect(reportRows(world, "R26")).toEqual([
+        expect.objectContaining({
+          code: order.code,
+          gross: 120_000,
+          deposit: 6_000,
+          unapplied: 1_000,
+          invoiced: 120_000,
+          remaining: 114_000,
+        }),
       ]);
       // The invoice printed as its A4 view.
       expect(

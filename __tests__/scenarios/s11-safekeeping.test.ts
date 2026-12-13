@@ -1,7 +1,14 @@
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  refusalOf,
+  reportPage,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 type Printed = { html: string; paper: string };
 
@@ -152,6 +159,29 @@ describe("S11: safekeeping, the bin and the label check", () => {
           ).cells.find((cell) => cell.code === "A-01")
         ).toMatchObject({ item: null });
         expect(valueOf(close())).toMatchObject({ status: "closed" });
+
+        // R22: the set handed back has left its bin, the other still on A-02 and kept.
+        const kept = reportPage(world, "R22");
+        expect(
+          kept.rows
+            .map((row) => [
+              row.values.label,
+              row.values.status_label,
+              row.values.bin,
+            ])
+            .sort()
+        ).toEqual(
+          [
+            [set.label, "Teslim edildi", ""],
+            [otherSet.label, "Rafta", "A-02"],
+          ].sort()
+        );
+        expect(kept.totals).toMatchObject({
+          kept: { value: 1 },
+          uncollected: { value: 0 },
+          notices: { value: 0 },
+        });
+        expect(kept.rows[0]?.values.received_on).toBe("2026-11-12");
 
         // The slips and the labels (section 6.4).
         const slip = valueOf<Printed>(

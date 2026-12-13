@@ -224,12 +224,23 @@ describe("startServiceProgram", () => {
         canceled: false,
         filePaths: [note],
       });
+      const added = (await handlers["attachments:add"]?.({
+        entity: { type: "party.account", id: account.id },
+        tag: "intake",
+      })) as { outcomes: { status: string; document: { id: string } }[] };
+      expect(added).toMatchObject({ outcomes: [{ status: "added" }] });
+      // A text file has no image to preview; a missing document comes back as its sentence.
       expect(
-        await handlers["attachments:add"]?.({
-          entity: { type: "party.account", id: account.id },
-          tag: "intake",
+        await handlers["attachments:preview"]?.({
+          documentId: (added.outcomes[0] as { document: { id: string } })
+            .document.id,
         })
-      ).toMatchObject({ outcomes: [{ status: "added" }] });
+      ).toEqual({ image: null, thumbnail: null, error: null });
+      expect(
+        await handlers["attachments:preview"]?.({
+          documentId: "00000000-0000-7000-8000-000000000000",
+        })
+      ).toMatchObject({ image: null, error: expect.any(String) });
       const receipt = (state.world as TestWorld).call<{
         value: { id: string };
       }>("billing.payment.collect", {

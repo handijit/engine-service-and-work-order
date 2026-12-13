@@ -498,13 +498,15 @@ const intakeOperations = (
     }),
     "intake.compare": operation({
       input: z.object({ workOrder: id }),
+      // Each angle's pair with its label from `intake.angles`, as the `comparison` printout
+      // names it (the before and after screen).
       run: ({ workOrder }) => {
         requiredOrder(workOrder);
-        return call("attachments.compare", {
+        return call<{ angle: string }[]>("attachments.compare", {
           entity: orderRef(workOrder),
           before: "intake",
           after: "delivery",
-        });
+        }).map((pair) => ({ ...pair, label: angleLabel(pair.angle) }));
       },
     }),
   });
