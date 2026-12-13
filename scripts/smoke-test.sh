@@ -1,0 +1,67 @@
+#!/bin/sh
+# The gate measures the source; this measures the tarball a consumer installs. It packs the built
+# package, installs the tarball into an empty project with its peers from npm, loads every entry
+# by its published name as an ES module and as CommonJS, and runs real work through each: the
+# engine's data process on a temporary file (an account, a vehicle found by its plate), the
+# module catalog and the record client. Run it after `npm run build`. Network access is needed
+# for the peers.
+set -e
+
+ROOT="$(pwd)"
+TARBALL="$ROOT/$(npm pack --silent | tail -n 1)"
+PEERS="$(node -p "Object.entries(require('./package.json').peerDependencies).map(([name, range]) => name + '@' + range).join(' ')")"
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"; rm -f "$TARBALL"' EXIT
+cd "$WORK"
+npm init -y >/dev/null
+# shellcheck disable=SC2086
+npm install --ignore-scripts --no-audit --no-fund --loglevel=error "$TARBALL" $PEERS
+
+cat > esm.mjs <<'JS'
+import { assertModuleSet, SERVICE_RECORDS, VEHICLE } from "@handijitcom/engine-service-and-work-order";
+import { createRecordClient } from "@handijitcom/engine-service-and-work-order/react";
+import { SERVICE_MIGRATION_CHAIN } from "@handijitcom/engine-service-and-work-order/sqlite";
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+
+assertModuleSet(["core", "party", "attachments", "asset", "vehicle"]);
+const world = createTestWorld();
+try {
+  const owner = world.call("party-account:save", { name: "Ayşe Yılmaz", kind: "individual" }).row;
+  world.call("vehicle-profile:save", { plate: "34 abc 123", owner: owner.id });
+  const [found] = world.call("asset.object.lookup", { code: "34ABC123" }).value;
+  const sent = [];
+  await createRecordClient(async (channel) => sent.push(channel), VEHICLE).list({});
+  if (
+    found.owner !== owner.id ||
+    SERVICE_MIGRATION_CHAIN.at(-1).name !== "service" ||
+    SERVICE_RECORDS.length !== 11 ||
+    sent[0] !== "vehicle-profile:list"
+  )
+    throw new Error("ESM: the entries are broken");
+} finally {
+  world.close();
+}
+console.log("@handijitcom/engine-service-and-work-order and its /sqlite, /react, /testing entries: ESM OK");
+JS
+
+cat > cjs.cjs <<'JS'
+const { moduleSetGaps } = require("@handijitcom/engine-service-and-work-order");
+const { createRecordClient } = require("@handijitcom/engine-service-and-work-order/react");
+const { SERVICE_SCHEMA_SQL } = require("@handijitcom/engine-service-and-work-order/sqlite");
+const { createTestWorld } = require("@handijitcom/engine-service-and-work-order/testing");
+
+if (moduleSetGaps(["core", "vehicle"]).length !== 1 || !SERVICE_SCHEMA_SQL.includes("service_brand"))
+  throw new Error("CJS: the pure or sqlite entry is broken");
+if (typeof createRecordClient !== "function") throw new Error("CJS: the react entry is broken");
+const world = createTestWorld({ modules: ["core", "party", "attachments"] });
+try {
+  if (world.call("party-account:list", {}).total !== 0) throw new Error("CJS: the testing entry is broken");
+} finally {
+  world.close();
+}
+console.log("@handijitcom/engine-service-and-work-order and its /sqlite, /react, /testing entries: CJS OK");
+JS
+
+node esm.mjs
+node cjs.cjs

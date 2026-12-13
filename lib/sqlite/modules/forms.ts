@@ -1,0 +1,192 @@
+import type {
+  TemplateDetail,
+  TemplateRow,
+} from "@handijitcom/domain-dynamic-form";
+import {
+  FORM_TEMPLATE,
+  serviceError,
+} from "@handijitcom/engine-service-and-work-order";
+import { z } from "zod";
+
+import { fieldOf, textOf as text } from "../bridge";
+import type { BridgeRow } from "../bridge";
+import { operation, operationTable } from "../operation";
+import type { ModuleOps } from "../operation";
+import type { ServiceWorld } from "../world";
+
+/** What a form is about: a service object (section 8 `forms`: by object type). */
+const OBJECT_TYPE = "asset.object";
+
+const orNull = (value: string): string | null => (value === "" ? null : value);
+
+const reference = z.object({ type: z.string().min(1), id: z.string().min(1) });
+
+/**
+ * The forms module (`forms`): domain-dynamic-form's templates (published as revisions) and the
+ * responses of section 5.2. `forms.missingRequired`, the work order's completion check, is the
+ * service's `responses.missingRequired`, which `workorder` (M1b) asks directly.
+ */
+const formsOperations = (world: ServiceWorld): ModuleOps => {
+  const { forms } = world.services;
+
+  const row = (template: TemplateRow | TemplateDetail): BridgeRow => {
+    const latest = forms.templates.latestRevision(template.id);
+    return {
+      id: template.id,
+      version: template.version,
+      created_at: template.createdAt,
+      updated_at: template.updatedAt,
+      deleted_at: null,
+      code: template.code,
+      name: template.name,
+      kind: template.kind,
+      object_type: orNull(template.targetKind),
+      work_order_type: orNull(template.ownerKind),
+      revision_no: latest?.revisionNo ?? null,
+      effective_from: latest?.effectiveFrom ?? null,
+    };
+  };
+
+  const records = world.bridge(FORM_TEMPLATE, {
+    list: ({ search, filters, offset, limit }) => {
+      const kinds = Array.isArray(filters.kind)
+        ? (filters.kind as string[])
+        : [];
+      const rows = forms.templates
+        .list(search === "" ? {} : { query: search })
+        .filter(
+          (template) => kinds.length === 0 || kinds.includes(template.kind)
+        )
+        .map(row);
+      return { rows: rows.slice(offset, offset + limit), total: rows.length };
+    },
+    get: (id) => {
+      const template = forms.templates.get(id);
+      return template === null ? null : row(template);
+    },
+    save: ({ values, version }, previous) => {
+      const value = fieldOf(values, previous);
+      const draft = previous === null ? null : forms.templates.get(previous.id);
+      return forms.templates.save({
+        id: draft?.id ?? null,
+        ...(draft === null ? {} : { version: version as number }),
+        code: text(value("code")),
+        name: text(value("name")),
+        kind: text(value("kind")),
+        targetType: OBJECT_TYPE,
+        targetKind: text(value("object_type")),
+        ownerKind: text(value("work_order_type")),
+        // The field editor writes the fields; the record keeps them as they are.
+        fields: (draft?.fields ?? []) as never,
+      }).id;
+    },
+    remove: (id, version) => {
+      forms.templates.remove(id, version);
+    },
+    restore: (id, version) => row(forms.templates.restore(id, version)),
+  });
+
+  const id = z.string().min(1);
+
+  const handwritten = operationTable(world, "forms", {
+    "forms.template.publish": operation({
+      input: z.object({
+        id,
+        version: z.number().int().min(1),
+        effectiveFrom: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
+      }),
+      write: true,
+      run: ({ id: template, version, effectiveFrom }) =>
+        forms.templates.publish(
+          template,
+          version,
+          effectiveFrom === undefined ? {} : { effectiveFrom }
+        ).revisionNo,
+    }),
+    "forms.response.start": operation({
+      input: z.object({
+        template: id.optional(),
+        workOrderType: z.string().optional(),
+        objectType: z.string().optional(),
+        kind: z.string().optional(),
+        owner: reference,
+        target: reference.optional(),
+      }),
+      undo: "Form açıldı",
+      run: ({ template, workOrderType, objectType, kind, owner, target }) => {
+        const templateId =
+          template ??
+          forms.templates.match({
+            ...(workOrderType === undefined
+              ? {}
+              : { ownerKind: workOrderType }),
+            ...(objectType === undefined
+              ? {}
+              : { targetType: OBJECT_TYPE, targetKind: objectType }),
+            ...(kind === undefined ? {} : { kind }),
+          })[0]?.id;
+        if (templateId === undefined)
+          throw serviceError("NOT_FOUND", world.texts.formTemplateUnknown, {
+            details: { reason: "noTemplate" },
+          });
+        return forms.responses.start({
+          templateId,
+          owner,
+          ...(target === undefined ? {} : { target }),
+        }).id;
+      },
+    }),
+    "forms.response.answer": operation({
+      input: z.object({
+        id,
+        version: z.number().int().min(1),
+        values: z.record(z.string(), z.unknown()),
+      }),
+      undo: "Form yanıtlandı",
+      run: ({ id: response, version, values }) => {
+        const current = forms.responses.get(response);
+        if (current === null)
+          throw serviceError("NOT_FOUND", world.texts.notFound, {
+            details: { reason: "responseNotFound" },
+          });
+        // Section 5.2: only what is out of normal is written; the rest takes its normal answer.
+        const saved = forms.responses.save(
+          current.revisionId,
+          values as never,
+          {
+            id: response,
+            version,
+            fillNormal: true,
+          } as never
+        );
+        return { version: saved.version, outOfNormal: saved.outOfNormal };
+      },
+    }),
+    "forms.response.previous": operation({
+      input: z.object({
+        object: id,
+        template: id,
+        limit: z.number().int().min(1).max(50).optional(),
+      }),
+      run: ({ object, template, limit }) =>
+        forms.responses
+          .previousFor({
+            templateId: template,
+            target: { type: OBJECT_TYPE, id: object },
+            ...(limit === undefined ? {} : { limit }),
+          })
+          .map((response) => ({
+            id: response.id,
+            filledAt: response.filledAt,
+            answers: response.answers,
+          })),
+    }),
+  });
+
+  return { ...records, ...handwritten };
+};
+
+export { formsOperations };

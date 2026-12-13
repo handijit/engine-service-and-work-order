@@ -1,0 +1,48 @@
+/**
+ * The engine's words a sector renames (engine document section 8, `terms`): the record names the
+ * screens and menus use, each with its plural (`<key>.plural`). A sector package gives its own
+ * through `defineSector({ terms })` (oto servis: nesne → Araç, kaynak → Lift / Usta, emanet →
+ * Lastik oteli).
+ */
+const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
+  account: "Hesap",
+  "account.plural": "Hesaplar",
+  location: "Lokasyon",
+  "location.plural": "Lokasyonlar",
+  contactPerson: "İlgili kişi",
+  "contactPerson.plural": "İlgili kişiler",
+  object: "Nesne",
+  "object.plural": "Nesneler",
+  objectType: "Nesne türü",
+  "objectType.plural": "Nesne türleri",
+  plan: "Plan kuralı",
+  "plan.plural": "Plan kuralları",
+  vehicle: "Araç",
+  "vehicle.plural": "Araçlar",
+  product: "Ürün ve hizmet",
+  "product.plural": "Ürünler ve hizmetler",
+  brand: "Marka",
+  "brand.plural": "Markalar",
+  faultCode: "Arıza kodu",
+  "faultCode.plural": "Arıza kodları",
+  formTemplate: "Form şablonu",
+  "formTemplate.plural": "Form şablonları",
+  resource: "Kaynak",
+  "resource.plural": "Kaynaklar",
+  workOrder: "İş emri",
+  "workOrder.plural": "İş emirleri",
+  custody: "Emanet",
+  "custody.plural": "Emanetler",
+  request: "Talep",
+  "request.plural": "Talepler",
+  part: "Parça",
+  "part.plural": "Parçalar",
+});
+
+/** A term in the sector's words, the engine's otherwise, the key itself when neither has it. */
+const termOf =
+  (sectorTerms: Readonly<Record<string, string>> = {}) =>
+  (key: string): string =>
+    sectorTerms[key] ?? SERVICE_TERMS[key] ?? key;
+
+export { SERVICE_TERMS, termOf };

@@ -1,0 +1,396 @@
+import { defineTable } from "@handijitcom/data";
+import type { TableDefinition } from "@handijitcom/data";
+import {
+  COMMON_COLUMNS_SQL,
+  liveUniqueIndexSql,
+  SEARCH_COLUMN_SQL,
+} from "@handijitcom/data/sqlite";
+
+const PREFIX = "service_";
+
+/**
+ * The engine's tables (engine document section 3.1), as one migration step: eleven work tables
+ * and, made by the migration itself, `service_schema` (twelve with it, FAZ4 R1). While the
+ * engine is 0.x this step may change without a new one (ORTAK section 8); from 1.0 every change
+ * is a new step.
+ */
+const SERVICE_SCHEMA_SQL = `
+CREATE TABLE service_setting (
+  ${COMMON_COLUMNS_SQL},
+  key TEXT NOT NULL,
+  value_json TEXT NOT NULL DEFAULT '{}'
+);
+${liveUniqueIndexSql("service_setting_key_idx", "service_setting", ["key"])};
+
+CREATE TABLE service_sequence (
+  name TEXT PRIMARY KEY,
+  prefix TEXT NOT NULL,
+  width INTEGER NOT NULL CHECK (width BETWEEN 3 AND 10),
+  next_value INTEGER NOT NULL CHECK (next_value >= 1)
+);
+
+CREATE TABLE service_request (
+  ${COMMON_COLUMNS_SQL},
+  code TEXT NOT NULL,
+  code_key TEXT NOT NULL,
+  received_at TEXT NOT NULL,
+  account_id TEXT REFERENCES party_account (id),
+  contact_id TEXT REFERENCES party_contact (id),
+  caller_name TEXT NOT NULL DEFAULT '',
+  phone_e164 TEXT NOT NULL DEFAULT '',
+  location_id TEXT REFERENCES party_contact_address (id),
+  object_type TEXT,
+  object_id TEXT,
+  work_order_type_id TEXT REFERENCES workorder_type (id),
+  channel TEXT NOT NULL CHECK (channel IN ('phone','walk_in','message','email','field','other')),
+  source TEXT NOT NULL DEFAULT '',
+  related_type TEXT,
+  related_id TEXT,
+  description TEXT NOT NULL,
+  triage_json TEXT NOT NULL DEFAULT '{}',
+  priority_grade_override TEXT CHECK (priority_grade_override IN ('urgent','high','normal','low')),
+  priority_override_reason TEXT NOT NULL DEFAULT '',
+  requested_window TEXT NOT NULL DEFAULT '' CHECK (requested_window IN ('','morning','noon','evening')),
+  status TEXT NOT NULL CHECK (status IN ('new','awaiting_appointment','callback','converted','lost')),
+  assignee_user_id TEXT REFERENCES access_user (id),
+  callback_due_at TEXT,
+  lost_reason TEXT NOT NULL DEFAULT '',
+  converted_type TEXT,
+  converted_id TEXT,
+  ${SEARCH_COLUMN_SQL},
+  CHECK ((object_type IS NULL) = (object_id IS NULL)),
+  CHECK (status <> 'lost' OR lost_reason <> ''),
+  CHECK (priority_grade_override IS NULL OR priority_override_reason <> '')
+);
+${liveUniqueIndexSql("service_request_code_idx", "service_request", ["code_key"])};
+CREATE INDEX service_request_status_idx ON service_request (status, received_at);
+CREATE INDEX service_request_phone_idx ON service_request (phone_e164);
+CREATE INDEX service_request_account_idx ON service_request (account_id);
+
+CREATE TABLE service_request_priority (
+  request_id TEXT PRIMARY KEY,
+  score INTEGER NOT NULL,
+  grade TEXT NOT NULL,
+  breakdown_json TEXT NOT NULL,
+  computed_at TEXT NOT NULL
+);
+
+CREATE TABLE service_part_wait (
+  ${COMMON_COLUMNS_SQL},
+  work_order_line_id TEXT NOT NULL REFERENCES workorder_line (id),
+  supplier_account_id TEXT REFERENCES party_account (id),
+  purchase_document_id TEXT,
+  purchase_line_id TEXT,
+  status TEXT NOT NULL CHECK (status IN ('to_order','ordered','in_transit','arrived','cancelled')),
+  wait_reason TEXT NOT NULL DEFAULT '',
+  expected_on TEXT,
+  arrived_at TEXT,
+  resume_state TEXT NOT NULL DEFAULT ''
+);
+${liveUniqueIndexSql("service_part_wait_line_idx", "service_part_wait", ["work_order_line_id"])};
+
+CREATE TABLE service_external_job (
+  ${COMMON_COLUMNS_SQL},
+  dispatch_no TEXT NOT NULL,
+  dispatch_key TEXT NOT NULL,
+  work_order_id TEXT NOT NULL REFERENCES workorder_work_order (id),
+  kind TEXT NOT NULL CHECK (kind IN ('external_repair','branch_transfer')),
+  vendor_account_id TEXT REFERENCES party_account (id),
+  destination_note TEXT NOT NULL DEFAULT '',
+  sent_on TEXT NOT NULL,
+  expected_on TEXT,
+  returned_on TEXT,
+  package_no TEXT NOT NULL DEFAULT '',
+  shipment_ref TEXT,
+  cost INTEGER CHECK (cost >= 0),
+  currency TEXT NOT NULL DEFAULT 'TRY' CHECK (length(currency) BETWEEN 3 AND 8),
+  rate INTEGER,
+  rate_date TEXT,
+  status TEXT NOT NULL CHECK (status IN ('sent','returned','cancelled'))
+);
+${liveUniqueIndexSql("service_external_job_dispatch_idx", "service_external_job", ["dispatch_key"])};
+CREATE INDEX service_external_job_package_idx ON service_external_job (package_no);
+
+CREATE TABLE service_brand (
+  ${COMMON_COLUMNS_SQL},
+  name TEXT NOT NULL,
+  name_key TEXT NOT NULL,
+  warranty_months INTEGER NOT NULL DEFAULT 24 CHECK (warranty_months BETWEEN 0 AND 240),
+  visit_fee_text TEXT NOT NULL DEFAULT '',
+  claim_columns_json TEXT NOT NULL DEFAULT '[]',
+  portal_fields_json TEXT NOT NULL DEFAULT '[]',
+  account_id TEXT REFERENCES party_account (id),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+  ${SEARCH_COLUMN_SQL}
+);
+${liveUniqueIndexSql("service_brand_name_idx", "service_brand", ["name_key"])};
+
+CREATE TABLE service_brand_claim (
+  ${COMMON_COLUMNS_SQL},
+  work_order_id TEXT NOT NULL REFERENCES workorder_work_order (id),
+  brand_id TEXT NOT NULL REFERENCES service_brand (id),
+  period TEXT NOT NULL,
+  operation_code TEXT NOT NULL DEFAULT '',
+  amount INTEGER,
+  currency TEXT NOT NULL DEFAULT 'TRY' CHECK (length(currency) BETWEEN 3 AND 8),
+  status TEXT NOT NULL CHECK (status IN ('ready','reported','paid','rejected')),
+  reported_at TEXT,
+  note TEXT NOT NULL DEFAULT ''
+);
+${liveUniqueIndexSql("service_brand_claim_work_order_idx", "service_brand_claim", ["work_order_id"])};
+CREATE INDEX service_brand_claim_period_idx ON service_brand_claim (brand_id, period);
+
+CREATE TABLE service_fault_code (
+  ${COMMON_COLUMNS_SQL},
+  brand_id TEXT REFERENCES service_brand (id),
+  object_type_code TEXT NOT NULL DEFAULT '',
+  code TEXT NOT NULL,
+  code_key TEXT NOT NULL,
+  description TEXT NOT NULL,
+  causes_json TEXT NOT NULL DEFAULT '[]',
+  source TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','import','sector')),
+  ${SEARCH_COLUMN_SQL}
+);
+CREATE UNIQUE INDEX service_fault_code_key_idx
+  ON service_fault_code (coalesce(brand_id, ''), object_type_code, code_key)
+  WHERE deleted_at IS NULL;
+
+CREATE TABLE service_recall (
+  ${COMMON_COLUMNS_SQL},
+  source_type TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  account_id TEXT NOT NULL REFERENCES party_account (id),
+  object_id TEXT REFERENCES asset_object (id),
+  reason_code TEXT NOT NULL CHECK (reason_code IN ('maintenance','deferred','renewal','season')),
+  due_on TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'listed' CHECK (status IN ('listed','excluded_no_consent','invited','booked','converted','dismissed')),
+  campaign_id TEXT,
+  invited_at TEXT,
+  appointment_id TEXT,
+  work_order_id TEXT REFERENCES workorder_work_order (id)
+);
+${liveUniqueIndexSql("service_recall_source_idx", "service_recall", ["source_type", "source_id", "due_on"])};
+
+CREATE TABLE service_complaint (
+  ${COMMON_COLUMNS_SQL},
+  account_id TEXT NOT NULL REFERENCES party_account (id),
+  work_order_id TEXT REFERENCES workorder_work_order (id),
+  source TEXT NOT NULL CHECK (source IN ('call','low_score','walk_in','message')),
+  description TEXT NOT NULL,
+  assignee_user_id TEXT REFERENCES access_user (id),
+  task_id TEXT,
+  opened_at TEXT NOT NULL,
+  closed_at TEXT,
+  resolution TEXT NOT NULL DEFAULT '',
+  CHECK (closed_at IS NULL OR resolution <> '')
+);
+CREATE INDEX service_complaint_closed_idx ON service_complaint (closed_at);
+`;
+
+const table = (
+  name: string,
+  spec: Omit<Parameters<typeof defineTable>[0], "name" | "prefix">
+): TableDefinition => defineTable({ name, prefix: PREFIX, ...spec });
+
+const text = { type: "text" } as const;
+const optionalText = { type: "text", nullable: true } as const;
+const instant = { type: "instant" } as const;
+const optionalInstant = { type: "instant", nullable: true } as const;
+const optionalDate = { type: "date", nullable: true } as const;
+const ref = (references: string) =>
+  ({ type: "id", references, nullable: true }) as const;
+const requiredRef = (references: string) =>
+  ({ type: "id", references }) as const;
+
+/** The declarations of the engine's tables (`defineTable`), in the step's order. */
+const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
+  table("service_setting", {
+    class: "main",
+    columns: { key: text, value_json: { type: "json" } },
+    description:
+      "The engine's and the sector's settings (`sector.<id>.*`), one row a key.",
+  }),
+  table("service_sequence", {
+    class: "auxiliary",
+    key: ["name"],
+    columns: {
+      name: text,
+      prefix: text,
+      width: { type: "integer" },
+      next_value: { type: "integer" },
+    },
+    description: "The request (TL) and external job (DS) number series.",
+  }),
+  table("service_request", {
+    class: "main",
+    columns: {
+      code: text,
+      code_key: { type: "text", businessKey: "code" },
+      received_at: instant,
+      account_id: ref("party_account"),
+      contact_id: ref("party_contact"),
+      caller_name: text,
+      phone_e164: text,
+      location_id: ref("party_contact_address"),
+      object_type: optionalText,
+      object_id: optionalText,
+      work_order_type_id: ref("workorder_type"),
+      channel: text,
+      source: text,
+      related_type: optionalText,
+      related_id: optionalText,
+      description: text,
+      triage_json: { type: "json" },
+      priority_grade_override: optionalText,
+      priority_override_reason: text,
+      requested_window: text,
+      status: text,
+      assignee_user_id: ref("access_user"),
+      callback_due_at: optionalInstant,
+      lost_reason: text,
+      converted_type: optionalText,
+      converted_id: optionalText,
+    },
+    search: ["code", "caller_name", "phone_e164", "description"],
+  }),
+  table("service_request_priority", {
+    class: "derived",
+    key: ["request_id"],
+    columns: {
+      request_id: { type: "id", references: "service_request" },
+      score: { type: "integer" },
+      grade: text,
+      breakdown_json: { type: "json" },
+      computed_at: instant,
+    },
+  }),
+  table("service_part_wait", {
+    class: "main",
+    columns: {
+      work_order_line_id: requiredRef("workorder_line"),
+      supplier_account_id: ref("party_account"),
+      purchase_document_id: optionalText,
+      purchase_line_id: optionalText,
+      status: text,
+      wait_reason: text,
+      expected_on: optionalDate,
+      arrived_at: optionalInstant,
+      resume_state: text,
+    },
+  }),
+  table("service_external_job", {
+    class: "main",
+    columns: {
+      dispatch_no: text,
+      dispatch_key: { type: "text", businessKey: "dispatch_no" },
+      work_order_id: requiredRef("workorder_work_order"),
+      kind: text,
+      vendor_account_id: ref("party_account"),
+      destination_note: text,
+      sent_on: { type: "date" },
+      expected_on: optionalDate,
+      returned_on: optionalDate,
+      package_no: text,
+      shipment_ref: optionalText,
+      cost: { type: "integer", scale: "kurus", nullable: true },
+      currency: text,
+      rate: { type: "integer", scale: "rate6", nullable: true },
+      rate_date: optionalDate,
+      status: text,
+    },
+  }),
+  table("service_brand", {
+    class: "main",
+    columns: {
+      name: text,
+      name_key: { type: "text", businessKey: "name" },
+      warranty_months: { type: "integer" },
+      visit_fee_text: text,
+      claim_columns_json: { type: "json" },
+      portal_fields_json: { type: "json" },
+      account_id: ref("party_account"),
+      active: { type: "boolean" },
+    },
+    search: ["name"],
+  }),
+  table("service_brand_claim", {
+    class: "main",
+    columns: {
+      work_order_id: requiredRef("workorder_work_order"),
+      brand_id: requiredRef("service_brand"),
+      period: { type: "period" },
+      operation_code: text,
+      amount: { type: "integer", scale: "kurus", nullable: true },
+      currency: text,
+      status: text,
+      reported_at: optionalInstant,
+      note: text,
+    },
+  }),
+  table("service_fault_code", {
+    class: "main",
+    columns: {
+      brand_id: ref("service_brand"),
+      object_type_code: text,
+      code: text,
+      code_key: text,
+      description: text,
+      causes_json: { type: "json" },
+      source: text,
+    },
+    search: ["code", "description"],
+  }),
+  table("service_recall", {
+    class: "main",
+    columns: {
+      source_type: text,
+      source_id: text,
+      account_id: requiredRef("party_account"),
+      object_id: ref("asset_object"),
+      reason_code: text,
+      due_on: { type: "date" },
+      status: text,
+      campaign_id: optionalText,
+      invited_at: optionalInstant,
+      appointment_id: optionalText,
+      work_order_id: ref("workorder_work_order"),
+    },
+  }),
+  table("service_complaint", {
+    class: "main",
+    columns: {
+      account_id: requiredRef("party_account"),
+      work_order_id: ref("workorder_work_order"),
+      source: text,
+      description: text,
+      assignee_user_id: ref("access_user"),
+      task_id: optionalText,
+      opened_at: instant,
+      closed_at: optionalInstant,
+      resolution: text,
+    },
+  }),
+]);
+
+/** The declarations of the engine's tables by name. */
+type ServiceTableName =
+  | "service_setting"
+  | "service_sequence"
+  | "service_request"
+  | "service_request_priority"
+  | "service_part_wait"
+  | "service_external_job"
+  | "service_brand"
+  | "service_brand_claim"
+  | "service_fault_code"
+  | "service_recall"
+  | "service_complaint";
+
+const SERVICE_TABLE = Object.freeze(
+  Object.fromEntries(
+    SERVICE_TABLES.map((declared) => [declared.name, declared])
+  )
+) as Readonly<Record<ServiceTableName, TableDefinition>>;
+
+export type { ServiceTableName };
+export { SERVICE_SCHEMA_SQL, SERVICE_TABLE, SERVICE_TABLES };

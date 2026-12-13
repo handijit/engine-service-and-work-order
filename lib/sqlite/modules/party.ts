@@ -1,0 +1,460 @@
+import { normalizePhone } from "@handijitcom/tr";
+import {
+  ACCOUNT,
+  ACCOUNT_KINDS,
+  CONTACT_PERSON,
+  LOCATION,
+  serviceError,
+} from "@handijitcom/engine-service-and-work-order";
+import { z } from "zod";
+
+import { fieldOf, textOf } from "../bridge";
+import type { BridgeRow, BridgeSave } from "../bridge";
+import { operation, operationTable } from "../operation";
+import type { ModuleOps } from "../operation";
+import { allOf, inClause, readPage, searchClause } from "../read";
+import type { ServiceWorld } from "../world";
+
+type KindValue = (typeof ACCOUNT_KINDS)[number]["value"];
+const KIND_VALUES: readonly string[] = ACCOUNT_KINDS.map((kind) => kind.value);
+
+/** The account kind of domain-party a kind of the engine sets (none for `parent`, `supplier`). */
+const ACCOUNT_KIND_OF: Readonly<Partial<Record<KindValue, string>>> = {
+  individual: "person",
+  corporate: "corporate",
+  fleet: "fleet",
+  insurance: "insurance",
+};
+
+/** The contact's first live account in the company's currency: the record's id. */
+const MAIN_ACCOUNT_SQL = `(SELECT pa.id FROM party_account pa
+  WHERE pa.contact_id = c.id AND pa.currency = 'TRY' AND pa.deleted_at IS NULL
+  ORDER BY pa.created_at, pa.id LIMIT 1)`;
+
+const ACCOUNT_SELECT = `a.id AS id, c.version AS version, c.created_at AS created_at,
+  c.updated_at AS updated_at, NULL AS deleted_at, c.id AS contact_id, c.name AS name,
+  c.kind AS contact_kind, c.roles AS roles, a.kind AS account_kind,
+  NULLIF(c.tax_number, '') AS tax_number, NULLIF(c.phone_e164, '') AS phone,
+  NULLIF(c.email, '') AS email,
+  (SELECT pa.id FROM party_account pa WHERE pa.contact_id = c.parent_id
+    AND pa.currency = 'TRY' AND pa.deleted_at IS NULL ORDER BY pa.created_at, pa.id LIMIT 1)
+    AS parent_account,
+  COALESCE((SELECT b.debit - b.credit FROM party_balance b WHERE b.account_id = a.id), 0)
+    AS balance`;
+const ACCOUNT_FROM =
+  "party_account a JOIN party_contact c ON c.id = a.contact_id";
+const ACCOUNT_LIVE = `a.deleted_at IS NULL AND c.deleted_at IS NULL AND a.id = ${MAIN_ACCOUNT_SQL}`;
+
+type AccountRaw = {
+  id: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: null;
+  contact_id: string;
+  name: string;
+  contact_kind: string;
+  roles: string;
+  account_kind: string | null;
+  tax_number: string | null;
+  phone: string | null;
+  email: string | null;
+  parent_account: string | null;
+  balance: number;
+};
+
+/** The engine's kind of a card: its role, else what domain-party says of it. */
+const kindOf = (raw: AccountRaw): KindValue => {
+  const roles = JSON.parse(raw.roles) as string[];
+  const role = roles.find((value) => KIND_VALUES.includes(value));
+  if (role !== undefined) return role as KindValue;
+  if (raw.contact_kind === "supplier") return "supplier";
+  const kind = Object.entries(ACCOUNT_KIND_OF).find(
+    ([, accountKind]) => accountKind === raw.account_kind
+  );
+  return (kind?.[0] ?? "individual") as KindValue;
+};
+
+const accountRow = ({
+  contact_kind: _kind,
+  roles: _roles,
+  account_kind: _accountKind,
+  ...raw
+}: AccountRaw): BridgeRow => ({
+  ...raw,
+  kind: kindOf({
+    ...raw,
+    contact_kind: _kind,
+    roles: _roles,
+    account_kind: _accountKind,
+  }),
+});
+
+const text = textOf;
+
+/** The party module (`party`): accounts, locations, contact persons and section 5.2's work. */
+const partyOperations = (world: ServiceWorld): ModuleOps => {
+  const { party } = world.services;
+  const db = world.engine.context.db;
+
+  const readAccount = (id: string): AccountRaw | null =>
+    (db
+      .prepare(
+        `SELECT ${ACCOUNT_SELECT} FROM ${ACCOUNT_FROM} WHERE ${ACCOUNT_LIVE} AND a.id = ?`
+      )
+      .get(id) as AccountRaw | undefined) ?? null;
+  const getAccount = (id: string): BridgeRow | null => {
+    const raw = readAccount(id);
+    return raw === null ? null : accountRow(raw);
+  };
+  /** The contact behind an account id, refused when there is none. */
+  const contactOf = (accountId: string): string => {
+    const raw = readAccount(accountId);
+    if (raw === null)
+      throw serviceError("NOT_FOUND", world.texts.notFound, {
+        fields: [{ field: "account", message: world.texts.notFound }],
+        details: { reason: "accountNotFound" },
+      });
+    return raw.contact_id;
+  };
+  const optionalContactOf = (accountId: unknown): string | null =>
+    typeof accountId === "string" ? contactOf(accountId) : null;
+  /** The account id of a contact (its main one). */
+  /** The account id of a contact (none for a card with no account in the company's currency). */
+  const accountOf = (contactId: string): string | undefined =>
+    (
+      db
+        .prepare(
+          `SELECT a.id AS id FROM ${ACCOUNT_FROM} WHERE ${ACCOUNT_LIVE} AND c.id = ?`
+        )
+        .all(contactId) as { id: string }[]
+    ).map((row) => row.id)[0];
+
+  const saveAccount = (
+    save: BridgeSave,
+    previous: BridgeRow | null
+  ): string => {
+    const { values } = save;
+    const kind = (values.kind ?? previous?.kind) as KindValue;
+    const has = (field: string): boolean => Object.hasOwn(values, field);
+    const contact = party.contacts.save({
+      ...(previous === null
+        ? {}
+        : {
+            id: previous.contact_id as string,
+            version: save.version as number,
+          }),
+      kind: kind === "supplier" ? "supplier" : "customer",
+      ...(previous === null
+        ? { entity: kind === "individual" ? "person" : "company" }
+        : {}),
+      ...(has("name") ? { name: text(values.name) } : {}),
+      ...(has("tax_number") ? { taxNumber: text(values.tax_number) } : {}),
+      ...(has("phone") ? { phone: text(values.phone) } : {}),
+      ...(has("email") ? { email: text(values.email) } : {}),
+      ...(has("parent_account")
+        ? { parentId: optionalContactOf(values.parent_account) }
+        : {}),
+      roles: [kind],
+    });
+    const accountId = accountOf(contact.id) as string;
+    const accountKind = ACCOUNT_KIND_OF[kind] ?? null;
+    const account = party.accounts.get(accountId);
+    if (account !== null && account.kind !== accountKind)
+      party.accounts.save({
+        id: account.id,
+        version: account.version,
+        contactId: contact.id,
+        kind: accountKind as never,
+      });
+    return accountId;
+  };
+
+  const accountOps = world.bridge(ACCOUNT, {
+    list: ({ search, filters, offset, limit }) => {
+      const page = readPage<AccountRaw>(db, {
+        select: ACCOUNT_SELECT,
+        from: ACCOUNT_FROM,
+        where: allOf([
+          { sql: ACCOUNT_LIVE, params: [] },
+          searchClause("c.search", search),
+          inClause(
+            "(SELECT value FROM json_each(c.roles) WHERE value IN ('individual','corporate','parent','fleet','supplier','insurance'))",
+            filters.kind
+          ),
+          inClause(
+            `(SELECT pa.id FROM party_account pa WHERE pa.contact_id = c.parent_id
+              AND pa.currency = 'TRY' AND pa.deleted_at IS NULL ORDER BY pa.created_at, pa.id LIMIT 1)`,
+            filters.parent
+          ),
+        ]),
+        orderBy: "c.name_sort, a.id",
+        offset,
+        limit,
+      });
+      return { rows: page.rows.map(accountRow), total: page.total };
+    },
+    get: getAccount,
+    save: saveAccount,
+    remove: (id, version) => {
+      party.contacts.remove(contactOf(id), version);
+    },
+  });
+
+  type LocationRaw = Record<string, unknown> & { id: string; version: number };
+  const LOCATION_SELECT = `x.id AS id, x.version AS version, x.created_at AS created_at,
+    x.updated_at AS updated_at, NULL AS deleted_at,
+    (SELECT a.id FROM ${ACCOUNT_FROM} WHERE ${ACCOUNT_LIVE} AND c.id = x.contact_id) AS account,
+    x.label AS label, x.kind AS kind, x.address AS address, x.city AS city,
+    x.district AS district, NULLIF(x.neighborhood, '') AS neighborhood,
+    NULLIF(x.access_note, '') AS access_note, x.parent_id AS parent`;
+  const getLocation = (id: string): BridgeRow | null =>
+    (db
+      .prepare(
+        `SELECT ${LOCATION_SELECT} FROM party_contact_address x WHERE x.deleted_at IS NULL AND x.id = ?`
+      )
+      .get(id) as LocationRaw | undefined) ?? null;
+  const locationOps = world.bridge(LOCATION, {
+    list: ({ search, filters, offset, limit }) =>
+      readPage<LocationRaw>(db, {
+        select: LOCATION_SELECT,
+        from: "party_contact_address x",
+        where: allOf([
+          { sql: "x.deleted_at IS NULL", params: [] },
+          searchClause("x.search", search),
+          inClause(
+            `(SELECT a.id FROM ${ACCOUNT_FROM} WHERE ${ACCOUNT_LIVE} AND c.id = x.contact_id)`,
+            filters.account
+          ),
+          inClause("x.kind", filters.kind),
+        ]),
+        orderBy: "x.label, x.id",
+        offset,
+        limit,
+      }),
+    get: getLocation,
+    save: (save, previous) => {
+      const value = fieldOf(save.values, previous);
+      return party.addresses.save({
+        ...(previous === null
+          ? {}
+          : { id: previous.id, version: save.version as number }),
+        contactId: contactOf(value("account") as string),
+        label: textOf(value("label")),
+        address: textOf(value("address")),
+        kind: textOf(value("kind")),
+        city: textOf(value("city")),
+        district: textOf(value("district")),
+        neighborhood: textOf(value("neighborhood")),
+        accessNote: textOf(value("access_note")),
+        parentId: value("parent") as string | null,
+      }).id;
+    },
+    remove: (id, version) => {
+      party.addresses.remove(id, version);
+    },
+  });
+
+  const PERSON_SELECT = `p.id AS id, p.version AS version, p.created_at AS created_at,
+    p.updated_at AS updated_at, NULL AS deleted_at,
+    (SELECT a.id FROM ${ACCOUNT_FROM} WHERE ${ACCOUNT_LIVE} AND c.id = p.contact_id) AS account,
+    p.name AS name, NULLIF(p.title, '') AS title, NULLIF(p.phone_e164, '') AS phone,
+    NULLIF(p.email, '') AS email, NULLIF(p.preferred_channel, '') AS preferred_channel,
+    p.starts_on AS starts_on, p.ends_on AS ends_on, p.location_id AS location`;
+  const getPerson = (id: string): BridgeRow | null =>
+    (db
+      .prepare(
+        `SELECT ${PERSON_SELECT} FROM party_contact_person p WHERE p.deleted_at IS NULL AND p.id = ?`
+      )
+      .get(id) as LocationRaw | undefined) ?? null;
+  const personOps = world.bridge(CONTACT_PERSON, {
+    list: ({ search, filters, offset, limit }) =>
+      readPage<LocationRaw>(db, {
+        select: PERSON_SELECT,
+        from: "party_contact_person p",
+        where: allOf([
+          { sql: "p.deleted_at IS NULL", params: [] },
+          searchClause("p.search", search),
+          inClause(
+            `(SELECT a.id FROM ${ACCOUNT_FROM} WHERE ${ACCOUNT_LIVE} AND c.id = p.contact_id)`,
+            filters.account
+          ),
+        ]),
+        orderBy: "p.name, p.id",
+        offset,
+        limit,
+      }),
+    get: getPerson,
+    save: (save, previous) => {
+      const value = fieldOf(save.values, previous);
+      return party.persons.save({
+        ...(previous === null
+          ? {}
+          : { id: previous.id, version: save.version as number }),
+        contactId: contactOf(value("account") as string),
+        name: textOf(value("name")),
+        title: textOf(value("title")),
+        phone: textOf(value("phone")),
+        email: textOf(value("email")),
+        preferredChannel: textOf(value("preferred_channel")) as never,
+        startsOn: value("starts_on") as string | null,
+        endsOn: value("ends_on") as string | null,
+        locationId: value("location") as string | null,
+      }).id;
+    },
+    remove: (id, version) => {
+      // Section 4.2: a person with an end day stays (the history shows the name).
+      if (getPerson(id)?.ends_on !== null)
+        throw serviceError("WRONG_STATUS", world.texts.personEnded, {
+          details: { reason: "personEnded" },
+        });
+      party.persons.remove(id, version);
+    },
+  });
+
+  const id = z.string().min(1);
+  const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+  const handwritten = operationTable(world, "party", {
+    "party.contactPerson.replace": operation({
+      input: z.object({
+        id,
+        version: z.number().int().min(1),
+        on: day,
+        name: z.string().min(1),
+        title: z.string().optional(),
+        phone: z.string().optional(),
+        email: z.string().optional(),
+      }),
+      undo: "İlgili kişi değiştirildi",
+      run: ({ id: personId, version, on, ...person }) =>
+        party.persons.replace(personId, version, { ...person, on }).person.id,
+    }),
+    "party.parentAccount.summary": operation({
+      input: z.object({ account: id }),
+      run: ({ account }) => {
+        const children = party.contacts
+          .subAccounts(contactOf(account))
+          .map((contact) => accountOf(contact.id))
+          .filter((child): child is string => child !== undefined)
+          .map((child) => accountRow(readAccount(child) as AccountRaw));
+        const objects = world.services.asset.ownership
+          .byParty(account)
+          .concat(
+            children.flatMap((child) =>
+              world.services.asset.ownership.byParty(child.id)
+            )
+          );
+        return {
+          children,
+          objects: objects.map((row) => row.objectId),
+          // TODO(owner) M1b: the open work orders come with the `workorder` module.
+          balance: children.reduce(
+            (sum, child) => sum + (child.balance as number),
+            (readAccount(account) as AccountRaw).balance
+          ),
+        };
+      },
+    }),
+    "party.duplicates.find": operation({
+      input: z.object({
+        name: z.string().optional(),
+        taxNumber: z.string().optional(),
+        phone: z.string().optional(),
+        email: z.string().optional(),
+        exclude: z.string().optional(),
+      }),
+      run: ({ exclude, ...query }) =>
+        party.contacts
+          .suggestDuplicates({
+            ...query,
+            ...(exclude === undefined ? {} : { excludeId: contactOf(exclude) }),
+            order: "priority",
+          })
+          .map(({ contact, reasons }) => ({
+            account: accountOf(contact.id),
+            name: contact.name,
+            reasons,
+          })),
+    }),
+    "party.duplicates.merge": operation({
+      input: z.object({
+        keep: id,
+        merge: id,
+        version: z.number().int().min(1),
+      }),
+      write: true,
+      run: ({ keep, merge, version }) => {
+        party.contacts.merge({
+          keepId: contactOf(keep),
+          mergeId: contactOf(merge),
+          mergeVersion: version,
+        });
+        return {};
+      },
+    }),
+    "party.caller.lookup": operation({
+      input: z.object({ phone: z.string().min(1) }),
+      run: ({ phone }) => {
+        if (normalizePhone(phone) === undefined)
+          throw serviceError("INVALID", world.texts.phoneUnreadable, {
+            fields: [{ field: "phone", message: world.texts.phoneUnreadable }],
+            details: { reason: "phoneUnreadable" },
+          });
+        return party.contacts.findByPhone(phone).map(({ contact, person }) => {
+          const account = accountOf(contact.id);
+          return {
+            account,
+            name: contact.name,
+            person:
+              person === null ? null : { id: person.id, name: person.name },
+            locations: party.addresses
+              .list(contact.id)
+              .map((location) => ({ id: location.id, label: location.label })),
+            objects:
+              account === undefined
+                ? []
+                : world.services.asset.ownership
+                    .byParty(account)
+                    .map((row) => row.objectId),
+            // TODO(owner) M1b: the last visit and the open work orders come with `workorder`.
+          };
+        });
+      },
+    }),
+    "party.interaction.log": operation({
+      input: z.object({
+        account: id,
+        subjectType: z.string().optional(),
+        subjectId: z.string().optional(),
+        channel: z.string().min(1),
+        direction: z.string().min(1),
+        summary: z.string().min(1),
+      }),
+      undo: "Görüşme kaydedildi",
+      run: ({
+        account,
+        subjectType,
+        subjectId,
+        channel,
+        direction,
+        summary,
+      }) => {
+        contactOf(account);
+        return world.services.communication.recordInteraction({
+          partyType: "party.account",
+          partyId: account,
+          subjectType: subjectType ?? null,
+          subjectId: subjectId ?? null,
+          channel: channel as never,
+          direction: direction as never,
+          summary,
+        }).id;
+      },
+    }),
+  });
+
+  return { ...accountOps, ...locationOps, ...personOps, ...handwritten };
+};
+
+export { partyOperations };

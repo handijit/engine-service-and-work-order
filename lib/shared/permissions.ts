@@ -1,0 +1,98 @@
+import { definePermissions } from "@handijitcom/access";
+import type { PermissionRegistry } from "@handijitcom/access";
+
+/**
+ * The engine's permission keys (ORTAK section 10, engine document section 0):
+ * `service.<module>.read` and `service.<module>.write`, and the special keys of section 5.2
+ * (`service.core.settings.write`, `service.party.merge`, `service.forms.publish`). The domain
+ * packages' own keys are merged by the program (`mergePermissions`).
+ */
+const SERVICE_PERMISSION_SPECS = Object.freeze([
+  { key: "service.core.read", label: "Ayarları görme", group: "Çekirdek" },
+  {
+    key: "service.core.settings.write",
+    label: "Ayarları değiştirme",
+    group: "Çekirdek",
+  },
+  {
+    key: "service.party.read",
+    label: "Hesapları görme",
+    group: "Müşteri ve hesap",
+  },
+  {
+    key: "service.party.write",
+    label: "Hesap ekleme ve değiştirme",
+    group: "Müşteri ve hesap",
+  },
+  {
+    key: "service.party.merge",
+    label: "Mükerrer hesapları birleştirme",
+    group: "Müşteri ve hesap",
+  },
+  {
+    key: "service.attachments.read",
+    label: "Ekleri görme",
+    group: "Ek ve fotoğraf",
+  },
+  {
+    key: "service.attachments.write",
+    label: "Ek ekleme ve değiştirme",
+    group: "Ek ve fotoğraf",
+  },
+  {
+    key: "service.catalog.read",
+    label: "Ürün ve hizmetleri görme",
+    group: "Ürün ve hizmet",
+  },
+  {
+    key: "service.catalog.write",
+    label: "Ürün ve hizmet ekleme ve değiştirme",
+    group: "Ürün ve hizmet",
+  },
+  {
+    key: "service.asset.read",
+    label: "Servis nesnelerini görme",
+    group: "Servis nesnesi",
+  },
+  {
+    key: "service.asset.write",
+    label: "Servis nesnesi ekleme ve değiştirme",
+    group: "Servis nesnesi",
+  },
+  { key: "service.vehicle.read", label: "Araçları görme", group: "Araç" },
+  {
+    key: "service.vehicle.write",
+    label: "Araç ekleme ve değiştirme",
+    group: "Araç",
+  },
+  {
+    key: "service.forms.read",
+    label: "Formları görme",
+    group: "Form ve kontrol listesi",
+  },
+  {
+    key: "service.forms.write",
+    label: "Form doldurma ve şablon düzenleme",
+    group: "Form ve kontrol listesi",
+  },
+  {
+    key: "service.forms.publish",
+    label: "Form şablonu yayımlama",
+    group: "Form ve kontrol listesi",
+  },
+] as const);
+
+/** The registry of the engine's keys, in the role editor's order. */
+const SERVICE_PERMISSIONS: PermissionRegistry = definePermissions(
+  SERVICE_PERMISSION_SPECS
+);
+
+/** A module's read and write keys. */
+const modulePermissions = (
+  module: string
+): { readonly read: string; readonly write: string } => ({
+  read: `service.${module}.read`,
+  write: `service.${module}.write`,
+});
+
+export { modulePermissions, SERVICE_PERMISSION_SPECS, SERVICE_PERMISSIONS };

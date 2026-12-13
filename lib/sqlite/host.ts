@@ -1,0 +1,136 @@
+import type { JsonValue } from "@handijitcom/data";
+import type { DataHost } from "@handijitcom/data/node";
+import { composeTrialCounters } from "@handijitcom/engine-kit";
+import type { SectorTrialCounter } from "@handijitcom/engine-kit";
+import { createEngineDataHost } from "@handijitcom/engine-kit/sqlite";
+import type { EngineModule, EngineWorld } from "@handijitcom/engine-kit/sqlite";
+import {
+  assertModuleSet,
+  SERVICE_TRIAL_COUNTERS,
+  serviceTexts,
+  termOf,
+} from "@handijitcom/engine-service-and-work-order";
+import type { ServiceTexts } from "@handijitcom/engine-service-and-work-order";
+
+import { SERVICE_MIGRATION_CHAIN } from "./chain";
+import { assetOperations } from "./modules/asset";
+import { attachmentsOperations } from "./modules/attachments";
+import { catalogOperations } from "./modules/catalog";
+import { coreOperations, SERVICE_TRIAL_COUNTS } from "./modules/core";
+import { formsOperations } from "./modules/forms";
+import { partyOperations } from "./modules/party";
+import { vehicleOperations } from "./modules/vehicle";
+import { createServiceWorld } from "./world";
+import type { ServiceWorld } from "./world";
+
+/** A module's operations over one open file. */
+type ModuleOperations = (
+  world: ServiceWorld
+) => Readonly<Record<string, (input?: unknown) => unknown>>;
+
+/** What the data process takes of a program's sector package. */
+type ServiceSector = {
+  /** The sector's tables (`defineSectorModule`), migrated after the engine's. */
+  readonly modules?: readonly EngineModule[];
+  /**
+   * The sector's own operations and hooks (engine document section 8, `hooks`): a handler of
+   * `context.events` runs in the emitting write's transaction and refuses it by throwing.
+   */
+  readonly operations?: (
+    world: EngineWorld
+  ) => Readonly<Record<string, (input?: unknown) => unknown>>;
+  /** The sector's words (`defineSector({ terms })`). */
+  readonly terms?: Readonly<Record<string, string>>;
+  /** The settings' defaults, the sector's under `sector.<id>.*`. */
+  readonly settings?: Readonly<Record<string, JsonValue>>;
+  /** Counters the engine's list does not have (section 10). */
+  readonly trialCounters?: readonly SectorTrialCounter[];
+};
+
+/** Options of `createServiceDataHost`. */
+type ServiceDataHostOptions = {
+  /** The program's module set: closed under the required edges (S31), checked here. */
+  readonly modules: readonly string[];
+  readonly sector?: ServiceSector;
+  /** The database file's name in the data folder. Default `service.db`. */
+  readonly databaseFile?: string;
+  /** The company's time zone. Default `Europe/Istanbul`. */
+  readonly timeZone?: string;
+  readonly now?: () => number;
+  readonly texts?: Partial<ServiceTexts>;
+};
+
+/**
+ * The modules this release builds, each a function of the open file's world. The others come
+ * with their milestones (FAZ4 section 2): their channels are not here yet.
+ */
+const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
+  party: partyOperations,
+  attachments: attachmentsOperations,
+  catalog: catalogOperations,
+  asset: assetOperations,
+  vehicle: vehicleOperations,
+  forms: formsOperations,
+};
+
+/**
+ * The engine's data process (`serveDataProcess(process.parentPort, host)`): engine-kit's data
+ * host over the engine's migration chain (section 3.3) and the sector's modules, with every
+ * built module's operations. A module off answers `ENGINE_MODULE_OFF`; the module set must be
+ * closed under the required edges or the start stops (S31).
+ */
+const createServiceDataHost = ({
+  modules,
+  sector = {},
+  databaseFile = "service.db",
+  timeZone = "Europe/Istanbul",
+  now,
+  texts,
+}: ServiceDataHostOptions): DataHost => {
+  assertModuleSet(modules);
+  const on = new Set(modules);
+  const isModuleOn = (module: string): boolean => on.has(module);
+  const trial = composeTrialCounters({
+    counters: SERVICE_TRIAL_COUNTERS,
+    sector: { trialCounters: sector.trialCounters ?? [] },
+  });
+  const sentences = serviceTexts(texts);
+  return createEngineDataHost({
+    engine: { name: "service", prefix: "service_" },
+    modules: SERVICE_MIGRATION_CHAIN,
+    records: [],
+    isModuleOn,
+    databaseFile,
+    timeZone,
+    ...(now === undefined ? {} : { now }),
+    operations: (engine) => {
+      const world = createServiceWorld(engine, {
+        isModuleOn,
+        term: termOf(sector.terms),
+        texts: sentences,
+        timeZone,
+      });
+      return Object.assign(
+        {},
+        coreOperations(world, {
+          settings: sector.settings ?? {},
+          terms: sector.terms ?? {},
+          trial: {
+            counters: trial.counters,
+            counts: [...SERVICE_TRIAL_COUNTS, ...trial.counts],
+          },
+        }),
+        ...Object.values(BUILT_MODULES).map((operations) => operations(world))
+      );
+    },
+    sector: {
+      modules: sector.modules ?? [],
+      ...(sector.operations === undefined
+        ? {}
+        : { operations: sector.operations }),
+    },
+  });
+};
+
+export type { ServiceDataHostOptions, ServiceSector };
+export { createServiceDataHost };

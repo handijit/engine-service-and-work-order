@@ -1,0 +1,61 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import { expect } from "vitest";
+
+/** SQLite worlds are slow on CI: every test of one gets this much. */
+const SLOW = 60_000;
+
+type Row = Record<string, unknown> & { id: string; version: number };
+
+/** A record answer's row; a refusal fails the test with its message. */
+const rowOf = (answer: unknown): Row => {
+  const { ok, row, message } = answer as {
+    ok: boolean;
+    row: Row;
+    message?: string;
+  };
+  expect(ok, message).toBe(true);
+  return row;
+};
+
+/** A hand-written operation's value; a refusal fails the test. */
+const valueOf = <T = unknown>(answer: unknown): T => {
+  const { ok, value, message } = answer as {
+    ok: boolean;
+    value: T;
+    message?: string;
+  };
+  expect(ok, message).toBe(true);
+  return value;
+};
+
+/** A refusal's code and reason. */
+const refusalOf = (
+  answer: unknown
+): { code: string; reason: unknown; fields: string[] } => {
+  const { ok, code, details, fields } = answer as {
+    ok: boolean;
+    code: string;
+    details: { reason?: unknown };
+    fields: { field: string }[];
+  };
+  expect(ok).toBe(false);
+  return {
+    code,
+    reason: details.reason,
+    fields: fields.map((issue) => issue.field),
+  };
+};
+
+/** Saves a record and answers its row. */
+const save = (world: TestWorld, channel: string, input: object): Row =>
+  rowOf(world.call(`${channel}:save`, input));
+
+/** A writable connection to the world's file, for a test that sets up what no operation makes. */
+const writer = (world: TestWorld): DatabaseSync =>
+  new DatabaseSync(join(world.directory, "data", "service.db"));
+
+export { refusalOf, rowOf, save, SLOW, valueOf, writer };
+export type { Row };

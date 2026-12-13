@@ -1,0 +1,236 @@
+import { defineRecord } from "@handijitcom/engine-kit";
+
+import { modulePermissions } from "../permissions";
+
+/**
+ * Hesap (`party.account`, engine document section 4.2): the customer's card in
+ * `@handijitcom/domain-party` (its contact and the contact's TRY account). The record's id is the
+ * account's (`party_account.id`), which every `account_id` of the engine refers to.
+ *
+ * The kind (tür) is kept as the contact's role (a host code of domain-party), and where
+ * domain-party has the same notion also as the account's kind and the contact's kind:
+ * `supplier` makes a supplier contact; `individual`, `corporate`, `fleet` and `insurance` set
+ * the account kind `person`, `corporate`, `fleet` and `insurance`.
+ */
+const ACCOUNT_KINDS = Object.freeze([
+  { value: "individual", label: "Bireysel" },
+  { value: "corporate", label: "Kurumsal" },
+  { value: "parent", label: "Üst hesap" },
+  { value: "fleet", label: "Filo" },
+  { value: "supplier", label: "Tedarikçi" },
+  { value: "insurance", label: "Sigorta" },
+] as const);
+
+const ACCOUNT = defineRecord({
+  id: "account",
+  module: "party",
+  class: "main",
+  channel: "party-account",
+  terms: { one: "account", many: "account.plural" },
+  fields: {
+    name: { kind: "text", label: "Ad", required: true, search: true },
+    kind: {
+      kind: "choice",
+      label: "Tür",
+      required: true,
+      default: "individual",
+      options: ACCOUNT_KINDS,
+    },
+    tax_number: {
+      kind: "text",
+      label: "Vergi no / TC kimlik no",
+      maxLength: 11,
+      search: true,
+      help: "VKN 10, TCKN 11 hanedir.",
+    },
+    phone: { kind: "phone", label: "Telefon", search: true },
+    email: { kind: "email", label: "E-posta", search: true },
+    parent_account: {
+      kind: "ref",
+      label: "Üst hesap",
+      record: "account",
+      display: "name",
+      table: "party_account",
+    },
+    balance: {
+      kind: "number",
+      label: "Bakiye",
+      scale: "kurus",
+      readOnly: true,
+    },
+    // TODO(owner): the document's "tercih kanalı", "ileti izni", "kaynak" and "etiketler" have no
+    // place on a domain-party card yet (preferred channel is a contact person's; consent comes
+    // with the message add-on); they wait for a decision.
+  },
+  title: "name",
+  children: [
+    { record: "location", via: "account", label: { term: "location.plural" } },
+    {
+      record: "contact_person",
+      via: "account",
+      label: { term: "contactPerson.plural" },
+    },
+  ],
+  list: {
+    columns: [
+      { field: "name" },
+      { field: "kind" },
+      { field: "phone" },
+      { field: "balance", sortable: false },
+    ],
+    defaultSort: { field: "name", direction: "asc" },
+    filters: [
+      { id: "kind", label: "Tür", field: "kind", kind: "choice" },
+      {
+        id: "parent",
+        label: "Üst hesap",
+        field: "parent_account",
+        kind: "ref",
+      },
+    ],
+  },
+  import: false,
+  export: false,
+  print: false,
+  permissions: modulePermissions("party"),
+});
+
+/** Lokasyon türü (section 4.2); `branch` and `warehouse` are domain-party's own kinds. */
+const LOCATION_KINDS = Object.freeze([
+  { value: "home", label: "Ev" },
+  { value: "workplace", label: "İşyeri" },
+  { value: "branch", label: "Şube" },
+  { value: "warehouse", label: "Depo" },
+] as const);
+
+/** Lokasyon (`party.location`): a node of the account's location tree (`party_contact_address`). */
+const LOCATION = defineRecord({
+  id: "location",
+  module: "party",
+  class: "main",
+  channel: "party-location",
+  terms: { one: "location", many: "location.plural" },
+  fields: {
+    account: {
+      kind: "ref",
+      label: { term: "account" },
+      record: "account",
+      display: "name",
+      table: "party_account",
+      required: true,
+    },
+    label: { kind: "text", label: "Ad", required: true, search: true },
+    kind: {
+      kind: "choice",
+      label: "Tür",
+      required: true,
+      default: "workplace",
+      options: LOCATION_KINDS,
+    },
+    address: { kind: "text", label: "Adres", required: true, search: true },
+    city: { kind: "text", label: "İl", required: true, search: true },
+    district: { kind: "text", label: "İlçe", required: true, search: true },
+    neighborhood: { kind: "text", label: "Mahalle" },
+    access_note: { kind: "text", label: "Erişim notu", multiline: true },
+    parent: {
+      kind: "ref",
+      label: "Üst lokasyon",
+      record: "location",
+      display: "label",
+      table: "party_contact_address",
+    },
+  },
+  title: "label",
+  list: {
+    columns: [
+      { field: "label" },
+      { field: "account" },
+      { field: "city" },
+      { field: "district" },
+    ],
+    defaultSort: { field: "label", direction: "asc" },
+    filters: [
+      {
+        id: "account",
+        label: { term: "account" },
+        field: "account",
+        kind: "ref",
+      },
+      { id: "kind", label: "Tür", field: "kind", kind: "choice" },
+    ],
+  },
+  import: false,
+  export: false,
+  print: false,
+  permissions: modulePermissions("party"),
+});
+
+/** domain-party's preferred channels, as a contact person's choice. */
+const PREFERRED_CHANNELS = Object.freeze([
+  { value: "phone", label: "Telefon" },
+  { value: "email", label: "E-posta" },
+  { value: "sms", label: "SMS" },
+  { value: "whatsapp", label: "WhatsApp" },
+] as const);
+
+/** İlgili kişi (`party.contactPerson`): `party_contact_person`; a person with an end day stays. */
+const CONTACT_PERSON = defineRecord({
+  id: "contact_person",
+  module: "party",
+  class: "main",
+  channel: "party-contact-person",
+  terms: { one: "contactPerson", many: "contactPerson.plural" },
+  fields: {
+    account: {
+      kind: "ref",
+      label: { term: "account" },
+      record: "account",
+      display: "name",
+      table: "party_account",
+      required: true,
+    },
+    name: { kind: "text", label: "Ad", required: true, search: true },
+    title: { kind: "text", label: "Görev", search: true },
+    phone: { kind: "phone", label: "Telefon", search: true },
+    email: { kind: "email", label: "E-posta" },
+    preferred_channel: {
+      kind: "choice",
+      label: "Tercih kanalı",
+      options: PREFERRED_CHANNELS,
+    },
+    starts_on: { kind: "date", label: "Başlangıç" },
+    ends_on: { kind: "date", label: "Bitiş" },
+    location: {
+      kind: "ref",
+      label: { term: "location" },
+      record: "location",
+      display: "label",
+      table: "party_contact_address",
+    },
+  },
+  title: "name",
+  list: {
+    columns: [
+      { field: "name" },
+      { field: "title" },
+      { field: "phone" },
+      { field: "location" },
+      { field: "ends_on" },
+    ],
+    defaultSort: { field: "name", direction: "asc" },
+    filters: [
+      {
+        id: "account",
+        label: { term: "account" },
+        field: "account",
+        kind: "ref",
+      },
+    ],
+  },
+  import: false,
+  export: false,
+  print: false,
+  permissions: modulePermissions("party"),
+});
+
+export { ACCOUNT, ACCOUNT_KINDS, CONTACT_PERSON, LOCATION, LOCATION_KINDS };
