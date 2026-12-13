@@ -24,7 +24,10 @@ const projects = preset.test?.projects?.map((project) =>
   typeof project === "object" &&
   "test" in project &&
   project.test?.name === "jsdom"
-    ? mergeConfig(project, { test: { setupFiles: [DOM_SETUP] } })
+    ? // Rendering whole screens takes a few seconds on a shared CI runner: a looser default.
+      mergeConfig(project, {
+        test: { setupFiles: [DOM_SETUP], testTimeout: 30_000 },
+      })
     : project
 );
 
