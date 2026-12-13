@@ -124,6 +124,7 @@
     "@handijitcom/data": "^2.1.0",
     "@handijitcom/date": "^1.0.0",
     "@handijitcom/doc-template": "^1.1.0",
+    "@handijitcom/document-theme": "^1.2.0",
     "@handijitcom/domain-asset": "^1.0.1",
     "@handijitcom/domain-attachment": "^1.1.0",
     "@handijitcom/domain-commercial-document": "^1.0.0",

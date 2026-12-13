@@ -4,15 +4,13 @@ import { SYSTEM_UNITS } from "@handijitcom/domain-product";
 import { modulePermissions } from "../permissions";
 
 /**
- * Ürün türü (section 4.2: parça, sarf, hizmet) as domain-product's kinds `stock`, `consumable`
- * and `service`.
+ * Ürün türü (section 4.2: parça, sarf, hizmet, işçilik) as domain-product's kinds `stock`,
+ * `consumable` and `service`; a labour card is a service card (FAZ4 section 8).
  */
 const PRODUCT_KIND_OPTIONS = Object.freeze([
   { value: "stock", label: "Parça" },
   { value: "consumable", label: "Sarf" },
-  { value: "service", label: "Hizmet" },
-  // TODO(owner): "işçilik" (labour) has no product kind in domain-product; a labour card needs
-  // a decision (a kind of its own, or a service card with a mark).
+  { value: "service", label: "Hizmet ve işçilik" },
 ] as const);
 
 /** The shipped units of domain-product, by symbol. */

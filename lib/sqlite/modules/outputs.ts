@@ -1,0 +1,113 @@
+import { readCompany } from "@handijitcom/data/sqlite";
+import type { DocumentCompany } from "@handijitcom/document-theme";
+import { serviceError } from "@handijitcom/engine-service-and-work-order";
+import { z } from "zod";
+
+import { operation, operationTable } from "../operation";
+import type { ModuleOps } from "../operation";
+import type { OutputProvider, ServiceWorld } from "../world";
+
+const text = (value: string | null): string | null =>
+  value === null || value === "" ? null : value;
+
+/**
+ * The outputs module (`outputs`): the printed outputs the modules registered with `core`
+ * (section 6.4: `work-order`, `receipt` so far), their templates installed in
+ * `@handijitcom/doc-template`'s store at every start (idempotent) in
+ * `@handijitcom/document-theme`'s look, rendered as a printable HTML document with the company's
+ * identity at its head (D30), and a template's change published as its next revision. A PDF and a
+ * printer are main's (`@handijitcom/print`, M1b-2).
+ *
+ * TODO(owner): the company's logo (`logo_document_id`) is an attachment main reads; the data
+ * process prints the letterhead without it until main hands the logo over.
+ */
+const outputsOperations = (world: ServiceWorld): ModuleOps => {
+  const { templates } = world.services;
+  const data = world.engine.context.data;
+  if (world.isModuleOn("outputs"))
+    templates.install(
+      [...world.registry.outputs.values()].flatMap((provider) =>
+        Object.values(provider.layouts)
+      )
+    );
+
+  const companyOf = (): DocumentCompany => {
+    const company = readCompany(data);
+    // A file not set up as a company yet (data contract section 6.2) prints no letterhead: the
+    // document lists `company.name` as missing.
+    return company === null
+      ? ({} as DocumentCompany)
+      : {
+          name: company.name,
+          legalName: text(company.legal_name),
+          address: text(company.address),
+          taxOffice: text(company.tax_office),
+          taxNumber: text(company.tax_number),
+          phone: text(company.phone),
+          email: text(company.email),
+        };
+  };
+  const providerOf = (code: string): OutputProvider => {
+    const provider = world.registry.outputs.get(code);
+    if (provider === undefined)
+      throw serviceError("NOT_FOUND", world.texts.outputUnknown, {
+        fields: [{ field: "output", message: world.texts.outputUnknown }],
+        details: { reason: "outputUnknown" },
+      });
+    return provider;
+  };
+
+  return operationTable(world, "outputs", {
+    "outputs.render": operation({
+      input: z.object({
+        output: z.string().min(1),
+        record: z.string().min(1),
+        layout: z.string().min(1).optional(),
+      }),
+      run: ({ output, record, layout }) => {
+        const provider = providerOf(output);
+        const papers = Object.keys(provider.layouts);
+        const paper = layout ?? (papers[0] as string);
+        const template = provider.layouts[paper];
+        if (template === undefined)
+          throw serviceError("INVALID", world.texts.layoutUnknown, {
+            fields: [{ field: "layout", message: world.texts.layoutUnknown }],
+            details: { reason: "layoutUnknown", layouts: papers },
+          });
+        const printed = templates.render(
+          template.key,
+          provider.data(record, companyOf()),
+          { title: template.name, stylesheet: world.stylesheet }
+        );
+        return {
+          html: printed.html,
+          paper,
+          widthMm: printed.widthMm,
+          heightMm: printed.heightMm,
+          missing: printed.missing,
+          revisionId: printed.revisionId,
+        };
+      },
+    }),
+    "outputs.template.save": operation({
+      input: z.object({
+        key: z.string().min(1),
+        version: z.number().int().min(1),
+        source: z.string().optional(),
+        css: z.string().optional(),
+        note: z.string().optional(),
+      }),
+      write: true,
+      run: ({ key, version, note, ...patch }) => {
+        const template = templates.get(key);
+        const draft = templates.saveDraft(template.id, version, patch);
+        const published = templates.publish(draft.id, draft.version, {
+          note: note ?? null,
+        });
+        return published;
+      },
+    }),
+  });
+};
+
+export { outputsOperations };

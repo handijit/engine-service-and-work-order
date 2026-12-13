@@ -4,8 +4,10 @@ import type { PermissionRegistry } from "@handijitcom/access";
 /**
  * The engine's permission keys (ORTAK section 10, engine document section 0):
  * `service.<module>.read` and `service.<module>.write`, and the special keys of section 5.2
- * (`service.core.settings.write`, `service.party.merge`, `service.forms.publish`). The domain
- * packages' own keys are merged by the program (`mergePermissions`).
+ * (`service.core.settings.write`, `service.party.merge`, `service.forms.publish`,
+ * `service.billing.issue`, `service.billing.collect`, `service.messaging.send`,
+ * `service.outputs.design`). The domain packages' own keys (a reopening's `workorder.reopen`) are
+ * merged by the program (`mergePermissions`).
  */
 const SERVICE_PERMISSION_SPECS = Object.freeze([
   { key: "service.core.read", label: "Ayarları görme", group: "Çekirdek" },
@@ -79,6 +81,61 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
     key: "service.forms.publish",
     label: "Form şablonu yayımlama",
     group: "Form ve kontrol listesi",
+  },
+  {
+    key: "service.workorder.read",
+    label: "İş emirlerini görme",
+    group: "İş emri",
+  },
+  {
+    key: "service.workorder.write",
+    label: "İş emri açma ve değiştirme",
+    group: "İş emri",
+  },
+  {
+    key: "service.billing.read",
+    label: "Faturaları ve tahsilatları görme",
+    group: "Fatura ve tahsilat",
+  },
+  {
+    key: "service.billing.write",
+    label: "Fatura taslağı hazırlama",
+    group: "Fatura ve tahsilat",
+  },
+  {
+    key: "service.billing.issue",
+    label: "Faturayı kesinleştirme",
+    group: "Fatura ve tahsilat",
+  },
+  {
+    key: "service.billing.collect",
+    label: "Tahsilat alma",
+    group: "Fatura ve tahsilat",
+  },
+  {
+    key: "service.messaging.read",
+    label: "Mesaj şablonlarını ve görevleri görme",
+    group: "Mesaj ve görev",
+  },
+  {
+    key: "service.messaging.write",
+    label: "Şablon ve görev ekleme, değiştirme",
+    group: "Mesaj ve görev",
+  },
+  {
+    key: "service.messaging.send",
+    label: "Mesaj gönderme",
+    group: "Mesaj ve görev",
+  },
+  {
+    key: "service.outputs.read",
+    label: "Belgeleri görme ve yazdırma",
+    group: "Belge çıktıları",
+  },
+  {
+    key: "service.outputs.design",
+    label: "Belge şablonlarını düzenleme",
+    group: "Belge çıktıları",
   },
 ] as const);
 

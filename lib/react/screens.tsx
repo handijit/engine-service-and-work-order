@@ -8,9 +8,13 @@ import {
   BRAND,
   FAULT_CODE,
   FORM_TEMPLATE,
+  INVOICE,
+  MESSAGE_TEMPLATE,
   PRODUCT,
   serviceRecord,
   VEHICLE,
+  WORK_ORDER,
+  WORK_ORDER_TYPE_RECORD,
 } from "@handijitcom/engine-service-and-work-order";
 import type { ComponentProps, ReactElement } from "react";
 import { useMemo } from "react";
@@ -20,7 +24,9 @@ import { createRefLookups } from "./record-client";
 /**
  * The record screens of the modules built so far (engine document section 6.1, "tanım"): each
  * screen code, its module and its record. The settings lists (`object-types`, `brands`,
- * `fault-codes`) are shown under Settings by the shell (M1b).
+ * `fault-codes`, `work-order-types`, `message-templates`) are shown under Settings by the shell
+ * (M1b-2). The hand-made screens (the work order's document editor, the cash close) come with
+ * the shell.
  */
 const SERVICE_RECORD_SCREENS: Readonly<
   Record<string, { readonly module: string; readonly record: RecordDefinition }>
@@ -50,6 +56,22 @@ const SERVICE_RECORD_SCREENS: Readonly<
   "fault-codes": {
     module: "catalog",
     record: FAULT_CODE as unknown as RecordDefinition,
+  },
+  "work-orders": {
+    module: "workorder",
+    record: WORK_ORDER as unknown as RecordDefinition,
+  },
+  "work-order-types": {
+    module: "workorder",
+    record: WORK_ORDER_TYPE_RECORD as unknown as RecordDefinition,
+  },
+  invoices: {
+    module: "billing",
+    record: INVOICE as unknown as RecordDefinition,
+  },
+  "message-templates": {
+    module: "messaging",
+    record: MESSAGE_TEMPLATE as unknown as RecordDefinition,
   },
 });
 

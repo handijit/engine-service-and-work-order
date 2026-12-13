@@ -1,10 +1,13 @@
 import type { RecordDefinition } from "@handijitcom/engine-kit";
 
 import { ASSET_OBJECT, ASSET_PLAN, ASSET_TYPE } from "./asset";
+import { INVOICE } from "./billing";
 import { BRAND, FAULT_CODE, PRODUCT } from "./catalog";
 import { FORM_TEMPLATE } from "./forms";
+import { MESSAGE_TEMPLATE, TASK } from "./messaging";
 import { ACCOUNT, CONTACT_PERSON, LOCATION } from "./party";
 import { VEHICLE } from "./vehicle";
+import { WORK_ORDER, WORK_ORDER_TYPE_RECORD } from "./workorder";
 
 /**
  * Every record of the engine built so far, in the order the settings list them. A record's
@@ -24,6 +27,11 @@ const SERVICE_RECORDS: readonly RecordDefinition[] = Object.freeze([
   ASSET_PLAN,
   VEHICLE,
   FORM_TEMPLATE,
+  WORK_ORDER_TYPE_RECORD,
+  WORK_ORDER,
+  INVOICE,
+  MESSAGE_TEMPLATE,
+  TASK,
 ] as unknown as readonly RecordDefinition[]);
 
 /** A record of the engine by its id (`account`), or undefined. */

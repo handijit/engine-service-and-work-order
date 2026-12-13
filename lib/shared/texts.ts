@@ -23,6 +23,21 @@ const SERVICE_TEXTS = Object.freeze({
   formTemplateUnknown: "Bu kayıt için uygun form şablonu yok.",
   meterAt: "Okuma anı geçerli bir zaman olmalı.",
   causeTooMany: "En çok 50 olası neden yazılabilir.",
+  formIncomplete: "Formun zorunlu alanları boş: {fields}.",
+  typeFixed: "İş emrinin türü açıldıktan sonra değişmez.",
+  lineDescription: "Kalemin açıklamasını yazın.",
+  linePrice: "Kalemin birim fiyatını ve KDV oranını yazın.",
+  invoiceNotCompleted: "Fatura yalnız tamamlanan iş emrinden hazırlanır.",
+  invoiceExists: "Bu iş emrinin faturası zaten hazırlandı.",
+  coverageLater:
+    "Bu kapsam tipindeki iş emri henüz faturalanamıyor; ödeyen bölmesi sonraki sürümle gelecek.",
+  notInvoice: "Bu belge bir satış faturası değil.",
+  collectAccount: "Tahsilat için bir hesap ya da fatura seçin.",
+  addonOff: "Bu işlem mesaj eklentisiyle çalışır; eklenti açık değil.",
+  taskClosed: "Görev kapanmış; değiştirilemez.",
+  taskNoteRequired: "Bu görev sonuç notu yazılmadan kapanmaz.",
+  outputUnknown: "Bu belge çıktısı tanımlı değil.",
+  layoutUnknown: "Bu belge bu düzende basılmaz.",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };

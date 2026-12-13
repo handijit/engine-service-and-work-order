@@ -7,6 +7,29 @@ step may change without a new step (ORTAK §8); it freezes at 1.0.0.
 
 ## [Unreleased]
 
+FAZ4 M1, part b-1.
+
+### Added
+
+- The modules `workorder` (types and orders as records over domain-work-order, the flow's
+  transitions on `@handijitcom/workflow` with the reopen permission and the intake form's
+  completion check, lines from the catalog, approvals, deferred work, repeats, the free revisit,
+  coverage, timeline, profitability; domain-stock's `warn` policy, K-6), `billing` (a paid
+  order's invoice draft, its issue and a collection allocated to it), `messaging` (templates as
+  ready texts, tasks; sending and the outbox through the message add-on only) and `outputs`
+  (the `work-order` and `receipt` printouts in doc-template's store), with their permissions,
+  operations, screens and tests (S01-kısa up to printing).
+- The card's preferred channel, source and tags, the message consent read from the add-on, and
+  restore for accounts, locations and contact persons (domain-party 1.2).
+
+### Changed
+
+- Record channels are `module.record` (ORTAK §10, engine-kit 1.3), served by engine-kit's
+  `serviceRecordOps`; the record client is app-kit 1.1's `createRecordClient`. The engine's
+  `bridgeRecordOps` and `createRecordClient` are removed.
+- The migration chain takes each package's own `<NAME>_MODULE`; the engine's adapters are
+  removed.
+
 ## [0.1.0] - 2026-12-13
 
 First version (FAZ4 M1, part a); not published yet.

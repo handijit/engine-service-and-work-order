@@ -1,5 +1,6 @@
 import type { JsonValue } from "@handijitcom/data";
 import type { DataHost } from "@handijitcom/data/node";
+import type { WorkOrderLayers } from "@handijitcom/domain-work-order";
 import { composeTrialCounters } from "@handijitcom/engine-kit";
 import type { SectorTrialCounter } from "@handijitcom/engine-kit";
 import { createEngineDataHost } from "@handijitcom/engine-kit/sqlite";
@@ -15,11 +16,15 @@ import type { ServiceTexts } from "@handijitcom/engine-service-and-work-order";
 import { SERVICE_MIGRATION_CHAIN } from "./chain";
 import { assetOperations } from "./modules/asset";
 import { attachmentsOperations } from "./modules/attachments";
+import { billingOperations } from "./modules/billing";
 import { catalogOperations } from "./modules/catalog";
 import { coreOperations, SERVICE_TRIAL_COUNTS } from "./modules/core";
 import { formsOperations } from "./modules/forms";
+import { messagingOperations } from "./modules/messaging";
+import { outputsOperations } from "./modules/outputs";
 import { partyOperations } from "./modules/party";
 import { vehicleOperations } from "./modules/vehicle";
+import { workorderOperations } from "./modules/workorder";
 import { createServiceWorld } from "./world";
 import type { ServiceAddons, ServiceWorld } from "./world";
 
@@ -39,6 +44,11 @@ type ServiceSector = {
   readonly operations?: (
     world: EngineWorld
   ) => Readonly<Record<string, (input?: unknown) => unknown>>;
+  /**
+   * The sector's layers over the work order's two flows (domain-work-order's `WorkOrderLayers`):
+   * its stage sets, which a work order type names, and its own rules.
+   */
+  readonly workOrderFlows?: WorkOrderLayers;
   /** The sector's words (`defineSector({ terms })`). */
   readonly terms?: Readonly<Record<string, string>>;
   /** The settings' defaults, the sector's under `sector.<id>.*`. */
@@ -78,6 +88,11 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   asset: assetOperations,
   vehicle: vehicleOperations,
   forms: formsOperations,
+  workorder: workorderOperations,
+  billing: billingOperations,
+  messaging: messagingOperations,
+  // Last: it installs the templates of the outputs the modules above registered.
+  outputs: outputsOperations,
 };
 
 /**
@@ -120,6 +135,7 @@ const createServiceDataHost = ({
         timeZone,
         addons,
         stylesheet: documentStylesheet,
+        workOrderFlows: sector.workOrderFlows ?? {},
       });
       return Object.assign(
         {},

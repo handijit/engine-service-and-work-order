@@ -1,3 +1,4 @@
+import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import type {
   TemplateDetail,
   TemplateRow,
@@ -15,7 +16,6 @@ import type { ModuleOps } from "../operation";
 import type { ServiceWorld } from "../world";
 
 /** What a form is about: a service object (section 8 `forms`: by object type). */
-const OBJECT_TYPE = "asset.object";
 
 const orNull = (value: string): string | null => (value === "" ? null : value);
 
@@ -73,7 +73,7 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
         code: text(value("code")),
         name: text(value("name")),
         kind: text(value("kind")),
-        targetType: OBJECT_TYPE,
+        targetType: OBJECT_ENTITY,
         targetKind: text(value("object_type")),
         ownerKind: text(value("work_order_type")),
         // The field editor writes the fields; the record keeps them as they are.
@@ -125,7 +125,7 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
               : { ownerKind: workOrderType }),
             ...(objectType === undefined
               ? {}
-              : { targetType: OBJECT_TYPE, targetKind: objectType }),
+              : { targetType: OBJECT_ENTITY, targetKind: objectType }),
             ...(kind === undefined ? {} : { kind }),
           })[0]?.id;
         if (templateId === undefined)
@@ -175,7 +175,7 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
         forms.responses
           .previousFor({
             templateId: template,
-            target: { type: OBJECT_TYPE, id: object },
+            target: { type: OBJECT_ENTITY, id: object },
             ...(limit === undefined ? {} : { limit }),
           })
           .map((response) => ({

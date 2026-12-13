@@ -1,3 +1,4 @@
+import { PARTY_RECORD_TYPES } from "@handijitcom/domain-party";
 import { searchText } from "@handijitcom/data";
 import { normalizePhone } from "@handijitcom/tr";
 import {
@@ -125,7 +126,7 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
       channel: channel as "sms" | "whatsapp" | "email",
       to,
       recipientType: raw.entity === "person" ? "BIREYSEL" : "TACIR",
-      partyType: "party.account",
+      partyType: PARTY_RECORD_TYPES.account,
       partyId: raw.id,
     })
       ? "granted"
@@ -522,7 +523,7 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
       }) => {
         contactOf(account);
         return world.services.communication.recordInteraction({
-          partyType: "party.account",
+          partyType: PARTY_RECORD_TYPES.account,
           partyId: account,
           subjectType: subjectType ?? null,
           subjectId: subjectId ?? null,

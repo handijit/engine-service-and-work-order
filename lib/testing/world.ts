@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { serviceErrorFrom } from "@handijitcom/data";
 import type { DataFailure, DataReply } from "@handijitcom/data";
 import type { SqlValue } from "@handijitcom/data/sqlite";
+import type { WorkOrderLayers } from "@handijitcom/domain-work-order";
 import { EngineError } from "@handijitcom/engine-kit";
 import { SERVICE_MODULE_CODES } from "@handijitcom/engine-service-and-work-order";
 import { createServiceDataHost } from "@handijitcom/engine-service-and-work-order/sqlite";
@@ -63,6 +64,34 @@ const createHookProbe = (types: readonly string[]): HookProbe => {
   };
 };
 
+/**
+ * A sample sector's work order flows (the host's, section 1): one stage set, `standart`, on both
+ * flows, which a test's work order type names.
+ */
+const SAMPLE_WORK_ORDER_FLOWS: WorkOrderLayers = Object.freeze({
+  ...Object.fromEntries(
+    (["field", "workshop"] as const).map((flow) => [
+      flow,
+      [
+        {
+          source: "sample",
+          stageSets: [
+            {
+              key: "standart",
+              label: "Standart",
+              stages: [
+                { key: "kabul", label: "Kabul", state: "open" },
+                { key: "onarim", label: "Onarım", state: "in_progress" },
+                { key: "hazir", label: "Hazır", state: "completed" },
+              ],
+            },
+          ],
+        },
+      ],
+    ])
+  ),
+});
+
 /** A failure of the data process as the error it was (a fault without a code is `FAULT`). */
 const errorOf = (failure: DataFailure): Error =>
   serviceErrorFrom({
@@ -77,10 +106,21 @@ const errorOf = (failure: DataFailure): Error =>
 type TestWorld = {
   /** The data folder (the database file, its backups). */
   readonly directory: string;
-  /** The data process's reply to an operation, as main receives it. */
-  readonly reply: (channel: string, input?: unknown) => DataReply;
+  /**
+   * The data process's reply to an operation, as main receives it; made by `actorId` when
+   * given, else by the world's user.
+   */
+  readonly reply: (
+    channel: string,
+    input?: unknown,
+    actorId?: string | null
+  ) => DataReply;
   /** An operation's result; a failure is thrown as the `ServiceError` it was. */
-  readonly call: <T = unknown>(channel: string, input?: unknown) => T;
+  readonly call: <T = unknown>(
+    channel: string,
+    input?: unknown,
+    actorId?: string | null
+  ) => T;
   /** Rows of the file through a second, read-only connection. */
   readonly read: <R = Record<string, unknown>>(
     sql: string,
@@ -118,7 +158,7 @@ const createTestWorld = ({
   const directory = mkdtempSync(join(tmpdir(), "engine-service-"));
   const host = createServiceDataHost({
     modules,
-    ...(sector === undefined ? {} : { sector }),
+    sector: { workOrderFlows: SAMPLE_WORK_ORDER_FLOWS, ...sector },
     ...(now === undefined ? {} : { now }),
     ...(addons === undefined ? {} : { addons }),
   });
@@ -138,13 +178,17 @@ const createTestWorld = ({
       readOnly: true,
     }
   );
-  const reply = (channel: string, input?: unknown): DataReply =>
-    host.answer(++id, { type: "op", channel, input, actorId });
+  const reply = (
+    channel: string,
+    input?: unknown,
+    actor: string | null = actorId
+  ): DataReply =>
+    host.answer(++id, { type: "op", channel, input, actorId: actor });
   return {
     directory,
     reply,
-    call: <T>(channel: string, input?: unknown): T => {
-      const answer = reply(channel, input);
+    call: <T>(channel: string, input?: unknown, actor?: string | null): T => {
+      const answer = reply(channel, input, actor);
       if (!answer.ok) throw errorOf(answer.error);
       return answer.result as T;
     },
@@ -159,4 +203,9 @@ const createTestWorld = ({
 };
 
 export type { HookProbe, TestWorld, TestWorldOptions };
-export { createHookProbe, createTestWorld, HOST_MODULES };
+export {
+  createHookProbe,
+  createTestWorld,
+  HOST_MODULES,
+  SAMPLE_WORK_ORDER_FLOWS,
+};

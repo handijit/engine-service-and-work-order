@@ -42,7 +42,15 @@ export {
   PRODUCT_KIND_OPTIONS,
   UNIT_OPTIONS,
 } from "./shared/records/catalog";
+export { INVOICE, INVOICE_STATUS_OPTIONS } from "./shared/records/billing";
 export { FORM_KIND_OPTIONS, FORM_TEMPLATE } from "./shared/records/forms";
+export {
+  MESSAGE_CHANNEL_OPTIONS,
+  MESSAGE_TEMPLATE,
+  NOTE_REQUIRED_TASK_KINDS,
+  TASK,
+  TASK_KIND_OPTIONS,
+} from "./shared/records/messaging";
 export { serviceRecord, SERVICE_RECORDS } from "./shared/records";
 export {
   ACCOUNT,
@@ -52,6 +60,15 @@ export {
   LOCATION_KINDS,
 } from "./shared/records/party";
 export { VEHICLE } from "./shared/records/vehicle";
+export {
+  COVERAGE_TYPE_OPTIONS,
+  WORK_ORDER,
+  WORK_ORDER_FLOW_OPTIONS,
+  WORK_ORDER_STATUS_OPTIONS,
+  WORK_ORDER_TYPE_RECORD,
+} from "./shared/records/workorder";
+export type { ServiceOutputCode } from "./shared/outputs";
+export { SERVICE_OUTPUTS, WORK_ORDER_TEMPLATE } from "./shared/outputs";
 export { SERVICE_TERMS, termOf } from "./shared/terms";
 export type { ServiceTexts } from "./shared/texts";
 export { SERVICE_TEXTS, serviceTexts } from "./shared/texts";

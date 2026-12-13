@@ -1,0 +1,638 @@
+import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
+import {
+  APPROVAL_STATUSES,
+  COVERAGE_TYPES,
+  DEFER_URGENCIES,
+  LINE_KINDS,
+  WORK_ORDER_TRANSITIONS,
+  WORK_ORDER_TYPE,
+} from "@handijitcom/domain-work-order";
+import type {
+  WorkOrder,
+  WorkOrderCoverage,
+  WorkOrderLine,
+  WorkOrderTotal,
+  WorkOrderType,
+} from "@handijitcom/domain-work-order";
+import type {
+  RecordServiceRow,
+  RecordServiceSave,
+} from "@handijitcom/engine-kit";
+import {
+  serviceError,
+  WORK_ORDER,
+  WORK_ORDER_TEMPLATE,
+  WORK_ORDER_TYPE_RECORD,
+} from "@handijitcom/engine-service-and-work-order";
+import { z } from "zod";
+
+import { operation, operationTable } from "../operation";
+import type { ModuleOps } from "../operation";
+import { allOf, inClause, readPage, searchClause } from "../read";
+import { fieldOf, textOf } from "../values";
+import { notFound, SYSTEM_ACTOR } from "../world";
+import type { ServiceWorld } from "../world";
+
+const id = z.string().min(1);
+const version = z.number().int().min(1);
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const kurus = z.number().int().min(0);
+const ref = z.object({ id, version });
+
+/** A line's fields as the operations take them (section 4.2, Kalem). */
+const LINE_FIELDS = {
+  product: id.optional(),
+  description: z.string().optional(),
+  quantity: z.number().int().positive().optional(),
+  unitCode: z.string().min(1).optional(),
+  unitPrice: z.number().int().min(0).optional(),
+  discountRate: z.number().int().min(0).max(10_000).optional(),
+  vatRate: z.number().int().min(0).max(10_000).optional(),
+  warehouse: id.nullable().optional(),
+  unitCost: z.number().int().min(0).nullable().optional(),
+  serialNo: z.string().nullable().optional(),
+  employee: id.nullable().optional(),
+  coverageIncluded: z.boolean().optional(),
+  partClass: z.string().nullable().optional(),
+  note: z.string().optional(),
+};
+
+/** The list's sortable fields (engine-kit refuses any other) and their columns. */
+const SORT_COLUMNS: Readonly<Record<string, string>> = {
+  code: "w.code_key",
+  opened_on: "w.opened_on",
+  status: "w.status",
+};
+
+/** A line as the editor and the printout read it. */
+type LineView = WorkOrderLine & { readonly stock: unknown };
+
+/**
+ * The work order module (`workorder`): domain-work-order's types and orders as records, the
+ * flow's transitions (`@handijitcom/workflow`), the lines and their approval, the deferred work,
+ * the repeat fault, the free revisit, the coverage, the timeline and the profitability (section
+ * 5.2), and the `work-order` printout's data (section 6.4).
+ */
+const workorderOperations = (world: ServiceWorld): ModuleOps => {
+  const { workOrders, workflow, product } = world.services;
+  const db = world.engine.context.db;
+  const actor = (): string => world.actor() ?? SYSTEM_ACTOR;
+
+  const typeRow = (type: WorkOrderType): RecordServiceRow => ({
+    id: type.id,
+    version: type.version,
+    updated_at: type.updatedAt,
+    deleted_at: null,
+    code: type.code,
+    name: type.name,
+    flow: type.workshop ? "workshop" : "field",
+    stage_set: type.stageSet,
+    form_template: type.formTemplateRef,
+    default_duration_min: type.defaultDurationMin,
+    coverage_required: type.coverageRequired,
+  });
+  const getType = (typeId: string): RecordServiceRow | null => {
+    const type = workOrders.getType({ id: typeId });
+    return type === null ? null : typeRow(type);
+  };
+  const typeOps = world.bridge(WORK_ORDER_TYPE_RECORD as never, {
+    list: ({ search, filters, offset, limit }) => {
+      const page = readPage<{ id: string }>(db, {
+        select: "t.id AS id",
+        from: "workorder_type t",
+        where: allOf([
+          { sql: "t.deleted_at IS NULL", params: [] },
+          searchClause("t.search", search),
+          inClause(
+            "CASE t.workshop WHEN 1 THEN 'workshop' ELSE 'field' END",
+            filters.flow
+          ),
+        ]),
+        orderBy: "t.code_key, t.id",
+        offset,
+        limit,
+      });
+      return {
+        rows: page.rows.map((row) => getType(row.id) as RecordServiceRow),
+        total: page.total,
+      };
+    },
+    get: getType,
+    save: ({ values, version: stored }, previous) => {
+      const value = fieldOf(values, previous);
+      return workOrders.saveType({
+        ...(previous === null
+          ? {}
+          : { id: previous.id, version: stored as number }),
+        code: textOf(value("code")),
+        name: textOf(value("name")),
+        workshop: value("flow") === "workshop",
+        stageSet: textOf(value("stage_set")),
+        formTemplateRef: value("form_template") as string | null,
+        defaultDurationMin: value("default_duration_min") as number | null,
+        coverageRequired: value("coverage_required") === true,
+      }).id;
+    },
+    remove: (item) => {
+      workOrders.removeType(item);
+    },
+  });
+  /** An order's derived total: the package keeps one for every order. */
+  const totalOf = (orderId: string): WorkOrderTotal =>
+    workOrders.getTotal({ workOrderId: orderId }) as WorkOrderTotal;
+  /** An order's coverage: every order the engine opens has one (its record requires the type). */
+  const coverageOf = (orderId: string): WorkOrderCoverage =>
+    workOrders.getCoverage({ workOrderId: orderId }) as WorkOrderCoverage;
+  const orderRow = (order: WorkOrder): RecordServiceRow => {
+    const coverage = coverageOf(order.id);
+    return {
+      id: order.id,
+      version: order.version,
+      created_at: order.createdAt,
+      updated_at: order.updatedAt,
+      deleted_at: null,
+      code: order.code,
+      type: order.typeId,
+      account: order.customerAccountId,
+      location: order.locationId,
+      object: order.objectType === OBJECT_ENTITY ? order.objectId : null,
+      complaint: order.complaint === "" ? null : order.complaint,
+      complaint_category: order.complaintCategory,
+      finding: order.finding === "" ? null : order.finding,
+      work_done: order.workDone === "" ? null : order.workDone,
+      coverage_type: coverage.type,
+      payer: coverage.payerAccountId,
+      cap_amount: coverage.capAmount,
+      deductible: coverage.deductible,
+      status: order.status,
+      stage: order.stage,
+      opened_on: order.openedOn,
+      completed_on: order.completedOn,
+      total: totalOf(order.id).gross,
+    };
+  };
+  const getOrder = (orderId: string): RecordServiceRow | null => {
+    const order = workOrders.getWorkOrder({ id: orderId });
+    return order === null ? null : orderRow(order);
+  };
+  const requiredOrder = (orderId: string): WorkOrder =>
+    workOrders.getWorkOrder({ id: orderId }) ??
+    notFound(world, "workOrder", "workOrderNotFound");
+  const fieldsOf = (value: (field: string) => unknown) => {
+    const object = value("object") as string | null;
+    return {
+      customerAccountId: value("account") as string,
+      locationId: value("location") as string | null,
+      objectType: object === null ? null : OBJECT_ENTITY,
+      objectId: object,
+      complaint: textOf(value("complaint")),
+      complaintCategory: value("complaint_category") as string | null,
+      finding: textOf(value("finding")),
+      workDone: textOf(value("work_done")),
+    };
+  };
+  const coverageFields = (value: (field: string) => unknown) => ({
+    type: value("coverage_type") as (typeof COVERAGE_TYPES)[number],
+    payerAccountId: value("payer") as string | null,
+    capAmount: value("cap_amount") as number | null,
+    deductible: value("deductible") as number | null,
+  });
+  const COVERAGE_FIELDS = [
+    "coverage_type",
+    "payer",
+    "cap_amount",
+    "deductible",
+  ];
+  const saveOrder = (
+    { values, version: stored }: RecordServiceSave,
+    previous: RecordServiceRow | null
+  ): string => {
+    const value = fieldOf(values, previous);
+    if (previous === null)
+      return workOrders.createWorkOrder({
+        typeId: value("type") as string,
+        ...fieldsOf(value),
+        coverage: coverageFields(value),
+      }).id;
+    if (value("type") !== previous.type)
+      throw serviceError("INVALID", world.texts.typeFixed, {
+        fields: [{ field: "type", message: world.texts.typeFixed }],
+        details: { reason: "typeFixed" },
+      });
+    workOrders.updateWorkOrder({
+      id: previous.id,
+      version: stored as number,
+      ...fieldsOf(value),
+    });
+    if (COVERAGE_FIELDS.some((field) => Object.hasOwn(values, field))) {
+      workOrders.saveCoverage({
+        workOrderId: previous.id,
+        version: coverageOf(previous.id).version,
+        ...coverageFields(value),
+      });
+    }
+    return previous.id;
+  };
+  const orderOps = world.bridge(WORK_ORDER as never, {
+    list: ({ search, filters, sort, offset, limit }) => {
+      const page = readPage<{ id: string }>(db, {
+        select: "w.id AS id",
+        from: "workorder_work_order w",
+        where: allOf([
+          { sql: "w.deleted_at IS NULL", params: [] },
+          searchClause("w.search", search),
+          inClause("w.status", filters.status),
+          inClause("w.type_id", filters.type),
+          inClause("w.customer_account_id", filters.account),
+        ]),
+        orderBy: `${SORT_COLUMNS[sort.field] as string} ${
+          sort.direction === "asc" ? "ASC" : "DESC"
+        }, w.code_key DESC, w.id`,
+        offset,
+        limit,
+      });
+      return {
+        rows: page.rows.map((row) => getOrder(row.id) as RecordServiceRow),
+        total: page.total,
+      };
+    },
+    get: getOrder,
+    save: saveOrder,
+    remove: (item) => {
+      workOrders.removeWorkOrder(item);
+    },
+  });
+
+  /** The card's default variant, its name, sale price and VAT (a line from the catalog). */
+  const cardOf = (productId: string) => {
+    const card =
+      product.products.get(productId) ??
+      notFound(world, "product", "productNotFound");
+    // domain-product keeps a card's default variant first (the catalog's one-variant cards).
+    const variant = card.variants[0] as (typeof card.variants)[number];
+    return {
+      itemType: "product.variant",
+      itemId: variant.id,
+      description: card.name,
+      unitPrice: variant.salePrice,
+      vatRate: card.vatRate,
+    };
+  };
+  type LineInput = {
+    product?: string | undefined;
+    description?: string | undefined;
+    unitPrice?: number | undefined;
+    vatRate?: number | undefined;
+    warehouse?: string | null | undefined;
+    employee?: string | null | undefined;
+  } & Record<string, unknown>;
+  /** A line's fields for the package: a card's defaults under what was given. */
+  const lineFieldsOf = ({
+    product: card,
+    warehouse,
+    employee,
+    ...given
+  }: LineInput) => {
+    const fromCard = card === undefined ? null : cardOf(card);
+    return {
+      ...given,
+      ...(fromCard === null
+        ? {}
+        : {
+            itemType: fromCard.itemType,
+            itemId: fromCard.itemId,
+            description: given.description ?? fromCard.description,
+            unitPrice: given.unitPrice ?? fromCard.unitPrice ?? undefined,
+            vatRate: given.vatRate ?? fromCard.vatRate,
+          }),
+      ...(warehouse === undefined ? {} : { warehouseId: warehouse }),
+      ...(employee === undefined ? {} : { employeeId: employee }),
+    };
+  };
+  /** Section 4.2: a line needs its description (the package takes it empty). */
+  const requireDescription = (description: string | undefined): void => {
+    if ((description ?? "").trim() === "")
+      throw serviceError("INVALID", world.texts.lineDescription, {
+        fields: [
+          { field: "description", message: world.texts.lineDescription },
+        ],
+        details: { reason: "required" },
+      });
+  };
+  /** Section 4.2: a new line needs its unit price and VAT rate (given, or the card's). */
+  const requirePrice = (fields: {
+    unitPrice?: number | undefined;
+    vatRate?: number | undefined;
+  }): void => {
+    const missing = (["unitPrice", "vatRate"] as const).filter(
+      (field) => fields[field] === undefined
+    );
+    if (missing.length > 0)
+      throw serviceError("INVALID", world.texts.linePrice, {
+        fields: missing.map((field) => ({
+          field,
+          message: world.texts.linePrice,
+        })),
+        details: { reason: "required" },
+      });
+  };
+
+  /** The work order's data for its printout and its messages (without the company). */
+  const orderData = (orderId: string): Readonly<Record<string, unknown>> => {
+    const order = requiredOrder(orderId);
+    const type = workOrders.getType({ id: order.typeId }) as WorkOrderType;
+    // The engine's orders have their customer (the record requires the account).
+    const customer = db
+      .prepare(
+        `SELECT c.name AS name, NULLIF(c.phone_e164, '') AS phone,
+          NULLIF(c.tax_number, '') AS taxNumber
+         FROM party_account a JOIN party_contact c ON c.id = a.contact_id WHERE a.id = ?`
+      )
+      .get(order.customerAccountId) as Record<string, unknown>;
+    const object =
+      order.objectType === OBJECT_ENTITY && order.objectId !== null
+        ? world.services.asset.objects.get(order.objectId)
+        : null;
+    const total = totalOf(order.id);
+    return {
+      document: { title: "SERVİS İŞ EMRİ", subtitle: order.code },
+      workOrder: {
+        code: order.code,
+        openedOn: order.openedOn,
+        type: type.name,
+        status: order.status,
+        complaint: order.complaint,
+        finding: order.finding,
+        workDone: order.workDone,
+      },
+      customer,
+      object: object === null ? null : { code: object.code, name: object.name },
+      lines: workOrders
+        .listLines({ workOrderId: order.id })
+        .filter(
+          (line) =>
+            line.approvalStatus === "not_required" ||
+            line.approvalStatus === "approved"
+        )
+        .map((line) => ({
+          description: line.description,
+          quantity: line.quantity,
+          unitCode: line.unitCode,
+          unitPrice: line.unitPrice,
+          discountRate: line.discountRate,
+          vatRate: line.vatRate,
+          net: line.net,
+        })),
+      totals: { net: total.net, vat: total.vat, gross: total.gross },
+    };
+  };
+  if (world.isModuleOn("workorder")) {
+    world.registry.outputs.set("work-order", {
+      code: "work-order",
+      module: "workorder",
+      layouts: { A4: WORK_ORDER_TEMPLATE },
+      data: (orderId, company) => ({ company, ...orderData(orderId) }),
+    });
+    world.registry.subjects.set(WORK_ORDER_TYPE, orderData);
+  }
+
+  const handwritten = operationTable(world, "workorder", {
+    "workorder.transition": operation({
+      input: z.object({
+        id,
+        version,
+        transition: z.enum(WORK_ORDER_TRANSITIONS),
+        reason: z.string().optional(),
+      }),
+      write: true,
+      run: ({ id: subjectId, version: seen, transition, reason }) => {
+        const result = workflow.transition(actor(), {
+          subjectType: WORK_ORDER_TYPE,
+          subjectId,
+          transition,
+          version: seen,
+          ...(reason === undefined ? {} : { reason }),
+        });
+        return {
+          status: result.state,
+          stage: result.stage,
+          version: result.version,
+        };
+      },
+    }),
+    "workorder.line.list": operation({
+      input: z.object({ workOrder: id }),
+      run: ({ workOrder }) => {
+        requiredOrder(workOrder);
+        return {
+          lines: workOrders.listLines({
+            workOrderId: workOrder,
+          }) as readonly LineView[],
+          total: workOrders.getTotal({ workOrderId: workOrder }),
+        };
+      },
+    }),
+    "workorder.line.add": operation({
+      input: z.object({
+        workOrder: id,
+        kind: z.enum(LINE_KINDS),
+        ...LINE_FIELDS,
+        quantity: z.number().int().positive(),
+        approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
+        deferUrgency: z.enum(DEFER_URGENCIES).optional(),
+        deferUntil: day.optional(),
+      }),
+      undo: "Kalem eklendi",
+      run: ({ workOrder, kind, quantity, ...input }) => {
+        const fields = lineFieldsOf(input);
+        requireDescription(fields.description);
+        requirePrice(fields);
+        return workOrders.addLine({
+          ...fields,
+          workOrderId: workOrder,
+          kind,
+          quantity,
+          unitCode: input.unitCode ?? "C62",
+        } as never).id;
+      },
+    }),
+    "workorder.line.update": operation({
+      input: z.object({
+        id,
+        version,
+        kind: z.enum(LINE_KINDS).optional(),
+        ...LINE_FIELDS,
+      }),
+      undo: "Kalem değiştirildi",
+      run: ({ id: lineId, version: seen, ...input }) => {
+        const fields = lineFieldsOf(input);
+        if (fields.description !== undefined)
+          requireDescription(fields.description);
+        return workOrders.updateLine({
+          ...fields,
+          id: lineId,
+          version: seen,
+        } as never).version;
+      },
+    }),
+    "workorder.line.remove": operation({
+      input: ref,
+      undo: "Kalem silindi",
+      run: (item) => {
+        workOrders.removeLine(item);
+        return {};
+      },
+    }),
+    "workorder.line.setApproval": operation({
+      input: z.object({
+        lines: z.array(ref).min(1),
+        status: z.enum(APPROVAL_STATUSES),
+        deferUrgency: z.enum(DEFER_URGENCIES).optional(),
+        deferUntil: day.optional(),
+      }),
+      undo: "Kalem onayı değişti",
+      run: ({ lines, ...approval }) => {
+        for (const line of lines)
+          workOrders.setLineApproval({ ...line, ...approval });
+        return {};
+      },
+    }),
+    "workorder.line.defer": operation({
+      input: z.object({
+        id,
+        version,
+        urgency: z.enum(DEFER_URGENCIES),
+        until: day,
+      }),
+      undo: "Kalem ertelendi",
+      run: ({ urgency, until, ...line }) => {
+        workOrders.setLineApproval({
+          ...line,
+          status: "deferred",
+          deferUrgency: urgency,
+          deferUntil: until,
+        });
+        return {};
+      },
+    }),
+    "workorder.deferred.list": operation({
+      input: z.object({
+        account: id.optional(),
+        object: id.optional(),
+        dueBy: day.optional(),
+        outcome: z.enum(["open", "moved", "abandoned", "all"]).optional(),
+        offset: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+      }),
+      // TODO(package): domain-work-order's deferred list has no urgency filter (section 5.2
+      // names one); it waits for the package.
+      run: ({ account, object, ...query }) =>
+        workOrders.listDeferred({
+          ...query,
+          ...(account === undefined ? {} : { customerAccountId: account }),
+          ...(object === undefined
+            ? {}
+            : { objectType: OBJECT_ENTITY, objectId: object }),
+        }),
+    }),
+    "workorder.deferred.move": operation({
+      input: z.object({ lines: z.array(ref).min(1), to: id }),
+      undo: "Ertelenen işler taşındı",
+      run: ({ lines, to }) =>
+        lines.map(
+          (line) => workOrders.moveLine({ ...line, toWorkOrderId: to }).id
+        ),
+    }),
+    "workorder.deferred.abandon": operation({
+      input: z.object({ id, version, abandon: z.boolean() }),
+      undo: "Ertelenen iş değişti",
+      run: ({ abandon, ...line }) => {
+        workOrders.setDeferredOutcome({
+          ...line,
+          outcome: abandon ? "abandoned" : "open",
+        });
+        return {};
+      },
+    }),
+    "workorder.repeat.find": operation({
+      input: z.object({ id }),
+      run: (input) => workOrders.findRepeats(input),
+    }),
+    "workorder.repeat.link": operation({
+      input: z.object({ id, version, repeatOf: id.nullable() }),
+      undo: "Tekrarlayan arıza bağı değişti",
+      run: ({ repeatOf, ...order }) =>
+        workOrders.linkRepeat({ ...order, repeatOfId: repeatOf }).version,
+    }),
+    "workorder.returnJob.confirm": operation({
+      input: z.object({ id, version, returnJob: z.boolean() }),
+      undo: "Geri dönüş işi onayı değişti",
+      run: (input) => workOrders.confirmReturnJob(input).version,
+    }),
+    "workorder.freeRevisit.create": operation({
+      input: z.object({
+        source: id,
+        note: z.string().optional(),
+        reason: z.string().optional(),
+      }),
+      undo: "Ücretsiz tekrar ziyaret açıldı",
+      run: ({ source, ...input }) =>
+        workOrders.createFreeRevisit({ sourceId: source, ...input }).id,
+    }),
+    "workorder.coverage.save": operation({
+      input: z.object({
+        workOrder: id,
+        version: version.optional(),
+        type: z.enum(COVERAGE_TYPES),
+        payer: id.nullable().optional(),
+        cap: kurus.nullable().optional(),
+        deductible: kurus.nullable().optional(),
+      }),
+      undo: "Kapsam kaydedildi",
+      run: ({ workOrder, payer, cap, ...coverage }) =>
+        workOrders.saveCoverage({
+          ...coverage,
+          workOrderId: workOrder,
+          ...(payer === undefined ? {} : { payerAccountId: payer }),
+          ...(cap === undefined ? {} : { capAmount: cap }),
+        }).id,
+    }),
+    "workorder.timeline": operation({
+      input: z.object({ id }),
+      run: ({ id: subjectId }) => {
+        requiredOrder(subjectId);
+        const history = workflow.history(actor(), {
+          subjectType: WORK_ORDER_TYPE,
+          subjectId,
+        });
+        const first = (transition: string): string | null =>
+          history.find((row) => row.transition === transition)?.occurredAt ??
+          null;
+        return {
+          openedAt: (history[0] as (typeof history)[number]).occurredAt,
+          setOutAt: first("set_out"),
+          startedAt: first("start"),
+          completedAt: first("complete"),
+          deliveredAt: first("deliver"),
+          history: history.map((row) => ({
+            transition: row.transition,
+            from: row.fromState,
+            to: row.toState,
+            at: row.occurredAt,
+            actor: row.actorId,
+            reason: row.reason,
+          })),
+        };
+      },
+    }),
+    "workorder.profitability": operation({
+      input: z.object({ workOrders: z.array(id).max(500) }),
+      run: ({ workOrders: ids }) =>
+        workOrders.profitability({ workOrderIds: ids }),
+    }),
+  });
+
+  return { ...typeOps, ...orderOps, ...handwritten };
+};
+
+export { workorderOperations };

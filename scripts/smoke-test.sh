@@ -19,24 +19,27 @@ npm init -y >/dev/null
 npm install --ignore-scripts --no-audit --no-fund --loglevel=error "$TARBALL" $PEERS
 
 cat > esm.mjs <<'JS'
-import { assertModuleSet, SERVICE_RECORDS, VEHICLE } from "@handijitcom/engine-service-and-work-order";
-import { createRecordClient } from "@handijitcom/engine-service-and-work-order/react";
+import { assertModuleSet, SERVICE_RECORDS } from "@handijitcom/engine-service-and-work-order";
+import { createRefLookups } from "@handijitcom/engine-service-and-work-order/react";
 import { SERVICE_MIGRATION_CHAIN } from "@handijitcom/engine-service-and-work-order/sqlite";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 
 assertModuleSet(["core", "party", "attachments", "asset", "vehicle"]);
 const world = createTestWorld();
 try {
-  const owner = world.call("party-account:save", { name: "Ayşe Yılmaz", kind: "individual" }).row;
-  world.call("vehicle-profile:save", { plate: "34 abc 123", owner: owner.id });
+  const owner = world.call("party.account:save", { name: "Ayşe Yılmaz", kind: "individual" }).row;
+  world.call("vehicle.profile:save", { plate: "34 abc 123", owner: owner.id });
   const [found] = world.call("asset.object.lookup", { code: "34ABC123" }).value;
   const sent = [];
-  await createRecordClient(async (channel) => sent.push(channel), VEHICLE).list({});
+  await createRefLookups(async (channel) => {
+    sent.push(channel);
+    return { rows: [], nextCursor: null, total: 0 };
+  }).options("vehicle", "");
   if (
     found.owner !== owner.id ||
     SERVICE_MIGRATION_CHAIN.at(-1).name !== "service" ||
-    SERVICE_RECORDS.length !== 11 ||
-    sent[0] !== "vehicle-profile:list"
+    SERVICE_RECORDS.length !== 16 ||
+    sent[0] !== "vehicle.profile:list"
   )
     throw new Error("ESM: the entries are broken");
 } finally {
@@ -47,16 +50,16 @@ JS
 
 cat > cjs.cjs <<'JS'
 const { moduleSetGaps } = require("@handijitcom/engine-service-and-work-order");
-const { createRecordClient } = require("@handijitcom/engine-service-and-work-order/react");
+const { createRefLookups } = require("@handijitcom/engine-service-and-work-order/react");
 const { SERVICE_SCHEMA_SQL } = require("@handijitcom/engine-service-and-work-order/sqlite");
 const { createTestWorld } = require("@handijitcom/engine-service-and-work-order/testing");
 
 if (moduleSetGaps(["core", "vehicle"]).length !== 1 || !SERVICE_SCHEMA_SQL.includes("service_brand"))
   throw new Error("CJS: the pure or sqlite entry is broken");
-if (typeof createRecordClient !== "function") throw new Error("CJS: the react entry is broken");
+if (typeof createRefLookups !== "function") throw new Error("CJS: the react entry is broken");
 const world = createTestWorld({ modules: ["core", "party", "attachments"] });
 try {
-  if (world.call("party-account:list", {}).total !== 0) throw new Error("CJS: the testing entry is broken");
+  if (world.call("party.account:list", {}).total !== 0) throw new Error("CJS: the testing entry is broken");
 } finally {
   world.close();
 }

@@ -64,6 +64,26 @@ describe("the record screens", () => {
     expect(Object.keys(SERVICE_RECORD_SCREENS)).toContain("form-templates");
   });
 
+  it("lists the work orders and the invoices through their channels", async () => {
+    const invoke = bridge([
+      { ...ROW, code: "IE000001", status: "open", total: 104_400 },
+    ]);
+    render(<ServiceRecordScreen screen="work-orders" invoke={invoke} />);
+    expect((await screen.findAllByText("IE000001")).length).toBeGreaterThan(0);
+    expect(invoke).toHaveBeenCalledWith(
+      "workorder.work-order:list",
+      expect.anything()
+    );
+    render(<ServiceRecordScreen screen="invoices" invoke={bridge([])} />);
+    expect(Object.keys(SERVICE_RECORD_SCREENS)).toEqual(
+      expect.arrayContaining([
+        "work-order-types",
+        "invoices",
+        "message-templates",
+      ])
+    );
+  });
+
   it("finds the records a reference names, and their names by id", async () => {
     const invoke = bridge([{ ...ROW, name: "Ayşe Yılmaz" }]);
     const { options, refLabels } = createRefLookups(invoke);

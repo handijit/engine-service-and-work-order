@@ -6,19 +6,21 @@ schema and the migration chain of the domain packages, records, operations and s
 binding contract is the engine document (`program-docs/engines/engine-service-and-work-order-doc.md`)
 and FAZ4; this README says what the package has.
 
-> 0.x: the schema step may still change (ORTAK §8). Built so far (M1a): `core`, `party`,
-> `attachments`, `catalog`, `asset`, `vehicle`, `forms`. `workorder`, `billing`, `messaging`,
-> `outputs`, `transfer`, `sample`, `shell`, the `/main` and `/preload` entries and the `host/`
-> shell come with M1b.
+> 0.x: the schema step may still change (ORTAK §8). Built so far (M1a, M1b-1): `core`, `party`,
+> `attachments`, `catalog`, `asset`, `vehicle`, `forms`, `workorder`, `billing` (draft, issue,
+> collection), `messaging` (ready texts, tasks; sending through the message add-on only),
+> `outputs` (`work-order`, `receipt`). `transfer`, `sample`, `shell`, the `/main` and
+> `/preload` entries and the `host/` shell come with M1b-2; `billing`'s payer split, deposits,
+> cash sessions and period invoice with M2.
 
 ## Entries
 
-| Entry                                        | Runs in          | What                                                                                                                                                                                              |
-| -------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@handijitcom/engine-service-and-work-order` | every process    | Module catalog (`SERVICE_MODULES`, `assertModuleSet`), records (`ACCOUNT`, `VEHICLE`, …), operation names and channel rules, permissions, terms, texts, trial counters, refusals (`serviceError`) |
-| `…/sqlite`                                   | the data process | `createServiceDataHost`, `SERVICE_SCHEMA_SQL`, `SERVICE_MIGRATION_CHAIN`, `bridgeRecordOps`                                                                                                       |
-| `…/react`                                    | the renderer     | `ServiceRecordScreen`, `createRecordClient`, `createRefLookups`                                                                                                                                   |
-| `…/testing`                                  | tests            | `createTestWorld`, `createHookProbe`, `HOST_MODULES`                                                                                                                                              |
+| Entry                                        | Runs in          | What                                                                                                                                                                                                                                         |
+| -------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@handijitcom/engine-service-and-work-order` | every process    | Module catalog (`SERVICE_MODULES`, `assertModuleSet`), records (`ACCOUNT`, `WORK_ORDER`, `INVOICE`, …), outputs (`SERVICE_OUTPUTS`), operation names and channel rules, permissions, terms, texts, trial counters, refusals (`serviceError`) |
+| `…/sqlite`                                   | the data process | `createServiceDataHost` (with the licence's `addons` and the `documentStylesheet`), `SERVICE_SCHEMA_SQL`, `SERVICE_MIGRATION_CHAIN`                                                                                                          |
+| `…/react`                                    | the renderer     | `ServiceRecordScreen`, `createRefLookups` (the record client is app-kit's `createRecordClient`)                                                                                                                                              |
+| `…/testing`                                  | tests            | `createTestWorld`, `createHookProbe`, `HOST_MODULES`, `SAMPLE_WORK_ORDER_FLOWS`                                                                                                                                                              |
 
 ## Quick start
 
@@ -46,15 +48,21 @@ import { ServiceRecordScreen } from "@handijitcom/engine-service-and-work-order/
 
 ## Channels
 
-A record's channels are `<module>-<record>:<action>` (`party.account:save`, `vehicle.profile:list`):
-engine-kit's channel base takes no dot. The hand-written operations keep the document's names
-(`party.caller.lookup`, `asset.meter.post`) and answer `{ ok: true, value }` or a refusal
-(`{ ok: false, code, message, fields, details: { reason } }`, ORTAK §10).
+A record's channels are `<module>.<record>:<action>` (ORTAK §10: `party.account:save`,
+`workorder.work-order:list`); a record part of two words is joined by `-`. The hand-written
+operations keep the document's names (`workorder.transition`, `billing.payment.collect`) and
+answer `{ ok: true, value }` or a refusal (`{ ok: false, code, message, fields, details: { reason } }`,
+ORTAK §10). `messaging.send` and `messaging.outbox.*` answer `NOT_ENTITLED` without the message
+add-on's `MessageSender`.
 
-A record whose table is a domain package's (an account is domain-party's contact and account)
-reads its rows and writes through the owner's service (`bridgeRecordOps`); every write is one
-undo step and raises `service.<record>.saved` (`removed`, `restored`) in its transaction, where a
-sector's hook may refuse it.
+A record whose table is a domain package's (an account is domain-party's contact and account, a
+work order domain-work-order's) is served over its owner's service by engine-kit's
+`serviceRecordOps`; every write is one undo step and raises `service.<record>.saved` (`removed`,
+`restored`) in its transaction, where a sector's hook may refuse it.
+
+A program's sector gives the work order's flow layers (`sector.workOrderFlows`: its stage sets,
+which a work order type names); the printouts are HTML documents in
+`@handijitcom/document-theme`'s look, which main prints or turns into a PDF.
 
 ## Development
 

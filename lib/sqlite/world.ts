@@ -5,6 +5,7 @@ import { instantToZonedTime } from "@handijitcom/date";
 import { createDocTemplateStore } from "@handijitcom/doc-template/sqlite";
 import type { DocTemplateStore } from "@handijitcom/doc-template/sqlite";
 import type { TemplateDefinition } from "@handijitcom/doc-template";
+import type { DocumentCompany } from "@handijitcom/document-theme";
 import { createAssetService } from "@handijitcom/domain-asset/sqlite";
 import type { AssetService } from "@handijitcom/domain-asset/sqlite";
 import { createAttachmentStore } from "@handijitcom/domain-attachment/sqlite";
@@ -20,7 +21,11 @@ import type { CommunicationService } from "@handijitcom/domain-communication/sql
 import { registerCustomFieldFunctions } from "@handijitcom/domain-custom-field/sqlite";
 import { createDynamicFormService } from "@handijitcom/domain-dynamic-form/sqlite";
 import type { DynamicFormService } from "@handijitcom/domain-dynamic-form/sqlite";
-import type { LedgerService } from "@handijitcom/domain-party";
+import type {
+  Account,
+  Contact,
+  LedgerService,
+} from "@handijitcom/domain-party";
 import { createPartyStore } from "@handijitcom/domain-party/sqlite";
 import { createProductService } from "@handijitcom/domain-product/sqlite";
 import type { ProductService } from "@handijitcom/domain-product/sqlite";
@@ -34,8 +39,12 @@ import type { VehicleService } from "@handijitcom/domain-vehicle/sqlite";
 import {
   compileWorkOrderWorkflows,
   WORK_ORDER_PERMISSIONS,
+  WORK_ORDER_TYPE,
 } from "@handijitcom/domain-work-order";
-import type { WorkOrderEvent } from "@handijitcom/domain-work-order";
+import type {
+  WorkOrderEvent,
+  WorkOrderLayers,
+} from "@handijitcom/domain-work-order";
 import { createWorkOrderService } from "@handijitcom/domain-work-order/sqlite";
 import type { WorkOrderService } from "@handijitcom/domain-work-order/sqlite";
 import { serviceRecordOps } from "@handijitcom/engine-kit";
@@ -79,10 +88,13 @@ type ServiceServices = {
 type OutputProvider = {
   readonly code: string;
   readonly module: string;
-  /** The template of each layout (`A4`, `A5`, `80mm`), the first the default. */
+  /** The template of each layout by its paper (`A4`, `A5-landscape`, `receipt-80`). */
   readonly layouts: Readonly<Record<string, TemplateDefinition>>;
-  /** The record's data as its templates read it (without the company). */
-  readonly data: (id: string) => Readonly<Record<string, unknown>>;
+  /** The record's data as its templates read it, the company's identity at its head (D30). */
+  readonly data: (
+    id: string,
+    company: DocumentCompany
+  ) => Readonly<Record<string, unknown>>;
 };
 
 /**
@@ -136,9 +148,14 @@ type ServiceWorldOptions = {
   readonly term: (key: string) => string;
   readonly texts: ServiceTexts;
   readonly timeZone: string;
-  readonly addons?: ServiceAddons;
-  readonly stylesheet?: string;
+  readonly addons: ServiceAddons;
+  readonly stylesheet: string;
+  /** The sector's layers over the work order's flows (its stage sets). */
+  readonly workOrderFlows: WorkOrderLayers;
 };
+
+/** A text, or null for an empty one. */
+const orNull = (value: string): string | null => (value === "" ? null : value);
 
 /** The flow's actor for the system (no one signed in): users are off then. */
 const SYSTEM_ACTOR = "system";
@@ -157,8 +174,9 @@ const createServiceWorld = (
     term,
     texts,
     timeZone,
-    addons = {},
-    stylesheet = "",
+    addons,
+    stylesheet,
+    workOrderFlows,
   }: ServiceWorldOptions
 ): ServiceWorld => {
   const { context, undo } = engine;
@@ -192,6 +210,7 @@ const createServiceWorld = (
     WORK_ORDER_PERMISSIONS
   );
   const access = createAccessStore(data, { permissions: permissionRegistry });
+  const forms = createDynamicFormService(data, { timeZone });
   const flow: { engine?: WorkflowEngine } = {};
   const workOrders = createWorkOrderService(data, {
     workflow: () => flow.engine as WorkflowEngine,
@@ -199,6 +218,17 @@ const createServiceWorld = (
     stock,
     today,
     hooks: {
+      // The intake and field forms of the order (`forms`): a completion waits for their
+      // required fields (BLOCKED, `formIncomplete`).
+      requiredForm: ({ workOrder }) => {
+        const missing = forms.responses
+          .missingRequired({ type: WORK_ORDER_TYPE, id: workOrder.id })
+          .flatMap((form) => form.missing.map((field) => field.label));
+        return (
+          missing.length === 0 ||
+          texts.formIncomplete.replace("{fields}", missing.join(", "))
+        );
+      },
       // TODO(owner): the period lock's domain of a completion's stock day is not named in the
       // documents; `stock` is access's domain of the stock ledger.
       isPeriodLocked: (day) => access.periods.isLocked("stock", day),
@@ -214,7 +244,7 @@ const createServiceWorld = (
     },
   });
   const workflow = createWorkflowService(data, {
-    workflows: compileWorkOrderWorkflows(),
+    workflows: compileWorkOrderWorkflows(workOrderFlows),
     permissions: {
       // Main's guard checks a channel's key; a flow's own key (a reopening's `workorder.reopen`)
       // is checked here, against the signed-in user's role. With users off anyone may.
@@ -232,7 +262,22 @@ const createServiceWorld = (
     ...workOrders.workflowParts,
   });
   flow.engine = workflow;
-  const documents = createCommercialDocumentService(data, { ledger });
+  const documents = createCommercialDocumentService(data, {
+    ledger,
+    // Who an invoice is issued to: the account's card as it is now (a snapshot on the document).
+    // The engine drafts for a live account only (a work order's customer).
+    partyOf: (accountId) => {
+      const account = party.accounts.get(accountId) as Account;
+      const card = party.contacts.get(account.contactId) as Contact;
+      return {
+        name: card.name,
+        taxNumber: orNull(card.taxNumber),
+        taxOffice: orNull(card.taxOffice),
+        phone: orNull(card.phoneE164),
+        email: orNull(card.email),
+      };
+    },
+  });
 
   const services: ServiceServices = {
     party,
@@ -240,7 +285,7 @@ const createServiceWorld = (
     vehicles: createVehicleService(data, { asset, timeZone }).vehicles,
     product,
     stock,
-    forms: createDynamicFormService(data, { timeZone }),
+    forms,
     attachments: createAttachmentStore(data),
     communication: createCommunicationService(data, {
       timeZone,
@@ -280,7 +325,8 @@ const createServiceWorld = (
           emit({ type: `service.${definition.id}.${event}`, id: row.id });
         },
         isModuleOn,
-        text: (ref) => (typeof ref === "string" ? ref : term(ref.term)),
+        // engine-kit names a record by its term (`{ term: "account" }`).
+        text: (ref) => term((ref as { term: string }).term),
       }),
   };
 };

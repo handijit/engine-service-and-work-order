@@ -21,7 +21,10 @@ const op = (
 /**
  * The hand-written operations built so far (section 5.2), by channel name. The channel name is
  * the operation's name. Operations that run in main (`attachments.add`,
- * `attachments.scanInbox`, `core.addons.list`) come with the shell (M1b).
+ * `attachments.scanInbox`, `core.addons.list`, `outputs.print`, `outputs.merge`) come with the
+ * shell (M1b-2); `billing`'s payer split, deposits, cash sessions, day end and period invoice
+ * with M2; the external service with wave 2. `messaging.send` and `messaging.outbox.*` answer
+ * `NOT_ENTITLED` without the message add-on.
  */
 const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
   Object.freeze({
@@ -50,6 +53,42 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "forms.response.start": op("forms", "write"),
     "forms.response.answer": op("forms", "write"),
     "forms.response.previous": op("forms", "read"),
+    "workorder.transition": op("workorder", "write"),
+    "workorder.line.list": op("workorder", "read"),
+    "workorder.line.add": op("workorder", "write"),
+    "workorder.line.update": op("workorder", "write"),
+    "workorder.line.remove": op("workorder", "write"),
+    "workorder.line.setApproval": op("workorder", "write"),
+    "workorder.line.defer": op("workorder", "write"),
+    "workorder.deferred.list": op("workorder", "read"),
+    "workorder.deferred.move": op("workorder", "write"),
+    "workorder.deferred.abandon": op("workorder", "write"),
+    "workorder.repeat.find": op("workorder", "read"),
+    "workorder.repeat.link": op("workorder", "write"),
+    "workorder.returnJob.confirm": op("workorder", "write"),
+    "workorder.freeRevisit.create": op("workorder", "write"),
+    "workorder.coverage.save": op("workorder", "write"),
+    "workorder.timeline": op("workorder", "read"),
+    "workorder.profitability": op("workorder", "read"),
+    "billing.invoice.fromWorkOrder": op("billing", "write"),
+    "billing.invoice.issue": op("billing", "write", "service.billing.issue"),
+    "billing.payment.collect": op(
+      "billing",
+      "write",
+      "service.billing.collect"
+    ),
+    "messaging.compose": op("messaging", "read"),
+    "messaging.send": op("messaging", "write", "service.messaging.send"),
+    "messaging.outbox.list": op("messaging", "read"),
+    "messaging.outbox.cancel": op(
+      "messaging",
+      "write",
+      "service.messaging.send"
+    ),
+    "messaging.task.create": op("messaging", "write"),
+    "messaging.task.complete": op("messaging", "write"),
+    "outputs.render": op("outputs", "read"),
+    "outputs.template.save": op("outputs", "write", "service.outputs.design"),
   });
 
 /**
