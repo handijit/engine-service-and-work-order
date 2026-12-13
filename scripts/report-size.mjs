@@ -6,14 +6,15 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 // above the measured size: enough to catch another entry bundled in by a relative import (after
 // M3 the pure entry is about 25.5 kB with its templates, the SQLite one 69.6 kB, the React one
 // 13.4 kB with its screens, main 8.8 kB; after M4b the SQLite one is 101 kB with the reports'
-// SQL and the React one 19.7 kB with the Reports and compare screens) or a peer copied into the
-// build.
+// SQL and the React one 19.7 kB with the Reports and compare screens; after M5 main is 12.1 kB
+// with the trial's guard and the scheduler's jobs, the React one 20.5 kB with the subscription)
+// or a peer copied into the build.
 const BUDGETS = {
   "build/index.mjs": 32_000,
   "build/sqlite.mjs": 108_000,
   "build/react.mjs": 21_000,
   "build/testing.mjs": 2_000,
-  "build/main.mjs": 9_500,
+  "build/main.mjs": 13_000,
   "build/preload.mjs": 1_000,
 };
 const ENTRIES = ["index", "sqlite", "react", "testing", "main", "preload"];

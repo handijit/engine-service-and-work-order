@@ -1,0 +1,69 @@
+import type { Job } from "@handijitcom/app-kit/main";
+import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
+
+/** A scheduled job of a module: its operation in the data process and when it runs. */
+type JobSpec = {
+  readonly module: string;
+  readonly channel: string;
+  readonly label: string;
+  readonly schedule: Job["schedule"];
+};
+
+/**
+ * The engine's scheduled jobs of wave 1 (section 5.3) beside `transfer.backup.auto`, each its
+ * owner module's: run while the program is open, made up at start (a scan at every start), each
+ * writing once per its unique key (the operation's own check), outside the trial's guard.
+ */
+const SERVICE_JOBS: readonly JobSpec[] = Object.freeze([
+  {
+    module: "recall",
+    channel: "recall.scan",
+    label: "Hatırlatma taraması",
+    schedule: { kind: "daily", at: "02:00" },
+  },
+  {
+    module: "safekeeping",
+    channel: "safekeeping.uncollected.scan",
+    label: "Teslim alınmayan emanetler",
+    schedule: { kind: "daily", at: "02:00" },
+  },
+  {
+    module: "approval",
+    channel: "approval.remind",
+    label: "Yanıtsız onaylar",
+    schedule: { kind: "every", minutes: 60 },
+  },
+  {
+    module: "feedback",
+    channel: "feedback.scheduleCall",
+    label: "Memnuniyet aramaları",
+    schedule: { kind: "daily", at: "02:00" },
+  },
+]);
+
+/**
+ * The jobs of the modules that are on (a module that is off has none), for app-kit's scheduler:
+ * each asks the data process for its operation and fails with the refusal's sentence.
+ */
+const serviceJobs = (
+  data: BackupRequester,
+  modules: readonly string[]
+): Job[] =>
+  SERVICE_JOBS.filter((spec) => modules.includes(spec.module)).map((spec) => ({
+    id: spec.channel,
+    label: spec.label,
+    schedule: spec.schedule,
+    runAtStart: true,
+    run: async () => {
+      const answer = await data.request<{
+        ok: boolean;
+        value?: unknown;
+        message?: string;
+      }>({ type: "op", channel: spec.channel, input: {}, actorId: null });
+      if (!answer.ok) throw new Error(answer.message);
+      return answer.value;
+    },
+  }));
+
+export type { JobSpec };
+export { SERVICE_JOBS, serviceJobs };

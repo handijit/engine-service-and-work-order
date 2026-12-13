@@ -7,6 +7,8 @@ import {
 import type { ServiceBridge } from "@handijitcom/engine-service-and-work-order/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { SUBSCRIBED } from "../support/subscription";
+
 const WAIT = { timeout: 5_000 };
 
 const LAYOUT = {
@@ -109,7 +111,7 @@ const fakeBridge = (
 describe("the shell of a service program", () => {
   it("draws the composed frame, finds a record and opens Settings", async () => {
     const bridge = fakeBridge();
-    render(<ServiceShell bridge={bridge} />);
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
     expect(screen.getByText("Program açılıyor…")).toBeTruthy();
     expect(
       await screen.findByTestId("service-accounts", {}, WAIT)
@@ -135,7 +137,7 @@ describe("the shell of a service program", () => {
 
   it("runs the palette's commands", async () => {
     const bridge = fakeBridge();
-    render(<ServiceShell bridge={bridge} />);
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
     await screen.findByTestId("service-accounts", {}, WAIT);
     const commands = () => screen.getByRole("button", { name: /komut/i });
     fireEvent.click(commands());
@@ -158,7 +160,7 @@ describe("the shell of a service program", () => {
     const bridge = fakeBridge({
       "service:layout": () => ({ ...LAYOUT, groups: [] }),
     });
-    render(<ServiceShell bridge={bridge} />);
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
     expect(await screen.findByDisplayValue("Usta Oto", {}, WAIT)).toBeTruthy();
   });
 });

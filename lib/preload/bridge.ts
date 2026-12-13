@@ -10,6 +10,8 @@ const SERVICE_PRELOAD_CHANNELS = {
   invoke: {
     "service:invoke": true,
     "service:layout": true,
+    "service:trial": true,
+    "service:restart": true,
     "backup:list": true,
     "backup:create": true,
     "backup:restore": true,

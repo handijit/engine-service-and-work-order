@@ -25,13 +25,15 @@ import type {
   Logger,
   SettingsStore,
 } from "@handijitcom/electron/main";
-import { composeSector } from "@handijitcom/engine-kit";
+import { composeSector, composeTrialCounters } from "@handijitcom/engine-kit";
 import type { Sector } from "@handijitcom/engine-kit";
 import {
   BACKUP_KEEP_AUTO,
   SERVICE_INTERNAL_CHANNELS,
   serviceChannels,
   serviceShell,
+  serviceWriteChannels,
+  SERVICE_TRIAL_COUNTERS,
 } from "@handijitcom/engine-service-and-work-order";
 import {
   createAddonPredicate,
@@ -62,6 +64,8 @@ import type { ServiceBackup } from "./backup";
 import { SERVICE_CONTRACT } from "./contract";
 import { createServiceHandlers } from "./handlers";
 import type { ServiceLayout } from "./handlers";
+import { serviceJobs } from "./jobs";
+import { createServiceGuard, MAIN_WRITE_CHANNELS } from "./trial";
 import { createUploadQueue } from "./upload-queue";
 
 /** What a service program is: its sector package and its identity (FAZ4 section 1). */
@@ -87,6 +91,8 @@ type ServiceProgramOptions = {
   };
   /** The sector's own page channels, beside the engine's. */
   readonly channels?: readonly string[];
+  /** Those of the sector's channels that write: refused in read-only mode (ORTAK section 11). */
+  readonly writeChannels?: readonly string[];
   /** handijit's desktop sign-in (`@handijitcom/electron/auth`). */
   readonly auth: AuthOptions;
   /** The subscription's settings beside the product and the session (keys, store, fetch). */
@@ -164,10 +170,12 @@ const dayIn = (timeZone: string): string =>
  * (`companies/<id>/{data.sqlite, attachments, backups}`, ORTAK section 1), the data process in
  * Electron's utility process, the session and the subscription (`createAddonPredicate` →
  * `composeSector({ isAddonEnabled })`, once at start: a newly bought add-on asks for a restart),
- * the backup with its automatic job on app-kit's scheduler and at close, the tray, the updater
- * hook, then the window. Resolves null when another instance already runs.
- *
- * The trial's counters and the read-only mode (ORTAK section 11) are M5's (FAZ4 section 2).
+ * the trial's guard (ORTAK section 11: a write refused `LIMIT_REACHED` at a trial limit and
+ * `NOT_ENTITLED` once no licence is in force, the read-only mode; reading, reports, backups and
+ * exports stay open), the backup with its automatic job and the modules' jobs (section 5.3) on
+ * app-kit's scheduler, the backup at close, the tray, the updater hook, then the window. A
+ * restart (`service:restart`) relaunches the program. Resolves null when another instance
+ * already runs.
  */
 const startServiceProgram = async (
   options: ServiceProgramOptions
@@ -259,6 +267,7 @@ const startServiceProgram = async (
         log.error(`job ${job.id}`, { cause: String(cause) }),
     });
     scheduler.register(backup.job);
+    for (const job of serviceJobs(data, modules)) scheduler.register(job);
     return { settings: backupSettings, backup, scheduler };
   };
 
@@ -280,6 +289,24 @@ const startServiceProgram = async (
     }),
     openDirectory: join(userData, "acilan-belgeler"),
     timeZone,
+  });
+  // A bought add-on attaches at start (`composeSector`): the page asks for a restart.
+  const restart = (): void => {
+    app.relaunch();
+    app.quit();
+  };
+  const guard = createServiceGuard({
+    data,
+    license: subscription,
+    counters: composeTrialCounters({
+      counters: SERVICE_TRIAL_COUNTERS,
+      ...(options.sector === undefined ? {} : { sector: options.sector }),
+    }).counters,
+    writes: [
+      ...serviceWriteChannels(),
+      ...MAIN_WRITE_CHANNELS,
+      ...(options.writeChannels ?? []),
+    ],
   });
   const printWindow = () => new BrowserWindow(PRINT_WINDOW_OPTIONS) as never;
   const internal = new Set(SERVICE_INTERNAL_CHANNELS);
@@ -324,6 +351,8 @@ const startServiceProgram = async (
           printers: () => listSystemPrinters(app.showWindow().webContents),
         },
         attachments,
+        guard,
+        restart,
       }),
     }),
     beforeWindow: async (started) => {

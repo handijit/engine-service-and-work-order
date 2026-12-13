@@ -73,53 +73,6 @@ type StageWorkRow = {
   employee_id: string;
 };
 
-/** Parts per million in one per cent, and the decimals a share is written with. */
-const PPM_PER_PERCENT = 10_000;
-const SHARE_DECIMALS = 4;
-
-/** One share as written: a stage key, its percentage (comma or point), an optional `%`. */
-const SHARE_PATTERN = /^([A-Za-z0-9_-]+)\s+(\d{1,3})(?:[.,](\d{1,4}))?\s*%?$/;
-
-/**
- * A stage share rule's shares from the rule's text (`kabul 20; onarim 80`), each percentage in
- * parts per million exactly (`33,3333` is 333 333); null for text that is not such a list. The
- * package checks the stage keys and that the shares make 100 %.
- */
-const parseStageShares = (text: string): StageShare[] | null => {
-  const shares: StageShare[] = [];
-  for (const part of text.split(/[;\n]/)) {
-    const item = part.trim();
-    if (item === "") continue;
-    const match = SHARE_PATTERN.exec(item);
-    if (match === null) return null;
-    const [, stage, whole, fraction = ""] = match as unknown as [
-      string,
-      string,
-      string,
-      string | undefined,
-    ];
-    shares.push({
-      stage,
-      sharePpm:
-        Number(whole) * PPM_PER_PERCENT +
-        Number(fraction.padEnd(SHARE_DECIMALS, "0")),
-    });
-  }
-  return shares;
-};
-
-/** The shares as the rule's text writes them back (`kabul 20; onarim 33,3333`). */
-const formatStageShares = (shares: readonly StageShare[]): string =>
-  shares
-    .map(({ stage, sharePpm }) => {
-      const whole = Math.floor(sharePpm / PPM_PER_PERCENT);
-      const fraction = String(sharePpm % PPM_PER_PERCENT)
-        .padStart(SHARE_DECIMALS, "0")
-        .replace(/0+$/, "");
-      return `${stage} ${String(whole)}${fraction === "" ? "" : `,${fraction}`}`;
-    })
-    .join("; ");
-
 /**
  * The commission module (`commission`, section 5.2): domain-commission's rules as a record
  * (`commission.rule`) and its rule periods computed from the work orders. A period's facts are the
@@ -154,7 +107,10 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     method: rule.method,
     rate: rule.ratePpm === null ? null : rule.ratePpm / 100,
     amount: rule.amount,
-    stage_shares: formatStageShares(rule.stageShares),
+    stage_shares: rule.stageShares.map(({ stage, sharePpm }) => ({
+      stage,
+      share: sharePpm,
+    })),
     return_window_days: rule.returnWindowDays,
     repair_types: rule.scope[REPAIR_TYPE] ?? [],
     services: rule.scope[SERVICE] ?? [],
@@ -198,18 +154,15 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       );
       const employee = textOf(value("employee"));
       const method = value("method") as Rule["method"];
-      // Only a stage share rule keeps shares; another method's are dropped with it.
-      const stageShares =
+      // Only a stage share rule keeps shares; another method's are dropped with it. A share's
+      // percentage (`qty4`) is the package's parts per million as it is.
+      const stageShares: StageShare[] =
         method === "stage_share"
-          ? parseStageShares(textOf(value("stage_shares")))
+          ? (
+              (value("stage_shares") as
+                { stage: string; share: number }[] | null) ?? []
+            ).map(({ stage, share }) => ({ stage, sharePpm: share }))
           : [];
-      if (stageShares === null)
-        throw serviceError("INVALID", world.texts.stageSharesText, {
-          fields: [
-            { field: "stage_shares", message: world.texts.stageSharesText },
-          ],
-          details: { reason: "stageSharesText" },
-        });
       return commission.rules.save({
         ...(previous === null
           ? {}
@@ -405,6 +358,23 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     };
   };
 
+  /**
+   * A stage's label by its key over the work order flows' stage sets (the first set that has the
+   * key names it), for a stage share line on the statement.
+   */
+  const stageLabelOf = (): ((code: string) => string | undefined) => {
+    const labels = new Map<string, string>();
+    for (const flow of workflow
+      .listWorkflows(SYSTEM_ACTOR)
+      .filter((each) => each.subjectType === WORK_ORDER_TYPE))
+      for (const set of workflow.getWorkflow(SYSTEM_ACTOR, {
+        workflow: flow.key,
+      }).stageSets)
+        for (const stage of set.stages)
+          if (!labels.has(stage.key)) labels.set(stage.key, stage.label);
+    return (code) => labels.get(code);
+  };
+
   const requiredPeriod = (periodId: string) =>
     commission.periods.get(periodId) ?? notFound(world, "id", "periodNotFound");
 
@@ -422,6 +392,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
           ),
           company,
           printedOn: world.today(),
+          stageLabel: stageLabelOf(),
         }),
     });
   }

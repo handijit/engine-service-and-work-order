@@ -38,7 +38,8 @@ const savedFile = z.object({
 /**
  * Main's channels of a service program (ELECTRON_APP section 6), beside the data process's
  * operations, which `service:invoke` passes on by their channel name (ORTAK section 10) after
- * checking it is a page's channel: the layout composed at start, the backup (ORTAK section 12),
+ * checking it is a page's channel and the trial's guard: the trial's counters, a restart (a bought
+ * add-on attaches at start), the layout composed at start, the backup (ORTAK section 12),
  * the Excel file out and the spreadsheet read for an import's dry run, a document printed, saved
  * as a PDF, merged or written to Excel, files attached to a record, an attachment's preview (the
  * before and after screen) and a signature's image.
@@ -66,6 +67,17 @@ const SERVICE_CONTRACT = {
         ),
       }),
     },
+    "service:trial": {
+      output: z.array(
+        z.object({
+          key: z.string(),
+          label: z.string(),
+          used: z.number().int(),
+          max: z.number().int(),
+        })
+      ),
+    },
+    "service:restart": { output: z.boolean() },
     "backup:list": { output: z.array(backupEntry) },
     "backup:create": { output: backupEntry },
     "backup:restore": {

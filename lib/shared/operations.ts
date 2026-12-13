@@ -40,8 +40,11 @@ const COLLECT = "service.billing.collect";
  * of `commission-statement`, whose data `commission.statement` also gives the screen;
  * `commission.period.list` lists the periods for the screen. M4b: `commission.stageWork.get` and
  * `.save` keep the staff who worked each stage of a work order, a stage share rule's split.
- * `messaging.trigger` and
- * `feedback.scheduleCall` are inner work: a work order's event runs them in its write.
+ * `messaging.trigger` is inner work: a work order's event runs it in its write;
+ * `feedback.scheduleCall` runs in the delivery's write too, and its nightly run catches up.
+ *
+ * M5: the scheduler's jobs (section 5.3) call `recall.scan`, `approval.remind`,
+ * `safekeeping.uncollected.scan` and `feedback.scheduleCall` (main's `serviceJobs`).
  *
  * M4b: the Reports screen (section 6.5) reads `dashboard.report.list`, `.get` and `.page`; each
  * report also asks its own module's read key. A report's printout and its Excel or CSV file are
@@ -147,6 +150,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "safekeeping.release": op("safekeeping", "write"),
     "safekeeping.ready": op("safekeeping", "write"),
     "safekeeping.uncollected.list": op("safekeeping", "read"),
+    "safekeeping.uncollected.scan": op("safekeeping", "write"),
     "safekeeping.notice.record": op("safekeeping", "write"),
     "safekeeping.occupancy": op("safekeeping", "read"),
     "safekeeping.bin.save": op("safekeeping", "write"),
@@ -155,6 +159,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "recall.markInvited": op("recall", "write"),
     "recall.markBooked": op("recall", "write"),
     "recall.conversion": op("recall", "read"),
+    "feedback.scheduleCall": op("feedback", "write"),
     "feedback.score.record": op("feedback", "write"),
     "feedback.complaint.open": op("feedback", "write"),
     "feedback.complaint.close": op("feedback", "write"),
@@ -222,6 +227,22 @@ const serviceChannels = (): string[] => [
 ];
 
 /**
+ * Every page channel that writes (a record's save, removal, restore, bulk action and import, and
+ * each operation that writes): main's trial guard refuses them in read-only mode (ORTAK section
+ * 11) and leaves the others open.
+ */
+const serviceWriteChannels = (): string[] => [
+  ...SERVICE_RECORDS.flatMap((record) =>
+    Object.entries(recordChannelRules(record))
+      .filter(([, requirement]) => requirement.access === "write")
+      .map(([channel]) => channel)
+  ),
+  ...Object.entries(SERVICE_OPERATIONS)
+    .filter(([, spec]) => spec.access === "write")
+    .map(([channel]) => channel),
+];
+
+/**
  * The access rule of every page channel (`@handijitcom/access`'s `defineChannelRules`), for
  * main's guard: a record's channels as engine-kit declares them, each operation's key.
  */
@@ -247,4 +268,5 @@ export {
   SERVICE_OPERATIONS,
   serviceChannelRules,
   serviceChannels,
+  serviceWriteChannels,
 };

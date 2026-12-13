@@ -16,6 +16,7 @@ class FakeApp extends EventEmitter {
   });
   getVersion = vi.fn(() => "0.1.0");
   quit = vi.fn();
+  relaunch = vi.fn();
   exit = vi.fn();
 }
 

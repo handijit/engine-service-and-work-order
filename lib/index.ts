@@ -23,6 +23,7 @@ export {
   SERVICE_OPERATIONS,
   serviceChannelRules,
   serviceChannels,
+  serviceWriteChannels,
 } from "./shared/operations";
 export {
   modulePermissions,

@@ -19,6 +19,8 @@ type UiModule = typeof UiModuleTypes;
 type AppKitReact = typeof AppKitReactModule;
 import { describe, expect, it, vi } from "vitest";
 
+import { SUBSCRIBED } from "../support/subscription";
+
 const WAIT = { timeout: 5_000 };
 
 /** What the signature pad hands over next (a drawn signature or an empty pad). */
@@ -681,7 +683,7 @@ describe("the workshop's screens", () => {
       invoke: async (channel, input) =>
         channel === "service:layout" ? layout : fake.invoke(channel, input),
     };
-    render(<ServiceShell bridge={bridge} />);
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
     expect(
       await screen.findByLabelText("Kabul ve teslim", {}, WAIT)
     ).toBeTruthy();
@@ -721,7 +723,7 @@ describe("the workshop's screens", () => {
       invoke: async (channel, input) =>
         channel === "service:layout" ? layout : fake.invoke(channel, input),
     };
-    render(<ServiceShell bridge={bridge} />);
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
     expect(
       await screen.findByLabelText("Teslim alınmayanlar", {}, WAIT)
     ).toBeTruthy();

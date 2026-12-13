@@ -10,6 +10,8 @@ export type {
   ServiceLayout,
 } from "./main/handlers";
 export { createServiceHandlers, MAX_IMPORT_ROWS } from "./main/handlers";
+export type { JobSpec } from "./main/jobs";
+export { SERVICE_JOBS, serviceJobs } from "./main/jobs";
 export type { AttachmentPort, PrintJob, PrintPort } from "./main/outputs";
 export type { ServiceProgram, ServiceProgramOptions } from "./main/program";
 export { SERVICE_IPC_CONTRACT, startServiceProgram } from "./main/program";
@@ -19,3 +21,14 @@ export type {
   UploadQueueStore,
 } from "./main/upload-queue";
 export { createUploadQueue, MAX_QUEUED } from "./main/upload-queue";
+export type {
+  GuardLicense,
+  ServiceGuard,
+  ServiceGuardOptions,
+  TrialUsageLine,
+} from "./main/trial";
+export {
+  createServiceGuard,
+  MAIN_WRITE_CHANNELS,
+  serviceTrialRules,
+} from "./main/trial";

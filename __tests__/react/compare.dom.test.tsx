@@ -6,6 +6,8 @@ import {
 import type { ServiceBridge } from "@handijitcom/engine-service-and-work-order/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { SUBSCRIBED } from "../support/subscription";
+
 type Answer = (input: unknown) => unknown;
 
 const ORDER = { id: "w1", code: "IE000001" };
@@ -197,7 +199,7 @@ describe("the before and after screen", () => {
         }),
       }
     );
-    render(<ServiceShell bridge={bridge} />);
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
     expect(await screen.findByLabelText("İş emri numarası")).toBeTruthy();
   });
 });

@@ -13,7 +13,10 @@ import {
 import type { Item, TireInput } from "@handijitcom/domain-safekeeping";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
-import { SAFEKEEPING_ITEM } from "@handijitcom/engine-service-and-work-order";
+import {
+  SAFEKEEPING_ITEM,
+  serviceError,
+} from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
@@ -48,6 +51,10 @@ const tire = z.object({
  * occupancy grid with the weekly flow, the bins, the `safekeeping-receipt` slips and the item and
  * bin labels. An open item keeps its work order from closing (the world's `close` requirement).
  */
+/** A kept item as a task's subject, and the uncollected scan's task kind. */
+const ITEM_TYPE = "safekeeping.item";
+const UNCOLLECTED_KIND = "safekeeping.uncollected";
+
 const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
   const { safekeeping, stock } = world.services;
   const db = world.engine.context.db;
@@ -208,6 +215,15 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
         ? null
         : (world.services.workOrders.getWorkOrder({ id: workOrder }) ??
           notFound(world, "workOrder", "workOrderNotFound"));
+    // A closed or cancelled work order keeps nothing: its close checked for open items once.
+    if (
+      order !== null &&
+      (order.status === "closed" || order.status === "cancelled")
+    )
+      throw serviceError("WRONG_STATUS", world.texts.workOrderEnded, {
+        fields: [{ field: "workOrder", message: world.texts.workOrderEnded }],
+        details: { reason: "workOrderEnded", status: order.status },
+      });
     const owner = order?.customerAccountId ?? account;
     if (owner === undefined || owner === null)
       notFound(world, "account", "accountRequired");
@@ -412,6 +428,52 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
             lastNoticeAt: row.lastNoticeAt,
             noticeDue: row.noticeDue,
           })),
+    }),
+    // The nightly scan (section 5.3, `safekeeping.uncollected.scan`): an item its owner has not
+    // collected gets a task at each step of domain-safekeeping's notice schedule (7, 15 and 30
+    // days) not yet told, once a step (the item, the step's days and its stint).
+    "safekeeping.uncollected.scan": operation({
+      input: z.object({}).optional(),
+      write: true,
+      run: () => {
+        const told = db.prepare(
+          `SELECT 1 FROM reminder_task WHERE target_type = ? AND target_id = ?
+             AND kind = ? AND title = ? AND created_at >= ? AND deleted_at IS NULL`
+        );
+        const add = world.registry.tasks.add as NonNullable<
+          typeof world.registry.tasks.add
+        >;
+        let opened = 0;
+        for (const row of safekeeping.noticesDue({
+          at: world.engine.context.now(),
+          warehouseId: warehouse() as never,
+          limit: 500,
+        }).rows) {
+          const title = world.texts.uncollectedItem
+            .replace("{label}", row.item.labelCode)
+            .replace("{days}", String(row.step.days));
+          if (
+            told.get(
+              ITEM_TYPE,
+              row.item.id,
+              UNCOLLECTED_KIND,
+              title,
+              row.step.since
+            ) !== undefined
+          )
+            continue;
+          add({
+            title,
+            kind: UNCOLLECTED_KIND,
+            subjectType: ITEM_TYPE,
+            subjectId: row.item.id,
+            assignee: "system",
+            due: world.today(),
+          });
+          opened += 1;
+        }
+        return { opened };
+      },
     }),
     "safekeeping.notice.record": operation({
       input: z.object({

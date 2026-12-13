@@ -9,6 +9,8 @@ import {
 import type { ServiceBridge } from "@handijitcom/engine-service-and-work-order/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { SUBSCRIBED } from "../support/subscription";
+
 const WAIT = { timeout: 5_000 };
 
 type Answer = (input: unknown) => unknown;
@@ -570,7 +572,9 @@ describe("the shell's follow-up screens and its tour", () => {
     "opens the tour once on a first start with sample data and walks its stops",
     { timeout: 30_000 },
     async () => {
-      render(<ServiceShell bridge={shellBridge(LAYOUT)} />);
+      render(
+        <ServiceShell subscription={SUBSCRIBED} bridge={shellBridge(LAYOUT)} />
+      );
       const tour = await screen.findByRole("dialog", {}, WAIT);
       expect(within(tour).getByText("Pano durağı")).toBeTruthy();
       fireEvent.click(within(tour).getByText("İleri"));
@@ -604,7 +608,9 @@ describe("the shell's follow-up screens and its tour", () => {
     { timeout: 30_000 },
     async () => {
       window.localStorage.setItem("service.tour.seen", "1");
-      const { unmount } = render(<ServiceShell bridge={shellBridge(LAYOUT)} />);
+      const { unmount } = render(
+        <ServiceShell subscription={SUBSCRIBED} bridge={shellBridge(LAYOUT)} />
+      );
       await screen.findByText("Şimdilik bekleyen bir şey yok.", {}, WAIT);
       expect(screen.queryByRole("dialog")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /komut/i }));
@@ -618,7 +624,9 @@ describe("the shell's follow-up screens and its tour", () => {
       window.localStorage.clear();
 
       const empty = shellBridge(LAYOUT, ok({ rows: 0 }));
-      const second = render(<ServiceShell bridge={empty} />);
+      const second = render(
+        <ServiceShell subscription={SUBSCRIBED} bridge={empty} />
+      );
       await screen.findByText("Şimdilik bekleyen bir şey yok.", {}, WAIT);
       expect(empty.invoke).toHaveBeenCalledWith("service:invoke", {
         channel: "sample.status",
@@ -628,13 +636,15 @@ describe("the shell's follow-up screens and its tour", () => {
       second.unmount();
 
       const refused = shellBridge(LAYOUT, no("Okunamadı."));
-      const third = render(<ServiceShell bridge={refused} />);
+      const third = render(
+        <ServiceShell subscription={SUBSCRIBED} bridge={refused} />
+      );
       await screen.findByText("Şimdilik bekleyen bir şey yok.", {}, WAIT);
       expect(screen.queryByRole("dialog")).toBeNull();
       third.unmount();
 
       const none = shellBridge({ ...LAYOUT, tour: [] });
-      render(<ServiceShell bridge={none} />);
+      render(<ServiceShell subscription={SUBSCRIBED} bridge={none} />);
       await screen.findByText("Şimdilik bekleyen bir şey yok.", {}, WAIT);
       fireEvent.click(screen.getByRole("button", { name: /komut/i }));
       fireEvent.click(
@@ -660,7 +670,9 @@ describe("the shell's follow-up screens and its tour", () => {
       vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
         throw new Error("blocked");
       });
-      render(<ServiceShell bridge={shellBridge(LAYOUT)} />);
+      render(
+        <ServiceShell subscription={SUBSCRIBED} bridge={shellBridge(LAYOUT)} />
+      );
       const tour = await screen.findByRole("dialog", {}, WAIT);
       fireEvent.click(within(tour).getByText("Turu geç"));
       expect(screen.queryByText("Pano durağı")).toBeNull();

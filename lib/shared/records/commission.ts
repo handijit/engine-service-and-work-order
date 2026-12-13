@@ -30,11 +30,9 @@ const COMMISSION_PERIOD_STATUS_OPTIONS = Object.freeze([
  * percentage (`pct2`, 1000 is 10 %), the amount kuruş; the return window is the days from the
  * earlier job's delivery a return job takes its prim back within (empty: no deduction); the scope
  * is the repair types (work order types) and the services (catalog cards) it pays, and the staff
- * member it is for (empty: everyone). A stage share rule's shares are the work order's stage keys
- * with their percentages (`kabul 20; onarim 80`).
- *
- * TODO(package): engine-kit has no field of repeating rows; the stage shares are one text field
- * the module parses until it has one.
+ * member it is for (empty: everyone). A stage share rule's shares are rows of a stage key of the
+ * work order's stage set and its percentage with four decimals (`qty4`: 20 % is 200000, the
+ * package's parts per million).
  */
 const COMMISSION_RULE = defineRecord({
   id: "commission_rule",
@@ -53,7 +51,22 @@ const COMMISSION_RULE = defineRecord({
     },
     rate: { kind: "number", label: "Oran", scale: "pct2", min: 0 },
     amount: { kind: "number", label: "Tutar", scale: "kurus", min: 0 },
-    stage_shares: { kind: "text", label: "Aşama payları" },
+    stage_shares: {
+      kind: "rows",
+      label: "Aşama payları",
+      columns: {
+        stage: { kind: "text", label: "Aşama kodu", required: true },
+        share: {
+          kind: "number",
+          label: "Pay (%)",
+          scale: "qty4",
+          min: 0,
+          max: 1_000_000,
+          required: true,
+        },
+      },
+      maxRows: 20,
+    },
     return_window_days: {
       kind: "integer",
       label: "Geri dönüş penceresi (gün)",

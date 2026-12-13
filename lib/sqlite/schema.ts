@@ -12,9 +12,8 @@ const PREFIX = "service_";
  * The engine's tables (engine document section 3.1), as one migration step: twelve work tables
  * (the eleven of section 3.1 and `service_stage_work`, the staff who worked a work order's stage
  * for a stage share prim, M4b) and, made by the migration itself, `service_schema` (thirteen with
- * it, FAZ4 R1). While the
- * engine is 0.x this step may change without a new one (ORTAK section 8); from 1.0 every change
- * is a new step.
+ * it, FAZ4 R1), with the indexes of the lists, the scans and the reports. Frozen at 1.0.0
+ * (ORTAK section 8): every later change is a new step.
  */
 const SERVICE_SCHEMA_SQL = `
 CREATE TABLE service_setting (
@@ -90,6 +89,7 @@ CREATE TABLE service_part_wait (
   resume_state TEXT NOT NULL DEFAULT ''
 );
 ${liveUniqueIndexSql("service_part_wait_line_idx", "service_part_wait", ["work_order_line_id"])};
+CREATE INDEX service_part_wait_status_idx ON service_part_wait (status) WHERE deleted_at IS NULL;
 
 CREATE TABLE service_external_job (
   ${COMMON_COLUMNS_SQL},
@@ -112,6 +112,7 @@ CREATE TABLE service_external_job (
 );
 ${liveUniqueIndexSql("service_external_job_dispatch_idx", "service_external_job", ["dispatch_key"])};
 CREATE INDEX service_external_job_package_idx ON service_external_job (package_no);
+CREATE INDEX service_external_job_work_order_idx ON service_external_job (work_order_id);
 
 CREATE TABLE service_brand (
   ${COMMON_COLUMNS_SQL},
@@ -172,6 +173,8 @@ CREATE TABLE service_recall (
   work_order_id TEXT REFERENCES workorder_work_order (id)
 );
 ${liveUniqueIndexSql("service_recall_source_idx", "service_recall", ["source_type", "source_id", "due_on"])};
+CREATE INDEX service_recall_due_idx ON service_recall (due_on) WHERE deleted_at IS NULL;
+CREATE INDEX service_recall_object_idx ON service_recall (object_id, status) WHERE deleted_at IS NULL;
 
 CREATE TABLE service_complaint (
   ${COMMON_COLUMNS_SQL},
@@ -187,6 +190,8 @@ CREATE TABLE service_complaint (
   CHECK (closed_at IS NULL OR resolution <> '')
 );
 CREATE INDEX service_complaint_closed_idx ON service_complaint (closed_at);
+CREATE INDEX service_complaint_account_idx ON service_complaint (account_id) WHERE deleted_at IS NULL;
+CREATE INDEX service_complaint_work_order_idx ON service_complaint (work_order_id) WHERE deleted_at IS NULL;
 
 CREATE TABLE service_stage_work (
   ${COMMON_COLUMNS_SQL},

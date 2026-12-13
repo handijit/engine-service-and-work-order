@@ -134,6 +134,18 @@ const period = (
         default: "month",
         quickRanges: ["today", "last7", "last30", "month", "year", "custom"],
       };
+/** A working hours row's minutes (`HH:MM` to `HH:MM`, domain-scheduling's availability). */
+const MINUTES_SQL = `((CAST(substr(a.ends_at, 1, 2) AS INTEGER) * 60 + CAST(substr(a.ends_at, 4, 2) AS INTEGER))
+  - (CAST(substr(a.starts_at, 1, 2) AS INTEGER) * 60 + CAST(substr(a.starts_at, 4, 2) AS INTEGER)))`;
+
+/** A period that opens on this month: a report too heavy over the whole history (S28). */
+const monthly = (column: string, label: string): ReportFilter => ({
+  key: "period",
+  label,
+  type: "dateRange",
+  column,
+  default: "month",
+});
 const TYPE: ReportFilter = {
   key: "type",
   label: "İş türü",
@@ -487,7 +499,7 @@ const serviceReports = ({
     report("planning", "R05", {
       title: "Kaynak iş yükü ve tamamlanan iş",
       description:
-        "Lift ve ustaların dönemdeki planlı süresi, günlük kapasiteye göre doluluğu ve tamamlanan iş emirleri.",
+        "Lift ve ustaların dönemdeki planlı süresi, çalışma saatlerine (yoksa günlük kapasiteye) göre doluluğu ve tamamlanan iş emirleri.",
       keywords: "doluluk lift usta",
       source: (values) => {
         const [from, to] = daysOf(values);
@@ -495,7 +507,25 @@ const serviceReports = ({
           sql: `SELECT q.*, CASE WHEN q.capacity_min IS NULL OR q.capacity_min = 0 THEN NULL
                 ELSE CAST(q.planned_min * 10000 / q.capacity_min AS INTEGER) END AS occupancy
             FROM (SELECT r.id AS id, r.name AS name, r.name_sort AS name_sort,
-                r.kind AS kind, r.daily_capacity_min * (julianday(?) - julianday(?) + 1)
+                r.kind AS kind,
+                CASE WHEN EXISTS (SELECT 1 FROM scheduling_availability a
+                    WHERE a.resource_id = r.id AND a.deleted_at IS NULL AND a.weekday IS NOT NULL
+                      AND a.available = 1)
+                  THEN (WITH RECURSIVE days(day) AS (SELECT ? UNION ALL
+                      SELECT date(day, '+1 day') FROM days WHERE day < ?)
+                    SELECT MAX(0, COALESCE(SUM(CASE WHEN a.weekday IS NOT NULL
+                        THEN ${MINUTES_SQL} ELSE -${MINUTES_SQL} END), 0))
+                    FROM days d JOIN scheduling_availability a ON a.resource_id = r.id
+                      AND a.deleted_at IS NULL
+                      AND ((a.weekday = (CAST(strftime('%w', d.day) AS INTEGER) + 6) % 7 + 1
+                          AND a.available = 1
+                          AND (a.valid_from IS NULL OR d.day >= a.valid_from)
+                          AND (a.valid_to IS NULL OR d.day <= a.valid_to))
+                        OR (a.date = d.day AND a.available = 0 AND a.starts_at IS NOT NULL))
+                    WHERE NOT EXISTS (SELECT 1 FROM scheduling_availability x
+                      WHERE x.resource_id = r.id AND x.deleted_at IS NULL AND x.date = d.day
+                        AND x.available = 0 AND x.starts_at IS NULL))
+                  ELSE r.daily_capacity_min * (julianday(?) - julianday(?) + 1) END
                   AS capacity_min,
                 COALESCE((SELECT SUM(CAST(round((julianday(sa.ends_at) - julianday(sa.starts_at))
                     * 1440) AS INTEGER)) FROM scheduling_allocation sa
@@ -509,6 +539,8 @@ const serviceReports = ({
                     AND (? IS NULL OR w.type_id = ?)) AS completed
               FROM scheduling_resource r WHERE r.deleted_at IS NULL) q`,
           params: [
+            from,
+            to,
             to,
             from,
             from,
@@ -775,7 +807,8 @@ const serviceReports = ({
         money("margin", "Kalan"),
         COUNT,
       ],
-      filters: [period("completed_on", "Tamamlanma"), TYPE, RESOURCE, ACCOUNT],
+      // Opens on this month: the whole history's costs take seconds on a big file (S28).
+      filters: [monthly("completed_on", "Tamamlanma"), TYPE, RESOURCE, ACCOUNT],
       groupings: [
         { key: "type", label: "İş türüne göre", columns: ["type_name"] },
       ],
@@ -1142,7 +1175,8 @@ const serviceReports = ({
         money("net", "Matrah"),
         money("vat", "KDV"),
       ],
-      filters: [period("day", "Fatura günü"), ACCOUNT],
+      // Opens on this month, as R16 (S28).
+      filters: [monthly("day", "Fatura günü"), ACCOUNT],
       groupings: [
         {
           key: "item",

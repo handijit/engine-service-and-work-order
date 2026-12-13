@@ -6,6 +6,8 @@ import {
 import type { ServiceBridge } from "@handijitcom/engine-service-and-work-order/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { SUBSCRIBED } from "../support/subscription";
+
 type Answer = (input: unknown) => unknown;
 
 /** main's channels and the data process's operations behind `service:invoke`. */
@@ -223,7 +225,7 @@ describe("Reports: the report catalogue and one report on screen", () => {
         }),
       }
     );
-    render(<ServiceShell bridge={bridge} />);
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
     fireEvent.click(await screen.findByText("Açık iş emirleri: aç"));
     expect(await screen.findByText("IE000001")).toBeTruthy();
     fireEvent.click(screen.getAllByText("Pano")[0] as HTMLElement);

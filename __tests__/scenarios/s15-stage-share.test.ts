@@ -55,29 +55,38 @@ describe("S15: a stage share prim", () => {
           stage_set: "standart",
         });
 
-        // The shares are written as stage keys and percentages; a text that is not one is
-        // refused, and the package refuses shares that do not make 100 %.
+        // The shares are rows of a stage key and a percentage (`qty4`); a row without its share
+        // is refused by the record, and the package refuses shares that do not make 100 %.
+        const shares = (kabul: number, onarim: number) => [
+          { stage: "kabul", share: kabul },
+          { stage: "onarim", share: onarim },
+        ];
         expect(
           refusalOf(
             world.call("commission.rule:save", {
               name: "Bozuk",
               method: "stage_share",
               rate: 1000,
-              stage_shares: "kabul yirmi",
+              stage_shares: [{ stage: "kabul" }],
             })
           )
-        ).toMatchObject({
-          code: "INVALID",
-          reason: "stageSharesText",
-          fields: ["stage_shares"],
-        });
+        ).toMatchObject({ code: "INVALID", fields: ["stage_shares"] });
         expect(
           refusalOf(
             world.call("commission.rule:save", {
               name: "Eksik",
               method: "stage_share",
               rate: 1000,
-              stage_shares: "kabul 20; onarim 70",
+              stage_shares: shares(200_000, 700_000),
+            })
+          ).code
+        ).toBe("INVALID");
+        expect(
+          refusalOf(
+            world.call("commission.rule:save", {
+              name: "Paysız",
+              method: "stage_share",
+              rate: 1000,
             })
           ).code
         ).toBe("INVALID");
@@ -85,21 +94,21 @@ describe("S15: a stage share prim", () => {
           name: "Kaporta aşama payı",
           method: "stage_share",
           rate: 1000,
-          stage_shares: "kabul 20 ;\n onarim 80 %",
+          stage_shares: shares(200_000, 800_000),
           repair_types: [body.id],
         });
         expect(rule).toMatchObject({
           method: "stage_share",
-          stage_shares: "kabul 20; onarim 80",
+          stage_shares: shares(200_000, 800_000),
         });
         const exact = save(world, "commission.rule", {
           name: "Pasif pay",
           method: "stage_share",
           amount: 10_000,
-          stage_shares: "kabul 33,3333; onarim 66.6667",
+          stage_shares: shares(333_333, 666_667),
           active: false,
         });
-        expect(exact.stage_shares).toBe("kabul 33,3333; onarim 66,6667");
+        expect(exact.stage_shares).toEqual(shares(333_333, 666_667));
         // Another method keeps no shares.
         expect(
           save(world, "commission.rule", {
@@ -107,7 +116,7 @@ describe("S15: a stage share prim", () => {
             version: exact.version,
             method: "per_job",
           }).stage_shares
-        ).toBe("");
+        ).toEqual([]);
         save(world, "commission.rule", {
           name: "İşçilik %10",
           method: "percent",
@@ -261,7 +270,9 @@ describe("S15: a stage share prim", () => {
             params: { employee: c.id },
           })
         );
-        expect(printed.html).toContain("onarim");
+        // The statement shows the stage's label of the work order's stage set, not its key.
+        expect(printed.html).toContain("Onarım");
+        expect(printed.html).not.toContain("onarim");
         expect(printed.html).toContain("Usta C");
       } finally {
         world.close();

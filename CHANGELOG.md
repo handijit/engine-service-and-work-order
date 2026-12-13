@@ -2,10 +2,59 @@
 
 All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the package follows
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the engine is 0.x its schema
-step may change without a new step (ORTAK §8); it freezes at 1.0.0.
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). The `service_` schema is frozen since
+1.0.0: every later change is a new migration step (ORTAK §8).
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-13
+
+FAZ4 M5: the licence, the robustness, 1.0. **Schema frozen**: the `service_` step as released here
+is the first of the chain; every later change is a new step (ORTAK §8).
+
+### Added
+
+- The trial and the read-only mode (ORTAK §11, `createServiceGuard` in `/main`, engine-kit's trial
+  guard over the subscription in front of every page call and main's own writes): a new work
+  order (its record, `intake.finish`, `workorder.freeRevisit.create`), vehicle (`vehicle.profile`,
+  an `asset.object` of the vehicle type), kept item or part card is refused `LIMIT_REACHED`
+  (`details.reason: trialLimit`) at the licence's limit (oto servis: `is_emri` 20, `arac` 30); an
+  import commit adds at most what is left (`maxCreates`); once no licence is in force every write
+  is refused `NOT_ENTITLED` (`details.reason: readOnly`) and reading, reports, backups and
+  exports stay open. `serviceWriteChannels()`; `startServiceProgram({ writeChannels })` for the
+  sector's.
+- The shell's subscription (`@handijitcom/subscription/react`): the gate, the read-only strip with
+  the ways on, the trial's corner with its counters (main's `service:trial`), the Add-ons screen
+  (the sidebar's "Eklentiler") and the restart notice when the licence opens an add-on the start
+  did not attach (main's `service:restart`). `ServiceShell` takes the subscription's client.
+- The scheduler's jobs (section 5.3, `serviceJobs`, `SERVICE_JOBS`), each its module's and run at
+  start: `recall.scan` and the new `safekeeping.uncollected.scan` (a task at each step of the
+  notice schedule, 7, 15 and 30 days, once a step) and `feedback.scheduleCall` (a delivered work
+  order without its call's task) nightly, `approval.remind` hourly.
+- Scenarios S27 (S01, S07 and S13 offline and without add-ons; the licence's 72 hours), S28 (the
+  `perf` script: 100,000 work orders, 1,000,000 lines; not in `verify`), S29 (`checkWorlds`, 200
+  seeds over work orders, approvals, reservations, collections and safekeeping), S32 (the trial's
+  limit, the read-only mode, the subscription, the add-on attached).
+- Indexes of the lists, the scans and the reports: `service_part_wait (status)`,
+  `service_recall (due_on)` and `(object_id, status)`, `service_complaint (account_id)` and
+  `(work_order_id)`, `service_external_job (work_order_id)`.
+
+### Changed
+
+- A stage share rule's shares are engine-kit 1.7's `rows` field (`[{ stage, share }]`, the share a
+  percentage with four decimals, `qty4`) instead of a text; app-kit 1.2 edits it. The commission
+  statement shows a stage's label from the work order flows (domain-commission 1.1's
+  `stageLabel`).
+- R05's capacity is the staff's working hours over the period's days less the days away; a
+  resource without working hours keeps its daily capacity.
+- R16 and R33 open on the current month.
+- Needs `@handijitcom/engine-kit` ^1.7.0, `@handijitcom/app-kit` ^1.2.0,
+  `@handijitcom/domain-commission` ^1.1.0.
+
+### Fixed
+
+- A kept item is no longer taken in on a closed or cancelled work order (`WRONG_STATUS`,
+  `workOrderEnded`; found by S29).
 
 ## [0.5.0] - 2026-12-13
 

@@ -14,6 +14,7 @@ import type { BackupRequester } from "@handijitcom/engine-service-and-work-order
 import type { SERVICE_CONTRACT } from "./contract";
 import { createOutputHandlers } from "./outputs";
 import type { AttachmentPort, PrintPort } from "./outputs";
+import type { ServiceGuard } from "./trial";
 
 /** The layout composed at start (`composeSector`), as the page draws its frame. */
 type ServiceLayout = {
@@ -74,6 +75,10 @@ type ServiceHandlersOptions<Window> = {
   readonly print: PrintPort;
   /** domain-attachment's service in main (files, thumbnails). */
   readonly attachments: AttachmentPort;
+  /** The trial and the read-only mode (`createServiceGuard`), in front of every write. */
+  readonly guard: ServiceGuard;
+  /** Starts the program again (a bought add-on attaches at start, FAZ4 section 4). */
+  readonly restart: () => void;
 };
 
 type ServiceHandlers = Handlers<typeof SERVICE_CONTRACT>;
@@ -91,7 +96,8 @@ const MAX_IMPORT_ROWS = 50_000;
 /**
  * Main's handlers of `SERVICE_CONTRACT`: a page's operation passed on to the data process (only a
  * page's channel: an internal one or an unknown one is refused `FORBIDDEN`, reason
- * `channelUnknown`), the layout, the backup and its settings, the Excel file and the spreadsheet
+ * `channelUnknown`; a write past the trial's guard: `NOT_ENTITLED` in read-only mode,
+ * `LIMIT_REACHED` at a trial limit), the trial's use, the restart, the layout, the backup and its settings, the Excel file and the spreadsheet
  * of an import's dry run. Files are chosen in the system's dialogs; their paths stay in main.
  */
 const createServiceHandlers = <Window>({
@@ -106,6 +112,8 @@ const createServiceHandlers = <Window>({
   today,
   print,
   attachments,
+  guard,
+  restart,
 }: ServiceHandlersOptions<Window>): ServiceHandlers => {
   const openOne = async (
     title: string,
@@ -118,25 +126,63 @@ const createServiceHandlers = <Window>({
     });
     return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
   };
+  const outputs = createOutputHandlers({
+    data,
+    dialog,
+    window,
+    writeFile,
+    print,
+    attachments,
+  });
   return {
-    ...createOutputHandlers({
-      data,
-      dialog,
-      window,
-      writeFile,
-      print,
-      attachments,
-    }),
-    "service:invoke": async ({ channel, input }) =>
-      channels.has(channel)
-        ? data.request({ type: "op", channel, input, actorId: null })
-        : {
-            ok: false,
-            code: "FORBIDDEN",
-            message: "Bu işlem bu programda yok.",
-            fields: [],
-            details: { reason: "channelUnknown", channel },
+    ...outputs,
+    // Main's own writes pass the same guard; a refusal is their typed answer's message.
+    "attachments:add": async (input, event) => {
+      const refused = await guard.check("attachments:add");
+      if (refused === null) return outputs["attachments:add"](input, event);
+      return {
+        outcomes: [
+          {
+            status: "rejected",
+            fileName: "",
+            code: refused.code,
+            reason: refused.details.reason,
+            message: refused.message,
           },
+        ],
+      };
+    },
+    "intake:signature": async (input, event) => {
+      const refused = await guard.check("intake:signature");
+      return refused === null
+        ? outputs["intake:signature"](input, event)
+        : { document: null, error: refused.message };
+    },
+    "service:invoke": async ({ channel, input }) => {
+      if (!channels.has(channel))
+        return {
+          ok: false,
+          code: "FORBIDDEN",
+          message: "Bu işlem bu programda yok.",
+          fields: [],
+          details: { reason: "channelUnknown", channel },
+        };
+      const refused = await guard.check(channel, input);
+      return (
+        refused ??
+        data.request({
+          type: "op",
+          channel,
+          input: await guard.limitImport(channel, input),
+          actorId: null,
+        })
+      );
+    },
+    "service:trial": () => guard.usage(),
+    "service:restart": () => {
+      restart();
+      return true;
+    },
     "service:layout": () => layout(),
     "backup:list": async () => (await backup().list()).map(entryOf),
     "backup:create": async () => entryOf(await backup().create("manual")),

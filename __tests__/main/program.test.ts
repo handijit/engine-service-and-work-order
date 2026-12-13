@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { defineSector } from "@handijitcom/engine-kit";
 import { startServiceProgram } from "@handijitcom/engine-service-and-work-order/main";
 import type { ServiceProgramOptions } from "@handijitcom/engine-service-and-work-order/main";
-import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import {
+  createTestWorld,
+  HOST_MODULES,
+} from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { app, dialog, utilityProcess } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +69,9 @@ vi.mock("@handijitcom/subscription/main", async (original) => ({
   ...(await original<object>()),
   createSubscription: vi.fn(() => ({
     start: vi.fn(async () => ({})),
+    isEntitled: () => true,
+    check: () => ({ isAllowed: true }),
+    getState: () => ({ limits: { is_emri: 20 } }),
     license: () =>
       state.addons.length === 0
         ? null
@@ -292,6 +298,12 @@ describe("startServiceProgram", () => {
         }
       ).logger.error.mock.calls.map(([message]) => message);
       expect(logged).not.toContain("service program");
+      // The trial's corner and a restart for a bought add-on.
+      expect(await handlers["service:trial"]?.(undefined)).toEqual([
+        { key: "is_emri", label: "iş emri", used: 0, max: 20 },
+      ]);
+      expect(await handlers["service:restart"]?.(undefined)).toBe(true);
+      expect(app.relaunch).toHaveBeenCalledOnce();
     },
     SLOW
   );
@@ -307,12 +319,20 @@ describe("startServiceProgram", () => {
         const program = await startServiceProgram({
           ...options,
           identity: { name: "Servis Host", mark: "SH" },
+          // Every module: the scheduler gets the modules' jobs too.
+          modules: HOST_MODULES,
           sector: undefined,
           channels: undefined,
+          writeChannels: ["paket_deneme.ping:save"],
           firstCompanyName: "Usta Oto",
           timeZone: "Europe/Istanbul",
         });
         expect(app.getPath("userData")).toBe(userData);
+        expect(
+          (program as NonNullable<typeof program>).scheduler
+            .statuses()
+            .map((job) => job.id)
+        ).toContain("recall.scan");
         expect(
           (program as NonNullable<typeof program>).layout().addons
         ).toEqual([]);

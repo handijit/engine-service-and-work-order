@@ -52,6 +52,9 @@ const SOURCES = ["call", "low_score", "walk_in", "message"] as const;
 /** The task type domain-communication keeps with a low score (domain-reminder's task). */
 const TASK_TYPE = "reminder.task";
 
+/** The satisfaction call's task kind: one a work order. */
+const CALL_KIND = "feedback.call";
+
 /**
  * The feedback module (`feedback`, section 5.2): a delivered work order gets its satisfaction
  * call's task `feedback.callAfterDays` days later (`feedback.scheduleCall`, in the delivery's
@@ -179,6 +182,47 @@ const feedbackOperations = (world: ServiceWorld): ModuleOps => {
     },
   });
 
+  /**
+   * The satisfaction call's task of a delivered work order, `feedback.callAfterDays` days on (with
+   * the message add-on the `feedback_score` template goes to the customer too, once a work order).
+   */
+  const scheduleCall = (order: {
+    id: string;
+    code: string;
+    account: string;
+  }): void => {
+    tasks.add({
+      title: world.texts.feedbackCall.replace("{code}", order.code),
+      kind: CALL_KIND,
+      subjectType: WORK_ORDER_TYPE,
+      subjectId: order.id,
+      assignee: world.actor() ?? "system",
+      due: addDays(
+        world.today(),
+        Number(world.setting("feedback.callAfterDays"))
+      ),
+    });
+    if (world.addons.messageSender !== undefined)
+      communication.send({
+        templateCode: "feedback_score",
+        recipients: [
+          (
+            world.registry.recipient.of as NonNullable<
+              typeof world.registry.recipient.of
+            >
+          )(order.account),
+        ],
+        data: (
+          world.registry.subjects.get(WORK_ORDER_TYPE) as (
+            id: string
+          ) => Readonly<Record<string, unknown>>
+        )(order.id),
+        sourceType: WORK_ORDER_TYPE,
+        sourceId: order.id,
+        idempotencyKey: `feedback.score:${order.id}`,
+      });
+  };
+
   if (world.isModuleOn("feedback")) {
     // A low score: a complaint of its own (`low_score`), whose task the score keeps.
     world.registry.feedback.lowScore = (request) => {
@@ -209,36 +253,11 @@ const feedbackOperations = (world: ServiceWorld): ModuleOps => {
           { type: "workorder.work_order.transitioned" }
         >;
         if (event.transition !== "deliver") return;
-        tasks.add({
-          title: world.texts.feedbackCall.replace("{code}", event.code),
-          kind: "feedback.call",
-          subjectType: WORK_ORDER_TYPE,
-          subjectId: event.workOrderId,
-          assignee: world.actor() ?? "system",
-          due: addDays(
-            world.today(),
-            Number(world.setting("feedback.callAfterDays"))
-          ),
+        scheduleCall({
+          id: event.workOrderId,
+          code: event.code,
+          account: event.customerAccountId as string,
         });
-        if (world.addons.messageSender !== undefined)
-          communication.send({
-            templateCode: "feedback_score",
-            recipients: [
-              (
-                world.registry.recipient.of as NonNullable<
-                  typeof world.registry.recipient.of
-                >
-              )(event.customerAccountId as string),
-            ],
-            data: (
-              world.registry.subjects.get(WORK_ORDER_TYPE) as (
-                id: string
-              ) => Readonly<Record<string, unknown>>
-            )(event.workOrderId),
-            sourceType: WORK_ORDER_TYPE,
-            sourceId: event.workOrderId,
-            idempotencyKey: `feedback.score:${event.workOrderId}`,
-          });
       }
     );
     world.registry.tiles.push({
@@ -265,6 +284,31 @@ const feedbackOperations = (world: ServiceWorld): ModuleOps => {
   }
 
   const handwritten = operationTable(world, "feedback", {
+    // The nightly run of `feedback.scheduleCall` (section 5.3): a delivered work order without
+    // its call's task (delivered while the module was off, or by an import) gets it once.
+    "feedback.scheduleCall": operation({
+      input: z.object({}).optional(),
+      write: true,
+      run: () => {
+        const missing = db
+          .prepare(
+            `SELECT w.id AS id, w.code AS code, w.customer_account_id AS account
+               FROM workorder_work_order w
+              WHERE w.deleted_at IS NULL AND w.status = 'delivered'
+                AND NOT EXISTS (SELECT 1 FROM reminder_task t
+                  WHERE t.target_type = ? AND t.target_id = w.id AND t.kind = ?
+                    AND t.deleted_at IS NULL)
+              ORDER BY w.code`
+          )
+          .all(WORK_ORDER_TYPE, CALL_KIND) as {
+          id: string;
+          code: string;
+          account: string;
+        }[];
+        for (const order of missing) scheduleCall(order);
+        return { opened: missing.length };
+      },
+    }),
     "feedback.score.record": operation({
       input: z.object({
         workOrder: id,

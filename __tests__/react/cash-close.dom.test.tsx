@@ -6,6 +6,8 @@ import {
 import type { ServiceBridge } from "@handijitcom/engine-service-and-work-order/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { SUBSCRIBED } from "../support/subscription";
+
 const WAIT = { timeout: 5_000 };
 
 const SUMMARY = {
@@ -103,7 +105,7 @@ describe("the cash close", () => {
       invoke: async (channel, input) =>
         channel === "service:layout" ? layout : bridge.invoke(channel, input),
     };
-    render(<ServiceShell bridge={shellBridge} />);
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={shellBridge} />);
     expect(await screen.findByText(/Kasa açık değil/, {}, WAIT)).toBeTruthy();
   });
 });

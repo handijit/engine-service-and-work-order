@@ -2,6 +2,7 @@ import {
   createServiceHandlers,
   SERVICE_CONTRACT,
 } from "@handijitcom/engine-service-and-work-order/main";
+import type { ServiceGuard } from "@handijitcom/engine-service-and-work-order/main";
 import { SERVICE_PRELOAD_CHANNELS } from "@handijitcom/engine-service-and-work-order/preload";
 import { attachmentError } from "@handijitcom/domain-attachment";
 import { describe, expect, it, vi } from "vitest";
@@ -31,7 +32,15 @@ const ENTRY = {
   createdAt: 1,
 };
 
-const setup = () => {
+/** A guard that lets everything through (the trial's own tests are trial.test.ts). */
+const OPEN_GUARD = {
+  check: async () => null,
+  limitImport: async (_channel: string, input: unknown) => input,
+  usage: async () => [],
+};
+
+const setup = (guard: ServiceGuard = OPEN_GUARD) => {
+  const restart = vi.fn();
   const request = vi.fn(async (message: { type: string; channel?: string }) => {
     if (message.channel === "transfer.integrity")
       return { ok: true, value: { journal: { ok: true } } };
@@ -107,6 +116,8 @@ const setup = () => {
     today: () => "2026-12-13",
     print,
     attachments,
+    guard,
+    restart,
   });
   const call = (channel: string, input?: unknown) =>
     (handlers as Record<string, (input: unknown, event: unknown) => unknown>)[
@@ -121,6 +132,7 @@ const setup = () => {
     call,
     print,
     attachments,
+    restart,
   };
 };
 
@@ -612,5 +624,68 @@ describe("main's handlers of a service program", () => {
     expect(Object.keys(SERVICE_PRELOAD_CHANNELS.events)).toEqual(
       Object.keys(SERVICE_CONTRACT.events)
     );
+  });
+
+  it("refuses a write past the trial's guard, its use and the restart", async () => {
+    const refusal = {
+      ok: false as const,
+      code: "NOT_ENTITLED" as const,
+      message: "Abonelik gerekiyor.",
+      fields: [],
+      details: { counter: null, max: null, reason: "readOnly" },
+    };
+    const line = { key: "is_emri", label: "iş emri", used: 3, max: 20 };
+    const { call, request, attachments, restart } = setup({
+      check: async (channel, input) =>
+        channel === "party.account:list" &&
+        (input as { refuse?: boolean }).refuse !== true
+          ? null
+          : refusal,
+      limitImport: async (_channel, input) => ({
+        ...(input as object),
+        maxCreates: 2,
+      }),
+      usage: async () => [line],
+    });
+    expect(
+      await call("service:invoke", { channel: "party.account:list", input: {} })
+    ).toEqual({
+      ok: true,
+      value: expect.objectContaining({ input: { maxCreates: 2 } }),
+    });
+    const before = request.mock.calls.length;
+    expect(
+      await call("service:invoke", {
+        channel: "party.account:list",
+        input: { refuse: true },
+      })
+    ).toEqual(refusal);
+    await expect(
+      call("attachments:add", { entity: { type: "x", id: "1" } })
+    ).resolves.toEqual({
+      outcomes: [
+        {
+          status: "rejected",
+          fileName: "",
+          code: "NOT_ENTITLED",
+          reason: "readOnly",
+          message: "Abonelik gerekiyor.",
+        },
+      ],
+    });
+    await expect(
+      call("intake:signature", {
+        workOrder: "w",
+        png: new Uint8Array([1]),
+        signer: "A",
+        stage: "intake",
+      })
+    ).resolves.toEqual({ document: null, error: "Abonelik gerekiyor." });
+    expect(attachments.attachFiles).not.toHaveBeenCalled();
+    expect(attachments.attachBytes).not.toHaveBeenCalled();
+    expect(request.mock.calls.length).toBe(before);
+    expect(await call("service:trial")).toEqual([line]);
+    expect(await call("service:restart")).toBe(true);
+    expect(restart).toHaveBeenCalledOnce();
   });
 });

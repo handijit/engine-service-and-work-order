@@ -71,6 +71,8 @@ const SERVICE_TEXTS = Object.freeze({
   appointmentRemoved: "Randevu silindi.",
   unassigned: "Atanmamış",
   autoApproved: "Eşik altı otomatik onay",
+  uncollectedItem:
+    "{label} etiketli emanet {days} gündür teslim alınmadı: sahibine haber verin",
   approvalUnanswered: "{code} iş emrinin onay isteği yanıtsız",
   notAnswered: "Kanıt yalnız yanıtlanmış onaya eklenir.",
   itemRemoved: "Emanet kaydı silindi.",
@@ -102,8 +104,8 @@ const SERVICE_TEXTS = Object.freeze({
   commissionValue:
     "Yüzde kuralında oranı, iş başı ve saatlik kuralda tutarı yazın.",
   commissionPeriodDays: "Dönemin başlangıç ve bitiş gününü yazın.",
-  stageSharesText:
-    "Aşama paylarını aşama kodu ve yüzdesiyle, noktalı virgülle ayırarak yazın (ör. kabul 20; onarim 80).",
+  workOrderEnded:
+    "Kapanmış ya da iptal edilmiş iş emrine emanet alınamaz. Emaneti iş emrisiz ya da yeni bir iş emriyle alın.",
   stageUnknown: "Bu aşama iş emrinin aşama setinde yok: {stage}.",
 });
 
