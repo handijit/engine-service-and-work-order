@@ -1,3 +1,4 @@
+import { suggestMapping } from "@handijitcom/data";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
@@ -15,18 +16,13 @@ type Table = {
   columns: { header: string; kind: string }[];
   rows: unknown[][];
 };
-type Preview = {
+type Field = Parameters<typeof suggestMapping>[1][number];
+type Report = {
   createCount: number;
-  duplicateCount: number;
+  updateCount: number;
   errorCount: number;
   warningCount: number;
-  rows: {
-    row: number;
-    ok: boolean;
-    issues: { field: string }[];
-    warnings: string[];
-    duplicateOf: string | null;
-  }[];
+  rows: { row: number; action: string; issues: { field: string }[] }[];
 };
 
 describe("transfer: the Excel export and the import's dry run", () => {
@@ -96,15 +92,11 @@ describe("transfer: the Excel export and the import's dry run", () => {
   );
 
   it(
-    "checks every row without writing, with errors, warnings and duplicates",
+    "checks every row without writing, then imports and takes the import back",
     () => {
       const world = createTestWorld();
       try {
-        const owner = save(world, "party.account", {
-          name: "Ayşe Yılmaz",
-          kind: "individual",
-        });
-        const kinds = valueOf<{ kind: string; fields: unknown[] }[]>(
+        const kinds = valueOf<{ kind: string; fields: Field[] }[]>(
           world.call("transfer.import.kinds")
         );
         expect(kinds.map((kind) => kind.kind)).toEqual([
@@ -112,86 +104,61 @@ describe("transfer: the Excel export and the import's dry run", () => {
           "catalog.product",
           "vehicle.profile",
         ]);
-        const accounts = valueOf<Preview>(
-          world.call("transfer.import.preview", {
-            kind: "party.account",
-            fileName: "hesaplar.xlsx",
-            headers: ["Ad", "Tür", "Bakiye"],
-            rows: [
-              ["Ayşe Yılmaz", "Bireysel", 10],
-              ["Mehmet Kaya", "Uzaylı", null],
-              [null, "Bireysel", null],
-            ],
-          })
-        );
-        expect(accounts).toMatchObject({
-          createCount: 0,
-          duplicateCount: 1,
-          errorCount: 2,
+        const mappingOf = (kind: string, headers: string[]) =>
+          suggestMapping(
+            headers,
+            (kinds.find((known) => known.kind === kind) as { fields: Field[] })
+              .fields
+          );
+        const accounts = world.call<Report>("party.account:import-preview", {
+          fileName: "hesaplar.xlsx",
+          mapping: mappingOf("party.account", ["Ad", "Tür"]),
+          rows: [
+            ["Ayşe Yılmaz", "Bireysel"],
+            ["Mehmet Kaya", "Uzaylı"],
+            [null, "Bireysel"],
+          ],
         });
-        expect(accounts.rows[0]).toMatchObject({
-          row: 2,
-          ok: true,
-          duplicateOf: owner.id,
-        });
+        expect(accounts).toMatchObject({ createCount: 1, errorCount: 2 });
         expect(accounts.rows[1]?.issues.map((issue) => issue.field)).toEqual([
           "kind",
         ]);
-        expect(accounts.rows[2]?.issues.map((issue) => issue.field)).toEqual([
-          "name",
-        ]);
-
-        const products = valueOf<Preview>(
-          world.call("transfer.import.preview", {
-            kind: "catalog.product",
-            fileName: "urunler.csv",
-            rows: [["F1", "Filtre", "Parça", "12,345678"]],
-            mapping: {
-              code: 0,
-              name: 1,
-              kind: 2,
-              sale_price: 3,
-              unit: null,
-              nope: 3,
-            },
-            firstRow: 5,
-          })
-        );
+        const products = world.call<Report>("catalog.product:import-preview", {
+          fileName: "urunler.csv",
+          rows: [["F1", "Filtre", "Parça", "12,345678"]],
+          mapping: { code: 0, name: 1, kind: 2, sale_price: 3 },
+          firstRow: 5,
+        });
         expect(products).toMatchObject({ createCount: 1, warningCount: 1 });
         expect(products.rows[0]?.row).toBe(5);
-
-        const vehicles = valueOf<Preview>(
-          world.call("transfer.import.preview", {
-            kind: "vehicle.profile",
-            fileName: "araclar.xlsx",
-            headers: ["Plaka", "Hesap"],
-            rows: [
-              ["35 xy 99", "Ayşe Yılmaz"],
-              ["35 xy 98", "Kimse"],
-            ],
-          })
+        expect(world.read("SELECT COUNT(*) AS n FROM product_product")).toEqual(
+          [{ n: 0 }]
         );
-        expect(vehicles.rows.map((row) => row.ok)).toEqual([true, false]);
-        // No header and no mapping: no column is read, so every required field is missing.
+        // The commit writes through domain-product; the undo takes it back.
+        const committed = world.call<{ ok: true; batchId: number }>(
+          "catalog.product:import-commit",
+          {
+            fileName: "urunler.csv",
+            rows: [["F1", "Filtre", "Parça", "12,34"]],
+            mapping: { code: 0, name: 1, kind: 2, sale_price: 3 },
+          }
+        );
         expect(
-          valueOf<Preview>(
-            world.call("transfer.import.preview", {
-              kind: "vehicle.profile",
-              fileName: "bos.csv",
-              rows: [["35 xy 97"]],
-            })
-          ).errorCount
-        ).toBe(1);
-        expect(world.read("SELECT COUNT(*) AS n FROM asset_object")).toEqual([
-          { n: 0 },
-        ]);
+          world.read(
+            "SELECT COUNT(*) AS n FROM product_product WHERE deleted_at IS NULL"
+          )
+        ).toEqual([{ n: 1 }]);
+        expect(
+          world.call("catalog.product:import-undo", committed.batchId)
+        ).toMatchObject({ ok: true, done: 1 });
+        expect(
+          world.read(
+            "SELECT COUNT(*) AS n FROM product_product WHERE deleted_at IS NULL"
+          )
+        ).toEqual([{ n: 0 }]);
         expect(
           refusalOf(
-            world.call("transfer.import.preview", {
-              kind: "workorder.work-order",
-              fileName: "x.xlsx",
-              rows: [],
-            })
+            world.call("transfer.export.tables", { kinds: ["billing.invoice"] })
           ).reason
         ).toBe("kindUnknown");
       } finally {
@@ -202,7 +169,7 @@ describe("transfer: the Excel export and the import's dry run", () => {
   );
 
   it(
-    "verifies the journal and names the attachments a backup carries; a module off has no kinds",
+    "verifies the journal; a module off has no kinds",
     () => {
       const world = createTestWorld({
         modules: [
@@ -224,7 +191,6 @@ describe("transfer: the Excel export and the import's dry run", () => {
             world.call("transfer.integrity")
           ).journal.ok
         ).toBe(true);
-        expect(valueOf(world.call("transfer.attachments.names"))).toEqual([]);
         expect(
           valueOf<{ kind: string }[]>(world.call("transfer.import.kinds")).map(
             (kind) => kind.kind

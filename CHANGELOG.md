@@ -7,6 +7,53 @@ step may change without a new step (ORTAK §8); it freezes at 1.0.0.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-13
+
+FAZ4 M2, parts and commerce.
+
+### Added
+
+- `parts`: the lines waiting for stock ("Sipariş edilecek", `parts.toOrder.list`, `.retry`) and
+  their waits (`service_part_wait`, record `parts.wait`, `parts.wait.update`, event
+  `parts.wait.changed`); purchase orders drafted per supplier and issued (record
+  `parts.purchase-order`, `parts.purchaseOrder.draft`, `.issue`); the goods receipt
+  (`parts.receive`: a purchase dispatch whose stock comes in, serial and lot parts, the waiting
+  lines reserving in their order, a work order waiting for parts resumed); `parts.serial.assign`,
+  `parts.supplierReturn` and its list, `parts.countVariance.usage` (R37). The main warehouse
+  "ANA" and the series `SAS` and `MKB` are presets; a stocked card's part line comes out of the
+  main warehouse.
+- `billing`: the payer split by coverage type (K-1, the payer's part shared over the VAT rates
+  with `largestShare`, `splitPayers`), the period invoice of a fleet or a company
+  (`billing.invoice.periodic`), deposits (`billing.deposit.take`, `.apply`, `.list`), the till's
+  cash session (`billing.cashSession.open`, `.current`, `.close`) and the day end
+  (`billing.dayEnd`); the series and the tills as Settings records (`billing.series`,
+  `billing.till`); the till "Kasa" made at the first start.
+- Outputs `purchase-order` (A4 + Excel), `invoice`, `period-report` (A4 + Excel, `report`'s
+  layout and tables) and `cash-close` (domain-treasury's closing report); `outputs.merge` (one
+  output's records on pages of one document) and `outputs.excel`; an output's `params`.
+- `/main`: `outputs:print`, `outputs:pdf`, `outputs:merge`, `outputs:excel`, `outputs:printers`
+  (`@handijitcom/print/electron` over a hidden window) and `attachments:add` (domain-attachment's
+  service in main).
+- The cash close screen (`CashClose`), the screens of the waits and the purchase orders, the
+  series and tills in Settings, the company's logo in Settings and on every printout (D30).
+- The open work orders in `party.parentAccount.summary` and `party.caller.lookup` (with the last
+  visit), the work orders and repair total of the last 24 months in `asset.object.history`; a
+  completion's warning when a part's stock went below zero.
+- Scenarios S07, S13 (without the brand claim line, FAZ4 §7 R4) and S14.
+
+### Changed
+
+- engine-kit 1.5: the records' own export and import channels (`<channel>:export`,
+  `import-preview`, `import-commit`, `import-undo`) replace the engine's export and dry run;
+  `transfer.import.preview` is removed, `transfer.export.tables` gathers the records' exports.
+  A backup's attachment files are named by engine-kit's data host; `backupRequester` and
+  `transfer.attachments.names` are removed.
+- data 2.2 (the company logo; backups started together no longer collide), electron 1.5 (the
+  tray is `createTray`), `@handijitcom/decimal` a peer dependency.
+- The product record has its serial or lot tracking.
+
+## M1b-2
+
 FAZ4 M1, part b-2 (closes M1).
 
 ### Added

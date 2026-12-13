@@ -37,6 +37,10 @@ class FakeTray {
   setToolTip(tooltip: string): void {
     this.tooltip = tooltip;
   }
+  clicks: (() => void)[] = [];
+  on(event: string, listener: () => void): void {
+    if (event === "click") this.clicks.push(listener);
+  }
   isDestroyed(): boolean {
     return false;
   }

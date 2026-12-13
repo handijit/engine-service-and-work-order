@@ -2,12 +2,14 @@ import {
   initCompany,
   readCompany,
   updateCompany,
+  writeCompanyLogo,
 } from "@handijitcom/data/sqlite";
 import type { CompanyRow } from "@handijitcom/data/sqlite";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
+import { logoUrl } from "../company";
 import type { ServiceWorld } from "../world";
 
 /** A record the global search found (app-kit's `SearchHit`). */
@@ -139,6 +141,23 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       undo: "Firma bilgileri değiştirildi",
       run: ({ version, ...patch }) =>
         companyOf(updateCompany(data, version, patch)),
+    }),
+    // The logo every printout heads with (D30): PNG, JPEG or WebP, at most 1 MB (data's rule),
+    // crossing the processes as base64; answered as a `data:` URL, or null.
+    "shell.company.logo.get": operation({
+      input: z.object({}).optional(),
+      run: () => logoUrl(world),
+    }),
+    "shell.company.logo.save": operation({
+      input: z.object({ base64: z.string().min(1).nullable() }),
+      write: true,
+      run: ({ base64 }) => {
+        writeCompanyLogo(
+          data,
+          base64 === null ? null : Buffer.from(base64, "base64")
+        );
+        return logoUrl(world);
+      },
     }),
     "shell.company.ensure": operation({
       input: z.object({ id: z.uuid(), name: companyFields.name }),

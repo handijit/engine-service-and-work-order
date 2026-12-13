@@ -1,11 +1,7 @@
 // The pure entry: the engine's catalog, records, operations, permissions, texts and terms. It
 // loads in every process (main, the data process, a preload and a page).
 export type { BackupRequester } from "./shared/backup";
-export {
-  BACKUP_EXTENSION,
-  BACKUP_KEEP_AUTO,
-  backupRequester,
-} from "./shared/backup";
+export { BACKUP_EXTENSION, BACKUP_KEEP_AUTO } from "./shared/backup";
 export type { ModuleSetGap, ServiceModuleSpec } from "./shared/catalog";
 export {
   assertModuleSet,

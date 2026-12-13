@@ -96,8 +96,7 @@ const PRODUCT = defineRecord({
     defaultSort: { field: "name", direction: "asc" },
     filters: [{ id: "kind", label: "Tür", field: "kind", kind: "choice" }],
   },
-  import: false,
-  export: false,
+  import: { key: "code" },
   print: false,
   permissions: modulePermissions("catalog"),
 });

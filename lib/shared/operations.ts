@@ -113,7 +113,6 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "outputs.template.save": op("outputs", "write", "service.outputs.design"),
     "transfer.export.tables": op("transfer", "read"),
     "transfer.import.kinds": op("transfer", "read"),
-    "transfer.import.preview": op("transfer", "write"),
     "transfer.integrity": op("transfer", "read", "service.transfer.backup"),
     "sample.status": op("sample", "read"),
     "sample.load": op("sample", "write"),
@@ -121,16 +120,20 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "shell.search": op("shell", "read"),
     "shell.company.get": op("shell", "read"),
     "shell.company.save": op("shell", "write", "service.core.settings.write"),
+    "shell.company.logo.get": op("shell", "read"),
+    "shell.company.logo.save": op(
+      "shell",
+      "write",
+      "service.core.settings.write"
+    ),
   });
 
 /**
  * The channels between main and the data process only, never a page's: domain-attachment's
- * records channel, which main's attachment service calls, the attachment names a backup carries
- * and the company set-up of a new file.
+ * records channel, which main's attachment service calls, and the company set-up of a new file.
  */
 const SERVICE_INTERNAL_CHANNELS: readonly string[] = Object.freeze([
   "attachment-records",
-  "transfer.attachments.names",
   "shell.company.ensure",
 ]);
 

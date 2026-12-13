@@ -8,10 +8,7 @@ import type { DataFailure, DataReply, DataRequest } from "@handijitcom/data";
 import type { SqlValue } from "@handijitcom/data/sqlite";
 import type { WorkOrderLayers } from "@handijitcom/domain-work-order";
 import { EngineError } from "@handijitcom/engine-kit";
-import {
-  backupRequester,
-  SERVICE_MODULE_CODES,
-} from "@handijitcom/engine-service-and-work-order";
+import { SERVICE_MODULE_CODES } from "@handijitcom/engine-service-and-work-order";
 import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
 import { createServiceDataHost } from "@handijitcom/engine-service-and-work-order/sqlite";
 import type {
@@ -127,7 +124,7 @@ type TestWorld = {
   ) => T;
   /**
    * The data process as main's data client talks to it (a backup's copy on its own thread), with
-   * the engine's routing for a backup (`backupRequester`): what `createBackupService` takes.
+   * its attachment files named by engine-kit's data host: what `createBackupService` takes.
    */
   readonly data: BackupRequester;
   /** The attachments folder a backup carries. */
@@ -201,7 +198,7 @@ const createTestWorld = ({
   return {
     directory,
     attachments: join(directory, "data", "attachments"),
-    data: backupRequester({ request }),
+    data: { request },
     reply,
     call: <T>(channel: string, input?: unknown, actor?: string | null): T => {
       const answer = reply(channel, input, actor);

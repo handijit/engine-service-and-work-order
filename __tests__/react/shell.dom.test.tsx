@@ -197,6 +197,61 @@ describe("Settings", () => {
     expect(await screen.findByText("Kayıt değişmiş.", {}, WAIT)).toBeTruthy();
   });
 
+  it(
+    "keeps the company's logo and says why one was refused",
+    { timeout: 20_000 },
+    async () => {
+      let logo: string | null = null;
+      const bridge = fakeBridge({
+        "service:invoke": (input) => {
+          const { channel, input: given } = input as {
+            channel: string;
+            input: { base64?: string | null };
+          };
+          if (channel === "shell.company.get")
+            return { ok: true, value: COMPANY };
+          if (channel === "shell.company.logo.get")
+            return { ok: true, value: logo };
+          if (given.base64 === "eg==")
+            return { ok: false, message: "Logo PNG, JPEG ya da WebP olmalı." };
+          logo =
+            given.base64 === null
+              ? null
+              : `data:image/png;base64,${String(given.base64)}`;
+          return { ok: true, value: logo };
+        },
+      });
+      render(<ServiceSettings bridge={bridge} />);
+      await screen.findByText("Logo dosyası", {}, WAIT);
+      const input = document.querySelector(
+        'input[type="file"]'
+      ) as HTMLInputElement;
+      fireEvent.change(input, {
+        target: {
+          files: [
+            new File([new Uint8Array([1, 2])], "logo.png", {
+              type: "image/png",
+            }),
+          ],
+        },
+      });
+      expect(
+        await screen.findByText("Logo kaydedildi.", {}, WAIT)
+      ).toBeTruthy();
+      expect(screen.getByAltText("Firma logosu")).toBeTruthy();
+      fireEvent.click(screen.getByLabelText(/Logoyu kaldır/));
+      expect(
+        await screen.findByText("Logo kaldırıldı.", {}, WAIT)
+      ).toBeTruthy();
+      fireEvent.change(input, {
+        target: { files: [new File(["z"], "logo.png", { type: "image/png" })] },
+      });
+      expect(
+        await screen.findByText("Logo PNG, JPEG ya da WebP olmalı.", {}, WAIT)
+      ).toBeTruthy();
+    }
+  );
+
   it("takes a backup, keeps its settings and hides the server row", async () => {
     const bridge = fakeBridge();
     render(<ServiceSettings bridge={bridge} initial="backup" />);

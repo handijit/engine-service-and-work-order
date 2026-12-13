@@ -259,7 +259,7 @@ describe("startServiceProgram", () => {
       const tray = trays.at(-1) as {
         menu: { items: { label?: string; click?: () => void }[] };
       };
-      tray.menu.items.find((item) => item.label === "Programı aç")?.click?.();
+      tray.menu.items.find((item) => item.label === "Aç")?.click?.();
 
       // The quit waits for the backup at close, the scheduler and the data process.
       const quit = { preventDefault: vi.fn() };

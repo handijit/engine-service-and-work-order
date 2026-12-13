@@ -113,7 +113,7 @@ describe("main's handlers of a service program", () => {
     });
     expect(
       await call("service:invoke", {
-        channel: "transfer.attachments.names",
+        channel: "attachment-records",
         input: {},
       })
     ).toMatchObject({

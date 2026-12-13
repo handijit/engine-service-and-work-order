@@ -38,7 +38,7 @@ try {
   if (
     found.owner !== owner.id ||
     SERVICE_MIGRATION_CHAIN.at(-1).name !== "service" ||
-    SERVICE_RECORDS.length !== 17 ||
+    SERVICE_RECORDS.length !== 21 ||
     sent[0] !== "vehicle.profile:list"
   )
     throw new Error("ESM: the entries are broken");

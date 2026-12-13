@@ -182,7 +182,10 @@ type ServiceWorld = OperationWorld & {
   readonly stylesheet: string;
   /** Raises an event in the open write's transaction, where a sector's hooks may refuse it. */
   readonly emit: (event: { type: string; id: string }) => void;
-  /** A record's channels over its owner's service (engine-kit's `serviceRecordOps`). */
+  /**
+   * A record's channels over its owner's service (engine-kit's `serviceRecordOps`), its export
+   * and import among them when it declares them.
+   */
   readonly bridge: (
     definition: RecordDefinition,
     service: RecordService
@@ -350,6 +353,8 @@ const createServiceWorld = (
     access,
   };
   const track = <T>(label: string, work: () => T): T => undo.track(label, work);
+  /** Every bridged record's service by its id: a reference's display text and lookup. */
+  const recordServices = new Map<string, RecordService>();
   return {
     engine,
     services,
@@ -370,16 +375,24 @@ const createServiceWorld = (
     transaction: (work) => context.transaction(work),
     today,
     actor: () => context.actor(),
-    bridge: (definition, service) =>
-      serviceRecordOps(definition, service, {
+    bridge: (definition, service) => {
+      recordServices.set(definition.id, service);
+      return serviceRecordOps(definition, service, {
         track,
         emit: (event, row) => {
           emit({ type: `service.${definition.id}.${event}`, id: row.id });
         },
         isModuleOn,
         // engine-kit names a record by its term (`{ term: "account" }`).
-        text: (ref) => term((ref as { term: string }).term),
-      }),
+        text: (ref) =>
+          typeof ref === "string" ? ref : term((ref as { term: string }).term),
+        // The export and the import (ORTAK section 10): rows in savepoints, batches kept.
+        transaction: (work) => context.transaction(work),
+        batches: engine.serviceImports,
+        refs: (record) => recordServices.get(record),
+        timeZone,
+      });
+    },
   };
 };
 

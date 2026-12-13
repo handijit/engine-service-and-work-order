@@ -163,9 +163,10 @@ describe("backups that overlap", () => {
         expect(existsSync((closing as unknown as { path: string }).path)).toBe(
           true
         );
+        // data 2.2 numbers a backup name taken in the same second: both are kept.
         expect(
           (await backup.service.list()).map((entry) => entry.kind)
-        ).toEqual(["automatic"]);
+        ).toEqual(["automatic", "automatic"]);
         // A restore and a reset wait their turn the same way.
         await Promise.all([
           backup.service.restore((closing as unknown as { path: string }).path),

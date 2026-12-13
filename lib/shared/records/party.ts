@@ -122,8 +122,7 @@ const ACCOUNT = defineRecord({
       { id: "tag", label: "Etiket", field: "tags", kind: "ref" },
     ],
   },
-  import: false,
-  export: false,
+  import: {},
   print: false,
   permissions: modulePermissions("party"),
 });

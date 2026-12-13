@@ -219,7 +219,6 @@ const WORK_ORDER = defineRecord({
     ],
   },
   import: false,
-  export: false,
   print: false,
   permissions: modulePermissions("workorder"),
 });

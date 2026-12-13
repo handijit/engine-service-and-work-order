@@ -2,11 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { bindSchedulerTray, createScheduler } from "@handijitcom/app-kit/main";
-import type {
-  Scheduler,
-  StoredJob,
-  TrayMenuItem,
-} from "@handijitcom/app-kit/main";
+import type { Scheduler, StoredJob } from "@handijitcom/app-kit/main";
 import { createDataClient, forkDataProcess } from "@handijitcom/data/electron";
 import type { DataClient } from "@handijitcom/data/electron";
 import { createCompanyRegistry } from "@handijitcom/data/node";
@@ -19,7 +15,11 @@ import { createNativeImageCodec } from "@handijitcom/domain-attachment/electron"
 import { createRecordsOverData } from "@handijitcom/domain-attachment";
 import { authContract, createAuth } from "@handijitcom/electron/auth";
 import type { Auth, AuthOptions } from "@handijitcom/electron/auth";
-import { createSettingsStore, startApp } from "@handijitcom/electron/main";
+import {
+  createSettingsStore,
+  createTray,
+  startApp,
+} from "@handijitcom/electron/main";
 import type {
   AppContext,
   Logger,
@@ -52,9 +52,7 @@ import {
   app,
   BrowserWindow,
   dialog,
-  Menu,
   nativeImage,
-  Tray,
   utilityProcess,
 } from "electron";
 import { z } from "zod";
@@ -358,17 +356,15 @@ const startServiceProgram = async (
         input: { id: company.id, name: company.name },
       });
       if (identity.trayIcon !== undefined) {
-        const tray = new Tray(nativeImage.createFromPath(identity.trayIcon));
+        // `@handijitcom/electron`'s tray: "Aç" shows the window, the scheduler's items between.
         bindSchedulerTray({
           scheduler,
           programName: identity.name,
-          tray: {
-            setItems: (items: readonly TrayMenuItem[]) =>
-              tray.setContextMenu(Menu.buildFromTemplate([...items])),
-            setTooltip: (tooltip) => tray.setToolTip(tooltip),
-            isDestroyed: () => tray.isDestroyed(),
-          },
-          items: [{ label: "Programı aç", click: () => started.showWindow() }],
+          tray: createTray({
+            icon: identity.trayIcon,
+            tooltip: identity.name,
+            onOpen: () => started.showWindow(),
+          }),
         });
       }
       await scheduler.start();

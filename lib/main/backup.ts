@@ -6,10 +6,7 @@ import type {
 } from "@handijitcom/data/node";
 import { backupAttachments } from "@handijitcom/domain-attachment/node";
 import type { Job } from "@handijitcom/app-kit/main";
-import {
-  BACKUP_EXTENSION,
-  backupRequester,
-} from "@handijitcom/engine-service-and-work-order";
+import { BACKUP_EXTENSION } from "@handijitcom/engine-service-and-work-order";
 import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
 
 import type { UploadQueue } from "./upload-queue";
@@ -67,7 +64,7 @@ const createServiceBackup = ({
   now,
 }: ServiceBackupOptions): ServiceBackup => {
   const raw = createBackupService<Record<string, unknown>>({
-    data: backupRequester(data),
+    data,
     backupDirectory: paths.backups,
     program,
     extension: BACKUP_EXTENSION,

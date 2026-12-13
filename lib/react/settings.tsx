@@ -3,7 +3,14 @@ import {
   SettingsLayout,
   SettingsRow,
 } from "@handijitcom/app-kit/react";
-import { Alert, Button, Input, Switch, UIVariant } from "@handijitcom/ui";
+import {
+  Alert,
+  Button,
+  FileUpload,
+  Input,
+  Switch,
+  UIVariant,
+} from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
@@ -70,12 +77,38 @@ const CompanySection = ({
   const invoke = operationInvoke(bridge);
   const [company, setCompany] = useState<Company | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [logo, setLogo] = useState<string | null>(null);
   useEffect(() => {
     void valueOf<Company | null>(
       operationInvoke(bridge)("shell.company.get")
     ).then(setCompany);
+    // A file whose logo cannot be read shows none; the save says why.
+    void valueOf<string | null>(
+      operationInvoke(bridge)("shell.company.logo.get")
+    ).then(setLogo, () => setLogo(null));
   }, [bridge]);
   if (company === null) return <p>Firma bilgisi okunuyor…</p>;
+  /** The logo chosen (PNG, JPEG or WebP, at most 1 MB) or removed; data checks it. */
+  const saveLogo = async (file: File | null): Promise<void> => {
+    try {
+      const base64 =
+        file === null
+          ? null
+          : btoa(
+              Array.from(new Uint8Array(await file.arrayBuffer()), (byte) =>
+                String.fromCharCode(byte)
+              ).join("")
+            );
+      setLogo(
+        await valueOf<string | null>(
+          invoke("shell.company.logo.save", { base64 })
+        )
+      );
+      setNotice(file === null ? "Logo kaldırıldı." : "Logo kaydedildi.");
+    } catch (error) {
+      setNotice((error as Error).message);
+    }
+  };
   const save = async (): Promise<void> => {
     try {
       const patch = Object.fromEntries(
@@ -105,6 +138,23 @@ const CompanySection = ({
       ))}
       <SettingsRow label="">
         <Button onClick={() => void save()}>Kaydet</Button>
+      </SettingsRow>
+      <SettingsRow label="Logo">
+        {logo === null ? null : (
+          <img src={logo} alt="Firma logosu" style={{ maxHeight: 48 }} />
+        )}
+        <FileUpload
+          label="Logo dosyası"
+          hint="PNG, JPEG ya da WebP, en fazla 1 MB"
+          accept="image/png,image/jpeg,image/webp"
+          maxSize={1_048_576}
+          files={logo === null ? [] : [{ id: "logo", name: "Logo", size: 0 }]}
+          onSelect={(files) => void saveLogo(files[0] as File)}
+          onRemove={() => void saveLogo(null)}
+          removeLabel="Logoyu kaldır"
+          dropLabel="Logoyu buraya bırakın"
+          sizeErrorText="{name} {max} sınırını aşıyor."
+        />
       </SettingsRow>
       {notice === null ? null : <Alert>{notice}</Alert>}
     </SettingsGroup>

@@ -49,8 +49,7 @@ const VEHICLE = defineRecord({
     ],
     defaultSort: { field: "plate", direction: "asc" },
   },
-  import: false,
-  export: false,
+  import: { key: "plate" },
   print: false,
   permissions: modulePermissions("vehicle"),
 });

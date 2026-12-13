@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
+import { logoUrl } from "../company";
 import type { OutputProvider, ServiceWorld } from "../world";
 
 const text = (value: string | null): string | null =>
@@ -20,10 +21,8 @@ const text = (value: string | null): string | null =>
  * identity at its head (D30), and a template's change published as its next revision. A PDF and a
  * printer are main's (`@handijitcom/print`, M1b-2).
  *
- * The letterhead is the company's identity from `data_company` (D30; owner's decision, 13 Dec
- * 2026). TODO(package): `@handijitcom/data` keeps only the logo's attachment id
- * (`logo_document_id`), with no way for the data process to read the image; the printout goes
- * without a logo until it gives one.
+ * The letterhead is the company's identity from `data_company` and its logo (data's
+ * `readCompanyLogo`, a `data:` URL; D30, owner's decision, 13 Dec 2026).
  */
 const outputsOperations = (world: ServiceWorld): ModuleOps => {
   const { templates } = world.services;
@@ -49,6 +48,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           taxNumber: text(company.tax_number),
           phone: text(company.phone),
           email: text(company.email),
+          logo: logoUrl(world),
         };
   };
   const providerOf = (code: string): OutputProvider => {
