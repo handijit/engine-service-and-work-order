@@ -16,3 +16,8 @@ export type {
   ServiceServices,
   ServiceWorld,
 } from "./sqlite/world";
+export { SERVICE_SAMPLE_SCRIPT } from "./sqlite/modules/sample";
+export type { SampleCall, SampleScript } from "./sqlite/modules/sample";
+export type { ShellHit } from "./sqlite/modules/shell";
+export { EXPORT_KINDS, IMPORT_KINDS } from "./sqlite/modules/transfer";
+export { serveServiceDataProcess } from "./sqlite/process";

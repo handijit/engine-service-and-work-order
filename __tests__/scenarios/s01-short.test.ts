@@ -1,7 +1,11 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
-import { rowOf, save, SLOW, valueOf } from "../support/world";
+import { backupOf } from "../support/backup";
+import { rowOf, save, SLOW, valueOf, writer } from "../support/world";
 
 type Lines = {
   lines: { net: number; approvalStatus: string; kind: string }[];
@@ -11,14 +15,14 @@ type Printed = { html: string; paper: string; missing: string[] };
 
 // S01-kısa (FAZ4 section 2, M1) up to printing: a plate typed at the counter → a work order on
 // the vehicle → labour from the catalog and a part with no card → complete → invoice → collect →
-// print the work order and the receipt. The backup and its restore are M1b-2's.
-describe("S01-kısa: plate → work order → invoice → collection → printouts", () => {
+// print the work order and the receipt → take a backup and restore it into another folder.
+describe("S01-kısa: plate → work order → invoice → collection → printouts → backup", () => {
   it(
     "runs the counter's day and keeps the invariants of the modules it crosses",
-    () => {
-      const world = createTestWorld({
-        now: () => Date.parse("2026-11-12T09:00:00.000Z"),
-      });
+    async () => {
+      const now = () => Date.parse("2026-11-12T09:00:00.000Z");
+      const world = createTestWorld({ now });
+      const other = createTestWorld({ now });
       try {
         // The vehicle and its owner (M1a), found again by the plate as typed.
         const owner = save(world, "party.account", {
@@ -202,8 +206,43 @@ describe("S01-kısa: plate → work order → invoice → collection → printou
         );
         expect(slip.paper).toBe("receipt-80");
         expect(slip.html).toContain("TH-2026-000001");
+
+        // The backup (ORTAK section 12) and its restore into another folder: the day comes back
+        // whole with its files, a safety backup of what was there is taken first, the journal's
+        // chain holds.
+        const photo = `${"a".repeat(64)}.png`;
+        mkdirSync(world.attachments, { recursive: true });
+        writeFileSync(join(world.attachments, photo), "png");
+        const db = writer(world);
+        db.prepare(
+          `INSERT INTO attachment_file (hash, stored_name, size, mime, extension, kind, created_at)
+           VALUES (?, ?, 3, 'image/png', 'png', 'image', '2026-11-12T09:00:00.000Z')`
+        ).run("a".repeat(64), photo);
+        db.close();
+        const taken = await backupOf(world).create("manual");
+        expect(taken.fileName).toMatch(/\.zip$/);
+        const restoring = backupOf(other);
+        await restoring.restore(taken.path);
+        expect((await restoring.list()).map((entry) => entry.kind)).toContain(
+          "before-restore"
+        );
+        expect(
+          rowOf(other.call("billing.invoice:get", invoice.id))
+        ).toMatchObject({ number: "SFT2026000000001", open_amount: 0 });
+        expect(rowOf(other.call("party.account:get", owner.id)).balance).toBe(
+          0
+        );
+        expect(readFileSync(join(other.attachments, photo), "utf8")).toBe(
+          "png"
+        );
+        expect(
+          valueOf<{ journal: { ok: boolean } }>(
+            other.call("transfer.integrity")
+          ).journal.ok
+        ).toBe(true);
       } finally {
         world.close();
+        other.close();
       }
     },
     SLOW

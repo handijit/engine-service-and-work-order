@@ -1,0 +1,153 @@
+import {
+  initCompany,
+  readCompany,
+  updateCompany,
+} from "@handijitcom/data/sqlite";
+import type { CompanyRow } from "@handijitcom/data/sqlite";
+import { z } from "zod";
+
+import { operation, operationTable } from "../operation";
+import type { ModuleOps } from "../operation";
+import type { ServiceWorld } from "../world";
+
+/** A record the global search found (app-kit's `SearchHit`). */
+type ShellHit = {
+  readonly kind: "object" | "account" | "work-order" | "product";
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle?: string;
+};
+
+type Row = Record<string, unknown> & { id: string };
+
+/** How many hits of one kind the search answers. */
+const PER_KIND = 5;
+
+/** A work order's number as typed (`IE000001`, `ie 12`). */
+const WORK_ORDER_NO = /^[a-z]{1,4}\s?\d{1,9}$/i;
+
+const optionalText = z.string().trim().max(500).nullable().optional();
+
+/** The company's details as Settings edits them (ORTAK section 1, D30). */
+const companyFields = {
+  name: z.string().trim().min(1).max(200),
+  legal_name: optionalText,
+  tax_office: optionalText,
+  tax_number: z
+    .string()
+    .trim()
+    .regex(/^(\d{10}|\d{11})?$/)
+    .nullable()
+    .optional(),
+  address: optionalText,
+  phone: optionalText,
+  email: optionalText,
+};
+
+const companyOf = (row: CompanyRow | null): Record<string, unknown> | null =>
+  row === null
+    ? null
+    : {
+        id: row.id,
+        version: row.version,
+        name: row.name,
+        legal_name: row.legal_name,
+        tax_office: row.tax_office,
+        tax_number: row.tax_number,
+        address: row.address,
+        phone: row.phone,
+        email: row.email,
+        time_zone: row.time_zone,
+      };
+
+/**
+ * The shell module (`shell`, data process side): the global search of Ctrl+K (section 5.2
+ * `shell.search`: a plate or serial, a phone, a work order's number, a name) over the modules
+ * that are on, and the company's identity Settings edits (`data_company`, D30), which every
+ * printout heads with. `shell.company.ensure` is main's: it sets a new file up as the company the
+ * registry made it for.
+ */
+const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
+  const data = world.engine.context.data;
+  const call = (channel: string, input?: unknown): unknown =>
+    (ops[channel] as (input?: unknown) => unknown)(input);
+  const page = (channel: string, search: string): Row[] =>
+    (call(channel, { search, limit: PER_KIND }) as { rows: Row[] }).rows;
+
+  const objects = (text: string): ShellHit[] =>
+    (call("asset.object.lookup", { code: text }) as { value: Row[] }).value
+      .slice(0, PER_KIND)
+      .map((row) => ({
+        kind: "object",
+        id: row.id,
+        title: String(row.code),
+        ...(row.name ? { subtitle: String(row.name) } : {}),
+      }));
+  const accounts = (text: string): ShellHit[] =>
+    page("party.account:list", text).map((row) => ({
+      kind: "account",
+      id: row.id,
+      title: String(row.name),
+      ...(row.phone ? { subtitle: String(row.phone) } : {}),
+    }));
+  const workOrders = (text: string): ShellHit[] => {
+    if (!WORK_ORDER_NO.test(text)) return [];
+    const code = text.replace(/\s/g, "").toUpperCase();
+    return world.engine.db
+      .all<{ id: string; code: string; complaint: string | null }>(
+        `SELECT id, code, complaint FROM workorder_work_order
+          WHERE deleted_at IS NULL AND (code = ? OR code LIKE ?)
+          ORDER BY code DESC LIMIT ${PER_KIND}`,
+        code,
+        `%${code.replace(/^[A-Z]+/, "").padStart(6, "0")}`
+      )
+      .map((row) => ({
+        kind: "work-order",
+        id: row.id,
+        title: row.code,
+        ...(row.complaint ? { subtitle: row.complaint } : {}),
+      }));
+  };
+  const products = (text: string): ShellHit[] =>
+    page("catalog.product:list", text).map((row) => ({
+      kind: "product",
+      id: row.id,
+      title: String(row.name),
+      subtitle: String(row.code),
+    }));
+
+  return operationTable(world, "shell", {
+    "shell.search": operation({
+      input: z.object({ text: z.string().trim().min(1).max(100) }),
+      run: ({ text }): ShellHit[] => [
+        ...(world.isModuleOn("workorder") ? workOrders(text) : []),
+        ...(world.isModuleOn("asset") ? objects(text) : []),
+        ...(world.isModuleOn("party") ? accounts(text) : []),
+        ...(world.isModuleOn("catalog") ? products(text) : []),
+      ],
+    }),
+    "shell.company.get": operation({
+      input: z.object({}).optional(),
+      run: () => companyOf(readCompany(data)),
+    }),
+    "shell.company.save": operation({
+      input: z.object({
+        version: z.number().int().min(1),
+        ...companyFields,
+        name: companyFields.name.optional(),
+      }),
+      undo: "Firma bilgileri değiştirildi",
+      run: ({ version, ...patch }) =>
+        companyOf(updateCompany(data, version, patch)),
+    }),
+    "shell.company.ensure": operation({
+      input: z.object({ id: z.uuid(), name: companyFields.name }),
+      write: true,
+      run: ({ id, name }) =>
+        companyOf(readCompany(data) ?? initCompany(data, { id, name })),
+    }),
+  });
+};
+
+export type { ShellHit };
+export { shellOperations };

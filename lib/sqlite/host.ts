@@ -3,7 +3,10 @@ import type { DataHost } from "@handijitcom/data/node";
 import type { WorkOrderLayers } from "@handijitcom/domain-work-order";
 import { composeTrialCounters } from "@handijitcom/engine-kit";
 import type { SectorTrialCounter } from "@handijitcom/engine-kit";
-import { createEngineDataHost } from "@handijitcom/engine-kit/sqlite";
+import {
+  createEngineDataHost,
+  moduleTables,
+} from "@handijitcom/engine-kit/sqlite";
 import type { EngineModule, EngineWorld } from "@handijitcom/engine-kit/sqlite";
 import {
   assertModuleSet,
@@ -23,6 +26,10 @@ import { formsOperations } from "./modules/forms";
 import { messagingOperations } from "./modules/messaging";
 import { outputsOperations } from "./modules/outputs";
 import { partyOperations } from "./modules/party";
+import { SERVICE_SAMPLE_SCRIPT, sampleOperations } from "./modules/sample";
+import type { SampleScript } from "./modules/sample";
+import { shellOperations } from "./modules/shell";
+import { transferOperations } from "./modules/transfer";
 import { vehicleOperations } from "./modules/vehicle";
 import { workorderOperations } from "./modules/workorder";
 import { createServiceWorld } from "./world";
@@ -55,6 +62,8 @@ type ServiceSector = {
   readonly settings?: Readonly<Record<string, JsonValue>>;
   /** Counters the engine's list does not have (section 10). */
   readonly trialCounters?: readonly SectorTrialCounter[];
+  /** The program's sample script (`sample.load`); default the engine's tiny set. */
+  readonly sample?: SampleScript;
 };
 
 /** Options of `createServiceDataHost`. */
@@ -62,7 +71,7 @@ type ServiceDataHostOptions = {
   /** The program's module set: closed under the required edges (S31), checked here. */
   readonly modules: readonly string[];
   readonly sector?: ServiceSector;
-  /** The database file's name in the data folder. Default `service.db`. */
+  /** The database file's name in the data folder. Default `service.db` (a program: `data.sqlite`). */
   readonly databaseFile?: string;
   /** The company's time zone. Default `Europe/Istanbul`. */
   readonly timeZone?: string;
@@ -137,7 +146,7 @@ const createServiceDataHost = ({
         stylesheet: documentStylesheet,
         workOrderFlows: sector.workOrderFlows ?? {},
       });
-      return Object.assign(
+      const ops: Record<string, (input?: unknown) => unknown> = Object.assign(
         {},
         coreOperations(world, {
           settings: sector.settings ?? {},
@@ -148,6 +157,20 @@ const createServiceDataHost = ({
           },
         }),
         ...Object.values(BUILT_MODULES).map((operations) => operations(world))
+      );
+      // The modules that work through the others' operations: transfer reads the records'
+      // lists, the sample script writes through them, the search reads them.
+      return Object.assign(
+        ops,
+        transferOperations(world, ops),
+        sampleOperations(world, ops, {
+          script: sector.sample ?? SERVICE_SAMPLE_SCRIPT,
+          registry: moduleTables([
+            ...SERVICE_MIGRATION_CHAIN,
+            ...(sector.modules ?? []),
+          ]),
+        }),
+        shellOperations(world, ops)
       );
     },
     sector: {

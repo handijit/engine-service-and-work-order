@@ -137,6 +137,36 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
     label: "Belge şablonlarını düzenleme",
     group: "Belge çıktıları",
   },
+  {
+    key: "service.transfer.read",
+    label: "Excel'e dışa aktarma",
+    group: "İçe ve dışa aktarma, yedek",
+  },
+  {
+    key: "service.transfer.write",
+    label: "İçe aktarma",
+    group: "İçe ve dışa aktarma, yedek",
+  },
+  {
+    key: "service.transfer.backup",
+    label: "Yedek alma ve geri yükleme",
+    group: "İçe ve dışa aktarma, yedek",
+  },
+  {
+    key: "service.sample.read",
+    label: "Örnek veriyi görme",
+    group: "Örnek veri",
+  },
+  {
+    key: "service.sample.write",
+    label: "Örnek veriyi yükleme ve silme",
+    group: "Örnek veri",
+  },
+  {
+    key: "service.shell.read",
+    label: "Genel arama ve firma bilgisi",
+    group: "Kabuk",
+  },
 ] as const);
 
 /** The registry of the engine's keys, in the role editor's order. */

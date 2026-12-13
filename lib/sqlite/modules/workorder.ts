@@ -160,6 +160,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       complaint_category: order.complaintCategory,
       finding: order.finding === "" ? null : order.finding,
       work_done: order.workDone === "" ? null : order.workDone,
+      planned_start: order.plannedStart,
+      planned_end: order.plannedEnd,
       coverage_type: coverage.type,
       payer: coverage.payerAccountId,
       cap_amount: coverage.capAmount,
@@ -189,6 +191,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       complaintCategory: value("complaint_category") as string | null,
       finding: textOf(value("finding")),
       workDone: textOf(value("work_done")),
+      plannedStart: value("planned_start") as string | null,
+      plannedEnd: value("planned_end") as string | null,
     };
   };
   const coverageFields = (value: (field: string) => unknown) => ({
@@ -521,11 +525,12 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         object: id.optional(),
         dueBy: day.optional(),
         outcome: z.enum(["open", "moved", "abandoned", "all"]).optional(),
+        urgency: z
+          .union([z.enum(DEFER_URGENCIES), z.array(z.enum(DEFER_URGENCIES))])
+          .optional(),
         offset: z.number().int().min(0).optional(),
         limit: z.number().int().min(1).max(500).optional(),
       }),
-      // TODO(package): domain-work-order's deferred list has no urgency filter (section 5.2
-      // names one); it waits for the package.
       run: ({ account, object, ...query }) =>
         workOrders.listDeferred({
           ...query,

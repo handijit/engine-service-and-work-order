@@ -113,6 +113,7 @@ describe("the pure surface", () => {
   it("lists its records and the trial counters of section 10", () => {
     expect(SERVICE_RECORDS.map((record) => record.id)).toEqual([
       "account",
+      "tag",
       "location",
       "contact_person",
       "product",

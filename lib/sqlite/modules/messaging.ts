@@ -1,10 +1,10 @@
 import { PARTY_RECORD_TYPES } from "@handijitcom/domain-party";
-import { newId } from "@handijitcom/data";
 import type {
   RecipientInput,
   Template,
 } from "@handijitcom/domain-communication";
 import type { Task } from "@handijitcom/domain-reminder";
+import { createTaskService } from "@handijitcom/domain-reminder/sqlite";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import {
   MESSAGE_TEMPLATE,
@@ -45,6 +45,15 @@ const TASK_KINDS = TASK_KIND_OPTIONS.map((kind) => kind.value) as [
  */
 const messagingOperations = (world: ServiceWorld): ModuleOps => {
   const { communication, reminders } = world.services;
+  // domain-reminder's synchronous task service, in the operation's own transaction. The
+  // result-note rule of a kind (E17) is the engine's (`NOTE_REQUIRED_TASK_KINDS`), checked by
+  // `messaging.task.complete` with the engine's refusal.
+  const tasks = createTaskService({
+    store: reminders,
+    now: world.engine.context.now,
+    timeZone: world.timeZone,
+    actor: world.actor,
+  });
   const db = world.engine.context.db;
 
   const templateRow = (template: Template): RecordServiceRow => ({
@@ -199,35 +208,15 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
     assignee: string;
     due: string;
   };
-  /**
-   * A new open task. TODO(package): domain-reminder's task service answers with promises, which
-   * the data process cannot wait for; its synchronous store writes the task here, the kind's
-   * result-note rule (E17) checked by `messaging.task.complete`.
-   */
-  const addTask = (fields: TaskFields): string => {
-    const taskId = newId();
-    reminders.apply({
-      tasks: [
-        {
-          op: "insert",
-          id: taskId as never,
-          values: {
-            title: fields.title,
-            description: "",
-            kind: fields.kind,
-            target: { type: fields.subjectType, id: fields.subjectId },
-            assigneeUserId: fields.assignee,
-            dueDate: fields.due,
-            status: "open",
-            resultNote: "",
-            closedAt: null,
-            createdBy: world.actor(),
-          },
-        },
-      ],
-    });
-    return taskId;
-  };
+  /** A new open task. */
+  const addTask = (fields: TaskFields): string =>
+    tasks.addTask({
+      title: fields.title,
+      kind: fields.kind,
+      target: { type: fields.subjectType, id: fields.subjectId },
+      assigneeUserId: fields.assignee,
+      dueDate: fields.due,
+    }).id;
   const taskOps = world.bridge(TASK as never, {
     list: ({ search, filters, offset, limit }) => {
       const page = readPage<{ id: string }>(db, {
@@ -261,28 +250,17 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
       };
       if (previous === null) return addTask(fields);
       openTask(previous.id);
-      reminders.apply({
-        tasks: [
-          {
-            op: "update",
-            id: previous.id as never,
-            version: stored as number,
-            patch: {
-              title: fields.title,
-              kind: fields.kind,
-              target: { type: fields.subjectType, id: fields.subjectId },
-              assigneeUserId: fields.assignee,
-              dueDate: fields.due,
-            },
-          },
-        ],
+      tasks.updateTask(previous.id as never, stored as number, {
+        title: fields.title,
+        kind: fields.kind,
+        target: { type: fields.subjectType, id: fields.subjectId },
+        assigneeUserId: fields.assignee,
+        dueDate: fields.due,
       });
       return previous.id;
     },
     remove: ({ id: taskId, version: stored }) => {
-      reminders.apply({
-        tasks: [{ op: "remove", id: taskId as never, version: stored }],
-      });
+      tasks.removeTask(taskId as never, stored);
     },
   });
 
@@ -391,20 +369,7 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
             fields: [{ field: "note", message: world.texts.taskNoteRequired }],
             details: { reason: "resultNoteRequired" },
           });
-        reminders.apply({
-          tasks: [
-            {
-              op: "update",
-              id: task.id,
-              version: stored,
-              patch: {
-                status: "done",
-                resultNote: note.trim(),
-                closedAt: world.engine.context.now(),
-              },
-            },
-          ],
-        });
+        tasks.completeTask(task.id, stored, note.trim());
         return {};
       },
     }),

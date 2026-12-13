@@ -1,0 +1,261 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { DataReply } from "@handijitcom/data";
+import { serveServiceDataProcess } from "@handijitcom/engine-service-and-work-order/sqlite";
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import { describe, expect, it, vi } from "vitest";
+
+import { refusalOf, save, SLOW, valueOf, writer } from "../support/world";
+
+type Hit = { kind: string; id: string; title: string; subtitle?: string };
+
+describe("sample: the frame of a program's sample data", () => {
+  it(
+    "loads once, marks every row it wrote, keeps them out of the trial and clears them",
+    () => {
+      const world = createTestWorld();
+      try {
+        const loaded = valueOf<{ rows: number }>(world.call("sample.load"));
+        expect(loaded.rows).toBeGreaterThan(5);
+        expect(valueOf(world.call("sample.status"))).toEqual(loaded);
+        expect(refusalOf(world.call("sample.load"))).toMatchObject({
+          code: "CONFLICT",
+          reason: "sampleLoaded",
+        });
+        save(world, "party.account", {
+          name: "Gerçek müşteri",
+          kind: "individual",
+        });
+        expect(valueOf(world.call("sample.clear"))).toEqual(loaded);
+        expect(valueOf(world.call("sample.status"))).toEqual({ rows: 0 });
+        expect(world.read("SELECT name FROM party_account")).toEqual([
+          { name: "Gerçek müşteri" },
+        ]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "runs a sector's script through the operations and undoes all of it on a refusal",
+    () => {
+      const world = createTestWorld({
+        sector: {
+          sample: (call) => {
+            const value = call<{ value: string }>("core.settings.save", {
+              key: "sector.demo.ready",
+              value: true,
+            });
+            expect(value).toBe(1);
+            call("party.account:save", { name: "Örnek", kind: "individual" });
+            call("party.account:save", { name: "", kind: "individual" });
+          },
+        },
+      });
+      try {
+        expect(refusalOf(world.call("sample.load"))).toMatchObject({
+          code: "BLOCKED",
+          reason: "sampleRefused",
+        });
+        expect(world.read("SELECT COUNT(*) AS n FROM party_account")).toEqual([
+          { n: 0 },
+        ]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+});
+
+describe("shell: the global search and the company's identity", () => {
+  it(
+    "finds a work order by its number, a vehicle by its plate, an account and a product",
+    () => {
+      const world = createTestWorld();
+      try {
+        const owner = save(world, "party.account", {
+          name: "Ayşe Yılmaz",
+          kind: "individual",
+          phone: "0532 987 65 43",
+        });
+        save(world, "party.account", { name: "Ayşe Kaya", kind: "individual" });
+        save(world, "vehicle.profile", {
+          plate: "34 abc 123",
+          owner: owner.id,
+        });
+        save(world, "catalog.product", {
+          code: "AYS",
+          name: "Ayşe filtresi",
+          kind: "stock",
+          unit: "adet",
+        });
+        const type = save(world, "workorder.type", {
+          code: "B",
+          name: "Bakım",
+          stage_set: "standart",
+        });
+        const order = save(world, "workorder.work-order", {
+          type: type.id,
+          account: owner.id,
+          complaint: "Ses var",
+        });
+        save(world, "workorder.work-order", {
+          type: type.id,
+          account: owner.id,
+        });
+        const search = (text: string) =>
+          valueOf<Hit[]>(world.call("shell.search", { text }));
+        expect(search("IE000001")).toEqual([
+          {
+            kind: "work-order",
+            id: order.id,
+            title: "IE000001",
+            subtitle: "Ses var",
+          },
+        ]);
+        expect(search("ie 2").map((hit) => hit.title)).toEqual(["IE000002"]);
+        expect(search("34ABC123")).toMatchObject([
+          { kind: "object", title: "34ABC123" },
+        ]);
+        const db = writer(world);
+        db.prepare("UPDATE asset_object SET name = 'Beyaz Doblo'").run();
+        db.close();
+        expect(search("34ABC123")).toMatchObject([{ subtitle: "Beyaz Doblo" }]);
+        expect(search("ayşe").map((hit) => [hit.kind, hit.subtitle])).toEqual([
+          ["account", undefined],
+          ["account", "+905329876543"],
+          ["product", "AYS"],
+        ]);
+        const dbObject = world.read<{ id: string }>(
+          "SELECT id FROM asset_object"
+        )[0];
+        expect(dbObject).toBeDefined();
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "searches only the modules that are on; an object with a name shows it",
+    () => {
+      const world = createTestWorld({
+        modules: ["core", "party", "attachments", "asset", "shell"],
+      });
+      try {
+        const [type] = world.read<{ id: string }>("SELECT id FROM asset_type");
+        expect(type).toBeUndefined();
+        expect(valueOf(world.call("shell.search", { text: "IE1" }))).toEqual(
+          []
+        );
+      } finally {
+        world.close();
+      }
+      const bare = createTestWorld({ modules: ["core", "shell"] });
+      try {
+        expect(valueOf(bare.call("shell.search", { text: "ayşe" }))).toEqual(
+          []
+        );
+      } finally {
+        bare.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "sets a new file up as the registry's company once and saves its identity",
+    () => {
+      const world = createTestWorld();
+      const id = "0194f3b2-7c4e-7000-8000-000000000001";
+      try {
+        expect(valueOf(world.call("shell.company.get"))).toBeNull();
+        const made = valueOf<{ version: number }>(
+          world.call("shell.company.ensure", { id, name: "Usta Oto" })
+        );
+        expect(
+          valueOf(world.call("shell.company.ensure", { id, name: "Başka" }))
+        ).toEqual(made);
+        expect(
+          valueOf(
+            world.call("shell.company.save", {
+              version: made.version,
+              phone: "0212 000 00 00",
+              tax_number: "1234567890",
+            })
+          )
+        ).toMatchObject({
+          name: "Usta Oto",
+          phone: "0212 000 00 00",
+          version: 2,
+        });
+        expect(
+          refusalOf(
+            world.call("shell.company.save", { version: 1, tax_number: "12" })
+          ).code
+        ).toBe("INVALID");
+        expect(valueOf(world.call("shell.company.get"))).toMatchObject({ id });
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+});
+
+describe("the data process's entry", () => {
+  it(
+    "serves the engine on the company's data.sqlite and closes with the process",
+    async () => {
+      const directory = mkdtempSync(join(tmpdir(), "engine-service-process-"));
+      const replies: DataReply[] = [];
+      const listeners: ((event: { data: unknown }) => void)[] = [];
+      const port = {
+        on: (
+          _event: "message",
+          handler: (event: { data: unknown }) => void
+        ) => {
+          listeners.push(handler);
+        },
+        postMessage: (reply: DataReply) => replies.push(reply),
+      };
+      const closes: (() => void)[] = [];
+      const server = serveServiceDataProcess(
+        port as never,
+        { modules: ["core", "party", "attachments"] },
+        (close) => closes.push(close)
+      );
+      const once = vi.spyOn(process, "once").mockReturnValue(process);
+      serveServiceDataProcess(port as never, { modules: ["core"] }).stop();
+      expect(once).toHaveBeenCalledWith("exit", expect.any(Function));
+      try {
+        listeners[0]?.({
+          data: {
+            id: 1,
+            request: {
+              type: "init",
+              dataDirectory: directory,
+              backupDirectory: directory,
+            },
+          },
+        });
+        await vi.waitFor(() => expect(replies).toHaveLength(1), {
+          timeout: 10_000,
+        });
+        expect(replies[0]).toMatchObject({ id: 1, ok: true });
+        expect(closes).toHaveLength(1);
+      } finally {
+        server.stop();
+        closes.forEach((close) => close());
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    SLOW
+  );
+});

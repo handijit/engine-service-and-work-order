@@ -12,3 +12,5 @@ npm-debug.log*
 !.vscode/extensions.json
 .env
 .env.local
+host/out/
+host/node_modules/

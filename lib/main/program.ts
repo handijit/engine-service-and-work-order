@@ -1,0 +1,369 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { bindSchedulerTray, createScheduler } from "@handijitcom/app-kit/main";
+import type {
+  Scheduler,
+  StoredJob,
+  TrayMenuItem,
+} from "@handijitcom/app-kit/main";
+import { createDataClient, forkDataProcess } from "@handijitcom/data/electron";
+import type { DataClient } from "@handijitcom/data/electron";
+import { createCompanyRegistry } from "@handijitcom/data/node";
+import type { BackupService } from "@handijitcom/data/node";
+import { authContract, createAuth } from "@handijitcom/electron/auth";
+import type { Auth, AuthOptions } from "@handijitcom/electron/auth";
+import { createSettingsStore, startApp } from "@handijitcom/electron/main";
+import type {
+  AppContext,
+  Logger,
+  SettingsStore,
+} from "@handijitcom/electron/main";
+import { composeSector } from "@handijitcom/engine-kit";
+import type { Sector } from "@handijitcom/engine-kit";
+import {
+  BACKUP_KEEP_AUTO,
+  SERVICE_INTERNAL_CHANNELS,
+  serviceChannels,
+  serviceShell,
+} from "@handijitcom/engine-service-and-work-order";
+import {
+  createAddonPredicate,
+  createSubscription,
+  registerSubscriptionIpc,
+} from "@handijitcom/subscription/main";
+import type {
+  Subscription,
+  SubscriptionOptions,
+} from "@handijitcom/subscription/main";
+import { app, dialog, Menu, nativeImage, Tray, utilityProcess } from "electron";
+import { z } from "zod";
+
+import { createServiceBackup } from "./backup";
+import type { ServiceBackup } from "./backup";
+import { SERVICE_CONTRACT } from "./contract";
+import { createServiceHandlers } from "./handlers";
+import type { ServiceLayout } from "./handlers";
+import { createUploadQueue } from "./upload-queue";
+
+/** What a service program is: its sector package and its identity (FAZ4 section 1). */
+type ServiceProgramOptions = {
+  /** The program's slug (`oto-servis-takip-programi`): its license, its backups. */
+  readonly product: string;
+  /** What the user sees: the name (D28), the logo's letters (D27), the tray's icon. */
+  readonly identity: {
+    readonly name: string;
+    readonly mark: string;
+    /** An absolute path of the tray icon; none: no tray. */
+    readonly trayIcon?: string;
+  };
+  /** The program's module set (the data process gets the same one). */
+  readonly modules: readonly string[];
+  /** The sector package (`defineSector`); none: the engine as it is. */
+  readonly sector?: Sector;
+  /** The bundled files: the page's folder, the preload, the data process's entry. */
+  readonly paths: {
+    readonly renderer: string;
+    readonly preload: string;
+    readonly dataProcess: string;
+  };
+  /** The sector's own page channels, beside the engine's. */
+  readonly channels?: readonly string[];
+  /** handijit's desktop sign-in (`@handijitcom/electron/auth`). */
+  readonly auth: AuthOptions;
+  /** The subscription's settings beside the product and the session (keys, store, fetch). */
+  readonly subscription?: Omit<SubscriptionOptions, "product" | "auth">;
+  /**
+   * Wires the updater (`@handijitcom/electron/update`'s `createUpdater` and `registerUpdateIpc`)
+   * once the window's security is up. None: no updates (the host).
+   */
+  readonly updater?: (context: AppContext<typeof SERVICE_IPC_CONTRACT>) => void;
+  /** The first company's name, when the installation has none. Default "Firmam". */
+  readonly firstCompanyName?: string;
+  /** The company's time zone, for the scheduler. Default `Europe/Istanbul`. */
+  readonly timeZone?: string;
+};
+
+/** A running service program. */
+type ServiceProgram = {
+  readonly context: AppContext<typeof SERVICE_IPC_CONTRACT>;
+  readonly data: DataClient;
+  readonly backup: BackupService<Record<string, unknown>>;
+  readonly scheduler: Scheduler;
+  readonly subscription: Subscription;
+  readonly auth: Auth;
+  readonly layout: () => ServiceLayout;
+};
+
+/** Main's contract: the session's channels and the engine's (the subscription adds its own). */
+const SERVICE_IPC_CONTRACT = {
+  invoke: { ...authContract.invoke, ...SERVICE_CONTRACT.invoke },
+  events: { ...authContract.events, ...SERVICE_CONTRACT.events },
+};
+
+const backupSettingsSchema = z.object({
+  autoEnabled: z.boolean().default(true),
+  keepAuto: z.number().int().min(1).max(365).default(BACKUP_KEEP_AUTO),
+  extraFolder: z.string().nullable().default(null),
+  lastAutoAt: z.number().nullable().default(null),
+  extraFolderError: z.string().nullable().default(null),
+});
+
+const jobsSchema = z.object({
+  jobs: z
+    .record(
+      z.string(),
+      z.object({
+        lastRunAt: z.string().nullable(),
+        lastOkAt: z.string().nullable(),
+        lastResult: z.enum(["ok", "failed"]).nullable(),
+        lastError: z.string().nullable(),
+      })
+    )
+    .default({}),
+});
+
+const queueSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        fileName: z.string(),
+        size: z.number(),
+        createdAt: z.number(),
+        queuedAt: z.number(),
+      })
+    )
+    .default([]),
+});
+
+/** The company's day in its time zone (`YYYY-MM-DD`). */
+const dayIn = (timeZone: string): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+
+/**
+ * Starts a service program (FAZ4 section 1: one function, so no program copies the start):
+ * the development data folder when unpackaged (ELECTRON_APP section 8), the company registry
+ * (`companies/<id>/{data.sqlite, attachments, backups}`, ORTAK section 1), the data process in
+ * Electron's utility process, the session and the subscription (`createAddonPredicate` →
+ * `composeSector({ isAddonEnabled })`, once at start: a newly bought add-on asks for a restart),
+ * the backup with its automatic job on app-kit's scheduler and at close, the tray, the updater
+ * hook, then the window. Resolves null when another instance already runs.
+ *
+ * The trial's counters and the read-only mode (ORTAK section 11) are M5's (FAZ4 section 2).
+ */
+const startServiceProgram = async (
+  options: ServiceProgramOptions
+): Promise<ServiceProgram | null> => {
+  const { identity, product, modules, paths } = options;
+  const timeZone = options.timeZone ?? "Europe/Istanbul";
+  if (!app.isPackaged)
+    app.setPath(
+      "userData",
+      join(app.getPath("appData"), `${identity.name} (geliştirme)`)
+    );
+  const userData = app.getPath("userData");
+  const registry = createCompanyRegistry({ root: userData });
+  const company =
+    registry.list()[0] ??
+    registry.create({ name: options.firstCompanyName ?? "Firmam" });
+  registry.markOpened(company.id);
+  const folders = registry.paths(company.id);
+
+  let logger: Logger | null = null;
+  const log = {
+    warn: (message: string, context?: Record<string, unknown>) =>
+      logger?.warn(message, context),
+    error: (message: string, context?: Record<string, unknown>) =>
+      logger?.error(message, context),
+  };
+  const onError = (cause: unknown): void => {
+    log.error("service program", { cause: String(cause) });
+  };
+
+  const data = createDataClient({
+    spawn: () =>
+      forkDataProcess(utilityProcess, paths.dataProcess, {
+        serviceName: `${identity.name} veri`,
+      }),
+    init: {
+      type: "init",
+      dataDirectory: folders.folder,
+      backupDirectory: folders.backups,
+    },
+    logger: log,
+  });
+  // Nothing is awaited before `startApp`: its scheme registration must come before `ready`.
+  // The settings files, the backup and the scheduler open in `beforeWindow`.
+  let parts: {
+    readonly settings: SettingsStore<z.infer<typeof backupSettingsSchema>>;
+    readonly backup: ServiceBackup;
+    readonly scheduler: Scheduler;
+  } | null = null;
+  const ready = (): NonNullable<typeof parts> =>
+    parts as NonNullable<typeof parts>;
+  const openParts = async (): Promise<NonNullable<typeof parts>> => {
+    const [backupSettings, jobs, queueStore] = await Promise.all([
+      createSettingsStore({
+        schema: backupSettingsSchema,
+        directory: folders.folder,
+        fileName: "backup.json",
+      }),
+      createSettingsStore({
+        schema: jobsSchema,
+        directory: userData,
+        fileName: "jobs.json",
+      }),
+      createSettingsStore({
+        schema: queueSchema,
+        directory: folders.folder,
+        fileName: "upload-queue.json",
+      }),
+    ]);
+    const backup = createServiceBackup({
+      data,
+      paths: folders,
+      program: {
+        slug: product,
+        productName: identity.name,
+        version: app.getVersion(),
+      },
+      settings: backupSettings,
+      queue: createUploadQueue({ store: queueStore, onError }),
+      onError,
+    });
+    const scheduler = createScheduler({
+      store: {
+        load: () => jobs.get().jobs as Record<string, StoredJob>,
+        save: (next) => jobs.set({ jobs: next }),
+      },
+      timeZone,
+      onError: (job, cause) =>
+        log.error(`job ${job.id}`, { cause: String(cause) }),
+    });
+    scheduler.register(backup.job);
+    return { settings: backupSettings, backup, scheduler };
+  };
+
+  const auth = createAuth(options.auth);
+  const subscription = createSubscription({
+    product,
+    auth,
+    ...options.subscription,
+  });
+  const internal = new Set(SERVICE_INTERNAL_CHANNELS);
+  const channels = new Set(
+    [...serviceChannels(), ...(options.channels ?? [])].filter(
+      (channel) => !internal.has(channel)
+    )
+  );
+  let layout: ServiceLayout = {
+    name: identity.name,
+    mark: identity.mark,
+    modules: [...modules],
+    groups: [],
+    addons: [],
+  };
+
+  const context = await startApp({
+    contract: SERVICE_IPC_CONTRACT,
+    rendererRoot: paths.renderer,
+    window: {
+      preload: paths.preload,
+      width: 1280,
+      height: 800,
+      title: identity.name,
+    },
+    handlers: (app) => ({
+      ...auth.handlers,
+      ...createServiceHandlers({
+        data,
+        backup: () => ready().backup.service,
+        settings: () => ready().settings,
+        layout: () => layout,
+        channels,
+        dialog,
+        window: () => app.showWindow(),
+        writeFile: (path, bytes) => writeFile(path, bytes),
+        today: () => dayIn(timeZone),
+      }),
+    }),
+    beforeWindow: async (started) => {
+      logger = started.logger;
+      parts = await openParts();
+      const { scheduler } = parts;
+      auth.attach(started);
+      registerSubscriptionIpc({ subscription, policy: started.policy });
+      await subscription.start();
+      const isAddonEnabled = createAddonPredicate(subscription.license());
+      const composed = composeSector({
+        engine: serviceShell(modules),
+        ...(options.sector === undefined ? {} : { sector: options.sector }),
+        isAddonEnabled,
+      });
+      layout = {
+        ...layout,
+        groups: composed.groups.map((group) => ({
+          id: group.id,
+          ...(group.label === undefined ? {} : { label: group.label }),
+          items: group.items.map(({ id, label }) => ({ id, label })),
+        })),
+        addons: [...(subscription.license()?.claims.addons ?? [])].filter(
+          isAddonEnabled
+        ),
+      };
+      await data.whenReady();
+      await data.request({
+        type: "op",
+        channel: "shell.company.ensure",
+        input: { id: company.id, name: company.name },
+      });
+      if (identity.trayIcon !== undefined) {
+        const tray = new Tray(nativeImage.createFromPath(identity.trayIcon));
+        bindSchedulerTray({
+          scheduler,
+          programName: identity.name,
+          tray: {
+            setItems: (items: readonly TrayMenuItem[]) =>
+              tray.setContextMenu(Menu.buildFromTemplate([...items])),
+            setTooltip: (tooltip) => tray.setToolTip(tooltip),
+            isDestroyed: () => tray.isDestroyed(),
+          },
+          items: [{ label: "Programı aç", click: () => started.showWindow() }],
+        });
+      }
+      await scheduler.start();
+      options.updater?.(started);
+    },
+  });
+  if (context === null) return null;
+  const { backup, scheduler } = ready();
+
+  // ELECTRON_APP section 7: the quit waits for the backup at close, the scheduler and the data
+  // process, then quits again on the next turn.
+  let closed = false;
+  app.on("before-quit", (event) => {
+    if (closed) return;
+    event.preventDefault();
+    closed = true;
+    void (async () => {
+      await backup.atClose();
+      await scheduler.stop();
+      await data.stop();
+    })()
+      .catch(onError)
+      .finally(() => setImmediate(() => app.quit()));
+  });
+
+  return {
+    context,
+    data,
+    backup: backup.service,
+    scheduler,
+    subscription,
+    auth,
+    layout: () => layout,
+  };
+};
+
+export type { ServiceProgram, ServiceProgramOptions };
+export { SERVICE_IPC_CONTRACT, startServiceProgram };

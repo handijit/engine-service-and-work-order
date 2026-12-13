@@ -1,0 +1,360 @@
+import {
+  SettingsGroup,
+  SettingsLayout,
+  SettingsRow,
+} from "@handijitcom/app-kit/react";
+import { Alert, Button, Input, Switch, UIVariant } from "@handijitcom/ui";
+import type { ReactElement } from "react";
+import { useEffect, useState } from "react";
+
+import type { ServiceBridge } from "./bridge";
+import { operationInvoke, valueOf } from "./bridge";
+import { ServiceRecordScreen } from "./screens";
+
+type Company = Record<string, string | number | null> & { version: number };
+type BackupSettings = {
+  autoEnabled: boolean;
+  keepAuto: number;
+  extraFolder: string | null;
+  lastAutoAt: number | null;
+  extraFolderError: string | null;
+};
+type BackupEntry = { fileName: string; kind: string; createdAt: number };
+
+/** The settings sections of the shell (engine document section 6.1). */
+const SETTINGS_SECTIONS = [
+  { id: "company", label: "Firma" },
+  { id: "backup", label: "Yedek" },
+  { id: "transfer", label: "Aktarım ve örnek veri" },
+  { id: "lists", label: "Listeler" },
+] as const;
+
+type SectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
+
+/** The company's identity every printout heads with (D30). */
+const COMPANY_FIELDS = [
+  ["name", "Firma adı"],
+  ["legal_name", "Unvan"],
+  ["tax_office", "Vergi dairesi"],
+  ["tax_number", "Vergi no"],
+  ["address", "Adres"],
+  ["phone", "Telefon"],
+  ["email", "E-posta"],
+] as const;
+
+/** The lists Settings holds (the record screens of the settings, section 6.1). */
+const LISTS = [
+  ["work-order-types", "İş emri türleri"],
+  ["object-types", "Nesne türleri"],
+  ["brands", "Markalar"],
+  ["tags", "Etiketler"],
+  ["fault-codes", "Arıza kodları"],
+  ["form-templates", "Form şablonları"],
+  ["message-templates", "Mesaj şablonları"],
+] as const;
+
+const dateTime = (instant: number): string =>
+  new Intl.DateTimeFormat("tr-TR", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: "Europe/Istanbul",
+  }).format(instant);
+
+const CompanySection = ({
+  bridge,
+}: {
+  bridge: ServiceBridge;
+}): ReactElement => {
+  const invoke = operationInvoke(bridge);
+  const [company, setCompany] = useState<Company | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    void valueOf<Company | null>(
+      operationInvoke(bridge)("shell.company.get")
+    ).then(setCompany);
+  }, [bridge]);
+  if (company === null) return <p>Firma bilgisi okunuyor…</p>;
+  const save = async (): Promise<void> => {
+    try {
+      const patch = Object.fromEntries(
+        [["version"], ...COMPANY_FIELDS].map(([field]) => [
+          field,
+          company[field as string],
+        ])
+      );
+      setCompany(await valueOf<Company>(invoke("shell.company.save", patch)));
+      setNotice("Firma bilgileri kaydedildi.");
+    } catch (error) {
+      setNotice((error as Error).message);
+    }
+  };
+  return (
+    <SettingsGroup title="Firma bilgileri (belgelerin başlığı)">
+      {COMPANY_FIELDS.map(([field, label]) => (
+        <SettingsRow key={field} label={label}>
+          <Input
+            aria-label={label}
+            value={String(company[field] ?? "")}
+            onChange={(event) =>
+              setCompany({ ...company, [field]: event.target.value || null })
+            }
+          />
+        </SettingsRow>
+      ))}
+      <SettingsRow label="">
+        <Button onClick={() => void save()}>Kaydet</Button>
+      </SettingsRow>
+      {notice === null ? null : <Alert>{notice}</Alert>}
+    </SettingsGroup>
+  );
+};
+
+const BackupSection = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
+  const [settings, setSettings] = useState<BackupSettings | null>(null);
+  const [backups, setBackups] = useState<BackupEntry[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [reads, setReads] = useState(0);
+  useEffect(() => {
+    let isLive = true;
+    void Promise.all([
+      bridge.invoke("backup:settings"),
+      bridge.invoke("backup:list"),
+    ]).then(([read, list]) => {
+      if (!isLive) return;
+      setSettings(read as BackupSettings);
+      setBackups(list as BackupEntry[]);
+    });
+    return () => {
+      isLive = false;
+    };
+  }, [bridge, reads]);
+  const act = async (work: () => Promise<string>): Promise<void> => {
+    try {
+      setNotice(await work());
+    } catch (error) {
+      setNotice((error as Error).message);
+    }
+    setReads((count) => count + 1);
+  };
+  if (settings === null) return <p>Yedek ayarları okunuyor…</p>;
+  // The server row stays hidden until handijit-api has its end (ORTAK section 12, FAZ4 J4).
+  return (
+    <>
+      <SettingsGroup title="Bu bilgisayardaki yedek">
+        <SettingsRow
+          label="Otomatik yedek"
+          hint={
+            settings.lastAutoAt === null
+              ? "Henüz otomatik yedek alınmadı."
+              : `Son otomatik yedek: ${dateTime(settings.lastAutoAt)}`
+          }
+        >
+          <Switch
+            label="Açık"
+            checked={settings.autoEnabled}
+            onChange={(event) =>
+              void act(async () => {
+                await bridge.invoke("backup:save-settings", {
+                  autoEnabled: event.target.checked,
+                });
+                return "Ayar kaydedildi.";
+              })
+            }
+          />
+        </SettingsRow>
+        <SettingsRow
+          label="İkinci klasör"
+          hint={
+            settings.extraFolderError ?? settings.extraFolder ?? "Seçilmedi"
+          }
+        >
+          <Button
+            variant={UIVariant.SECONDARY}
+            onClick={() =>
+              void act(async () => {
+                await bridge.invoke("backup:choose-folder");
+                return "İkinci klasör güncellendi.";
+              })
+            }
+          >
+            Klasör seç
+          </Button>
+        </SettingsRow>
+        <SettingsRow label="Şimdi yedek al">
+          <Button
+            onClick={() =>
+              void act(async () => {
+                const entry = (await bridge.invoke(
+                  "backup:create"
+                )) as BackupEntry;
+                return `Yedek alındı: ${entry.fileName}`;
+              })
+            }
+          >
+            Yedek al
+          </Button>
+        </SettingsRow>
+        <SettingsRow
+          label="Dosyadan geri yükle"
+          hint="Önce mevcut verinin güvenlik yedeği alınır."
+        >
+          <Button
+            variant={UIVariant.SECONDARY}
+            onClick={() =>
+              void act(async () => {
+                const { restored } = (await bridge.invoke(
+                  "backup:restore",
+                  {}
+                )) as {
+                  restored: boolean;
+                };
+                return restored
+                  ? "Yedek geri yüklendi."
+                  : "Geri yükleme yapılmadı.";
+              })
+            }
+          >
+            Dosya seç
+          </Button>
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title="Alınan yedekler">
+        {backups.map((entry) => (
+          <SettingsRow
+            key={entry.fileName}
+            label={entry.fileName}
+            hint={dateTime(entry.createdAt)}
+          />
+        ))}
+      </SettingsGroup>
+      {notice === null ? null : <Alert>{notice}</Alert>}
+    </>
+  );
+};
+
+const TransferSection = ({
+  bridge,
+}: {
+  bridge: ServiceBridge;
+}): ReactElement => {
+  const invoke = operationInvoke(bridge);
+  const [notice, setNotice] = useState<string | null>(null);
+  const act = async (work: () => Promise<string>): Promise<void> => {
+    try {
+      setNotice(await work());
+    } catch (error) {
+      setNotice((error as Error).message);
+    }
+  };
+  return (
+    <SettingsGroup title="Aktarım">
+      <SettingsRow
+        label="Excel'e aktar"
+        hint="Hesaplar, ürünler, araçlar ve iş emirleri"
+      >
+        <Button
+          onClick={() =>
+            void act(async () => {
+              const { fileName } = (await bridge.invoke(
+                "transfer:export-excel",
+                {}
+              )) as {
+                fileName: string | null;
+              };
+              return fileName === null
+                ? "Aktarılmadı."
+                : `Kaydedildi: ${fileName}`;
+            })
+          }
+        >
+          Excel'e aktar
+        </Button>
+      </SettingsRow>
+      <SettingsRow label="Örnek veri">
+        <Button
+          variant={UIVariant.SECONDARY}
+          onClick={() =>
+            void act(async () => {
+              const { rows } = await valueOf<{ rows: number }>(
+                invoke("sample.load")
+              );
+              return `${rows} örnek satır yüklendi.`;
+            })
+          }
+        >
+          Örnek veriyi yükle
+        </Button>
+        <Button
+          variant={UIVariant.SECONDARY}
+          onClick={() =>
+            void act(async () => {
+              const { rows } = await valueOf<{ rows: number }>(
+                invoke("sample.clear")
+              );
+              return `${rows} örnek satır silindi.`;
+            })
+          }
+        >
+          Örnek veriyi sil
+        </Button>
+      </SettingsRow>
+      {notice === null ? null : <Alert>{notice}</Alert>}
+    </SettingsGroup>
+  );
+};
+
+const ListsSection = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
+  const [list, setList] = useState<string>(LISTS[0][0]);
+  return (
+    <>
+      <SettingsGroup title="Listeler">
+        {LISTS.map(([screen, label]) => (
+          <SettingsRow key={screen} label={label}>
+            <Button
+              variant={
+                screen === list ? UIVariant.PRIMARY : UIVariant.SECONDARY
+              }
+              onClick={() => setList(screen)}
+            >
+              Aç
+            </Button>
+          </SettingsRow>
+        ))}
+      </SettingsGroup>
+      <ServiceRecordScreen
+        key={list}
+        screen={list}
+        invoke={operationInvoke(bridge)}
+      />
+    </>
+  );
+};
+
+/**
+ * Settings of a service program (engine document section 6.1, `shell`): the company's identity
+ * that heads every printout (D30), the backup on this computer (ORTAK section 12; the server's row
+ * stays hidden until its end exists), the Excel export and the sample data, and the lists.
+ */
+const ServiceSettings = ({
+  bridge,
+  initial = "company",
+}: {
+  bridge: ServiceBridge;
+  initial?: SectionId;
+}): ReactElement => {
+  const [section, setSection] = useState<SectionId>(initial);
+  return (
+    <SettingsLayout
+      sections={SETTINGS_SECTIONS}
+      current={section}
+      onSelect={setSection}
+    >
+      {section === "company" ? <CompanySection bridge={bridge} /> : null}
+      {section === "backup" ? <BackupSection bridge={bridge} /> : null}
+      {section === "transfer" ? <TransferSection bridge={bridge} /> : null}
+      {section === "lists" ? <ListsSection bridge={bridge} /> : null}
+    </SettingsLayout>
+  );
+};
+
+export { SETTINGS_SECTIONS, ServiceSettings };

@@ -63,6 +63,28 @@
       },
       "default": "./build/testing.mjs"
     },
+    "./main": {
+      "import": {
+        "types": "./build/main.d.mts",
+        "default": "./build/main.mjs"
+      },
+      "require": {
+        "types": "./build/main.d.ts",
+        "default": "./build/main.cjs"
+      },
+      "default": "./build/main.mjs"
+    },
+    "./preload": {
+      "import": {
+        "types": "./build/preload.d.mts",
+        "default": "./build/preload.mjs"
+      },
+      "require": {
+        "types": "./build/preload.d.ts",
+        "default": "./build/preload.cjs"
+      },
+      "default": "./build/preload.mjs"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -75,6 +97,12 @@
       ],
       "testing": [
         "./build/testing.d.ts"
+      ],
+      "main": [
+        "./build/main.d.ts"
+      ],
+      "preload": [
+        "./build/preload.d.ts"
       ]
     }
   },
@@ -120,6 +148,7 @@
   ],
   "peerDependencies": {
     "@handijitcom/access": "^1.1.0",
+    "@handijitcom/api-client": "^1.1.0",
     "@handijitcom/app-kit": "^1.1.0",
     "@handijitcom/data": "^2.1.0",
     "@handijitcom/date": "^1.0.0",
@@ -127,7 +156,7 @@
     "@handijitcom/document-theme": "^1.2.0",
     "@handijitcom/domain-asset": "^1.0.1",
     "@handijitcom/domain-attachment": "^1.1.0",
-    "@handijitcom/domain-commercial-document": "^1.0.0",
+    "@handijitcom/domain-commercial-document": "^1.1.0",
     "@handijitcom/domain-commission": "^1.0.0",
     "@handijitcom/domain-communication": "^1.1.0",
     "@handijitcom/domain-custom-field": "^1.1.0",
@@ -136,34 +165,50 @@
     "@handijitcom/domain-employee": "^1.0.0",
     "@handijitcom/domain-party": "^1.2.0",
     "@handijitcom/domain-product": "^2.1.0",
-    "@handijitcom/domain-reminder": "^1.1.0",
+    "@handijitcom/domain-reminder": "^1.2.0",
     "@handijitcom/domain-safekeeping": "^1.0.0",
     "@handijitcom/domain-scheduling": "^1.1.0",
     "@handijitcom/domain-stock": "^1.1.0",
     "@handijitcom/domain-tax": "^1.1.0",
     "@handijitcom/domain-treasury": "^1.0.0",
     "@handijitcom/domain-vehicle": "^1.0.0",
-    "@handijitcom/domain-work-order": "^1.1.0",
-    "@handijitcom/engine-kit": "^1.3.0",
+    "@handijitcom/domain-work-order": "^1.2.0",
+    "@handijitcom/electron": "^1.4.0",
+    "@handijitcom/engine-kit": "^1.4.0",
     "@handijitcom/print": "^1.2.0",
     "@handijitcom/report": "^1.1.0",
+    "@handijitcom/subscription": "^1.0.0",
     "@handijitcom/tr": "^1.1.0",
     "@handijitcom/ui": "^3.20.0",
     "@handijitcom/workflow": "^1.1.0",
+    "electron": ">=43.0.0 <46.0.0",
     "react": "^19.0.0",
     "zod": "^4.0.0"
   },
   "peerDependenciesMeta": {
-    "react": {
+    "@handijitcom/api-client": {
+      "optional": true
+    },
+    "@handijitcom/electron": {
+      "optional": true
+    },
+    "@handijitcom/subscription": {
       "optional": true
     },
     "@handijitcom/ui": {
+      "optional": true
+    },
+    "electron": {
+      "optional": true
+    },
+    "react": {
       "optional": true
     }
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@handijitcom/access": "^1.1.0",
+    "@handijitcom/api-client": "^1.1.0",
     "@handijitcom/app-kit": "^1.1.0",
     "@handijitcom/barcode": "^1.1.0",
     "@handijitcom/config": "^1.0.1",
@@ -174,7 +219,7 @@
     "@handijitcom/document-theme": "^1.2.0",
     "@handijitcom/domain-asset": "^1.0.1",
     "@handijitcom/domain-attachment": "^1.1.0",
-    "@handijitcom/domain-commercial-document": "^1.0.0",
+    "@handijitcom/domain-commercial-document": "^1.1.0",
     "@handijitcom/domain-commission": "^1.0.0",
     "@handijitcom/domain-communication": "^1.1.0",
     "@handijitcom/domain-custom-field": "^1.1.0",
@@ -183,19 +228,21 @@
     "@handijitcom/domain-employee": "^1.0.0",
     "@handijitcom/domain-party": "^1.2.0",
     "@handijitcom/domain-product": "^2.1.0",
-    "@handijitcom/domain-reminder": "^1.1.0",
+    "@handijitcom/domain-reminder": "^1.2.0",
     "@handijitcom/domain-safekeeping": "^1.0.0",
     "@handijitcom/domain-scheduling": "^1.1.0",
     "@handijitcom/domain-stock": "^1.1.0",
     "@handijitcom/domain-tax": "^1.1.0",
     "@handijitcom/domain-treasury": "^1.0.0",
     "@handijitcom/domain-vehicle": "^1.0.0",
-    "@handijitcom/domain-work-order": "^1.1.0",
-    "@handijitcom/engine-kit": "^1.3.0",
+    "@handijitcom/domain-work-order": "^1.2.0",
+    "@handijitcom/electron": "^1.4.0",
+    "@handijitcom/engine-kit": "^1.4.0",
     "@handijitcom/formula": "^1.0.0",
     "@handijitcom/print": "^1.2.0",
     "@handijitcom/recurrence": "^1.0.0",
     "@handijitcom/report": "^1.1.0",
+    "@handijitcom/subscription": "^1.0.0",
     "@handijitcom/tr": "^1.1.0",
     "@handijitcom/tr-codes": "^1.0.0",
     "@handijitcom/ui": "^3.20.0",
@@ -209,6 +256,7 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^5.1.2",
     "dependency-cruiser": "^18.9.1",
+    "electron": "^45.7.0",
     "eslint": "^10.17.0",
     "jsdom": "^31.2.0",
     "prettier": "^3.10.2",

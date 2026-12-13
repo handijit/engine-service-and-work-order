@@ -12,7 +12,9 @@ export default library({
     sqlite: { environment: "main" },
     react: { environment: "renderer" },
     testing: { environment: "main" },
+    main: { environment: "main" },
+    preload: { environment: "preload" },
   },
   // The entry barrels are what consumers import; nothing in lib/ imports them by path.
-  entries: ["^lib/(index|sqlite|react|testing)\\.ts$"],
+  entries: ["^lib/(index|sqlite|react|testing|main|preload)\\.ts$"],
 });

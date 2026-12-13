@@ -5,7 +5,7 @@ import { INVOICE } from "./billing";
 import { BRAND, FAULT_CODE, PRODUCT } from "./catalog";
 import { FORM_TEMPLATE } from "./forms";
 import { MESSAGE_TEMPLATE, TASK } from "./messaging";
-import { ACCOUNT, CONTACT_PERSON, LOCATION } from "./party";
+import { ACCOUNT, CONTACT_PERSON, LOCATION, TAG } from "./party";
 import { VEHICLE } from "./vehicle";
 import { WORK_ORDER, WORK_ORDER_TYPE_RECORD } from "./workorder";
 
@@ -17,6 +17,7 @@ import { WORK_ORDER, WORK_ORDER_TYPE_RECORD } from "./workorder";
  */
 const SERVICE_RECORDS: readonly RecordDefinition[] = Object.freeze([
   ACCOUNT,
+  TAG,
   LOCATION,
   CONTACT_PERSON,
   PRODUCT,

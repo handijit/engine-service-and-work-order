@@ -18,8 +18,10 @@ const text = (value: string | null): string | null =>
  * identity at its head (D30), and a template's change published as its next revision. A PDF and a
  * printer are main's (`@handijitcom/print`, M1b-2).
  *
- * TODO(owner): the company's logo (`logo_document_id`) is an attachment main reads; the data
- * process prints the letterhead without it until main hands the logo over.
+ * The letterhead is the company's identity from `data_company` (D30; owner's decision, 13 Dec
+ * 2026). TODO(package): `@handijitcom/data` keeps only the logo's attachment id
+ * (`logo_document_id`), with no way for the data process to read the image; the printout goes
+ * without a logo until it gives one.
  */
 const outputsOperations = (world: ServiceWorld): ModuleOps => {
   const { templates } = world.services;

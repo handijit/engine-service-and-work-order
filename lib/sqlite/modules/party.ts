@@ -1,9 +1,9 @@
 import { PARTY_RECORD_TYPES } from "@handijitcom/domain-party";
-import { searchText } from "@handijitcom/data";
 import { normalizePhone } from "@handijitcom/tr";
 import {
   ACCOUNT,
   ACCOUNT_KINDS,
+  TAG,
   CONTACT_PERSON,
   LOCATION,
   serviceError,
@@ -43,7 +43,7 @@ const ACCOUNT_SELECT = `a.id AS id, c.version AS version, c.created_at AS create
   NULLIF(c.tax_number, '') AS tax_number, NULLIF(c.phone_e164, '') AS phone,
   NULLIF(c.email, '') AS email, c.entity AS entity,
   NULLIF(c.preferred_channel, '') AS preferred_channel, NULLIF(c.source, '') AS source,
-  (SELECT group_concat(name, ', ') FROM (SELECT t.name AS name FROM party_contact_tag ct
+  (SELECT json_group_array(id) FROM (SELECT t.id AS id FROM party_contact_tag ct
     JOIN party_tag t ON t.id = ct.tag_id
     WHERE ct.contact_id = c.id AND ct.deleted_at IS NULL AND t.deleted_at IS NULL
     ORDER BY t.name_sort, t.name)) AS tags,
@@ -73,7 +73,7 @@ type AccountRaw = {
   entity: string;
   preferred_channel: string | null;
   source: string | null;
-  tags: string | null;
+  tags: string;
   parent_account: string | null;
   balance: number;
 };
@@ -98,6 +98,7 @@ const baseAccountRow = ({
   ...raw
 }: AccountRaw): RecordServiceRow => ({
   ...raw,
+  tags: JSON.parse(raw.tags) as string[],
   kind: kindOf({
     ...raw,
     contact_kind: _kind,
@@ -108,6 +109,18 @@ const baseAccountRow = ({
 });
 
 const text = textOf;
+
+/** The cards that have any of the tags. */
+const tagClause = (values: unknown): ReturnType<typeof inClause> => {
+  const inner = inClause("ct.tag_id", values);
+  return inner.sql === ""
+    ? inner
+    : {
+        sql: `EXISTS (SELECT 1 FROM party_contact_tag ct WHERE ct.contact_id = c.id
+          AND ct.deleted_at IS NULL AND ${inner.sql})`,
+        params: inner.params,
+      };
+};
 
 /** The party module (`party`): accounts, locations, contact persons and section 5.2's work. */
 const partyOperations = (world: ServiceWorld): ModuleOps => {
@@ -136,24 +149,6 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     ...baseAccountRow(raw),
     message_consent: consentOf(raw),
   });
-  /** The ids of tags by their names (commas between), a name not used yet made a tag. */
-  const tagIdsOf = (names: string): string[] => {
-    // The folding of a tag's unique name (domain-party's `name_key`).
-    const fold = (name: string): string => searchText(name);
-    const tags = new Map(party.tags.list().map((tag) => [fold(tag.name), tag]));
-    // Each tag once, as it was first written.
-    const wanted = new Map(
-      names
-        .split(",")
-        .map((name) => name.trim())
-        .filter((name) => name !== "")
-        .reverse()
-        .map((name) => [fold(name), name])
-    );
-    return [...wanted]
-      .reverse()
-      .map(([key, name]) => (tags.get(key) ?? party.tags.save({ name })).id);
-  };
   const readAccount = (id: string): AccountRaw | null =>
     (db
       .prepare(
@@ -213,7 +208,7 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
         ? { preferredChannel: text(values.preferred_channel) as never }
         : {}),
       ...(has("source") ? { source: text(values.source) } : {}),
-      ...(has("tags") ? { tagIds: tagIdsOf(text(values.tags)) as never } : {}),
+      ...(has("tags") ? { tagIds: values.tags as never } : {}),
       ...(has("parent_account")
         ? { parentId: optionalContactOf(values.parent_account) }
         : {}),
@@ -249,6 +244,8 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
               AND pa.currency = 'TRY' AND pa.deleted_at IS NULL ORDER BY pa.created_at, pa.id LIMIT 1)`,
             filters.parent
           ),
+          // A card that has any of the tags (engine-kit's `ref` filter over a `ref-list`).
+          tagClause(filters.tag),
         ]),
         orderBy: "c.name_sort, a.id",
         offset,
@@ -535,7 +532,65 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     }),
   });
 
-  return { ...accountOps, ...locationOps, ...personOps, ...handwritten };
+  type TagRaw = {
+    id: string;
+    version: number;
+    created_at: string;
+    updated_at: string;
+    name: string;
+    tone: string;
+  };
+  const TAG_SELECT =
+    "t.id AS id, t.version AS version, t.created_at AS created_at, t.updated_at AS updated_at, t.name AS name, t.tone AS tone";
+  const tagRow = (raw: TagRaw): RecordServiceRow => ({
+    ...raw,
+    deleted_at: null,
+  });
+  const getTag = (id: string): RecordServiceRow | null => {
+    const raw = db
+      .prepare(
+        `SELECT ${TAG_SELECT} FROM party_tag t WHERE t.id = ? AND t.deleted_at IS NULL`
+      )
+      .get(id) as TagRaw | undefined;
+    return raw === undefined ? null : tagRow(raw);
+  };
+  // A tag has no restore in domain-party: a removed one is taken off every card at once.
+  const tagOps = world.bridge(TAG, {
+    list: ({ search, offset, limit }) => {
+      const page = readPage<TagRaw>(db, {
+        select: TAG_SELECT,
+        from: "party_tag t",
+        where: allOf([
+          { sql: "t.deleted_at IS NULL", params: [] },
+          searchClause("t.name_key", search),
+        ]),
+        orderBy: "t.name_sort, t.id",
+        offset,
+        limit,
+      });
+      return { rows: page.rows.map(tagRow), total: page.total };
+    },
+    get: getTag,
+    save: ({ values, version }, previous) =>
+      party.tags.save({
+        ...(previous === null
+          ? {}
+          : { id: previous.id as never, version: version as number }),
+        name: text(fieldOf(values, previous)("name")),
+        tone: fieldOf(values, previous)("tone") as never,
+      }).id,
+    remove: ({ id, version }) => {
+      party.tags.remove(id as never, version);
+    },
+  });
+
+  return {
+    ...accountOps,
+    ...tagOps,
+    ...locationOps,
+    ...personOps,
+    ...handwritten,
+  };
 };
 
 export { partyOperations };

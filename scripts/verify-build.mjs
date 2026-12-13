@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 // The pure entry may load the pure entries of access, domain-product and engine-kit, never Node,
 // React or a SQLite layer; the SQLite entry adds the SQLite layers of the packages of the
 // migration chain, the pure entries it needs and Zod, and reaches the pure one by the package's
-// published name; the React entry only app-kit's record screens, engine-kit and React; the
+// published name; the React entry only app-kit, ui, engine-kit and React; the
 // testing entry Node, data and the engine's own entries.
 const SQLITE = [
   "access",
@@ -50,6 +50,7 @@ const ALLOWED = {
     "@handijitcom/access",
     "@handijitcom/data",
     "@handijitcom/data/sqlite",
+    "@handijitcom/data/electron",
     "@handijitcom/date",
     "@handijitcom/domain-asset",
     "@handijitcom/domain-attachment",
@@ -64,12 +65,33 @@ const ALLOWED = {
     "zod",
   ],
   react: [
+    "@handijitcom/app-kit",
+    "@handijitcom/app-kit/react",
     "@handijitcom/app-kit/records",
+    "@handijitcom/ui",
     "@handijitcom/engine-kit",
     "@handijitcom/engine-service-and-work-order",
     "react",
     "react/jsx-runtime",
   ],
+  main: [
+    "node:fs/promises",
+    "node:path",
+    "electron",
+    "zod",
+    "@handijitcom/app-kit/main",
+    "@handijitcom/data",
+    "@handijitcom/data/electron",
+    "@handijitcom/data/node",
+    "@handijitcom/data/sheet",
+    "@handijitcom/domain-attachment/node",
+    "@handijitcom/electron/auth",
+    "@handijitcom/electron/main",
+    "@handijitcom/engine-kit",
+    "@handijitcom/engine-service-and-work-order",
+    "@handijitcom/subscription/main",
+  ],
+  preload: ["@handijitcom/electron/preload", "@handijitcom/subscription"],
   testing: [
     "node:fs",
     "node:os",
@@ -125,9 +147,36 @@ for (const [entry, allowed] of Object.entries(ALLOWED)) {
 }
 
 // Same names from both formats. The entries import each other by the package's own name, which
-// resolves to this package's build (self-reference through "exports").
+// resolves to this package's build (self-reference through "exports"). `main` and `preload` load
+// only inside Electron: their names are read from the files instead.
 const require = createRequire(import.meta.url);
-for (const entry of Object.keys(ALLOWED)) {
+const ELECTRON_ENTRIES = new Set(["main", "preload"]);
+const exportedNames = (file) =>
+  [...readFileSync(file, "utf8").matchAll(/^export \{([^}]*)\}/gm)]
+    .flatMap((match) => match[1].split(","))
+    .map((part) =>
+      part
+        .trim()
+        .split(/\s+as\s+/)
+        .at(-1)
+    )
+    .filter(Boolean)
+    .sort();
+const cjsExportNames = (file) =>
+  [...readFileSync(file, "utf8").matchAll(/^exports\.([A-Za-z_$][\w$]*) =/gm)]
+    .map((match) => match[1])
+    .sort();
+for (const entry of ELECTRON_ENTRIES) {
+  const esm = exportedNames(`build/${entry}.mjs`);
+  const cjs = cjsExportNames(`build/${entry}.cjs`);
+  if (esm.length === 0 || JSON.stringify(esm) !== JSON.stringify(cjs))
+    fail(
+      `build/${entry}: ES module exports [${esm}] but CommonJS exports [${cjs}]`
+    );
+}
+for (const entry of Object.keys(ALLOWED).filter(
+  (name) => !ELECTRON_ENTRIES.has(name)
+)) {
   const esmNames = Object.keys(
     await import(pathToFileURL(`build/${entry}.mjs`).href)
   ).sort();

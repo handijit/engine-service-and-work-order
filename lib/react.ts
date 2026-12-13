@@ -2,3 +2,8 @@
 export { createRefLookups } from "./react/record-client";
 export type { ServiceRecordScreenProps } from "./react/screens";
 export { SERVICE_RECORD_SCREENS, ServiceRecordScreen } from "./react/screens";
+export type { ServiceBridge } from "./react/bridge";
+export { desktopBridge, operationInvoke } from "./react/bridge";
+export { SETTINGS_SECTIONS, ServiceSettings } from "./react/settings";
+export type { ServiceRoute } from "./react/shell";
+export { ServiceShell } from "./react/shell";

@@ -31,16 +31,29 @@ const projects = preset.test?.projects?.map((project) =>
 export default mergeConfig(
   { ...preset, test: { ...preset.test, projects } },
   {
+    test: {
+      // The house packages that import Electron go through Vite, so the alias above reaches them.
+      server: {
+        deps: { inline: [/@handijitcom\/(electron|subscription)/] },
+      },
+    },
     resolve: {
       // The published names of this package's entries point at their barrels, as in
       // tsconfig.json: the entries import each other by those names, as consumers do.
       alias: [
+        // Electron runs only in the host shell; the tests get a fake (FAZ4 section 5).
+        {
+          find: /^electron$/,
+          replacement: fileURLToPath(
+            new URL("./__tests__/support/electron.ts", import.meta.url)
+          ),
+        },
         {
           find: /^@handijitcom\/engine-service-and-work-order$/,
           replacement: `${lib}index.ts`,
         },
         {
-          find: /^@handijitcom\/engine-service-and-work-order\/(sqlite|react|testing)$/,
+          find: /^@handijitcom\/engine-service-and-work-order\/(sqlite|react|testing|main|preload)$/,
           replacement: `${lib}$1.ts`,
         },
       ],

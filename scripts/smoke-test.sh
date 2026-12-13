@@ -38,14 +38,18 @@ try {
   if (
     found.owner !== owner.id ||
     SERVICE_MIGRATION_CHAIN.at(-1).name !== "service" ||
-    SERVICE_RECORDS.length !== 16 ||
+    SERVICE_RECORDS.length !== 17 ||
     sent[0] !== "vehicle.profile:list"
   )
     throw new Error("ESM: the entries are broken");
 } finally {
   world.close();
 }
-console.log("@handijitcom/engine-service-and-work-order and its /sqlite, /react, /testing entries: ESM OK");
+// The Electron entries load only inside Electron: here they must resolve to their files.
+for (const entry of ["main", "preload"])
+  if (!import.meta.resolve(`@handijitcom/engine-service-and-work-order/${entry}`).endsWith(`/build/${entry}.mjs`))
+    throw new Error(`ESM: the ${entry} entry does not resolve`);
+console.log("@handijitcom/engine-service-and-work-order and its /sqlite, /react, /testing entries: ESM OK (/main, /preload resolve)");
 JS
 
 cat > cjs.cjs <<'JS'
@@ -63,7 +67,10 @@ try {
 } finally {
   world.close();
 }
-console.log("@handijitcom/engine-service-and-work-order and its /sqlite, /react, /testing entries: CJS OK");
+for (const entry of ["main", "preload"])
+  if (!require.resolve(`@handijitcom/engine-service-and-work-order/${entry}`).endsWith(`/build/${entry}.cjs`))
+    throw new Error(`CJS: the ${entry} entry does not resolve`);
+console.log("@handijitcom/engine-service-and-work-order and its /sqlite, /react, /testing entries: CJS OK (/main, /preload resolve)");
 JS
 
 node esm.mjs

@@ -444,6 +444,29 @@ describe("workorder: lines and the flow", () => {
       expect(
         valueOf<{ total: number }>(
           world.call("workorder.deferred.list", {
+            account: account.id,
+            urgency: ["watch"],
+          })
+        ).total
+      ).toBe(1);
+      // The plan's start and end on the company's wall clock (engine-kit's `wall-time`).
+      const planned = rowOf(world.call("workorder.work-order:get", order.id));
+      expect(
+        rowOf(
+          world.call("workorder.work-order:save", {
+            id: order.id,
+            version: planned.version,
+            planned_start: "2026-12-14T09:00",
+            planned_end: "2026-12-14T11:30",
+          })
+        )
+      ).toMatchObject({
+        planned_start: "2026-12-14T09:00",
+        planned_end: "2026-12-14T11:30",
+      });
+      expect(
+        valueOf<{ total: number }>(
+          world.call("workorder.deferred.list", {
             object: "01a26e49-0000-7000-8000-000000000000",
             dueBy: "2026-12-31",
             outcome: "all",

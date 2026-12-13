@@ -1,0 +1,268 @@
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { defineSector } from "@handijitcom/engine-kit";
+import { startServiceProgram } from "@handijitcom/engine-service-and-work-order/main";
+import type { ServiceProgramOptions } from "@handijitcom/engine-service-and-work-order/main";
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import { app, dialog, utilityProcess } from "electron";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { trays } from "../support/electron";
+import { SLOW } from "../support/world";
+
+const state = vi.hoisted(() => ({
+  world: null as TestWorld | null,
+  started: null as null | { instance: boolean },
+  stops: 0,
+  addons: ["sms"] as string[],
+  logger: null as null | {
+    warn: (m: string) => void;
+    error: (m: string) => void;
+  },
+}));
+
+vi.mock("@handijitcom/data/electron", async (original) => ({
+  ...(await original<object>()),
+  forkDataProcess: vi.fn(() => ({})),
+  createDataClient: vi.fn(
+    (options: { spawn: () => unknown; logger: never }) => {
+      options.spawn();
+      state.logger = options.logger;
+      return {
+        request: (message: never) =>
+          (state.world as TestWorld).data.request(message),
+        whenReady: async () => ({}),
+        stop: async () => {
+          state.stops += 1;
+        },
+        idleFor: () => 0,
+      };
+    }
+  ),
+}));
+
+vi.mock("@handijitcom/electron/auth", async (original) => ({
+  ...(await original<object>()),
+  createAuth: vi.fn(() => ({
+    handlers: { "auth:get-state": vi.fn() },
+    attach: vi.fn(),
+  })),
+}));
+
+vi.mock("@handijitcom/subscription/main", async (original) => ({
+  ...(await original<object>()),
+  createSubscription: vi.fn(() => ({
+    start: vi.fn(async () => ({})),
+    license: () =>
+      state.addons.length === 0
+        ? null
+        : { claims: { addons: [...state.addons, "eski"] } },
+  })),
+  createAddonPredicate: vi.fn(
+    (license: { claims: { addons: string[] } } | null) => (id: string) =>
+      license !== null && id === "sms"
+  ),
+  registerSubscriptionIpc: vi.fn(),
+}));
+
+vi.mock("@handijitcom/electron/main", async (original) => ({
+  ...(await original<object>()),
+  startApp: vi.fn(
+    async (options: {
+      handlers: (
+        context: unknown
+      ) => Record<string, (input: unknown) => unknown>;
+      beforeWindow: (context: unknown) => Promise<void>;
+    }) => {
+      if (state.started?.instance === false) return null;
+      const context = {
+        logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
+        policy: {},
+        showWindow: vi.fn(() => "window"),
+        handlers: {} as Record<string, (input: unknown) => unknown>,
+      };
+      context.handlers = options.handlers(context);
+      await options.beforeWindow(context);
+      return context;
+    }
+  ),
+}));
+
+const OPTIONS = (directory: string): ServiceProgramOptions => ({
+  product: "engine-service-host",
+  identity: {
+    name: "Servis Host",
+    mark: "SH",
+    trayIcon: join(directory, "tray.png"),
+  },
+  modules: [
+    "core",
+    "party",
+    "attachments",
+    "asset",
+    "vehicle",
+    "shell",
+    "transfer",
+    "outputs",
+  ],
+  sector: defineSector({
+    id: "deneme",
+    label: "Deneme",
+    screens: [{ id: "ozet", label: "Özet", component: null }],
+  }),
+  paths: {
+    renderer: directory,
+    preload: join(directory, "p.cjs"),
+    dataProcess: "d.mjs",
+  },
+  channels: ["paket_deneme.ping:get"],
+  auth: {
+    authorizeUrl: "http://127.0.0.1/a",
+    tokenEndpoint: "http://127.0.0.1/t",
+  },
+});
+
+let directory = "";
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "engine-service-program-"));
+  app.setPath("appData", directory);
+  state.world = createTestWorld();
+  state.started = { instance: true };
+  state.stops = 0;
+  state.addons = ["sms"];
+  app.removeAllListeners();
+});
+afterEach(() => {
+  state.world?.close();
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("startServiceProgram", () => {
+  it(
+    "opens the company in the development folder, composes the layout and wires the backup",
+    async () => {
+      const updater = vi.fn();
+      const program = await startServiceProgram({
+        ...OPTIONS(directory),
+        updater,
+      });
+      expect(program).not.toBeNull();
+      const running = program as NonNullable<typeof program>;
+      expect(app.getPath("userData")).toBe(
+        join(directory, "Servis Host (geliştirme)")
+      );
+      expect(utilityProcess.fork).not.toHaveBeenCalled();
+      expect(running.layout()).toMatchObject({
+        name: "Servis Host",
+        mark: "SH",
+        addons: ["sms"],
+        groups: [
+          {
+            id: "records",
+            items: [{ id: "accounts" }, { id: "vehicles" }, { id: "objects" }],
+          },
+          { id: "sektor", items: [{ id: "sector:deneme" }] },
+          { id: "system", items: [{ id: "settings" }] },
+        ],
+      });
+      expect(updater).toHaveBeenCalledTimes(1);
+      const company = (state.world as TestWorld).call<{
+        value: { name: string };
+      }>("shell.company.get");
+      expect(company.value.name).toBe("Firmam");
+      const handlers = (
+        running.context as unknown as {
+          handlers: Record<string, (input: unknown) => Promise<unknown>>;
+        }
+      ).handlers;
+      expect(Object.keys(handlers)).toContain("auth:get-state");
+      expect(await handlers["service:layout"]?.(undefined)).toMatchObject({
+        mark: "SH",
+      });
+      // The sector's own channel passes main's check and reaches the data process.
+      await expect(
+        handlers["service:invoke"]?.({
+          channel: "paket_deneme.ping:get",
+          input: {},
+        })
+      ).rejects.toThrow("Unknown channel");
+      expect(await handlers["backup:list"]?.(undefined)).toEqual([]);
+      expect(await handlers["backup:settings"]?.(undefined)).toMatchObject({
+        autoEnabled: true,
+        keepAuto: 14,
+      });
+      vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({
+        canceled: false,
+        filePath: join(directory, "aktarim.xlsx"),
+      });
+      expect(await handlers["transfer:export-excel"]?.({})).toEqual({
+        fileName: "aktarim.xlsx",
+      });
+      expect(existsSync(join(directory, "aktarim.xlsx"))).toBe(true);
+      state.logger?.warn("slow");
+      state.logger?.error("gone");
+      expect(running.scheduler.statuses().map((job) => job.id)).toEqual([
+        "transfer.backup.auto",
+      ]);
+      const tray = trays.at(-1) as {
+        menu: { items: { label?: string; click?: () => void }[] };
+      };
+      tray.menu.items.find((item) => item.label === "Programı aç")?.click?.();
+
+      // The quit waits for the backup at close, the scheduler and the data process.
+      const quit = { preventDefault: vi.fn() };
+      app.emit("before-quit", quit);
+      app.emit("before-quit", quit);
+      expect(quit.preventDefault).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(app.quit).toHaveBeenCalled(), {
+        timeout: 20_000,
+      });
+      expect(state.stops).toBe(1);
+      expect((await running.backup.list()).map((entry) => entry.kind)).toEqual([
+        "automatic",
+      ]);
+    },
+    SLOW
+  );
+
+  it(
+    "keeps the packaged folder, needs no tray and no add-on, and stops at a second instance",
+    async () => {
+      (app as unknown as { isPackaged: boolean }).isPackaged = true;
+      const userData = app.getPath("userData");
+      state.addons = [];
+      try {
+        const options = OPTIONS(directory);
+        const program = await startServiceProgram({
+          ...options,
+          identity: { name: "Servis Host", mark: "SH" },
+          sector: undefined,
+          channels: undefined,
+          firstCompanyName: "Usta Oto",
+          timeZone: "Europe/Istanbul",
+        });
+        expect(app.getPath("userData")).toBe(userData);
+        expect(
+          (program as NonNullable<typeof program>).layout().addons
+        ).toEqual([]);
+        const quit = { preventDefault: vi.fn() };
+        state.world = {
+          ...(state.world as TestWorld),
+          data: { request: () => Promise.reject(new Error("gone")) },
+        };
+        app.emit("before-quit", quit);
+        await vi.waitFor(() => expect(app.quit).toHaveBeenCalled(), {
+          timeout: 20_000,
+        });
+        state.started = { instance: false };
+        expect(await startServiceProgram(options)).toBeNull();
+      } finally {
+        (app as unknown as { isPackaged: boolean }).isPackaged = false;
+      }
+    },
+    SLOW
+  );
+});

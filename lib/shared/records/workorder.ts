@@ -107,10 +107,8 @@ const WORK_ORDER_TYPE_RECORD = defineRecord({
 /**
  * İş emri (`workorder.work-order`): domain-work-order's order with its coverage (who pays). Its
  * number, state, opening day and total are the package's; the state changes only through the
- * flow (`workorder.transition`), the lines through `workorder.line.*`.
- *
- * TODO(package): engine-kit has no wall-clock field kind, so the plan's start and end (section
- * 4.2, "duvar") are set by the `planning` module (M3), not on this form.
+ * flow (`workorder.transition`), the lines through `workorder.line.*`. The plan's start and end
+ * are on the company's wall clock (section 4.2, "duvar"; engine-kit's `wall-time`).
  */
 const WORK_ORDER = defineRecord({
   id: "work_order",
@@ -160,6 +158,8 @@ const WORK_ORDER = defineRecord({
     complaint_category: { kind: "text", label: "Şikâyet kategorisi" },
     finding: { kind: "text", label: "Tespit", multiline: true },
     work_done: { kind: "text", label: "Yapılan işlem", multiline: true },
+    planned_start: { kind: "wall-time", label: "Plan başlangıcı" },
+    planned_end: { kind: "wall-time", label: "Plan bitişi" },
     coverage_type: {
       kind: "choice",
       label: "Kapsam tipi",

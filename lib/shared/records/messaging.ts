@@ -5,9 +5,9 @@ import { modulePermissions } from "../permissions";
 /**
  * A template's channel (domain-communication's `sms` and `email`).
  *
- * TODO(owner): a WhatsApp template needs the provider's template name and language
- * (domain-communication's `whatsapp` spec), which come with the message add-on; the documents
- * do not say where a user writes them.
+ * Owner's decision (13 Dec 2026): a WhatsApp template's provider name and language
+ * (domain-communication's `whatsapp` spec) are entered in the message add-on's own settings
+ * (ORTAK section 13), not in the engine.
  */
 const MESSAGE_CHANNEL_OPTIONS = Object.freeze([
   { value: "sms", label: "SMS" },

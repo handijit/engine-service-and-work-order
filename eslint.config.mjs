@@ -5,7 +5,7 @@ import { library, patterns } from "@handijitcom/config/eslint";
 // its published name, so a program that loads several holds one copy of each.
 const otherEntries = (own) => ({
   group: [
-    ...["shared", "sqlite", "react", "testing", "types"]
+    ...["shared", "sqlite", "react", "testing", "main", "preload", "types"]
       .filter((entry) => entry !== own)
       .flatMap((entry) => [`../${entry}/*`, `../../${entry}/*`]),
     "../index",
@@ -35,6 +35,8 @@ const NO_COMPONENTS = {
 export default [
   ...library({
     rootDir: import.meta.dirname,
+    // The host shell is a thin Electron program outside the package (FAZ4 section 5).
+    ignores: ["host/**"],
     react: ["lib/react/**/*.{ts,tsx}"],
     layers: {
       // The pure entry loads in every process: main, the data process, a preload and a page.
@@ -72,6 +74,29 @@ export default [
       react: {
         environment: "renderer",
         restrict: [otherEntries("react"), NO_ELECTRON],
+      },
+      // A program's main process: Electron, the data process's client, the backup, the scheduler.
+      main: {
+        environment: "main",
+        zod: "allow",
+        restrict: [
+          otherEntries("main"),
+          NO_REACT,
+          {
+            group: [
+              "@handijitcom/ui",
+              "@handijitcom/ui/*",
+              "@handijitcom/app-kit/react",
+              "@handijitcom/app-kit/records",
+            ],
+            message: "Only the react entry carries components.",
+          },
+        ],
+      },
+      // A program's preload: Electron's bridge and channel names only.
+      preload: {
+        environment: "preload",
+        restrict: [otherEntries("preload")],
       },
       // Tests of a program or a package that builds on the engine (a test world).
       testing: {

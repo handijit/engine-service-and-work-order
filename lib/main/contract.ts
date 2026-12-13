@@ -1,0 +1,88 @@
+import { z } from "zod";
+
+/** A backup file as a page lists it (its path stays in main). */
+const backupEntry = z.object({
+  fileName: z.string(),
+  kind: z.enum(["automatic", "manual", "before-restore", "before-reset"]),
+  size: z.number(),
+  createdAt: z.number(),
+});
+
+/** The backup settings a page edits (ORTAK section 12). */
+const backupSettings = z.object({
+  autoEnabled: z.boolean(),
+  keepAuto: z.number().int().min(1).max(365),
+  extraFolder: z.string().nullable(),
+  lastAutoAt: z.number().nullable(),
+  extraFolderError: z.string().nullable(),
+});
+
+const navGroup = z.object({
+  id: z.string(),
+  label: z.string().optional(),
+  items: z.array(z.object({ id: z.string(), label: z.string() })),
+});
+
+/**
+ * Main's channels of a service program (ELECTRON_APP section 6), beside the data process's
+ * operations, which `service:invoke` passes on by their channel name (ORTAK section 10) after
+ * checking it is a page's channel: the layout composed at start, the backup (ORTAK section 12),
+ * the Excel file out and the spreadsheet read for an import's dry run.
+ */
+const SERVICE_CONTRACT = {
+  invoke: {
+    "service:invoke": {
+      input: z.object({ channel: z.string().min(1), input: z.unknown() }),
+      output: z.unknown(),
+    },
+    "service:layout": {
+      output: z.object({
+        name: z.string(),
+        mark: z.string(),
+        modules: z.array(z.string()),
+        groups: z.array(navGroup),
+        addons: z.array(z.string()),
+      }),
+    },
+    "backup:list": { output: z.array(backupEntry) },
+    "backup:create": { output: backupEntry },
+    "backup:restore": {
+      input: z.object({ fileName: z.string().min(1).optional() }),
+      output: z.object({
+        restored: z.boolean(),
+        journalOk: z.boolean().nullable(),
+      }),
+    },
+    "backup:settings": { output: backupSettings },
+    "backup:save-settings": {
+      input: z.object({
+        autoEnabled: z.boolean().optional(),
+        keepAuto: z.number().int().min(1).max(365).optional(),
+        extraFolder: z.literal(null).optional(),
+      }),
+      output: backupSettings,
+    },
+    "backup:choose-folder": { output: backupSettings },
+    "transfer:export-excel": {
+      input: z.object({ kinds: z.array(z.string().min(1)).optional() }),
+      output: z.object({ fileName: z.string().nullable() }),
+    },
+    "transfer:read-sheet": {
+      output: z.object({
+        fileName: z.string().nullable(),
+        error: z.string().nullable(),
+        sheets: z.array(
+          z.object({
+            name: z.string(),
+            rows: z.array(
+              z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))
+            ),
+          })
+        ),
+      }),
+    },
+  },
+  events: {},
+} as const;
+
+export { SERVICE_CONTRACT };

@@ -20,9 +20,9 @@ const INVOICE_STATUS_OPTIONS = Object.freeze([
  * due day and note change through the record; its lines come from the work order
  * (`billing.invoice.fromWorkOrder`); the amounts are the package's.
  *
- * TODO(owner): no field of an invoice is a bond (engine-kit's `bond`): domain-commercial-document
- * keeps what follows a final document (links, references, the integrator's number) in its
- * ledgers, and the documents name no field a user changes on a final invoice.
+ * Owner's decision (13 Dec 2026): no field of an invoice is a bond (engine-kit's `bond`) for now;
+ * domain-commercial-document keeps what follows a final document (links, references, the
+ * integrator's number) in its ledgers.
  */
 const INVOICE = defineRecord({
   id: "invoice",

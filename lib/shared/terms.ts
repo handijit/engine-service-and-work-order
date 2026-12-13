@@ -7,6 +7,8 @@
 const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
   account: "Hesap",
   "account.plural": "Hesaplar",
+  tag: "Etiket",
+  "tag.plural": "Etiketler",
   location: "Lokasyon",
   "location.plural": "Lokasyonlar",
   contactPerson: "İlgili kişi",

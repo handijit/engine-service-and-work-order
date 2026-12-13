@@ -20,9 +20,10 @@ const op = (
 
 /**
  * The hand-written operations built so far (section 5.2), by channel name. The channel name is
- * the operation's name. Operations that run in main (`attachments.add`,
- * `attachments.scanInbox`, `core.addons.list`, `outputs.print`, `outputs.merge`) come with the
- * shell (M1b-2); `billing`'s payer split, deposits, cash sessions, day end and period invoice
+ * the operation's name. Main's own channels (the backup, the Excel file, the layout) are the
+ * `/main` entry's contract; the add-ons list is `@handijitcom/subscription`'s channels. Main's
+ * `attachments.add`, `attachments.scanInbox`, `outputs.print` and `outputs.merge` come with the
+ * screens that use them (FAZ4 M2, M3; a page prints `outputs.render`'s HTML meanwhile); `billing`'s payer split, deposits, cash sessions, day end and period invoice
  * with M2; the external service with wave 2. `messaging.send` and `messaging.outbox.*` answer
  * `NOT_ENTITLED` without the message add-on.
  */
@@ -89,14 +90,27 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "messaging.task.complete": op("messaging", "write"),
     "outputs.render": op("outputs", "read"),
     "outputs.template.save": op("outputs", "write", "service.outputs.design"),
+    "transfer.export.tables": op("transfer", "read"),
+    "transfer.import.kinds": op("transfer", "read"),
+    "transfer.import.preview": op("transfer", "write"),
+    "transfer.integrity": op("transfer", "read", "service.transfer.backup"),
+    "sample.status": op("sample", "read"),
+    "sample.load": op("sample", "write"),
+    "sample.clear": op("sample", "write"),
+    "shell.search": op("shell", "read"),
+    "shell.company.get": op("shell", "read"),
+    "shell.company.save": op("shell", "write", "service.core.settings.write"),
   });
 
 /**
  * The channels between main and the data process only, never a page's: domain-attachment's
- * records channel, which main's attachment service calls.
+ * records channel, which main's attachment service calls, the attachment names a backup carries
+ * and the company set-up of a new file.
  */
 const SERVICE_INTERNAL_CHANNELS: readonly string[] = Object.freeze([
   "attachment-records",
+  "transfer.attachments.names",
+  "shell.company.ensure",
 ]);
 
 /** Every channel a page may call: each record's and each hand-written operation's. */

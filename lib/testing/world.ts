@@ -4,11 +4,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { serviceErrorFrom } from "@handijitcom/data";
-import type { DataFailure, DataReply } from "@handijitcom/data";
+import type { DataFailure, DataReply, DataRequest } from "@handijitcom/data";
 import type { SqlValue } from "@handijitcom/data/sqlite";
 import type { WorkOrderLayers } from "@handijitcom/domain-work-order";
 import { EngineError } from "@handijitcom/engine-kit";
-import { SERVICE_MODULE_CODES } from "@handijitcom/engine-service-and-work-order";
+import {
+  backupRequester,
+  SERVICE_MODULE_CODES,
+} from "@handijitcom/engine-service-and-work-order";
+import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
 import { createServiceDataHost } from "@handijitcom/engine-service-and-work-order/sqlite";
 import type {
   ServiceAddons,
@@ -121,7 +125,14 @@ type TestWorld = {
     input?: unknown,
     actorId?: string | null
   ) => T;
-  /** Rows of the file through a second, read-only connection. */
+  /**
+   * The data process as main's data client talks to it (a backup's copy on its own thread), with
+   * the engine's routing for a backup (`backupRequester`): what `createBackupService` takes.
+   */
+  readonly data: BackupRequester;
+  /** The attachments folder a backup carries. */
+  readonly attachments: string;
+  /** Rows of the file through a second, read-only connection (opened anew: a restore swaps it). */
   readonly read: <R = Record<string, unknown>>(
     sql: string,
     ...params: SqlValue[]
@@ -172,30 +183,40 @@ const createTestWorld = ({
     rmSync(directory, { recursive: true, force: true });
     throw errorOf(init.error);
   }
-  const reader = new DatabaseSync(
-    join(directory, "data", host.files.database),
-    {
-      readOnly: true,
-    }
-  );
+  const database = join(directory, "data", host.files.database);
   const reply = (
     channel: string,
     input?: unknown,
     actor: string | null = actorId
   ): DataReply =>
     host.answer(++id, { type: "op", channel, input, actorId: actor });
+  const request = async <T>(message: DataRequest): Promise<T> => {
+    const answer =
+      message.type === "copy-to"
+        ? await host.answerCopy(++id, message)
+        : host.answer(++id, message);
+    if (!answer.ok) throw errorOf(answer.error);
+    return answer.result as T;
+  };
   return {
     directory,
+    attachments: join(directory, "data", "attachments"),
+    data: backupRequester({ request }),
     reply,
     call: <T>(channel: string, input?: unknown, actor?: string | null): T => {
       const answer = reply(channel, input, actor);
       if (!answer.ok) throw errorOf(answer.error);
       return answer.result as T;
     },
-    read: <R>(sql: string, ...params: SqlValue[]): R[] =>
-      reader.prepare(sql).all(...params) as R[],
+    read: <R>(sql: string, ...params: SqlValue[]): R[] => {
+      const reader = new DatabaseSync(database, { readOnly: true });
+      try {
+        return reader.prepare(sql).all(...params) as R[];
+      } finally {
+        reader.close();
+      }
+    },
     close: () => {
-      reader.close();
       host.close();
       rmSync(directory, { recursive: true, force: true });
     },

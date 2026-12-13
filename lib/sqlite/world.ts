@@ -229,8 +229,8 @@ const createServiceWorld = (
           texts.formIncomplete.replace("{fields}", missing.join(", "))
         );
       },
-      // TODO(owner): the period lock's domain of a completion's stock day is not named in the
-      // documents; `stock` is access's domain of the stock ledger.
+      // Owner's decision (13 Dec 2026): a completion is refused in a period locked for the
+      // `stock` domain (access's domain of the stock ledger).
       isPeriodLocked: (day) => access.periods.isLocked("stock", day),
     },
     onEvent: (event: WorkOrderEvent) => {

@@ -43,8 +43,9 @@ const COLLECT_METHODS = ["cash", "card", "wire_transfer"] as const;
 const billingOperations = (world: ServiceWorld): ModuleOps => {
   const { documents, treasury, workOrders, party } = world.services;
 
-  // TODO(owner): the invoice series' three-letter prefix (GİB) and the cash register's name are
-  // not in the documents; the module installs `SFT` and "Kasa" at its first start.
+  // Owner's decision (13 Dec 2026): the invoice series' prefix `SFT` and the till "Kasa" are
+  // presets the module installs at its first start; Settings edits them (the series and till
+  // lists come with the rest of billing, M2).
   if (world.isModuleOn("billing")) {
     if (documents.series.list({ documentType: SALES_INVOICE }).length === 0)
       documents.series.create({
@@ -109,8 +110,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         ...(Array.isArray(filters.status)
           ? { status: filters.status as never }
           : {}),
-        // TODO(package): domain-commercial-document lists one account at a time.
-        ...(accounts.length === 1 ? { accountId: accounts[0] as string } : {}),
+        ...(accounts.length === 0 ? {} : { accountIds: accounts }),
         offset,
         limit,
       });
@@ -160,8 +160,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         const order =
           workOrders.getWorkOrder({ id: orderId }) ??
           notFound(world, "workOrder", "workOrderNotFound");
-        // TODO(owner): the documents do not say when a work order may be invoiced; the module
-        // invoices a completed (delivered, closed) one, whose lines no longer change.
+        // Owner's decision (13 Dec 2026): only a completed (delivered, closed) work order is
+        // invoiced, its lines no longer changing; deposits before completion are M2's.
         if (!["completed", "delivered", "closed"].includes(order.status))
           throw serviceError("WRONG_STATUS", world.texts.invoiceNotCompleted, {
             details: { reason: "notCompleted" },

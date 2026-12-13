@@ -78,13 +78,13 @@ const ACCOUNT = defineRecord({
       options: PREFERRED_CHANNELS,
     },
     source: { kind: "text", label: "Kaynak", maxLength: 100 },
-    // TODO(package): engine-kit has no many-valued field (nor a filter of one): the card's tags
-    // (domain-party `tagIds`) are their names joined by commas, a name not used yet making a
-    // new tag; section 4.2's "etiket" filter waits for that field.
+    // The card's tags (domain-party `tagIds`), section 4.2's "etiket" filter over them.
     tags: {
-      kind: "text",
+      kind: "ref-list",
       label: "Etiketler",
-      help: "Virgülle ayırın.",
+      record: "tag",
+      display: "name",
+      table: "party_tag",
     },
     // Not stored (FAZ4 section 8): read from the message add-on's consent record when it is on.
     message_consent: {
@@ -119,7 +119,49 @@ const ACCOUNT = defineRecord({
         field: "parent_account",
         kind: "ref",
       },
+      { id: "tag", label: "Etiket", field: "tags", kind: "ref" },
     ],
+  },
+  import: false,
+  export: false,
+  print: false,
+  permissions: modulePermissions("party"),
+});
+
+/** domain-party's tag tones. */
+const TAG_TONES = Object.freeze([
+  { value: "neutral", label: "Gri" },
+  { value: "ink", label: "Koyu" },
+  { value: "danger", label: "Kırmızı" },
+  { value: "info", label: "Mavi" },
+] as const);
+
+/** Etiket (`party.tag`): domain-party's tag of a card (`party_tag`), a list of Settings. */
+const TAG = defineRecord({
+  id: "tag",
+  module: "party",
+  class: "main",
+  channel: "party.tag",
+  terms: { one: "tag", many: "tag.plural" },
+  fields: {
+    name: {
+      kind: "text",
+      label: "Ad",
+      required: true,
+      search: true,
+      maxLength: 60,
+    },
+    tone: {
+      kind: "choice",
+      label: "Renk",
+      default: "neutral",
+      options: TAG_TONES,
+    },
+  },
+  title: "name",
+  list: {
+    columns: [{ field: "name" }, { field: "tone" }],
+    defaultSort: { field: "name", direction: "asc" },
   },
   import: false,
   export: false,
@@ -257,4 +299,12 @@ const CONTACT_PERSON = defineRecord({
   permissions: modulePermissions("party"),
 });
 
-export { ACCOUNT, ACCOUNT_KINDS, CONTACT_PERSON, LOCATION, LOCATION_KINDS };
+export {
+  ACCOUNT,
+  ACCOUNT_KINDS,
+  CONTACT_PERSON,
+  LOCATION,
+  LOCATION_KINDS,
+  TAG,
+  TAG_TONES,
+};

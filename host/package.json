@@ -1,0 +1,16 @@
+{
+  "name": "@handijitcom/engine-service-host",
+  "private": true,
+  "description": "The engine's host shell: every module on, a test-key-signed license, a development data folder. Not part of the npm package (FAZ4 sections 1 and 5).",
+  "type": "module",
+  "main": "src/main.mjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "npm run build && electron . --use-mock-keychain",
+    "test:smoke": "npm run build && node smoke.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "vite": "^8.4.2"
+  }
+}

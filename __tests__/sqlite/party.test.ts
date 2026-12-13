@@ -319,26 +319,67 @@ describe("party: locations and contact persons", () => {
   it(
     "keeps a card's preferred channel, source and tags; reads consent from the add-on",
     () => {
+      const vip = save(world, "party.tag", { name: "VIP" });
+      const lead = save(world, "party.tag", {
+        name: "Filo adayı",
+        tone: "info",
+      });
       const card = save(world, "party.account", {
         name: "Zeynep Ak",
         kind: "individual",
         phone: "0532 111 22 33",
         preferred_channel: "sms",
         source: "Tavsiye",
-        tags: "VIP, filo adayı, vip",
+        tags: [vip.id, lead.id],
       });
       expect(card).toMatchObject({
         preferred_channel: "sms",
         source: "Tavsiye",
-        tags: "filo adayı, VIP",
+        tags: [lead.id, vip.id],
         message_consent: null,
       });
+      save(world, "party.account", { name: "Etiketsiz", kind: "individual" });
+      const tagged = (tag: string) =>
+        (
+          world.call("party.account:list", { filters: { tag: [tag] } }) as {
+            rows: { name: string }[];
+          }
+        ).rows.map((row) => row.name);
+      expect(tagged(lead.id)).toEqual(["Zeynep Ak"]);
       const changed = save(world, "party.account", {
         id: card.id,
         version: card.version,
-        tags: "VIP",
+        tags: [vip.id],
       });
-      expect(changed.tags).toBe("VIP");
+      expect(changed.tags).toEqual([vip.id]);
+      expect(tagged(lead.id)).toEqual([]);
+      const renamed = save(world, "party.tag", {
+        id: vip.id,
+        version: vip.version,
+        name: "Önemli",
+      });
+      expect(renamed).toMatchObject({ name: "Önemli", tone: "neutral" });
+      expect(
+        (
+          world.call("party.tag:list", { search: "önem" }) as {
+            rows: unknown[];
+          }
+        ).rows
+      ).toHaveLength(1);
+      expect(
+        (
+          world.call("party.tag:remove", {
+            id: renamed.id,
+            version: renamed.version,
+          }) as {
+            ok: boolean;
+          }
+        ).ok
+      ).toBe(true);
+      expect(rowOf(world.call("party.account:get", card.id)).tags).toEqual([]);
+      expect(
+        (world.call("party.tag:get", renamed.id) as { code: string }).code
+      ).toBe("NOT_FOUND");
       world.close();
       const allowed: string[] = [];
       world = createTestWorld({

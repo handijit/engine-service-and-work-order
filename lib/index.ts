@@ -1,5 +1,11 @@
 // The pure entry: the engine's catalog, records, operations, permissions, texts and terms. It
 // loads in every process (main, the data process, a preload and a page).
+export type { BackupRequester } from "./shared/backup";
+export {
+  BACKUP_EXTENSION,
+  BACKUP_KEEP_AUTO,
+  backupRequester,
+} from "./shared/backup";
 export type { ModuleSetGap, ServiceModuleSpec } from "./shared/catalog";
 export {
   assertModuleSet,
@@ -58,6 +64,8 @@ export {
   CONTACT_PERSON,
   LOCATION,
   LOCATION_KINDS,
+  TAG,
+  TAG_TONES,
 } from "./shared/records/party";
 export { VEHICLE } from "./shared/records/vehicle";
 export {
@@ -69,6 +77,8 @@ export {
 } from "./shared/records/workorder";
 export type { ServiceOutputCode } from "./shared/outputs";
 export { SERVICE_OUTPUTS, WORK_ORDER_TEMPLATE } from "./shared/outputs";
+export type { ServiceNavItem } from "./shared/shell";
+export { SERVICE_NAV, serviceShell } from "./shared/shell";
 export { SERVICE_TERMS, termOf } from "./shared/terms";
 export type { ServiceTexts } from "./shared/texts";
 export { SERVICE_TEXTS, serviceTexts } from "./shared/texts";

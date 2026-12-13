@@ -12,6 +12,7 @@ import {
   MESSAGE_TEMPLATE,
   PRODUCT,
   serviceRecord,
+  TAG,
   VEHICLE,
   WORK_ORDER,
   WORK_ORDER_TYPE_RECORD,
@@ -53,6 +54,7 @@ const SERVICE_RECORD_SCREENS: Readonly<
     record: ASSET_TYPE as unknown as RecordDefinition,
   },
   brands: { module: "catalog", record: BRAND as unknown as RecordDefinition },
+  tags: { module: "party", record: TAG as unknown as RecordDefinition },
   "fault-codes": {
     module: "catalog",
     record: FAULT_CODE as unknown as RecordDefinition,

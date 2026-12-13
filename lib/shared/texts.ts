@@ -38,6 +38,10 @@ const SERVICE_TEXTS = Object.freeze({
   taskNoteRequired: "Bu görev sonuç notu yazılmadan kapanmaz.",
   outputUnknown: "Bu belge çıktısı tanımlı değil.",
   layoutUnknown: "Bu belge bu düzende basılmaz.",
+  transferKindUnknown: "Bu kayıt türü dışa ya da içe aktarılmaz.",
+  sampleLoaded:
+    "Örnek veri zaten yüklü; yeniden yüklemek için önce örnek veriyi silin.",
+  sampleRefused: "Örnek veri yüklenemedi; hiçbir satır eklenmedi.",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };

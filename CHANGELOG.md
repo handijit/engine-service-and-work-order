@@ -7,6 +7,33 @@ step may change without a new step (ORTAK §8); it freezes at 1.0.0.
 
 ## [Unreleased]
 
+FAZ4 M1, part b-2 (closes M1).
+
+### Added
+
+- `transfer`: the Excel export of accounts, products, vehicles and work orders, the import's dry
+  run with errors, warnings and duplicate suggestions, the journal check of a restored file; the
+  backup (data's one-file zip without a password, D32, with its attachments) and its restore in
+  `/main`, the automatic backup on app-kit's scheduler and at close, the server upload queue
+  (kept, not sent: the server's end is not built).
+- `sample`: `sample.load` / `sample.clear` / `sample.status`, a program's script or the engine's
+  tiny set, every row marked in `data_sample`.
+- `shell`: the global search (`shell.search`), the company's identity (`shell.company.*`,
+  D30), the React shell (sidebar, Ctrl+K, Ctrl+Shift+P, Settings: company, backup, transfer and
+  sample, lists).
+- The `/main` (`startServiceProgram`) and `/preload` (`exposeServiceBridge`) entries and the
+  `host/` Electron shell with its spawn smoke test.
+- The tag record (`party.tag`); an account's tags are an engine-kit `ref-list` with its filter.
+- The work order's planned start and end (`wall-time`); the deferred list's urgency filter.
+- Scenarios S01-kısa (to the restore into another folder) and S12.
+
+### Changed
+
+- engine-kit 1.4, domain-reminder 1.2 (tasks through its synchronous task service),
+  domain-work-order 1.2, domain-commercial-document 1.1 (an invoice list of several accounts).
+
+## M1b-1
+
 FAZ4 M1, part b-1.
 
 ### Added
