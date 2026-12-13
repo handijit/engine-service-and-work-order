@@ -125,3 +125,57 @@ describe("a program's backup", () => {
     SLOW
   );
 });
+
+describe("backups that overlap", () => {
+  it(
+    "takes the backup at close even while the scheduled one is still running",
+    async () => {
+      const world = createTestWorld();
+      try {
+        const settings = memory<BackupSettings>({
+          autoEnabled: true,
+          keepAuto: 3,
+          extraFolder: null,
+          lastAutoAt: null,
+          extraFolderError: null,
+        });
+        const onError = vi.fn();
+        // One clock instant for both: the scheduled run and the close start together.
+        const backup = createServiceBackup({
+          data: world.data,
+          paths: {
+            backups: join(world.directory, "backups"),
+            attachments: world.attachments,
+          },
+          program: { slug: "host", productName: "Host", version: "0.1.0" },
+          settings,
+          queue: { enqueue: vi.fn(), list: () => [] },
+          onError,
+          now: () => Date.parse("2026-12-13T09:00:00.000Z"),
+        });
+        const [scheduled, closing] = await Promise.all([
+          backup.job.run({} as never),
+          backup.atClose(),
+        ]);
+        expect(onError).not.toHaveBeenCalled();
+        expect(scheduled).toMatchObject({ kind: "automatic" });
+        expect(closing).toMatchObject({ kind: "automatic" });
+        expect(existsSync((closing as unknown as { path: string }).path)).toBe(
+          true
+        );
+        expect(
+          (await backup.service.list()).map((entry) => entry.kind)
+        ).toEqual(["automatic"]);
+        // A restore and a reset wait their turn the same way.
+        await Promise.all([
+          backup.service.restore((closing as unknown as { path: string }).path),
+          backup.service.reset(),
+        ]);
+        expect(onError).not.toHaveBeenCalled();
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+});

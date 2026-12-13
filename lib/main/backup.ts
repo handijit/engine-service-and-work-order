@@ -55,7 +55,7 @@ const BACKUP_JOB_ID = "transfer.backup.auto";
  * check before a restore; a copy to the second folder when one is set), the automatic backup on
  * app-kit's scheduler (looked at hourly, taken once the last is 20 hours old) and at close. Every
  * automatic backup is queued for the server; the queue never holds a local backup up. It runs
- * whether or not the subscription is in force.
+ * whether or not the subscription is in force. Backups, restores and resets run one at a time.
  */
 const createServiceBackup = ({
   data,
@@ -66,7 +66,7 @@ const createServiceBackup = ({
   onError,
   now,
 }: ServiceBackupOptions): ServiceBackup => {
-  const service = createBackupService<Record<string, unknown>>({
+  const raw = createBackupService<Record<string, unknown>>({
     data: backupRequester(data),
     backupDirectory: paths.backups,
     program,
@@ -75,6 +75,23 @@ const createServiceBackup = ({
     attachments: backupAttachments({ directory: paths.attachments }),
     ...(now === undefined ? {} : { now }),
   });
+  // One backup operation at a time. `@handijitcom/data`'s service names its snapshot by the
+  // millisecond and its file by the second, so two that overlap (the scheduled run still going
+  // when the program closes, a manual backup during it) write over each other's snapshot and
+  // the later one fails: the backup at close would be lost.
+  let last: Promise<unknown> = Promise.resolve();
+  const serial = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = last.then(work, work);
+    last = run.catch(() => undefined);
+    return run;
+  };
+  const service: BackupService<Record<string, unknown>> = {
+    ...raw,
+    create: (kind, targetPath) => serial(() => raw.create(kind, targetPath)),
+    restore: (path, options) => serial(() => raw.restore(path, options)),
+    reset: () => serial(() => raw.reset()),
+    runAutomatic: () => serial(() => raw.runAutomatic()),
+  };
   const queued = (entry: BackupEntry | null): BackupEntry | null => {
     if (entry !== null)
       queue.enqueue({

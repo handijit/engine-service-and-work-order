@@ -221,9 +221,17 @@ describe("startServiceProgram", () => {
         timeout: 20_000,
       });
       expect(state.stops).toBe(1);
-      expect((await running.backup.list()).map((entry) => entry.kind)).toEqual([
-        "automatic",
-      ]);
+      // The start's automatic backup and the one at close (one file when both fall in the same
+      // second); the close's never fails beside a run still going.
+      const kinds = (await running.backup.list()).map((entry) => entry.kind);
+      expect(kinds.length).toBeGreaterThan(0);
+      expect(new Set(kinds)).toEqual(new Set(["automatic"]));
+      const logged = (
+        running.context as unknown as {
+          logger: { error: ReturnType<typeof vi.fn> };
+        }
+      ).logger.error.mock.calls.map(([message]) => message);
+      expect(logged).not.toContain("service program");
     },
     SLOW
   );

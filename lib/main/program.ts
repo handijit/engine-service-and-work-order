@@ -338,7 +338,7 @@ const startServiceProgram = async (
   if (context === null) return null;
   const { backup, scheduler } = ready();
 
-  // ELECTRON_APP section 7: the quit waits for the backup at close, the scheduler and the data
+  // ELECTRON_APP section 7: the quit waits for the scheduler, the backup at close and the data
   // process, then quits again on the next turn.
   let closed = false;
   app.on("before-quit", (event) => {
@@ -346,8 +346,9 @@ const startServiceProgram = async (
     event.preventDefault();
     closed = true;
     void (async () => {
-      await backup.atClose();
+      // The scheduler first: it waits for a run still going, and starts none after the backup.
       await scheduler.stop();
+      await backup.atClose();
       await data.stop();
     })()
       .catch(onError)
