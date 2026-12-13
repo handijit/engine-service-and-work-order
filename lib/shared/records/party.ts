@@ -50,8 +50,10 @@ const ACCOUNT = defineRecord({
       default: "individual",
       options: ACCOUNT_KINDS,
     },
+    // A code (compared by its folded key): a VKN or a TCKN, whose check the service makes, and
+    // the duplicate hint of the import.
     tax_number: {
-      kind: "text",
+      kind: "code",
       label: "Vergi no / TC kimlik no",
       maxLength: 11,
       search: true,
@@ -122,7 +124,9 @@ const ACCOUNT = defineRecord({
       { id: "tag", label: "Etiket", field: "tags", kind: "ref" },
     ],
   },
-  import: {},
+  // Section 4.2 Hesap: a row that would add an account names the live accounts with its phone
+  // or its tax number (engine-kit's duplicate hint); its choice adds, updates or skips it.
+  import: { duplicates: ["phone", "tax_number"] },
   print: false,
   permissions: modulePermissions("party"),
 });
