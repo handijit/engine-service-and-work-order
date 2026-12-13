@@ -191,7 +191,6 @@ const BackupSection = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
     setReads((count) => count + 1);
   };
   if (settings === null) return <p>Yedek ayarları okunuyor…</p>;
-  // The server row stays hidden until handijit-api has its end (ORTAK section 12, FAZ4 J4).
   return (
     <>
       <SettingsGroup title="Bu bilgisayardaki yedek">
@@ -386,8 +385,8 @@ const ListsSection = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
 
 /**
  * Settings of a service program (engine document section 6.1, `shell`): the company's identity
- * that heads every printout (D30), the backup on this computer (ORTAK section 12; the server's row
- * stays hidden until its end exists), the Excel export and the sample data, and the lists.
+ * that heads every printout (D30), the backup on this computer only (ORTAK section 12, D33), the
+ * Excel export and the sample data, and the lists.
  */
 const ServiceSettings = ({
   bridge,

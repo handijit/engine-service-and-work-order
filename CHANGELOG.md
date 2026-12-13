@@ -7,6 +7,19 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-13
+
+Owner decision D33: a desktop program's backups stay on the user's computer only (the data
+folder and the optional second folder); none goes to Han Dijit's server (ORTAK §12, FAZ4 §16).
+The server upload (FAZ4 P3) is cancelled. No schema change.
+
+### Removed
+
+- The server backup's upload queue: `createUploadQueue`, `MAX_QUEUED` and the types
+  `UploadItem`, `UploadQueue`, `UploadQueueStore` from `/main` (breaking); the `queue` option of
+  `createServiceBackup`; the `upload-queue.json` store that `startServiceProgram` opened in the
+  company's folder (a file left by 1.0.0 is no longer read).
+
 ## [1.0.0] - 2026-12-13
 
 FAZ4 M5: the licence, the robustness, 1.0. **Schema frozen**: the `service_` step as released here

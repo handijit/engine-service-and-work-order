@@ -66,7 +66,6 @@ import { createServiceHandlers } from "./handlers";
 import type { ServiceLayout } from "./handlers";
 import { serviceJobs } from "./jobs";
 import { createServiceGuard, MAIN_WRITE_CHANNELS } from "./trial";
-import { createUploadQueue } from "./upload-queue";
 
 /** What a service program is: its sector package and its identity (FAZ4 section 1). */
 type ServiceProgramOptions = {
@@ -147,19 +146,6 @@ const jobsSchema = z.object({
     .default({}),
 });
 
-const queueSchema = z.object({
-  items: z
-    .array(
-      z.object({
-        fileName: z.string(),
-        size: z.number(),
-        createdAt: z.number(),
-        queuedAt: z.number(),
-      })
-    )
-    .default([]),
-});
-
 /** The company's day in its time zone (`YYYY-MM-DD`). */
 const dayIn = (timeZone: string): string =>
   new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
@@ -228,7 +214,7 @@ const startServiceProgram = async (
   const ready = (): NonNullable<typeof parts> =>
     parts as NonNullable<typeof parts>;
   const openParts = async (): Promise<NonNullable<typeof parts>> => {
-    const [backupSettings, jobs, queueStore] = await Promise.all([
+    const [backupSettings, jobs] = await Promise.all([
       createSettingsStore({
         schema: backupSettingsSchema,
         directory: folders.folder,
@@ -238,11 +224,6 @@ const startServiceProgram = async (
         schema: jobsSchema,
         directory: userData,
         fileName: "jobs.json",
-      }),
-      createSettingsStore({
-        schema: queueSchema,
-        directory: folders.folder,
-        fileName: "upload-queue.json",
       }),
     ]);
     const backup = createServiceBackup({
@@ -254,7 +235,6 @@ const startServiceProgram = async (
         version: app.getVersion(),
       },
       settings: backupSettings,
-      queue: createUploadQueue({ store: queueStore, onError }),
       onError,
     });
     const scheduler = createScheduler({

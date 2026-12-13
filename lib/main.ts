@@ -16,12 +16,6 @@ export type { AttachmentPort, PrintJob, PrintPort } from "./main/outputs";
 export type { ServiceProgram, ServiceProgramOptions } from "./main/program";
 export { SERVICE_IPC_CONTRACT, startServiceProgram } from "./main/program";
 export type {
-  UploadItem,
-  UploadQueue,
-  UploadQueueStore,
-} from "./main/upload-queue";
-export { createUploadQueue, MAX_QUEUED } from "./main/upload-queue";
-export type {
   GuardLicense,
   ServiceGuard,
   ServiceGuardOptions,

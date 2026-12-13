@@ -255,7 +255,7 @@ describe("Settings", () => {
     }
   );
 
-  it("takes a backup, keeps its settings and hides the server row", async () => {
+  it("takes a backup, keeps its settings and shows no server row", async () => {
     const bridge = fakeBridge();
     render(<ServiceSettings bridge={bridge} initial="backup" />);
     expect(screen.getByText("Yedek ayarları okunuyor…")).toBeTruthy();
