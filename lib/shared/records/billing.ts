@@ -99,6 +99,13 @@ const INVOICE = defineRecord({
         field: "account",
         kind: "ref",
       },
+      // A work order's invoices (its payers' drafts, the work order screen's billing).
+      {
+        id: "work-order",
+        label: { term: "workOrder" },
+        field: "work_order",
+        kind: "ref",
+      },
     ],
   },
   import: false,

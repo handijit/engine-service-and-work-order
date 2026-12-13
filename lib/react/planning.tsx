@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, rowsOf, valueOf } from "./bridge";
+import { lower, useTerm } from "./terms";
 
 type Card = {
   id: string;
@@ -137,6 +138,7 @@ const WorkshopBoard = ({
 }: {
   readonly bridge: ServiceBridge;
 }): ReactElement => {
+  const term = useTerm();
   const invoke = operationInvoke(bridge);
   const [by, setBy] = useState<"status" | "resource">("status");
   const [board, setBoard] = useState<{
@@ -176,7 +178,9 @@ const WorkshopBoard = ({
           meta: `${String(card.minutes)} dk`,
         }))}
         canMove={() =>
-          by === "status" ? "Durum iş emrinin adımlarıyla değişir." : null
+          by === "status"
+            ? `Durum, ${lower(term("workOrder"))} adımlarıyla değişir.`
+            : null
         }
         onMove={(cardId, columnId) => {
           const card = (board as { cards: Card[] }).cards.find(
@@ -191,7 +195,7 @@ const WorkshopBoard = ({
               })
             ).then(() => {
               load();
-              return "Kaynak değişti.";
+              return `${term("resource")} değişti.`;
             })
           );
         }}
@@ -223,6 +227,7 @@ const Reschedule = ({
   readonly bridge: ServiceBridge;
   readonly today: string;
 }): ReactElement => {
+  const term = useTerm();
   const invoke = operationInvoke(bridge);
   const [staff, setStaff] = useState<{ value: string; label: string }[]>([]);
   const [employee, setEmployee] = useState<string | null>(null);
@@ -248,7 +253,7 @@ const Reschedule = ({
   return (
     <section aria-label="Yeniden planlama">
       <Select
-        label="Personel"
+        label={term("employee")}
         options={staff}
         value={employee}
         onChange={setEmployee}

@@ -156,6 +156,24 @@ describe("the shell of a service program", () => {
     expect(bridge.invoke).toHaveBeenCalledWith("transfer:export-excel", {});
   });
 
+  it("keeps the engine's words when the sector's cannot be read", async () => {
+    const bridge = fakeBridge({
+      "service:invoke": (input) => {
+        const { channel } = input as { channel: string };
+        if (channel === "core.terms.get")
+          return { ok: false, message: "Okunamadı." };
+        return channel.endsWith(":list")
+          ? { rows: [], nextCursor: null, total: 0 }
+          : { ok: true, value: null };
+      },
+    });
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
+    await screen.findByTestId("service-accounts", {}, WAIT);
+    expect(
+      screen.getByPlaceholderText("Plaka, telefon, iş emri no ya da ad")
+    ).toBeTruthy();
+  });
+
   it("opens Settings first when no section is composed", async () => {
     const bridge = fakeBridge({
       "service:layout": () => ({ ...LAYOUT, groups: [] }),

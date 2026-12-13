@@ -21,6 +21,9 @@ const orNull = (value: string): string | null => (value === "" ? null : value);
 
 const reference = z.object({ type: z.string().min(1), id: z.string().min(1) });
 
+/** A form's fields as domain-dynamic-form takes them (it checks each). */
+const fieldList = z.array(z.record(z.string(), z.unknown()));
+
 /**
  * The forms module (`forms`): domain-dynamic-form's templates (published as revisions) and the
  * responses of section 5.2. `forms.missingRequired`, the work order's completion check, is the
@@ -105,6 +108,55 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
           version,
           effectiveFrom === undefined ? {} : { effectiveFrom }
         ).revisionNo,
+    }),
+    "forms.template.fields.save": operation({
+      input: z.union([
+        z.object({ id, version: z.number().int().min(1), fields: fieldList }),
+        z.object({
+          code: z.string().trim().min(1),
+          name: z.string().trim().min(1),
+          kind: z.string().min(1),
+          fields: fieldList,
+        }),
+      ]),
+      undo: "Form alanları değişti",
+      run: (given) => {
+        // The field editor's write (section 6.1 `form-templates`) and a sector's install
+        // (section 8 `forms`): the draft's fields, which domain-dynamic-form checks (a template
+        // has at least one); the next publish makes them a revision. Without an id, a new
+        // template with its fields (the record alone cannot make one: it has none yet).
+        if (!("id" in given)) {
+          const made = forms.templates.save({
+            id: null,
+            code: given.code,
+            name: given.name,
+            kind: given.kind,
+            targetType: OBJECT_ENTITY,
+            fields: given.fields as never,
+          });
+          return { id: made.id, version: made.version };
+        }
+        const draft = forms.templates.get(given.id);
+        if (draft === null)
+          throw serviceError("NOT_FOUND", world.texts.notFound, {
+            fields: [{ field: "id", message: world.texts.notFound }],
+            details: { reason: "templateNotFound" },
+          });
+        const saved = forms.templates.save({
+          id: draft.id,
+          version: given.version,
+          code: draft.code,
+          name: draft.name,
+          kind: draft.kind,
+          targetType: draft.targetType,
+          targetKind: draft.targetKind,
+          ownerKind: draft.ownerKind,
+          description: draft.description,
+          status: draft.status,
+          fields: given.fields as never,
+        });
+        return { id: saved.id, version: saved.version };
+      },
     }),
     "forms.response.start": operation({
       input: z.object({

@@ -1,6 +1,7 @@
 import {
   COVERAGE_TYPES,
   WORK_ORDER_STATES,
+  workOrderDefinition,
 } from "@handijitcom/domain-work-order";
 import { defineRecord } from "@handijitcom/engine-kit";
 
@@ -54,6 +55,50 @@ const COVERAGE_TYPE_OPTIONS = Object.freeze(
     label: COVERAGE_TYPE_LABELS[value],
   }))
 );
+
+/** A work order line's kind (domain-work-order's `LINE_KINDS`) in the user's words. */
+const LINE_KIND_OPTIONS = Object.freeze([
+  { value: "labour", label: "İşçilik" },
+  { value: "part", label: "Parça" },
+  { value: "service", label: "Hizmet" },
+  { value: "surcharge", label: "Ek ücret" },
+  { value: "external_service", label: "Dış servis" },
+] as const);
+
+/** A line's approval (domain-work-order's `APPROVAL_STATUSES`) in the user's words. */
+const LINE_APPROVAL_OPTIONS = Object.freeze([
+  { value: "not_required", label: "Onay gerekmez" },
+  { value: "pending", label: "Onay bekliyor" },
+  { value: "approved", label: "Onaylandı" },
+  { value: "rejected", label: "Reddedildi" },
+  { value: "deferred", label: "Ertelendi" },
+] as const);
+
+/** A transition of a work order's flow as its editor offers it. */
+type WorkOrderTransitionButton = {
+  readonly key: string;
+  /** The button's text, domain-work-order's ("Tamamla"). */
+  readonly label: string;
+  /** The states it leaves. */
+  readonly from: readonly string[];
+  /** Whether it asks why (a reopening, a cancellation). */
+  readonly needsReason: boolean;
+};
+
+/**
+ * The transitions of a work order type's flow (`workshop`, or `field` with `set_out`), in
+ * button order: what the work order editor offers in each state; the engine still decides.
+ */
+const workOrderTransitions = (
+  flow: string
+): readonly WorkOrderTransitionButton[] =>
+  workOrderDefinition(flow !== "field").transitions.map((transition) => ({
+    key: transition.key,
+    label: transition.label,
+    // domain-work-order's flows name their states (none is written `"any"`).
+    from: transition.from as readonly string[],
+    needsReason: transition.reason === "required",
+  }));
 
 /** İş emri türü (`workorder.type`): domain-work-order's type, set up by the sector. */
 const WORK_ORDER_TYPE_RECORD = defineRecord({
@@ -223,10 +268,14 @@ const WORK_ORDER = defineRecord({
   permissions: modulePermissions("workorder"),
 });
 
+export type { WorkOrderTransitionButton };
 export {
   COVERAGE_TYPE_OPTIONS,
+  LINE_APPROVAL_OPTIONS,
+  LINE_KIND_OPTIONS,
   WORK_ORDER,
   WORK_ORDER_FLOW_OPTIONS,
   WORK_ORDER_STATUS_OPTIONS,
   WORK_ORDER_TYPE_RECORD,
+  workOrderTransitions,
 };

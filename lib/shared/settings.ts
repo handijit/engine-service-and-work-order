@@ -6,6 +6,10 @@ import type { JsonValue } from "@handijitcom/data";
  * - `approval.autoThreshold`: K-2, the lines sent for approval whose total with VAT is below it
  *   (kuruş) are approved without a request; 0 is off.
  * - `approval.remindAfterHours`: K-4, a request unanswered this long opens one task.
+ * - `asset.planDefaults`: section 8 `planDefaults`, the plan rules suggested on an object
+ *   (`asset.plan.suggest`): `{ name, interval_unit, interval_every, meter_every, reminder_days,
+ *   label }` each, K7's "öneri" by default. The engine has none; a sector gives its own (oto
+ *   servis: bakım 12 ay / 10.000 km).
  * - `intake.angles`: the intake's photo angles (section 9 S01: four), a sector's list over them.
  * - `feedback.callAfterDays`: the satisfaction call's task, this many days after the delivery
  *   (section 1.1, oto servis: 3).
@@ -18,6 +22,7 @@ import type { JsonValue } from "@handijitcom/data";
 const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "approval.autoThreshold": 0,
   "approval.remindAfterHours": 24,
+  "asset.planDefaults": [],
   "intake.angles": [
     { code: "front", label: "Ön" },
     { code: "rear", label: "Arka" },

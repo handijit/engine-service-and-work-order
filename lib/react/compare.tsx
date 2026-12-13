@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, rowsOf, valueOf } from "./bridge";
+import { lower, useTerm } from "./terms";
 
 /** A photo of a pair (domain-attachment's document, the fields the screen reads). */
 type Photo = { readonly id: string; readonly title: string };
@@ -77,6 +78,7 @@ const Compare = ({
   readonly bridge: ServiceBridge;
   readonly workOrder?: string | undefined;
 }): ReactElement => {
+  const term = useTerm();
   const invoke = operationInvoke(bridge);
   const [code, setCode] = useState("");
   const [order, setOrder] = useState<Order | null>(null);
@@ -94,7 +96,9 @@ const Compare = ({
       setPairs(answer);
       setImages({});
       setNotice(
-        answer.length === 0 ? "Bu iş emrinde açılı fotoğraf yok." : null
+        answer.length === 0
+          ? `Bu ${lower(term("workOrder"))} için açılı fotoğraf yok.`
+          : null
       );
       const photos = answer.flatMap((pair) =>
         [pair.before, pair.after].filter(
@@ -108,7 +112,7 @@ const Compare = ({
         setImages((shown) => ({ ...shown, [photo.id]: preview.image }));
       }
     },
-    [bridge]
+    [bridge, term]
   );
 
   // Opened with a work order (from its record): its number from its row, then its photos.
@@ -137,7 +141,7 @@ const Compare = ({
     if (found === undefined) {
       setOrder(null);
       setPairs([]);
-      setNotice("Bu numarayla iş emri bulunamadı.");
+      setNotice(`Bu numarayla ${lower(term("workOrder"))} bulunamadı.`);
       return;
     }
     await open({ id: found.id, code: found.code });

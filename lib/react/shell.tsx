@@ -20,12 +20,17 @@ import {
 } from "@handijitcom/subscription/react";
 import type { SubscriptionClient } from "@handijitcom/subscription/react";
 import { Alert, Button, CommandPalette, Tour } from "@handijitcom/ui";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, valueOf } from "./bridge";
+import { InvoicePanel } from "./billing";
+import { ObjectPlans } from "./plans";
 import { SERVICE_RECORD_SCREENS, ServiceRecordScreen } from "./screens";
+import { lower, TermsProvider, useTerm } from "./terms";
+import type { Term } from "./terms";
+import { WorkOrderEditor } from "./work-order";
 import { Approvals } from "./approvals";
 import { CashClose } from "./cash-close";
 import { Commission } from "./commission";
@@ -87,20 +92,25 @@ const TOUR_LABELS = {
 
 type Hit = { kind: string; id: string; title: string; subtitle?: string };
 
-/** The screen a search hit opens. */
+/** The screen a search hit opens: a work order opens in its editor. */
 const SCREEN_OF_HIT: Readonly<Record<string, string>> = {
   object: "objects",
   account: "accounts",
-  "work-order": "work-orders",
+  "work-order": "work-order",
   product: "catalog",
 };
 
-const KIND_LABELS = {
-  object: "Nesne",
-  account: "Hesap",
-  "work-order": "İş emri",
-  product: "Ürün",
-};
+/** The search hits' kinds in the sector's words. */
+const kindLabels = (term: Term): Record<string, string> => ({
+  object: term("object"),
+  account: term("account"),
+  "work-order": term("workOrder"),
+  product: term("product"),
+});
+
+type DetailTabs = NonNullable<
+  ComponentProps<typeof ServiceRecordScreen>["detailTabs"]
+>;
 
 /** The function keys of section 6.1's screens. */
 const SCREEN_KEYS: Readonly<Record<string, string>> = {
@@ -128,6 +138,7 @@ const Frame = ({
   subscription: SubscriptionClient;
 }): ReactElement => {
   const navigation = useNavigation<ServiceRoute>();
+  const term = useTerm();
   // The gate opens the frame only once main has decided: a state is there.
   const state = useSubscription(subscription) as SubscriptionState;
   // The trial's counters, read again whenever the licence changes (a write may have counted).
@@ -200,13 +211,51 @@ const Frame = ({
       layout.groups.flatMap((group) => group.items.map((item) => item.id))
     );
     const onKey = (event: KeyboardEvent): void => {
-      const target = SCREEN_KEYS[event.key];
+      // A key a screen took (the work order's sheet edits a cell with F2) stays there.
+      const target = event.defaultPrevented
+        ? undefined
+        : SCREEN_KEYS[event.key];
       if (target !== undefined && on.has(target)) navigate({ view: target });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [layout, navigate]);
   const { view } = navigation.route;
+  // The record screens' own tabs: a work order's editor, an invoice's billing, a plan.
+  const plans = (
+    object: (row: Record<string, unknown>) => string
+  ): DetailTabs => [
+    {
+      id: "plans",
+      // The object's own plan list is its child tab; this one adds the sector's suggestions.
+      label: `${term("plan")} önerileri`,
+      render: (row) => <ObjectPlans bridge={bridge} object={object(row)} />,
+    },
+  ];
+  const detailTabs: Readonly<Record<string, DetailTabs>> = {
+    "work-orders": [
+      {
+        id: "editor",
+        label: term("workOrder"),
+        render: (row) => (
+          <Button
+            onClick={() => navigate({ view: "work-order", id: String(row.id) })}
+          >
+            {`${term("workOrder")} ${String(row.code)} aç`}
+          </Button>
+        ),
+      },
+    ],
+    invoices: [
+      {
+        id: "billing",
+        label: "Kes ve tahsil et",
+        render: (row) => <InvoicePanel bridge={bridge} id={String(row.id)} />,
+      },
+    ],
+    vehicles: plans((row) => String(row.object)),
+    objects: plans((row) => String(row.id)),
+  };
   return (
     <ReadOnlyProvider notice={readOnlyNoticeOf(state)}>
       <AppShell
@@ -250,8 +299,8 @@ const Frame = ({
                 id: hit.id,
               })
             }
-            kindLabels={KIND_LABELS}
-            placeholder="Plaka, telefon, iş emri no ya da ad"
+            kindLabels={kindLabels(term)}
+            placeholder={`Plaka, telefon, ${lower(term("workOrder"))} no ya da ad`}
           />
         }
       >
@@ -290,7 +339,17 @@ const Frame = ({
         ) : view === "cash-close" ? (
           <CashClose bridge={bridge} />
         ) : view === "intake" ? (
-          <Intake bridge={bridge} />
+          <Intake
+            bridge={bridge}
+            onOpenWorkOrder={(id) => navigate({ view: "work-order", id })}
+          />
+        ) : view === "work-order" ? (
+          // Opened with its id: from the intake, a search hit, its record's tab.
+          <WorkOrderEditor
+            key={navigation.route.id}
+            bridge={bridge}
+            id={String(navigation.route.id)}
+          />
         ) : view === "compare" ? (
           <Compare bridge={bridge} workOrder={navigation.route.id} />
         ) : view === "approvals" ? (
@@ -330,7 +389,14 @@ const Frame = ({
         ) : view === "commission" ? (
           <Commission bridge={bridge} />
         ) : view in SERVICE_RECORD_SCREENS ? (
-          <ServiceRecordScreen key={view} screen={view} invoke={invoke} />
+          <ServiceRecordScreen
+            key={view}
+            screen={view}
+            invoke={invoke}
+            {...(detailTabs[view] === undefined
+              ? {}
+              : { detailTabs: detailTabs[view] })}
+          />
         ) : (
           <p>Bu ekran sonraki sürümle gelecek.</p>
         )}
@@ -340,9 +406,9 @@ const Frame = ({
 };
 
 /**
- * The frame of a service program (engine document section 6, `shell`): the sidebar main composed
- * at start, the global search (Ctrl+K: a plate, a phone, a work order's number, a name), the
- * command palette (Ctrl+Shift+P: every section, a backup now, the Excel file, the tour), the
+ * The frame of a service program (engine document section 6, `shell`), in the sector's words
+ * (`core.terms.get`, `TermsProvider`): the sidebar main composed at start, the global search
+ * (Ctrl+K: a plate, a phone, a work order's number, a name), the command palette (Ctrl+Shift+P: every section, a backup now, the Excel file, the tour), the
  * tour (ui `Tour`, opened once on the first start with sample data) and the screens: the
  * dashboard, the records, the workshop's and the follow-up's hand-made screens and Settings.
  *
@@ -361,19 +427,29 @@ const ServiceShell = ({
   subscription?: SubscriptionClient;
 }): ReactElement => {
   const [layout, setLayout] = useState<Layout | null>(null);
+  // The sector's words (`core.terms.get`); the engine's until they come or when none answer.
+  const [terms, setTerms] = useState<Readonly<Record<string, string>>>({});
   useEffect(() => {
     void bridge
       .invoke("service:layout")
       .then((value) => setLayout(value as Layout));
+    void valueOf<Record<string, string>>(
+      operationInvoke(bridge)("core.terms.get", {})
+    ).then(
+      (value) => setTerms({ ...value }),
+      () => undefined
+    );
   }, [bridge]);
   if (layout === null) return <p>Program açılıyor…</p>;
   const first = layout.groups[0]?.items[0]?.id ?? "settings";
   return (
-    <SubscriptionGate client={subscription}>
-      <NavigationProvider<ServiceRoute> initial={{ view: first }}>
-        <Frame bridge={bridge} layout={layout} subscription={subscription} />
-      </NavigationProvider>
-    </SubscriptionGate>
+    <TermsProvider terms={terms}>
+      <SubscriptionGate client={subscription}>
+        <NavigationProvider<ServiceRoute> initial={{ view: first }}>
+          <Frame bridge={bridge} layout={layout} subscription={subscription} />
+        </NavigationProvider>
+      </SubscriptionGate>
+    </TermsProvider>
   );
 };
 

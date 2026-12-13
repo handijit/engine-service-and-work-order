@@ -7,6 +7,7 @@ import type { ServiceBridge } from "./bridge";
 import { operationInvoke, rowsOf, valueOf } from "./bridge";
 import { teller } from "./format";
 import { ServiceRecordScreen } from "./screens";
+import { lower, useTerm } from "./terms";
 
 type Grid = {
   bins: number;
@@ -35,6 +36,7 @@ const Safekeeping = ({
   readonly bridge: ServiceBridge;
   readonly invoke: RecordInvoke;
 }): ReactElement => {
+  const term = useTerm();
   const invoke = operationInvoke(bridge);
   const [grid, setGrid] = useState<Grid | null>(null);
   const [bin, setBin] = useState("");
@@ -56,7 +58,8 @@ const Safekeeping = ({
     const [item] = await rowsOf<{ id: string }>(
       invoke("safekeeping.item:list", { search: handBack, limit: 1 })
     );
-    if (item === undefined) return "Bu etiketle emanet bulunamadı.";
+    if (item === undefined)
+      return `Bu etiketle ${lower(term("custody"))} bulunamadı.`;
     await valueOf(
       invoke(
         channel,
@@ -89,7 +92,7 @@ const Safekeeping = ({
         onChange={(event) => setBin(event.target.value)}
       />
       <Input
-        aria-label="Emanet etiketi"
+        aria-label={`${term("custody")} etiketi`}
         value={label}
         onChange={(event) => setLabel(event.target.value)}
       />
@@ -142,6 +145,7 @@ const Uncollected = ({
 }: {
   readonly bridge: ServiceBridge;
 }): ReactElement => {
+  const term = useTerm();
   const invoke = operationInvoke(bridge);
   const [rows, setRows] = useState<Waiting[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -153,7 +157,9 @@ const Uncollected = ({
   useEffect(load, [load]);
   return (
     <section aria-label="Teslim alınmayanlar">
-      {rows.length === 0 ? <p>Teslim alınmayan emanet yok.</p> : null}
+      {rows.length === 0 ? (
+        <p>Teslim alınmayan {lower(term("custody"))} yok.</p>
+      ) : null}
       <ul>
         {rows.map((row) => (
           <li key={row.item.id}>

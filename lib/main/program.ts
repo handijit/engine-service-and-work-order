@@ -65,6 +65,8 @@ import { SERVICE_CONTRACT } from "./contract";
 import { createServiceHandlers } from "./handlers";
 import type { ServiceLayout } from "./handlers";
 import { serviceJobs } from "./jobs";
+import { operationCall } from "./operation-call";
+import type { OperationCall } from "./operation-call";
 import { createServiceGuard, MAIN_WRITE_CHANNELS } from "./trial";
 
 /** What a service program is: its sector package and its identity (FAZ4 section 1). */
@@ -105,6 +107,14 @@ type ServiceProgramOptions = {
   readonly firstCompanyName?: string;
   /** The company's time zone, for the scheduler. Default `Europe/Istanbul`. */
   readonly timeZone?: string;
+  /**
+   * The sector's install in the company's file (engine document section 8 `lists`, `forms`,
+   * "kurulumda"): its work order types, its form templates, its presets, written through the
+   * engine's operations. Awaited once the file is open and before the first window, so no screen
+   * reads a list it has not written yet; a refusal stops the start. It runs at every start, so
+   * it keeps its own mark of what it wrote.
+   */
+  readonly setup?: (call: OperationCall) => Promise<void>;
 };
 
 /** A running service program. */
@@ -160,8 +170,8 @@ const dayIn = (timeZone: string): string =>
  * `NOT_ENTITLED` once no licence is in force, the read-only mode; reading, reports, backups and
  * exports stay open), the backup with its automatic job and the modules' jobs (section 5.3) on
  * app-kit's scheduler, the backup at close, the tray, the updater hook, then the window. A
- * restart (`service:restart`) relaunches the program. Resolves null when another instance
- * already runs.
+ * restart (`service:restart`) relaunches the program. The sector's install (`setup`) runs once
+ * the file is open, before the window. Resolves null when another instance already runs.
  */
 const startServiceProgram = async (
   options: ServiceProgramOptions
@@ -343,6 +353,7 @@ const startServiceProgram = async (
       registerSubscriptionIpc({ subscription, policy: started.policy });
       await subscription.start();
       const isAddonEnabled = createAddonPredicate(subscription.license());
+      const renamed = options.sector?.rename ?? {};
       const composed = composeSector({
         engine: serviceShell(modules),
         ...(options.sector === undefined ? {} : { sector: options.sector }),
@@ -353,7 +364,14 @@ const startServiceProgram = async (
         groups: composed.groups.map((group) => ({
           id: group.id,
           ...(group.label === undefined ? {} : { label: group.label }),
-          items: group.items.map(({ id, label }) => ({ id, label })),
+          // A section named by a term takes the sector's word, unless the sector renamed it.
+          items: group.items.map(({ id, label, term }) => ({
+            id,
+            label:
+              term === undefined || Object.hasOwn(renamed, id)
+                ? label
+                : composed.term(term),
+          })),
         })),
         addons: [...(subscription.license()?.claims.addons ?? [])].filter(
           isAddonEnabled
@@ -371,6 +389,7 @@ const startServiceProgram = async (
         channel: "shell.company.ensure",
         input: { id: company.id, name: company.name },
       });
+      await options.setup?.(operationCall((message) => data.request(message)));
       if (identity.trayIcon !== undefined) {
         // `@handijitcom/electron`'s tray: "Aç" shows the window, the scheduler's items between.
         bindSchedulerTray({

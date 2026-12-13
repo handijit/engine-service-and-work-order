@@ -107,12 +107,16 @@ export {
   TIRE_SEASON_OPTIONS,
 } from "./shared/records/safekeeping";
 export { SERVICE_SETTINGS } from "./shared/settings";
+export type { WorkOrderTransitionButton } from "./shared/records/workorder";
 export {
   COVERAGE_TYPE_OPTIONS,
+  LINE_APPROVAL_OPTIONS,
+  LINE_KIND_OPTIONS,
   WORK_ORDER,
   WORK_ORDER_FLOW_OPTIONS,
   WORK_ORDER_STATUS_OPTIONS,
   WORK_ORDER_TYPE_RECORD,
+  workOrderTransitions,
 } from "./shared/records/workorder";
 export type { ServiceOutputCode } from "./shared/outputs";
 export {

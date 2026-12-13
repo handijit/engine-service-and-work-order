@@ -154,9 +154,11 @@ describe("the workshop's screens", () => {
     let found = false;
     const bridge = bridgeOf(
       {
+        // A record list answers its page as it is, without `ok` (the M5b regression: the type
+        // list read it as a refusal and stayed empty).
         "workorder.type:list": () => ({
-          ok: true,
           rows: [{ id: "t1", name: "Bakım" }],
+          total: 1,
         }),
         "core.settings.get": () =>
           ok({ "intake.angles": { value: [{ code: "front", label: "Ön" }] } }),
@@ -211,6 +213,8 @@ describe("the workshop's screens", () => {
     found = true;
     click("İleri");
     await screen.findByLabelText("Şikâyet", {}, WAIT);
+    fireEvent.click(screen.getByLabelText("İş emri türü"));
+    fireEvent.click(await screen.findByRole("option", { name: "Bakım" }, WAIT));
     type("Şikâyet", "Ses");
     click("İleri");
     expect(
@@ -226,7 +230,7 @@ describe("the workshop's screens", () => {
     });
     expect(bridge.invoke).toHaveBeenCalledWith("service:invoke", {
       channel: "intake.finish",
-      input: { object: "o1", type: null, complaint: "Ses", meter: 120_000 },
+      input: { object: "o1", type: "t1", complaint: "Ses", meter: 120_000 },
     });
     // Back to the identity, which shows what was found, and on again: the order is made once.
     click("Geri");
@@ -272,7 +276,7 @@ describe("the workshop's screens", () => {
       "workorder.work-order:list": () =>
         rows.length === 0 && listRefused
           ? no("Liste okunamadı.")
-          : { ok: true, rows },
+          : { rows, total: rows.length },
       "intake.delivery.complete": (input) =>
         input.scan === "YANLIS"
           ? no("Okutulan etiket bu iş emrinin değil.")
@@ -324,7 +328,7 @@ describe("the workshop's screens", () => {
     type("Teslim alan", "");
     click("Teslim et");
     expect(
-      await screen.findByText(/emanette kalan var/, {}, WAIT)
+      await screen.findByText(/teslim edilmeyen emanet var/, {}, WAIT)
     ).toBeTruthy();
   });
 
@@ -691,6 +695,11 @@ describe("the workshop's screens", () => {
     expect(await screen.findByLabelText("Onay kuyruğu", {}, WAIT)).toBeTruthy();
     fireEvent.keyDown(window, { key: "F4" });
     expect(await screen.findByLabelText("Gün planı", {}, WAIT)).toBeTruthy();
+    // A key a screen took (a sheet's F2 edits its cell) does not change the screen.
+    const taken = new KeyboardEvent("keydown", { key: "F2", cancelable: true });
+    taken.preventDefault();
+    window.dispatchEvent(taken);
+    expect(screen.getByLabelText("Gün planı")).toBeTruthy();
     fireEvent.keyDown(window, { key: "F2" });
     expect(
       await screen.findByLabelText("Kabul ve teslim", {}, WAIT)

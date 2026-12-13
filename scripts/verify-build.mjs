@@ -110,6 +110,7 @@ const ALLOWED = {
   ],
   preload: ["@handijitcom/electron/preload", "@handijitcom/subscription"],
   testing: [
+    "node:crypto",
     "node:fs",
     "node:os",
     "node:path",

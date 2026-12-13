@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, rowsOf, valueOf } from "./bridge";
+import { lower, useTerm } from "./terms";
 
 /** The signature pad's texts (ui's `SignaturePad`), the engine's sentences. */
 const SIGNATURE_LABELS = {
@@ -39,13 +40,16 @@ type Found = {
 type Finished = { workOrder: { id: string; code: string }; prints: Print[] };
 type Angle = { code: string; label: string };
 
-const PRINT_LABELS: Readonly<Record<string, string>> = {
+/** A printout's button, in the sector's words. */
+const printLabels = (
+  term: (key: string) => string
+): Readonly<Record<string, string>> => ({
   "intake-receipt": "Kabul fişini yazdır",
   label: "Etiketi yazdır",
-  "safekeeping-receipt": "Emanet fişini yazdır",
+  "safekeeping-receipt": `${term("custody")} fişini yazdır`,
   "delivery-receipt": "Teslim fişini yazdır",
   receipt: "Makbuzu yazdır",
-};
+});
 
 /** Prints a printout on the default printer; its refusal's sentence, else null. */
 const printOf = async (
@@ -62,9 +66,12 @@ const printOf = async (
 /** The intake wizard (section 6.1 `intake`, F2): identity, intake, photos, signature, slips. */
 const IntakeWizard = ({
   bridge,
+  onOpenWorkOrder,
 }: {
   readonly bridge: ServiceBridge;
+  readonly onOpenWorkOrder?: (id: string) => void;
 }): ReactElement => {
+  const term = useTerm();
   const invoke = operationInvoke(bridge);
   const [step, setStep] = useState(0);
   const [code, setCode] = useState("");
@@ -103,7 +110,7 @@ const IntakeWizard = ({
   return (
     <>
       <Wizard
-        title="Araç kabulü"
+        title={`${term("object")} kabulü`}
         stepIndex={step}
         onStepChange={setStep}
         testId="intake-wizard"
@@ -128,7 +135,8 @@ const IntakeWizard = ({
                 {found === null ? null : (
                   <p data-testid="intake-found">
                     {found.object.code} · {found.deferred.length} ertelenen iş ·{" "}
-                    {found.openWorkOrders.length} açık iş emri
+                    {found.openWorkOrders.length} açık{" "}
+                    {lower(term("workOrder"))}
                   </p>
                 )}
               </>
@@ -141,7 +149,7 @@ const IntakeWizard = ({
                 const first = answer.objects[0];
                 if (first === undefined)
                   throw new Error(
-                    "Bu kimlikte kayıt yok; önce Araçlar ekranından ekleyin."
+                    `Bu kimlikte kayıt yok; önce ${term("object.plural")} ekranından ekleyin.`
                   );
                 setFound(first);
               }),
@@ -152,7 +160,7 @@ const IntakeWizard = ({
             render: () => (
               <>
                 <Select
-                  label="İş emri türü"
+                  label={term("workOrderType")}
                   options={types}
                   value={type}
                   onChange={setType}
@@ -249,6 +257,18 @@ const IntakeWizard = ({
             label: "Fiş ve etiket",
             render: () => (
               <ul>
+                {onOpenWorkOrder === undefined ? null : (
+                  <li>
+                    <Button
+                      onClick={() =>
+                        onOpenWorkOrder((finished as Finished).workOrder.id)
+                      }
+                    >
+                      {term("workOrder")}{" "}
+                      {(finished as Finished).workOrder.code} aç
+                    </Button>
+                  </li>
+                )}
                 {(finished as Finished).prints.map((print) => (
                   <li key={`${print.output}:${print.record}`}>
                     <Button
@@ -256,7 +276,7 @@ const IntakeWizard = ({
                         void printOf(bridge, print).then(setNotice)
                       }
                     >
-                      {PRINT_LABELS[print.output] ?? print.output}
+                      {printLabels(term)[print.output] ?? print.output}
                     </Button>
                   </li>
                 ))}
@@ -282,6 +302,7 @@ const Delivery = ({
 }: {
   readonly bridge: ServiceBridge;
 }): ReactElement => {
+  const term = useTerm();
   const invoke = operationInvoke(bridge);
   const [number, setNumber] = useState("");
   const [scan, setScan] = useState("");
@@ -292,7 +313,8 @@ const Delivery = ({
     const [order] = await rowsOf<{ id: string; version: number }>(
       invoke("workorder.work-order:list", { search: number, limit: 1 })
     );
-    if (order === undefined) return "Bu numarada iş emri yok.";
+    if (order === undefined)
+      return `Bu numarada ${lower(term("workOrder"))} yok.`;
     const done = await valueOf<{ status: string; prints: Print[] }>(
       invoke("intake.delivery.complete", {
         workOrder: order.id,
@@ -304,13 +326,13 @@ const Delivery = ({
     );
     for (const print of done.prints) await printOf(bridge, print);
     return done.status === "closed"
-      ? "Teslim edildi, iş emri kapandı."
-      : "Teslim edildi; emanette kalan var, iş emri açık.";
+      ? `Teslim edildi, ${lower(term("workOrder"))} kapandı.`
+      : `Teslim edildi; teslim edilmeyen ${lower(term("custody"))} var, ${lower(term("workOrder"))} açık.`;
   };
   return (
     <section aria-label="Teslim">
       <Input
-        aria-label="İş emri no"
+        aria-label={`${term("workOrder")} no`}
         value={number}
         onChange={(event) => setNumber(event.target.value)}
       />
@@ -347,11 +369,16 @@ const Delivery = ({
   );
 };
 
-/** Kabul (`intake`, section 6.1): the intake wizard and the delivery, one screen. */
+/**
+ * Kabul (`intake`, section 6.1): the intake wizard and the delivery, one screen; the work order
+ * the intake opened is opened from its last step (`onOpenWorkOrder`).
+ */
 const Intake = ({
   bridge,
+  onOpenWorkOrder,
 }: {
   readonly bridge: ServiceBridge;
+  readonly onOpenWorkOrder?: (id: string) => void;
 }): ReactElement => {
   const [mode, setMode] = useState<"intake" | "delivery">("intake");
   return (
@@ -366,7 +393,10 @@ const Intake = ({
         ]}
       />
       {mode === "intake" ? (
-        <IntakeWizard bridge={bridge} />
+        <IntakeWizard
+          bridge={bridge}
+          {...(onOpenWorkOrder === undefined ? {} : { onOpenWorkOrder })}
+        />
       ) : (
         <Delivery bridge={bridge} />
       )}

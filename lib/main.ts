@@ -12,6 +12,8 @@ export type {
 export { createServiceHandlers, MAX_IMPORT_ROWS } from "./main/handlers";
 export type { JobSpec } from "./main/jobs";
 export { SERVICE_JOBS, serviceJobs } from "./main/jobs";
+export type { OperationCall } from "./main/operation-call";
+export { operationCall } from "./main/operation-call";
 export type { AttachmentPort, PrintJob, PrintPort } from "./main/outputs";
 export type { ServiceProgram, ServiceProgramOptions } from "./main/program";
 export { SERVICE_IPC_CONTRACT, startServiceProgram } from "./main/program";

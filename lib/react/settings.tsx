@@ -17,6 +17,7 @@ import { useEffect, useState } from "react";
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, valueOf } from "./bridge";
 import { ServiceRecordScreen } from "./screens";
+import { useTerm } from "./terms";
 
 type Company = Record<string, string | number | null> & { version: number };
 type BackupSettings = {
@@ -49,19 +50,19 @@ const COMPANY_FIELDS = [
   ["email", "E-posta"],
 ] as const;
 
-/** The lists Settings holds (the record screens of the settings, section 6.1). */
+/** The lists Settings holds (the record screens of the settings, section 6.1), by their terms. */
 const LISTS = [
-  ["work-order-types", "İş emri türleri"],
-  ["object-types", "Nesne türleri"],
-  ["brands", "Markalar"],
-  ["tags", "Etiketler"],
-  ["fault-codes", "Arıza kodları"],
-  ["form-templates", "Form şablonları"],
-  ["message-templates", "Mesaj şablonları"],
-  ["message-triggers", "Mesaj tetikleyicileri"],
-  ["document-series", "Belge serileri"],
-  ["tills", "Kasalar"],
-  ["skills", "Uzmanlıklar"],
+  ["work-order-types", "workOrderType.plural"],
+  ["object-types", "objectType.plural"],
+  ["brands", "brand.plural"],
+  ["tags", "tag.plural"],
+  ["fault-codes", "faultCode.plural"],
+  ["form-templates", "formTemplate.plural"],
+  ["message-templates", "messageTemplate.plural"],
+  ["message-triggers", "messageTrigger.plural"],
+  ["document-series", "documentSeries.plural"],
+  ["tills", "till.plural"],
+  ["skills", "skill.plural"],
 ] as const;
 
 const dateTime = (instant: number): string =>
@@ -290,6 +291,7 @@ const TransferSection = ({
 }: {
   bridge: ServiceBridge;
 }): ReactElement => {
+  const term = useTerm();
   const invoke = operationInvoke(bridge);
   const [notice, setNotice] = useState<string | null>(null);
   const act = async (work: () => Promise<string>): Promise<void> => {
@@ -303,7 +305,12 @@ const TransferSection = ({
     <SettingsGroup title="Aktarım">
       <SettingsRow
         label="Excel'e aktar"
-        hint="Hesaplar, ürünler, araçlar ve iş emirleri"
+        hint={[
+          term("account.plural"),
+          term("product.plural"),
+          term("object.plural"),
+          term("workOrder.plural"),
+        ].join(", ")}
       >
         <Button
           onClick={() =>
@@ -357,12 +364,13 @@ const TransferSection = ({
 };
 
 const ListsSection = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
+  const term = useTerm();
   const [list, setList] = useState<string>(LISTS[0][0]);
   return (
     <>
       <SettingsGroup title="Listeler">
-        {LISTS.map(([screen, label]) => (
-          <SettingsRow key={screen} label={label}>
+        {LISTS.map(([screen, key]) => (
+          <SettingsRow key={screen} label={term(key)}>
             <Button
               variant={
                 screen === list ? UIVariant.PRIMARY : UIVariant.SECONDARY

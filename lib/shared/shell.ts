@@ -7,6 +7,8 @@ type ServiceNavItem = {
   readonly id: string;
   readonly label: string;
   readonly module: string;
+  /** The term the section is named by (section 8 `terms`): the sector's word wins the label. */
+  readonly term?: string;
 };
 
 /**
@@ -24,19 +26,40 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
       { id: "reports", label: "Raporlar", module: "dashboard" },
       { id: "intake", label: "Kabul ve teslim", module: "intake" },
       { id: "compare", label: "Öncesi ve sonrası", module: "intake" },
-      { id: "work-orders", label: "İş emirleri", module: "workorder" },
+      {
+        id: "work-orders",
+        label: "İş emirleri",
+        module: "workorder",
+        term: "workOrder.plural",
+      },
       { id: "workshop-board", label: "Atölye panosu", module: "planning" },
       { id: "day-plan", label: "Gün planı", module: "planning" },
       { id: "approvals", label: "Onay kuyruğu", module: "approval" },
-      { id: "parts-waiting", label: "Parça bekleyenler", module: "parts" },
+      {
+        id: "parts-waiting",
+        label: "Parça bekleyenler",
+        module: "parts",
+        term: "partWait.plural",
+      },
       {
         id: "purchase-orders",
         label: "Tedarikçi siparişleri",
         module: "parts",
+        term: "purchaseOrder.plural",
       },
-      { id: "invoices", label: "Faturalar", module: "billing" },
+      {
+        id: "invoices",
+        label: "Faturalar",
+        module: "billing",
+        term: "invoice.plural",
+      },
       { id: "cash-close", label: "Kasa kapanışı", module: "billing" },
-      { id: "safekeeping", label: "Emanet ve raf", module: "safekeeping" },
+      {
+        id: "safekeeping",
+        label: "Emanet ve raf",
+        module: "safekeeping",
+        term: "custody.plural",
+      },
       {
         id: "uncollected",
         label: "Teslim alınmayanlar",
@@ -48,7 +71,12 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
     id: "follow-up",
     label: "Takip",
     items: [
-      { id: "recalls", label: "Hatırlatma", module: "recall" },
+      {
+        id: "recalls",
+        label: "Hatırlatma",
+        module: "recall",
+        term: "recall.plural",
+      },
       { id: "feedback", label: "Memnuniyet ve şikâyet", module: "feedback" },
       { id: "commission", label: "Prim", module: "commission" },
     ],
@@ -57,13 +85,48 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
     id: "records",
     label: "Kayıtlar",
     items: [
-      { id: "accounts", label: "Hesaplar", module: "party" },
-      { id: "vehicles", label: "Araçlar", module: "vehicle" },
-      { id: "objects", label: "Servis nesneleri", module: "asset" },
-      { id: "catalog", label: "Ürün ve hizmetler", module: "catalog" },
-      { id: "employees", label: "Personel", module: "staff" },
-      { id: "resources", label: "Kaynaklar", module: "planning" },
-      { id: "appointments", label: "Randevular", module: "planning" },
+      {
+        id: "accounts",
+        label: "Hesaplar",
+        module: "party",
+        term: "account.plural",
+      },
+      {
+        id: "vehicles",
+        label: "Araçlar",
+        module: "vehicle",
+        term: "vehicle.plural",
+      },
+      {
+        id: "objects",
+        label: "Servis nesneleri",
+        module: "asset",
+        term: "object.plural",
+      },
+      {
+        id: "catalog",
+        label: "Ürün ve hizmetler",
+        module: "catalog",
+        term: "product.plural",
+      },
+      {
+        id: "employees",
+        label: "Personel",
+        module: "staff",
+        term: "employee.plural",
+      },
+      {
+        id: "resources",
+        label: "Kaynaklar",
+        module: "planning",
+        term: "resource.plural",
+      },
+      {
+        id: "appointments",
+        label: "Randevular",
+        module: "planning",
+        term: "appointment.plural",
+      },
       { id: "reschedule", label: "Yeniden planlama", module: "planning" },
     ],
   },

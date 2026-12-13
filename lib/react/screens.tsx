@@ -34,6 +34,7 @@ import type { ComponentProps, ReactElement } from "react";
 import { useMemo } from "react";
 
 import { createRefLookups } from "./record-client";
+import { useTerm } from "./terms";
 
 /**
  * The record screens of the modules built so far (engine document section 6.1, "tanım"): each
@@ -149,12 +150,15 @@ type ServiceRecordScreenProps = {
   readonly subscribe?: ScreenProps["subscribe"];
   readonly onOpenChild?: ScreenProps["onOpenChild"];
   readonly onCreateChild?: ScreenProps["onCreateChild"];
+  /** Tabs of the detail after the record's fields (a work order's editor, a plan). */
+  readonly detailTabs?: ScreenProps["detailTabs"];
 };
 
 /**
  * A record's whole screen (app-kit's `RecordScreen`: list, search, filters, form, bin) over the
  * engine's channels: the pickers of its `ref` fields list the record they name, their names are
- * read by id, and its child records (an account's locations and persons) are its tabs.
+ * read by id, and its child records (an account's locations and persons) are its tabs. Its
+ * words are the sector's (`TermsProvider`) unless a `term` is given.
  */
 const ServiceRecordScreen = ({
   screen,
@@ -164,6 +168,7 @@ const ServiceRecordScreen = ({
   const { record } = SERVICE_RECORD_SCREENS[screen] as {
     record: RecordDefinition;
   };
+  const term = useTerm();
   const value = useMemo(() => {
     const children = Object.fromEntries(
       (record.children ?? []).map(({ record: id }) => {
@@ -187,6 +192,7 @@ const ServiceRecordScreen = ({
       options={value.options}
       refLabels={value.refLabels}
       testId={`service-${screen}`}
+      term={term}
       {...props}
     />
   );

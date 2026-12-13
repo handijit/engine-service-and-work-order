@@ -12,3 +12,9 @@ export {
   HOST_MODULES,
   SAMPLE_WORK_ORDER_FLOWS,
 } from "./testing/world";
+export type {
+  TestLicense,
+  TestLicenseOptions,
+  TestLicenseRecord,
+} from "./testing/license";
+export { testLicense } from "./testing/license";

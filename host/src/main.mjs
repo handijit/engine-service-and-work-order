@@ -3,12 +3,15 @@ import { fileURLToPath } from "node:url";
 import { app, dialog } from "electron";
 
 import { startServiceProgram } from "../../build/main.mjs";
-import { HOST_MODULES } from "../../build/testing.mjs";
-import { hostSubscription } from "./license.mjs";
+import { HOST_MODULES, testLicense } from "../../build/testing.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const PRODUCT = "engine-service-host";
-const secrets = hostSubscription(PRODUCT);
+// The host runs offline on a license signed by a test key made at every start (FAZ4 section 4).
+const license = testLicense({
+  product: PRODUCT,
+  limits: { is_emri: 20, arac: 30 },
+});
 
 /** The smoke test's check (HOST_SMOKE=1): the window, the bridge, the data process, then quit. */
 const smoke = async (program) => {
@@ -21,7 +24,7 @@ const smoke = async (program) => {
     `new Promise((resolve) => {
        const look = () => {
          const text = document.body.innerText;
-         if (text.includes("Servis motoru host")) resolve({ bridge: typeof window.desktop?.invoke?.["service:layout"], text: text.slice(0, 200) });
+         if (text.includes("Servis motoru host")) resolve({ bridge: typeof window.desktop?.invoke?.["service:layout"], tokens: getComputedStyle(document.documentElement).getPropertyValue("--hd-cobalt-500").trim() !== "", text: text.slice(0, 200) });
          else setTimeout(look, 100);
        };
        look();
@@ -38,6 +41,7 @@ const smoke = async (program) => {
   console.log(
     `HOST_SMOKE_OK ${JSON.stringify({
       bridge: page.bridge,
+      tokens: page.tokens,
       company: company.value?.name,
       sample: sample.value,
       subscription: program.subscription.getState().status,
@@ -59,9 +63,9 @@ startServiceProgram({
   auth: {
     authorizeUrl: "http://127.0.0.1:9/authorize",
     tokenEndpoint: "http://127.0.0.1:9/token",
-    secretStore: secrets.secretStore,
+    secretStore: license.secretStore,
   },
-  subscription: secrets,
+  subscription: license.subscription,
 })
   .then((program) => {
     if (program !== null && process.env.HOST_SMOKE === "1")

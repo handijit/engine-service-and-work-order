@@ -181,6 +181,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   const invoiceOps = documentRecordOps(world, {
     definition: INVOICE as never,
     type: SALES_INVOICE,
+    origin: WORK_ORDER_TYPE,
     row: documentRow((invoice) => ({
       due_date: invoice.dueDate,
       work_order:

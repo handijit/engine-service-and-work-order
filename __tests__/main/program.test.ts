@@ -4,7 +4,10 @@ import { join } from "node:path";
 
 import { defineSector } from "@handijitcom/engine-kit";
 import { startServiceProgram } from "@handijitcom/engine-service-and-work-order/main";
-import type { ServiceProgramOptions } from "@handijitcom/engine-service-and-work-order/main";
+import type {
+  OperationCall,
+  ServiceProgramOptions,
+} from "@handijitcom/engine-service-and-work-order/main";
 import {
   createTestWorld,
   HOST_MODULES,
@@ -128,6 +131,8 @@ const OPTIONS = (directory: string): ServiceProgramOptions => ({
     id: "deneme",
     label: "Deneme",
     screens: [{ id: "ozet", label: "Özet", component: null }],
+    terms: { "object.plural": "Cihazlar" },
+    rename: { vehicles: "Plakalar" },
   }),
   paths: {
     renderer: directory,
@@ -161,10 +166,27 @@ describe("startServiceProgram", () => {
     "opens the company in the development folder, composes the layout and wires the backup",
     async () => {
       const updater = vi.fn();
+      // The sector's install runs on the open file before the window (and the updater).
+      const order: string[] = [];
+      updater.mockImplementation(() => order.push("updater"));
+      const setup = vi.fn(async (call: OperationCall) => {
+        order.push("setup");
+        expect(
+          await call<Record<string, string>>("core.terms.get")
+        ).toMatchObject({ account: "Hesap" });
+        expect(await call("party.account:list", {})).toMatchObject({
+          total: 0,
+        });
+        await expect(call("party.account:save", {})).rejects.toMatchObject({
+          code: "INVALID",
+        });
+      });
       const program = await startServiceProgram({
         ...OPTIONS(directory),
         updater,
+        setup,
       });
+      expect(order).toEqual(["setup", "updater"]);
       expect(program).not.toBeNull();
       const running = program as NonNullable<typeof program>;
       expect(app.getPath("userData")).toBe(
@@ -178,7 +200,12 @@ describe("startServiceProgram", () => {
         groups: [
           {
             id: "records",
-            items: [{ id: "accounts" }, { id: "vehicles" }, { id: "objects" }],
+            // A term's section takes the sector's word; a renamed one keeps its name.
+            items: [
+              { id: "accounts", label: "Hesaplar" },
+              { id: "vehicles", label: "Plakalar" },
+              { id: "objects", label: "Cihazlar" },
+            ],
           },
           { id: "sektor", items: [{ id: "sector:deneme" }] },
           { id: "system", items: [{ id: "settings" }] },

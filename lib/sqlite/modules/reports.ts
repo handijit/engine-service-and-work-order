@@ -7,6 +7,7 @@ import {
 } from "@handijitcom/domain-work-order";
 import {
   COVERAGE_TYPE_OPTIONS,
+  LINE_KIND_OPTIONS,
   PART_WAIT_STATUS_OPTIONS,
   PRODUCT_KIND_OPTIONS,
   RECALL_REASON_OPTIONS,
@@ -56,14 +57,6 @@ const labelSql = (
     )
     .join(" ")} ELSE ${column} END`;
 
-/** A work order line's kind (domain-work-order's `LINE_KINDS`) in the user's words. */
-const LINE_KIND_OPTIONS = [
-  { value: "labour", label: "İşçilik" },
-  { value: "part", label: "Parça" },
-  { value: "service", label: "Hizmet" },
-  { value: "surcharge", label: "Ek ücret" },
-  { value: "external_service", label: "Dış servis" },
-] as const;
 /** A deferred line's urgency and outcome (domain-work-order's `DEFER_URGENCIES`, outcomes). */
 const URGENCY_OPTIONS = [
   { value: "urgent", label: "Acil" },

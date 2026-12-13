@@ -7,6 +7,51 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-13
+
+FAZ4 M5b: the screens the first program (oto servis) needed (FAZ4 §17). Additive; no schema
+change (no new migration step).
+
+### Added
+
+- The work order's editor (`WorkOrderEditor`, screen `work-order`, `belge-duzenleyici`): its head,
+  its lines as a keyboard-filled sheet (labour, a part with or without its card, a service; the
+  description, quantity, price, VAT and approval state edited in place; a line removed with
+  Mod+Backspace), the add form (Enter adds and goes back to its first field; Enter under the last
+  line comes to it), the engine's totals, the flow's transitions in the work order's state
+  (complete among them; a reopening or a cancellation asks its reason), the print (Mod+P) and the
+  timeline. Every write carries the version read (the line's, the work order's) and the editor
+  reads both again after it, so a change made elsewhere is refused and shown, never overwritten.
+- Billing on the screens: a completed work order's invoices (`WorkOrderInvoices`: one draft per
+  payer, the coverage's payer split), an invoice's issue, collection into the till (cash, card,
+  transfer) and its receipt printed on the 80 mm roll (`InvoicePanel`, also the Invoices screen's
+  "Kes ve tahsil et" tab); the invoice list's `work-order` filter.
+- The sector's words on every screen: the shell reads `core.terms.get` (`TermsProvider`,
+  `useTerm`); the record screens, the hand-made screens' labels and sentences and the menu entries
+  named by a term (`ServiceNavItem.term`; a sector's `rename` still wins) take them.
+- `startServiceProgram({ setup })`: the sector's install (its lists, form templates and presets)
+  through the engine's operations, awaited once the file is open and before the first window;
+  `operationCall` (`/main`).
+- `forms.template.fields.save`: a form template's draft fields through the engine (a sector's
+  intake form, the field editor).
+- `asset.plan.suggest` and the setting `asset.planDefaults` (section 8 `planDefaults`, K7): the
+  sector's plan presets an object lacks, marked "öneri", offered on the vehicle's and the object's
+  card (`ObjectPlans`) and added with one key.
+- `testLicense` (`/testing`): the trial license signed by a test key that the host and a program's
+  local build run on.
+- `LINE_KIND_OPTIONS`, `LINE_APPROVAL_OPTIONS`, `workOrderTransitions` (the pure entry).
+
+### Fixed
+
+- The intake's work order type list was always empty: a record list answers its page without
+  `ok`, which the screens read as a refusal (`rowsOf`). The delivery's and the other screens'
+  record lists had the same fault.
+
+### Changed
+
+- The host shell loads ui's `tokens.css` and `fonts.css` (and report's styles): its screens are
+  styled; its smoke test checks a token. The host's own license helper is gone (`testLicense`).
+
 ## [2.0.0] - 2026-12-13
 
 Owner decision D33: a desktop program's backups stay on the user's computer only (the data

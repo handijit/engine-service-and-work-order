@@ -46,9 +46,9 @@ const documentRow =
 
 /**
  * A document record of one domain-commercial-document type over the package's service (an
- * invoice, a purchase order): its list (search, state and account filters), its row, a draft's
- * header saved (`header` names the fields a record changes; a final document refuses, data's
- * `DOCUMENT_FINAL`), a draft removed and brought back.
+ * invoice, a purchase order): its list (search, state, account and origin filters), its row, a
+ * draft's header saved (`header` names the fields a record changes; a final document refuses,
+ * data's `DOCUMENT_FINAL`), a draft removed and brought back.
  */
 const documentRecordOps = (
   world: ServiceWorld,
@@ -57,6 +57,7 @@ const documentRecordOps = (
     type,
     row,
     header,
+    origin,
   }: {
     readonly definition: RecordDefinition;
     readonly type: string;
@@ -64,12 +65,15 @@ const documentRecordOps = (
     readonly header: (
       value: (field: string) => unknown
     ) => Readonly<Record<string, unknown>>;
+    /** The record type a `work-order` filter names as the documents' origin. */
+    readonly origin?: string;
   }
 ): ModuleOps => {
   const { documents } = world.services;
   return world.bridge(definition, {
     list: ({ search, filters, offset, limit }) => {
       const accounts = (filters.account ?? []) as readonly string[];
+      const origins = (filters["work-order"] ?? []) as readonly string[];
       const page = documents.list({
         types: [type],
         ...(search === "" ? {} : { search }),
@@ -77,6 +81,9 @@ const documentRecordOps = (
           ? { status: filters.status as never }
           : {}),
         ...(accounts.length === 0 ? {} : { accountIds: accounts }),
+        ...(origin !== undefined && typeof origins[0] === "string"
+          ? { origin: { type: origin, id: origins[0] } }
+          : {}),
         offset,
         limit,
       });

@@ -18,6 +18,19 @@ import type { ServiceWorld } from "../world";
 
 type Raw = Record<string, unknown> & { id: string; version: number };
 
+/**
+ * A plan preset of the sector (section 8 `planDefaults`, setting `asset.planDefaults`): the
+ * plan rule's fields a suggestion fills, with its mark (K7: "öneri").
+ */
+type PlanPreset = {
+  readonly name: string;
+  readonly interval_unit?: "month" | "day";
+  readonly interval_every?: number;
+  readonly meter_every?: number;
+  readonly reminder_days?: number;
+  readonly label?: string;
+};
+
 /** The live owner (an account) of an object on a day, as `asset_ownership` keeps it. */
 const OWNER_SQL = (
   object: string
@@ -330,6 +343,38 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
           ...(withinDays === undefined ? {} : { withinDays }),
           ...(kinds === undefined ? {} : { kinds }),
         }),
+    }),
+    "asset.plan.suggest": operation({
+      input: z.object({ object: id }),
+      run: ({ object }) => {
+        if (asset.objects.get(object) === null)
+          throw serviceError("NOT_FOUND", world.texts.notFound, {
+            fields: [{ field: "object", message: world.texts.notFound }],
+            details: { reason: "objectNotFound" },
+          });
+        // Section 8 `planDefaults`: the sector's plan presets (K7: "öneri"), less those the
+        // object already has a live rule of the same name for.
+        const have = new Set(
+          (
+            db
+              .prepare(
+                "SELECT name FROM asset_plan_rule WHERE object_id = ? AND deleted_at IS NULL"
+              )
+              .all(object) as { name: string }[]
+          ).map((row) => row.name)
+        );
+        const presets = world.setting("asset.planDefaults");
+        return (Array.isArray(presets) ? (presets as PlanPreset[]) : [])
+          .filter((preset) => !have.has(preset.name))
+          .map((preset) => ({
+            name: preset.name,
+            interval_unit: preset.interval_unit ?? null,
+            interval_every: preset.interval_every ?? null,
+            meter_every: preset.meter_every ?? null,
+            reminder_days: preset.reminder_days ?? 15,
+            label: preset.label ?? "öneri",
+          }));
+      },
     }),
     "asset.labels.assign": operation({
       input: z.object({

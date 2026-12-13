@@ -170,7 +170,7 @@ describe("the before and after screen", () => {
     });
     const { unmount } = render(<Compare bridge={bridge} workOrder="w1" />);
     expect(
-      await screen.findByText("Bu iş emrinde açılı fotoğraf yok.")
+      await screen.findByText("Bu iş emri için açılı fotoğraf yok.")
     ).toBeTruthy();
     expect(
       (screen.getByLabelText("İş emri numarası") as HTMLInputElement).value
