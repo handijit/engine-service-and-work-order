@@ -28,5 +28,12 @@ const valueOf = async <T>(answer: Promise<unknown>): Promise<T> => {
   return reply.value as T;
 };
 
+/** A record list's rows (`<record>:list` answers its page as it is), or its refusal thrown. */
+const rowsOf = async <T>(answer: Promise<unknown>): Promise<T[]> => {
+  const reply = (await answer) as { ok: boolean; rows?: T[]; message?: string };
+  if (!reply.ok) throw new Error(reply.message);
+  return reply.rows as T[];
+};
+
 export type { ServiceBridge };
-export { desktopBridge, operationInvoke, valueOf };
+export { desktopBridge, operationInvoke, rowsOf, valueOf };

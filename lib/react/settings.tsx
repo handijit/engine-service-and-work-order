@@ -60,6 +60,7 @@ const LISTS = [
   ["message-templates", "Mesaj şablonları"],
   ["document-series", "Belge serileri"],
   ["tills", "Kasalar"],
+  ["skills", "Uzmanlıklar"],
 ] as const;
 
 const dateTime = (instant: number): string =>

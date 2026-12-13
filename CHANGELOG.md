@@ -7,6 +7,64 @@ step may change without a new step (ORTAK §8); it freezes at 1.0.0.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
+FAZ4 M3, the workshop's flow.
+
+### Added
+
+- `staff`: skills and staff cards as records (`staff.skill`, `staff.employee`, domain-employee
+  over a contact of its own) and the "could not come" mark (`staff.availability.markAbsent`, the
+  work orders it meets).
+- `planning`: resources (a lift, a technician, a team, a vehicle) and appointments as records
+  (`planning.resource`, `planning.appointment`, V20's conflict with a reasoned override),
+  `planning.appointment.cancel`, the day plan with its pool (`planning.board`), the assignment
+  (`planning.assign`: the plan entry, the planned times, the flow's `plan` step), the workshop
+  board by state or resource (`planning.workshopBoard`, `planning.moveCard`), the first resource
+  to come free (`planning.suggestResource`, V15) and the candidates for an absence
+  (`planning.reschedule.suggest`).
+- `approval`: domain-customer-approval's request for chosen lines with or without the six-digit
+  code (`approval.request`), the answer line by line with the work order's lines following it
+  (`approval.answer`; K-3: a deferral needs its urgency and day, `partial` is refused), the
+  queue, the request, the withdrawal, the new request, the evidence (`approval.queue`, `.get`,
+  `.withdraw`, `.reissue`, `.evidence.attach`), K-2's automatic approval under
+  `approval.autoThreshold` (the reason in the work order's journal) and K-4's one task per
+  request unanswered for `approval.remindAfterHours` (`approval.remind`).
+- `safekeeping`: domain-safekeeping's items as a record (`safekeeping.item`; the sector's "Lastik
+  oteli"), the intake with a work order (`safekeeping.item.receive`), the first free bin, the
+  placement by scanning the bin then the label, the hand-back that checks the label (`BLOCKED`
+  `details.reason: labelMismatch`, nothing written), an item marked ready (`safekeeping.ready`),
+  the uncollected list, the notice log, the occupancy grid with the weekly flow and the bins
+  (`safekeeping.bin.save`, in the "EMANET" warehouse). An open item keeps its work order from
+  closing (the `service.open_safekeeping` requirement on `close`, §3.4.5).
+- `intake`: the counter's steps through the owners' operations (`intake.start`, `intake.finish`:
+  the work order, the meter, the intake form, the deferred lines moved in, the goods kept, the
+  plan), the signature in the intake form (`intake.signature.capture`), the delivery
+  (`intake.delivery.verify`, `intake.delivery.complete`: the scanned label checked first, the
+  goods handed back, the payment, `deliver` and, with nothing kept, `close`) and the before and
+  after pairs (`intake.compare`).
+- Outputs `intake-receipt`, `delivery-receipt` (A4, A5, 80 mm), `label` (60×40, 40×30, 100×50: an
+  object, a work order's key tag, a kept item, a bin, a part), `approval-list`,
+  `safekeeping-receipt` (domain-safekeeping's slips and pick list), `service-report` and
+  `comparison`; a provider is told its layout.
+- `/main`: a printout of the intake, the delivery, the approval list or the comparison gets its
+  work order's photos and signatures (domain-attachment's `printables`); `intake:signature`
+  stores the signature's PNG as the work order's attachment.
+- Screens: the intake wizard and the delivery (`Intake`, F2), the approval queue (`Approvals`,
+  F8), the day plan (`DayPlan`, F4), the workshop board, the re-planning, the safekeeping grid
+  with placement and hand-back, the uncollected list; the records of staff, resources,
+  appointments and items; the skills in Settings.
+- Settings `approval.autoThreshold`, `approval.remindAfterHours`, `intake.angles`.
+- Scenarios S01 (whole), S02, S11; the account import's duplicate suggestion.
+
+### Changed
+
+- engine-kit 1.6: the account import names the accounts a row may be by its phone or tax number
+  (section 4.2, Hesap) and takes each row's choice (new, update, skip); the tax number is a code
+  field.
+- ui 3.21: the intake's signature is drawn with `SignaturePad`.
+- The parts' main warehouse is never the safekeeping warehouse.
+
 ## [0.2.0] - 2026-12-13
 
 FAZ4 M2, parts and commerce.

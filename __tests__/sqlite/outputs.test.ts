@@ -122,7 +122,27 @@ describe("outputs: printouts and their templates", () => {
         modules: ["core", "party", "attachments", "outputs"],
       });
       try {
-        expect(world.read("SELECT key FROM doctemplate_template")).toEqual([]);
+        // Only the outputs of the modules on: the comparison of `attachments`, `outputs`' label.
+        expect(
+          world
+            .read<{ key: string }>(
+              "SELECT key FROM doctemplate_template ORDER BY key"
+            )
+            .map((row) => row.key)
+        ).toEqual([
+          "service.comparison",
+          "service.label",
+          "service.label-label-100x50",
+          "service.label-label-40x30",
+        ]);
+        expect(
+          valueOf<{ html: string }>(
+            world.call("outputs.render", {
+              output: "comparison",
+              record: "01a26e49-0000-7000-8000-000000000000",
+            })
+          ).html
+        ).toContain("Eşleşen fotoğraf yok");
         expect(
           refusalOf(
             world.call("outputs.render", {

@@ -1,6 +1,9 @@
 import { readCompany } from "@handijitcom/data/sqlite";
 import type { DocumentCompany } from "@handijitcom/document-theme";
-import { serviceError } from "@handijitcom/engine-service-and-work-order";
+import {
+  LABEL_TEMPLATES,
+  serviceError,
+} from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
@@ -14,7 +17,9 @@ const text = (value: string | null): string | null =>
 /**
  * The outputs module (`outputs`): the printed outputs the modules registered with `core`
  * (section 6.4: `work-order`, `receipt`, `invoice`, `purchase-order`, `period-report`, the
- * cash close's `cash-close`), their Excel files (`outputs.excel`), several records of one output
+ * cash close's `cash-close`, and M3's `intake-receipt`, `delivery-receipt`, `approval-list`,
+ * `safekeeping-receipt`, `service-report`, `comparison`) and its own `label` of the kinds the
+ * modules registered, their Excel files (`outputs.excel`), several records of one output
  * merged (`outputs.merge`), their templates installed in
  * `@handijitcom/doc-template`'s store at every start (idempotent) in
  * `@handijitcom/document-theme`'s look, rendered as a printable HTML document with the company's
@@ -27,12 +32,28 @@ const text = (value: string | null): string | null =>
 const outputsOperations = (world: ServiceWorld): ModuleOps => {
   const { templates } = world.services;
   const data = world.engine.context.data;
-  if (world.isModuleOn("outputs"))
+  if (world.isModuleOn("outputs")) {
+    // A label of any kind a module registered (section 6.4 `label`: the data is the owner's).
+    world.registry.outputs.set("label", {
+      code: "label",
+      module: "outputs",
+      layouts: LABEL_TEMPLATES,
+      data: (record, _company, params) => {
+        const fields = world.registry.labels.get(String(params.kind));
+        if (fields === undefined)
+          throw serviceError("INVALID", world.texts.labelKindUnknown, {
+            fields: [{ field: "kind", message: world.texts.labelKindUnknown }],
+            details: { reason: "labelKindUnknown" },
+          });
+        return fields(record);
+      },
+    });
     templates.install(
       [...world.registry.outputs.values()].flatMap((provider) =>
         Object.values(provider.layouts)
       )
     );
+  }
 
   const companyOf = (): DocumentCompany => {
     const company = readCompany(data);
@@ -100,7 +121,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           paper,
           templates.render(
             template.key,
-            provider.data(record, companyOf(), params ?? {}),
+            provider.data(record, companyOf(), params ?? {}, paper),
             { title: template.name, stylesheet: world.stylesheet }
           )
         );
@@ -132,7 +153,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           templates.renderPages(
             template.key,
             items.map((other) =>
-              provider.data(other.record, company, other.params ?? {})
+              provider.data(other.record, company, other.params ?? {}, paper)
             ),
             { title: template.name, stylesheet: world.stylesheet }
           )

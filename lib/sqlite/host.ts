@@ -10,6 +10,7 @@ import {
 import type { EngineModule, EngineWorld } from "@handijitcom/engine-kit/sqlite";
 import {
   assertModuleSet,
+  SERVICE_SETTINGS,
   SERVICE_TRIAL_COUNTERS,
   serviceTexts,
   termOf,
@@ -20,18 +21,23 @@ import { attachmentFileNames } from "@handijitcom/domain-attachment/sqlite";
 
 import { SERVICE_MIGRATION_CHAIN } from "./chain";
 import { assetOperations } from "./modules/asset";
+import { approvalOperations } from "./modules/approval";
 import { attachmentsOperations } from "./modules/attachments";
 import { billingOperations } from "./modules/billing";
 import { catalogOperations } from "./modules/catalog";
 import { coreOperations, SERVICE_TRIAL_COUNTS } from "./modules/core";
 import { formsOperations } from "./modules/forms";
+import { intakeOperations } from "./modules/intake";
 import { messagingOperations } from "./modules/messaging";
 import { outputsOperations } from "./modules/outputs";
 import { partsOperations } from "./modules/parts";
 import { partyOperations } from "./modules/party";
+import { planningOperations } from "./modules/planning";
+import { safekeepingOperations } from "./modules/safekeeping";
 import { SERVICE_SAMPLE_SCRIPT, sampleOperations } from "./modules/sample";
 import type { SampleScript } from "./modules/sample";
 import { shellOperations } from "./modules/shell";
+import { staffOperations } from "./modules/staff";
 import { transferOperations } from "./modules/transfer";
 import { vehicleOperations } from "./modules/vehicle";
 import { workorderOperations } from "./modules/workorder";
@@ -104,8 +110,10 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   parts: partsOperations,
   billing: billingOperations,
   messaging: messagingOperations,
-  // Last: it installs the templates of the outputs the modules above registered.
-  outputs: outputsOperations,
+  staff: staffOperations,
+  planning: planningOperations,
+  approval: approvalOperations,
+  safekeeping: safekeepingOperations,
 };
 
 /**
@@ -151,11 +159,12 @@ const createServiceDataHost = ({
         addons,
         stylesheet: documentStylesheet,
         workOrderFlows: sector.workOrderFlows ?? {},
+        settings: sector.settings ?? {},
       });
       const ops: Record<string, (input?: unknown) => unknown> = Object.assign(
         {},
         coreOperations(world, {
-          settings: sector.settings ?? {},
+          settings: { ...SERVICE_SETTINGS, ...sector.settings },
           terms: sector.terms ?? {},
           trial: {
             counters: trial.counters,
@@ -164,10 +173,14 @@ const createServiceDataHost = ({
         }),
         ...Object.values(BUILT_MODULES).map((operations) => operations(world))
       );
-      // The modules that work through the others' operations: transfer reads the records'
-      // lists, the sample script writes through them, the search reads them.
+      // The modules that work through the others' operations: intake writes through the
+      // owners', transfer reads the records' lists, the sample script writes through them, the
+      // search reads them. `outputs` installs the templates of the outputs every module
+      // registered, intake's among them, so it comes after intake.
       return Object.assign(
         ops,
+        intakeOperations(world, ops),
+        outputsOperations(world),
         transferOperations(world, ops),
         sampleOperations(world, ops, {
           script: sector.sample ?? SERVICE_SAMPLE_SCRIPT,

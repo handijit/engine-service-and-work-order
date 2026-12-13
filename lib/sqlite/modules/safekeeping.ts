@@ -1,0 +1,490 @@
+import { addDays, daysBetween } from "@handijitcom/date";
+import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
+import {
+  binLabelData,
+  intakePrintData,
+  itemLabelData,
+  NOTICE_CHANNELS,
+  pickListPrintData,
+  releasePrintData,
+  safekeepingTemplates,
+  TIRE_SEASONS,
+} from "@handijitcom/domain-safekeeping";
+import type { Item, TireInput } from "@handijitcom/domain-safekeeping";
+import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
+import type { RecordServiceRow } from "@handijitcom/engine-kit";
+import { SAFEKEEPING_ITEM } from "@handijitcom/engine-service-and-work-order";
+import { z } from "zod";
+
+import { operation, operationTable } from "../operation";
+import type { ModuleOps } from "../operation";
+import { allOf, inClause, readPage } from "../read";
+import { fieldOf, textOf } from "../values";
+import { notFound } from "../world";
+import type { SafekeepingPort, ServiceWorld } from "../world";
+
+const id = z.string().min(1);
+
+/** The code of the warehouse whose bins hold the goods (a shelf tree of domain-stock). */
+const SAFEKEEPING_WAREHOUSE = "EMANET";
+
+/** A tyre set's columns as the operations take them. */
+const tire = z.object({
+  size: z.string().trim().min(1),
+  brand: z.string().optional(),
+  season: z.enum(TIRE_SEASONS).nullable().optional(),
+  weekCode: z.string().optional(),
+  treadDepth: z.number().int().min(0).nullable().optional(),
+  withRim: z.boolean().optional(),
+  loadIndex: z.string().optional(),
+});
+
+/**
+ * The safekeeping module (`safekeeping`, section 5.2; the sector calls it "Lastik oteli"):
+ * domain-safekeeping's items as a record, the intake with a work order, the first free bin, the
+ * placement by scanning the bin then the label (K-12: the screen leads, nothing forces it), the
+ * hand-back that checks the label (a wrong one is `BLOCKED` `labelMismatch` and writes nothing; a
+ * lost label is an override with its reason), the uncollected list and its notice log, the
+ * occupancy grid with the weekly flow, the bins, the `safekeeping-receipt` slips and the item and
+ * bin labels. An open item keeps its work order from closing (the world's `close` requirement).
+ */
+const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
+  const { safekeeping, stock } = world.services;
+  const db = world.engine.context.db;
+
+  /** The goods' warehouse, made the first time it is needed. */
+  const warehouse = (): string =>
+    (
+      stock.warehouses
+        .list()
+        .find((row) => row.code === SAFEKEEPING_WAREHOUSE) ??
+      (stock.warehouses.get(
+        stock.warehouses.save({
+          id: null,
+          code: SAFEKEEPING_WAREHOUSE,
+          name: world.term("custody.plural"),
+        })
+      ) as NonNullable<ReturnType<typeof stock.warehouses.get>>)
+    ).id;
+  const requiredItem = (itemId: string): Item =>
+    safekeeping.get(itemId as never) ?? notFound(world, "item", "itemNotFound");
+
+  const itemRow = (item: Item): RecordServiceRow => ({
+    id: item.id,
+    version: item.version,
+    created_at: item.createdAt,
+    updated_at: item.updatedAt,
+    deleted_at: null,
+    label: item.labelCode,
+    type: item.type,
+    account: item.accountId,
+    object: item.asset?.id ?? null,
+    work_order: item.job?.id ?? null,
+    description: item.description === "" ? null : item.description,
+    pieces: item.pieceCount,
+    size: item.tire?.size ?? null,
+    brand: item.tire?.brand || null,
+    season: item.tire?.season ?? null,
+    week_code: item.tire?.weekCode || null,
+    tread_depth: item.tire?.treadDepth ?? null,
+    with_rim: item.tire?.withRim ?? false,
+    load_index: item.tire?.loadIndex || null,
+    planned_out: item.plannedOutOn,
+    bin: item.bin?.code ?? null,
+    status: item.status,
+    received_at: item.receivedAt,
+    waiting_days:
+      item.waitingSince === null
+        ? null
+        : Math.max(0, daysBetween(item.waitingSince, world.today())),
+  });
+  const getItem = (itemId: string): RecordServiceRow | null => {
+    const item = safekeeping.get(itemId as never);
+    return item === null ? null : itemRow(item);
+  };
+  /** A tyre set's columns from a record's values (a tyre set without a size has none). */
+  const tireOf = (value: (field: string) => unknown): TireInput | null => {
+    const size = textOf(value("size"));
+    return size === ""
+      ? null
+      : {
+          size,
+          brand: textOf(value("brand")),
+          season: value("season") as TireInput["season"],
+          weekCode: textOf(value("week_code")),
+          treadDepth: value("tread_depth") as TireInput["treadDepth"],
+          withRim: value("with_rim") === true,
+          loadIndex: textOf(value("load_index")),
+        };
+  };
+  const assetOf = (object: unknown) =>
+    typeof object === "string" ? { type: OBJECT_ENTITY, id: object } : null;
+
+  const itemOps = world.bridge(SAFEKEEPING_ITEM as never, {
+    list: ({ search, filters, offset, limit }) => {
+      const words =
+        search.trim() === "" ? [] : [`%${search.trim().toLowerCase()}%`];
+      const page = readPage<{ id: string }>(db, {
+        select: "i.id AS id",
+        from: "safekeeping_item i JOIN safekeeping_position p ON p.item_id = i.id",
+        where: allOf([
+          { sql: "i.deleted_at IS NULL", params: [] },
+          words.length === 0
+            ? { sql: "", params: [] }
+            : {
+                sql: "(lower(i.label_code) LIKE ? OR lower(i.tire_size) LIKE ?)",
+                params: [...words, ...words],
+              },
+          inClause("p.status", filters.status),
+        ]),
+        orderBy: "p.received_at DESC, i.id",
+        offset,
+        limit,
+      });
+      return {
+        rows: page.rows.map((row) => getItem(row.id) as RecordServiceRow),
+        total: page.total,
+      };
+    },
+    get: getItem,
+    save: ({ values, version }, previous) => {
+      const value = fieldOf(values, previous);
+      const fields = {
+        description: textOf(value("description")),
+        pieceCount: value("pieces") as number,
+        asset: assetOf(value("object")),
+        plannedOutOn: value("planned_out") as string | null,
+      };
+      const tyres = tireOf(value);
+      if (previous === null)
+        return safekeeping.receive({
+          warehouseId: warehouse() as never,
+          accountId: value("account") as never,
+          type: textOf(value("type")),
+          labelCode: textOf(value("label")) || null,
+          tire: tyres,
+          ...fields,
+        }).id;
+      return safekeeping.update({
+        id: previous.id as never,
+        version: version as number,
+        accountId: value("account") as never,
+        ...(tyres === null ? {} : { tire: tyres }),
+        ...fields,
+      }).id;
+    },
+    remove: ({ id: itemId }) => {
+      safekeeping.cancel({
+        itemId: itemId as never,
+        reason: world.texts.itemRemoved,
+      });
+    },
+  });
+
+  /** An intake with a work order or on its own (`safekeeping.item.receive`). */
+  const receive = ({
+    workOrder,
+    account,
+    object,
+    type,
+    label,
+    description,
+    pieces,
+    tire: tyres,
+    bin,
+  }: {
+    workOrder?: string | undefined;
+    account?: string | undefined;
+    object?: string | undefined;
+    type: string;
+    label?: string | undefined;
+    description?: string | undefined;
+    pieces?: number | undefined;
+    tire?: TireInput | undefined;
+    bin?: string | undefined;
+  }): { id: string; label: string } => {
+    const order =
+      workOrder === undefined
+        ? null
+        : (world.services.workOrders.getWorkOrder({ id: workOrder }) ??
+          notFound(world, "workOrder", "workOrderNotFound"));
+    const owner = order?.customerAccountId ?? account;
+    if (owner === undefined || owner === null)
+      notFound(world, "account", "accountRequired");
+    const item = safekeeping.receive({
+      warehouseId: warehouse() as never,
+      accountId: owner as never,
+      type,
+      labelCode: label ?? null,
+      ...(description === undefined ? {} : { description }),
+      ...(pieces === undefined ? {} : { pieceCount: pieces }),
+      job: order === null ? null : { type: WORK_ORDER_TYPE, id: order.id },
+      asset: assetOf(object ?? order?.objectId),
+      tire: tyres ?? null,
+      binId: (bin ?? null) as never,
+    });
+    return { id: item.id, label: item.labelCode };
+  };
+  const port: SafekeepingPort = {
+    openFor: (ref) =>
+      safekeeping
+        .list(
+          ref.type === WORK_ORDER_TYPE
+            ? { job: ref, status: "open" }
+            : { asset: ref, status: "open" }
+        )
+        .rows.map((item) => ({
+          id: item.id,
+          label: item.labelCode,
+          description: item.tire?.size ?? item.description,
+        })),
+    receive: (input) => receive(input as Parameters<typeof receive>[0]),
+    releaseByScan: (workOrder, label, handedTo) =>
+      safekeeping.releaseByScan({
+        job: { type: WORK_ORDER_TYPE, id: workOrder },
+        labelScan: label,
+        ...(handedTo === undefined ? {} : { handedTo }),
+      }).id,
+  };
+
+  if (world.isModuleOn("safekeeping")) {
+    world.registry.safekeeping = port;
+    const templates = safekeepingTemplates();
+    world.registry.outputs.set("safekeeping-receipt", {
+      code: "safekeeping-receipt",
+      module: "safekeeping",
+      layouts: {
+        A5: templates.intake,
+        "receipt-80": templates.intakeRoll,
+        "A5:release": templates.release,
+        "receipt-80:release": templates.releaseRoll,
+        "A5:pick": templates.pick,
+        "receipt-80:pick": templates.pickRoll,
+      },
+      data: (record, company, _params, layout) => {
+        if (layout.endsWith(":pick"))
+          return pickListPrintData(
+            safekeeping.pickList(record.split(",") as never),
+            { company }
+          );
+        const item = requiredItem(record);
+        if (!layout.endsWith(":release"))
+          return intakePrintData(item, { company, owner: item.accountName });
+        const release = safekeeping
+          .history(item.id)
+          .findLast((event) => event.kind === "release");
+        if (release === undefined) notFound(world, "record", "notReleased");
+        return releasePrintData(item, {
+          company,
+          owner: item.accountName,
+          release: release as NonNullable<typeof release>,
+        });
+      },
+    });
+    world.registry.labels.set("item", (itemId) => {
+      const item = requiredItem(itemId);
+      const data = itemLabelData(item, { owner: item.accountName });
+      return {
+        title: data.label,
+        text: data.owner,
+        meta: [data.line1, data.line2]
+          .filter((line) => line !== "")
+          .join(" · "),
+        code: data.label,
+      };
+    });
+    world.registry.labels.set("bin", (binId) => {
+      const location =
+        stock.locations.get(binId as never) ??
+        notFound(world, "record", "binNotFound");
+      const data = binLabelData({ code: location.code, zone: location.zone });
+      return { title: data.code, text: data.zone, meta: "", code: data.scan };
+    });
+  }
+
+  const handwritten = operationTable(world, "safekeeping", {
+    "safekeeping.item.receive": operation({
+      input: z.object({
+        workOrder: id.optional(),
+        account: id.optional(),
+        object: id.optional(),
+        type: z.string().min(1),
+        label: z.string().min(1).optional(),
+        description: z.string().optional(),
+        pieces: z.number().int().min(1).max(99).optional(),
+        tire: tire.optional(),
+        bin: id.optional(),
+      }),
+      undo: "Emanet alındı",
+      run: (input) => receive(input as Parameters<typeof receive>[0]),
+    }),
+    "safekeeping.position.suggest": operation({
+      input: z.object({
+        item: id,
+        limit: z.number().int().min(1).max(50).optional(),
+      }),
+      run: ({ item, limit }) =>
+        safekeeping
+          .suggestBins({
+            warehouseId: requiredItem(item).warehouseId,
+            itemId: item as never,
+            limit: limit ?? 5,
+          })
+          .map((bin) => ({ id: bin.id, code: bin.code, zone: bin.zone })),
+    }),
+    "safekeeping.place": operation({
+      input: z.object({
+        binScan: z.string().min(1),
+        labelScan: z.string().min(1),
+      }),
+      undo: "Emanet rafa yerleşti",
+      run: ({ binScan, labelScan }) => {
+        const item = safekeeping.placeByScan({
+          warehouseId: warehouse() as never,
+          binScan,
+          labelScan,
+        });
+        return { id: item.id, bin: (item.bin as { code: string }).code };
+      },
+    }),
+    "safekeeping.release": operation({
+      input: z
+        .object({
+          item: id.optional(),
+          workOrder: id.optional(),
+          labelScan: z.string().optional(),
+          override: z.string().trim().min(1).optional(),
+          handedTo: z.string().optional(),
+        })
+        .refine(
+          (input) =>
+            (input.item === undefined) !== (input.workOrder === undefined)
+        ),
+      write: true,
+      run: ({ item, workOrder, labelScan, override, handedTo }) => {
+        const released =
+          workOrder === undefined
+            ? safekeeping.release({
+                itemId: item as never,
+                ...(labelScan === undefined ? {} : { labelScan }),
+                ...(override === undefined
+                  ? {}
+                  : { override: { reason: override } }),
+                ...(handedTo === undefined ? {} : { handedTo }),
+              })
+            : safekeeping.releaseByScan({
+                job: { type: WORK_ORDER_TYPE, id: workOrder },
+                labelScan: labelScan ?? "",
+                ...(handedTo === undefined ? {} : { handedTo }),
+              });
+        return { id: released.id, status: released.status };
+      },
+    }),
+    // Ready to be taken (a device repaired, a set to be fitted): its waiting starts, and the
+    // uncollected list counts it from here.
+    "safekeeping.ready": operation({
+      input: z.object({ item: id }),
+      undo: "Emanet hazır",
+      run: ({ item }) => {
+        safekeeping.markReady({ itemId: requiredItem(item).id });
+        return {};
+      },
+    }),
+    "safekeeping.uncollected.list": operation({
+      input: z.object({
+        minDays: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+      }),
+      run: ({ minDays, limit }) =>
+        safekeeping
+          .uncollected({
+            warehouseId: warehouse() as never,
+            today: world.today(),
+            ...(minDays === undefined ? {} : { minDays }),
+            ...(limit === undefined ? {} : { limit }),
+          })
+          .rows.map((row) => ({
+            item: itemRow(row.item),
+            owner: row.item.accountName,
+            phone: row.accountPhone,
+            waitingDays: row.waitingDays,
+            notices: row.noticeCount,
+            lastNoticeAt: row.lastNoticeAt,
+            noticeDue: row.noticeDue,
+          })),
+    }),
+    "safekeeping.notice.record": operation({
+      input: z.object({
+        items: z.array(id).min(1),
+        channel: z.enum(NOTICE_CHANNELS),
+        body: z.string().trim().min(1),
+        recipient: z.string().optional(),
+      }),
+      write: true,
+      run: ({ items, channel, body, recipient }) =>
+        items.map(
+          (itemId) =>
+            safekeeping.recordNotice({
+              itemId: itemId as never,
+              channel,
+              body,
+              ...(recipient === undefined ? {} : { recipient }),
+            }).id
+        ),
+    }),
+    "safekeeping.occupancy": operation({
+      input: z.object({
+        within: id.optional(),
+        weeks: z.number().int().min(1).max(52).optional(),
+      }),
+      run: ({ within, weeks = 8 }) => {
+        const warehouseId = warehouse() as never;
+        const grid = safekeeping.binGrid(
+          warehouseId,
+          (within ?? null) as never
+        );
+        return {
+          bins: grid.bins,
+          occupied: grid.occupied,
+          free: grid.free,
+          cells: grid.cells.map((cell) => ({
+            id: cell.id,
+            code: cell.code,
+            zone: cell.zone,
+            item:
+              cell.item === null
+                ? null
+                : { id: cell.item.id, label: cell.item.labelCode },
+          })),
+          flow: safekeeping.weeklyFlow({
+            warehouseId,
+            from: addDays(world.today(), -7 * weeks),
+            to: world.today(),
+          }),
+        };
+      },
+    }),
+    "safekeeping.bin.save": operation({
+      input: z.object({
+        code: z.string().trim().min(1),
+        zone: z.string().optional(),
+        parent: id.optional(),
+        pickOrder: z.number().int().min(0).optional(),
+      }),
+      undo: "Raf gözü eklendi",
+      run: ({ code, zone, parent, pickOrder }) =>
+        stock.locations.save({
+          id: null,
+          warehouseId: warehouse() as never,
+          code,
+          ...(zone === undefined ? {} : { zone }),
+          ...(parent === undefined ? {} : { parentId: parent as never }),
+          ...(pickOrder === undefined ? {} : { pickOrder }),
+        }),
+    }),
+  });
+
+  return { ...itemOps, ...handwritten };
+};
+
+export { SAFEKEEPING_WAREHOUSE, safekeepingOperations };

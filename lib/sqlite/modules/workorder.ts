@@ -19,6 +19,7 @@ import type {
   RecordServiceSave,
 } from "@handijitcom/engine-kit";
 import {
+  SERVICE_REPORT_TEMPLATE,
   serviceError,
   WORK_ORDER,
   WORK_ORDER_TEMPLATE,
@@ -31,6 +32,7 @@ import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage, searchClause } from "../read";
 import { fieldOf, textOf } from "../values";
 import { notFound, SYSTEM_ACTOR } from "../world";
+import { formAnswers } from "./intake-data";
 import type {
   ServiceWorld,
   WorkOrderSummary,
@@ -479,6 +481,26 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       module: "workorder",
       layouts: { A4: WORK_ORDER_TEMPLATE },
       data: (orderId, company) => ({ company, ...orderData(orderId) }),
+    });
+    world.registry.outputs.set("service-report", {
+      code: "service-report",
+      module: "workorder",
+      layouts: { A4: SERVICE_REPORT_TEMPLATE },
+      data: (orderId, company) => {
+        const base = orderData(orderId);
+        return {
+          ...base,
+          company,
+          document: {
+            title: "SERVİS RAPORU",
+            subtitle: (base.workOrder as { code: string }).code,
+          },
+          answers: formAnswers(world.services.forms, {
+            type: WORK_ORDER_TYPE,
+            id: orderId,
+          }),
+        };
+      },
     });
     world.registry.subjects.set(WORK_ORDER_TYPE, orderData);
     world.registry.workOrders.summaries = summaries;

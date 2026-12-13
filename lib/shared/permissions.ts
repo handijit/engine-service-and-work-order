@@ -137,6 +137,52 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
     label: "Mesaj gönderme",
     group: "Mesaj ve görev",
   },
+  { key: "service.staff.read", label: "Personeli görme", group: "Personel" },
+  {
+    key: "service.staff.write",
+    label: "Personel ekleme, değiştirme ve gelemedi işareti",
+    group: "Personel",
+  },
+  {
+    key: "service.planning.read",
+    label: "Gün planını, randevuları ve panoyu görme",
+    group: "Planlama",
+  },
+  {
+    key: "service.planning.write",
+    label: "Randevu, atama ve kaynak değiştirme",
+    group: "Planlama",
+  },
+  {
+    key: "service.approval.read",
+    label: "Onay kuyruğunu görme",
+    group: "Müşteri onayı",
+  },
+  {
+    key: "service.approval.write",
+    label: "Onay isteme ve yanıt kaydetme",
+    group: "Müşteri onayı",
+  },
+  {
+    key: "service.safekeeping.read",
+    label: "Emanetleri ve rafları görme",
+    group: "Emanet ve raf",
+  },
+  {
+    key: "service.safekeeping.write",
+    label: "Emanet kabulü, yerleştirme ve teslim",
+    group: "Emanet ve raf",
+  },
+  {
+    key: "service.intake.read",
+    label: "Kabulleri görme",
+    group: "Kabul ve teslim",
+  },
+  {
+    key: "service.intake.write",
+    label: "Araç kabulü ve teslim",
+    group: "Kabul ve teslim",
+  },
   {
     key: "service.outputs.read",
     label: "Belgeleri görme ve yazdırma",

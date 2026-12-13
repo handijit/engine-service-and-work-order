@@ -111,8 +111,9 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
   const actor = (): string => world.actor() ?? SYSTEM_ACTOR;
 
   const mainWarehouse = (): string =>
+    // The goods kept for customers have their own warehouse (`safekeeping`), never the main.
     (
-      stock.warehouses.list()[0] ??
+      stock.warehouses.list().find((row) => row.code !== "EMANET") ??
       (stock.warehouses.get(
         stock.warehouses.save({ id: null, code: "ANA", name: "Ana depo" })
       ) as NonNullable<ReturnType<typeof stock.warehouses.get>>)

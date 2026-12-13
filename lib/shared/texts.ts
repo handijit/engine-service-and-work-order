@@ -66,6 +66,22 @@ const SERVICE_TEXTS = Object.freeze({
   sampleLoaded:
     "Örnek veri zaten yüklü; yeniden yüklemek için önce örnek veriyi silin.",
   sampleRefused: "Örnek veri yüklenemedi; hiçbir satır eklenmedi.",
+  noResource:
+    "Bu personelin planlama kaynağı yok; önce Kaynaklar'da ona bir teknisyen kaynağı açın.",
+  appointmentRemoved: "Randevu silindi.",
+  unassigned: "Atanmamış",
+  autoApproved: "Eşik altı otomatik onay",
+  approvalUnanswered: "{code} iş emrinin onay isteği yanıtsız",
+  notAnswered: "Kanıt yalnız yanıtlanmış onaya eklenir.",
+  itemRemoved: "Emanet kaydı silindi.",
+  labelMismatch: "Okutulan etiket bu iş emrinin değil; doğru etiketi okutun.",
+  signatureLabel: "Müşteri imzası",
+  signatureHint: "Fare, kalem ya da parmakla imzalayın.",
+  signatureClear: "Temizle",
+  signatureUndo: "Geri al",
+  labelKindUnknown: "Bu etiket türü tanımlı değil.",
+  intakeDeclaration:
+    "Aracımı/cihazımı yukarıdaki durumda teslim ettim. Onayım alınmadan ek iş yapılmaz; araçta bırakılan eşyadan servis sorumlu değildir.",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };

@@ -343,7 +343,7 @@ const assertModuleSet = (on: readonly string[]): void => {
 };
 
 /**
- * The modules this release builds (milestone M1). The others are declared above so the catalog and its
+ * The modules this release builds (milestones M1 to M3). The others are declared above so the catalog and its
  * edges are whole, and come with their milestones (FAZ4 section 2).
  */
 const SERVICE_BUILT_MODULES: readonly string[] = Object.freeze([
@@ -358,6 +358,11 @@ const SERVICE_BUILT_MODULES: readonly string[] = Object.freeze([
   "parts",
   "billing",
   "messaging",
+  "staff",
+  "planning",
+  "approval",
+  "safekeeping",
+  "intake",
   "outputs",
   "transfer",
   "sample",

@@ -10,7 +10,7 @@ type ServiceNavItem = {
 };
 
 /**
- * The engine's sidebar (engine document section 6.1, the screens built in M1 and M2): the day's work,
+ * The engine's sidebar (engine document section 6.1, the screens built in M1 to M3): the day's work,
  * the records, then Settings (the shell's: the company, the backup, the lists). A screen of a
  * module that is off is left out.
  */
@@ -19,7 +19,11 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
     id: "daily",
     label: "Günlük",
     items: [
+      { id: "intake", label: "Kabul ve teslim", module: "intake" },
       { id: "work-orders", label: "İş emirleri", module: "workorder" },
+      { id: "workshop-board", label: "Atölye panosu", module: "planning" },
+      { id: "day-plan", label: "Gün planı", module: "planning" },
+      { id: "approvals", label: "Onay kuyruğu", module: "approval" },
       { id: "parts-waiting", label: "Parça bekleyenler", module: "parts" },
       {
         id: "purchase-orders",
@@ -28,6 +32,12 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
       },
       { id: "invoices", label: "Faturalar", module: "billing" },
       { id: "cash-close", label: "Kasa kapanışı", module: "billing" },
+      { id: "safekeeping", label: "Emanet ve raf", module: "safekeeping" },
+      {
+        id: "uncollected",
+        label: "Teslim alınmayanlar",
+        module: "safekeeping",
+      },
     ],
   },
   {
@@ -38,6 +48,10 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
       { id: "vehicles", label: "Araçlar", module: "vehicle" },
       { id: "objects", label: "Servis nesneleri", module: "asset" },
       { id: "catalog", label: "Ürün ve hizmetler", module: "catalog" },
+      { id: "employees", label: "Personel", module: "staff" },
+      { id: "resources", label: "Kaynaklar", module: "planning" },
+      { id: "appointments", label: "Randevular", module: "planning" },
+      { id: "reschedule", label: "Yeniden planlama", module: "planning" },
     ],
   },
   {

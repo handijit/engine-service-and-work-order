@@ -7,6 +7,9 @@ import { FORM_TEMPLATE } from "./forms";
 import { MESSAGE_TEMPLATE, TASK } from "./messaging";
 import { ACCOUNT, CONTACT_PERSON, LOCATION, TAG } from "./party";
 import { PART_WAIT, PURCHASE_ORDER } from "./parts";
+import { APPOINTMENT, RESOURCE } from "./planning";
+import { SAFEKEEPING_ITEM } from "./safekeeping";
+import { EMPLOYEE, SKILL } from "./staff";
 import { VEHICLE } from "./vehicle";
 import { WORK_ORDER, WORK_ORDER_TYPE_RECORD } from "./workorder";
 
@@ -38,6 +41,11 @@ const SERVICE_RECORDS: readonly RecordDefinition[] = Object.freeze([
   TILL,
   MESSAGE_TEMPLATE,
   TASK,
+  SKILL,
+  EMPLOYEE,
+  RESOURCE,
+  APPOINTMENT,
+  SAFEKEEPING_ITEM,
 ] as unknown as readonly RecordDefinition[]);
 
 /** A record of the engine by its id (`account`), or undefined. */

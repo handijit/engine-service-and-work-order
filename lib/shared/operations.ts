@@ -27,9 +27,11 @@ const COLLECT = "service.billing.collect";
  * a PDF, attaching files) are the `/main` entry's contract: `outputs.print` and `outputs.merge`
  * are main's `outputs:print` and `outputs:merge` over `outputs.render` and `outputs.merge` here,
  * `attachments.add` is main's `attachments:add`, `parts.purchaseOrder.print` is main's
- * `outputs:pdf` and `outputs:excel` of the `purchase-order` output. The add-ons list is
- * `@handijitcom/subscription`'s channels. The scan inbox and the vehicle stock come with M3 and
- * wave 2, the external service with wave 2. `messaging.send` and `messaging.outbox.*` answer
+ * `outputs:pdf` and `outputs:excel` of the `purchase-order` output, `outputs.label.print` is main's `outputs:print` of the
+ * `label` output, `intake.signature.capture`'s image is main's `intake:signature`. The add-ons
+ * list is `@handijitcom/subscription`'s channels. The scan inbox (main's watched folder) is not built yet;
+ * the vehicle stock and the external service come with wave 2. `safekeeping.ready` marks an item
+ * ready to be taken (the uncollected list's start); `approval.get` reads one request for the approval queue's code panel and its printed list. `messaging.send` and `messaging.outbox.*` answer
  * `NOT_ENTITLED` without the message add-on.
  */
 const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
@@ -107,6 +109,37 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     ),
     "messaging.task.create": op("messaging", "write"),
     "messaging.task.complete": op("messaging", "write"),
+    "staff.availability.markAbsent": op("staff", "write"),
+    "planning.board": op("planning", "read"),
+    "planning.appointment.cancel": op("planning", "write"),
+    "planning.assign": op("planning", "write"),
+    "planning.workshopBoard": op("planning", "read"),
+    "planning.moveCard": op("planning", "write"),
+    "planning.suggestResource": op("planning", "read"),
+    "planning.reschedule.suggest": op("planning", "read"),
+    "approval.request": op("approval", "write"),
+    "approval.answer": op("approval", "write"),
+    "approval.queue": op("approval", "read"),
+    "approval.get": op("approval", "read"),
+    "approval.remind": op("approval", "write"),
+    "approval.withdraw": op("approval", "write"),
+    "approval.reissue": op("approval", "write"),
+    "approval.evidence.attach": op("approval", "write"),
+    "safekeeping.item.receive": op("safekeeping", "write"),
+    "safekeeping.position.suggest": op("safekeeping", "read"),
+    "safekeeping.place": op("safekeeping", "write"),
+    "safekeeping.release": op("safekeeping", "write"),
+    "safekeeping.ready": op("safekeeping", "write"),
+    "safekeeping.uncollected.list": op("safekeeping", "read"),
+    "safekeeping.notice.record": op("safekeeping", "write"),
+    "safekeeping.occupancy": op("safekeeping", "read"),
+    "safekeeping.bin.save": op("safekeeping", "write"),
+    "intake.start": op("intake", "read"),
+    "intake.signature.capture": op("intake", "write"),
+    "intake.finish": op("intake", "write"),
+    "intake.delivery.verify": op("intake", "read"),
+    "intake.delivery.complete": op("intake", "write"),
+    "intake.compare": op("intake", "read"),
     "outputs.render": op("outputs", "read"),
     "outputs.merge": op("outputs", "read"),
     "outputs.excel": op("outputs", "read"),

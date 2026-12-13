@@ -60,6 +60,22 @@ const setup = () => {
   };
   const attachments = {
     attachFiles: vi.fn(async () => [{ status: "added" }]),
+    attachBytes: vi.fn(
+      async (): Promise<
+        { status: string; document?: { id: string }; message?: string }[]
+      > => [{ status: "added", document: { id: "doc1" } }]
+    ),
+    printables: vi.fn(async () => [
+      {
+        document: {
+          tag: "intake",
+          angle: "front",
+          title: "on.jpg",
+          createdAt: "2026-12-13T09:00:00.000Z",
+        },
+        image: "data:image/png;base64,AA==",
+      },
+    ]),
   };
   const store = settings();
   const handlers = createServiceHandlers({
@@ -404,6 +420,119 @@ describe("main's handlers of a service program", () => {
       paths: ["/d/on.jpg"],
       tag: "intake",
     });
+  });
+
+  it("hands a printout its record's images and keeps a signature as the order's attachment", async () => {
+    const { call, request, attachments, dialog } = setup();
+    const printed = {
+      ok: true,
+      value: { html: "<p>x</p>", paper: "A4", widthMm: 210, heightMm: 297 },
+    };
+    request.mockResolvedValueOnce(printed as never);
+    await call("outputs:print", { output: "intake-receipt", record: "w1" });
+    expect(attachments.printables).toHaveBeenLastCalledWith({
+      entity: { type: "workorder.work_order", id: "w1" },
+      maxSide: 1200,
+    });
+    expect(request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        channel: "outputs.render",
+        input: expect.objectContaining({
+          params: {
+            images: [
+              {
+                tag: "intake",
+                angle: "front",
+                title: "on",
+                createdAt: "2026-12-13T09:00:00.000Z",
+                image: "data:image/png;base64,AA==",
+              },
+            ],
+          },
+        }),
+      })
+    );
+    // An approval list's photos are its work order's.
+    request.mockResolvedValueOnce(printed as never);
+    dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true });
+    await call("outputs:pdf", {
+      output: "approval-list",
+      record: "r1",
+      params: { workOrder: "w2" },
+    });
+    expect(attachments.printables).toHaveBeenLastCalledWith({
+      entity: { type: "workorder.work_order", id: "w2" },
+      maxSide: 1200,
+    });
+
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const signature = { workOrder: "w1", png, signer: "Ahmet Demir" };
+    expect(
+      await call("intake:signature", { ...signature, stage: "intake" })
+    ).toEqual({
+      document: "doc1",
+      error: null,
+    });
+    expect(attachments.attachBytes).toHaveBeenLastCalledWith({
+      entity: { type: "workorder.work_order", id: "w1" },
+      files: [{ name: "Ahmet Demir.png", bytes: png }],
+      tag: "signature",
+      angle: "intake",
+    });
+    expect(request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        channel: "intake.signature.capture",
+        input: { workOrder: "w1", document: "doc1", signer: "Ahmet Demir" },
+      })
+    );
+    request.mockResolvedValueOnce({
+      ok: false,
+      message: "Kayıt bulunamadı.",
+    } as never);
+    expect(
+      await call("intake:signature", { ...signature, stage: "intake" })
+    ).toEqual({
+      document: null,
+      error: "Kayıt bulunamadı.",
+    });
+    request.mockResolvedValueOnce({ ok: false } as never);
+    expect(
+      await call("intake:signature", { ...signature, stage: "intake" })
+    ).toEqual({
+      document: null,
+      error: null,
+    });
+    const calls = request.mock.calls.length;
+    expect(
+      await call("intake:signature", { ...signature, stage: "delivery" })
+    ).toEqual({
+      document: "doc1",
+      error: null,
+    });
+    expect(request.mock.calls.length).toBe(calls);
+    attachments.attachBytes.mockResolvedValueOnce([
+      { status: "rejected", message: "Dosya çok büyük." },
+    ]);
+    expect(
+      await call("intake:signature", { ...signature, stage: "intake" })
+    ).toEqual({
+      document: null,
+      error: "Dosya çok büyük.",
+    });
+    attachments.attachBytes.mockResolvedValueOnce([{ status: "rejected" }]);
+    expect(
+      await call("intake:signature", { ...signature, stage: "intake" })
+    ).toEqual({
+      document: null,
+      error: null,
+    });
+    expect(
+      SERVICE_CONTRACT.invoke["intake:signature"].input.safeParse({
+        ...signature,
+        stage: "intake",
+        png: "not bytes",
+      }).success
+    ).toBe(false);
   });
 
   it("names in the preload exactly the contract's channels", () => {

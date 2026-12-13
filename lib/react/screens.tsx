@@ -3,6 +3,11 @@ import type { RecordInvoke } from "@handijitcom/app-kit/records";
 import type { RecordDefinition } from "@handijitcom/engine-kit";
 import {
   ACCOUNT,
+  APPOINTMENT,
+  EMPLOYEE,
+  RESOURCE,
+  SAFEKEEPING_ITEM,
+  SKILL,
   DOCUMENT_SERIES,
   PART_WAIT,
   PURCHASE_ORDER,
@@ -30,8 +35,10 @@ import { createRefLookups } from "./record-client";
  * The record screens of the modules built so far (engine document section 6.1, "tanım"): each
  * screen code, its module and its record. The settings lists (`object-types`, `brands`,
  * `fault-codes`, `work-order-types`, `message-templates`) are shown under Settings by the shell
- * (M1b-2), with the invoice series and the tills (M2). The cash close is a hand-made screen
- * (`CashClose`); the work order's document editor comes with M3.
+ * (M1b-2), with the invoice series and the tills (M2) and the skills (M3). The cash close,
+ * the intake, the approvals, the day plan, the workshop board, the re-planning, the safekeeping
+ * grid and the uncollected list are hand-made screens; the safekeeping screen holds the items'
+ * record screen.
  */
 const SERVICE_RECORD_SCREENS: Readonly<
   Record<string, { readonly module: string; readonly record: RecordDefinition }>
@@ -92,6 +99,23 @@ const SERVICE_RECORD_SCREENS: Readonly<
     record: DOCUMENT_SERIES as unknown as RecordDefinition,
   },
   tills: { module: "billing", record: TILL as unknown as RecordDefinition },
+  employees: {
+    module: "staff",
+    record: EMPLOYEE as unknown as RecordDefinition,
+  },
+  skills: { module: "staff", record: SKILL as unknown as RecordDefinition },
+  resources: {
+    module: "planning",
+    record: RESOURCE as unknown as RecordDefinition,
+  },
+  appointments: {
+    module: "planning",
+    record: APPOINTMENT as unknown as RecordDefinition,
+  },
+  safekeeping: {
+    module: "safekeeping",
+    record: SAFEKEEPING_ITEM as unknown as RecordDefinition,
+  },
 });
 
 type ScreenProps = ComponentProps<typeof RecordScreen>;

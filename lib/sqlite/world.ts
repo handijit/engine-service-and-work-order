@@ -4,7 +4,7 @@ import type { AccessStore } from "@handijitcom/access/sqlite";
 import { instantToZonedTime } from "@handijitcom/date";
 import { createDocTemplateStore } from "@handijitcom/doc-template/sqlite";
 import type { DocTemplateStore } from "@handijitcom/doc-template/sqlite";
-import type { DataTable } from "@handijitcom/data";
+import type { DataTable, JsonValue } from "@handijitcom/data";
 import type { TemplateDefinition } from "@handijitcom/doc-template";
 import type { DocumentCompany } from "@handijitcom/document-theme";
 import { createAssetService } from "@handijitcom/domain-asset/sqlite";
@@ -12,6 +12,7 @@ import type { AssetService } from "@handijitcom/domain-asset/sqlite";
 import { createAttachmentStore } from "@handijitcom/domain-attachment/sqlite";
 import type { AttachmentStore } from "@handijitcom/domain-attachment/sqlite";
 import { createCommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
+import { createCustomerApprovalService } from "@handijitcom/domain-customer-approval/sqlite";
 import type { CommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
 import type {
   ConsentPort,
@@ -22,6 +23,7 @@ import type { CommunicationService } from "@handijitcom/domain-communication/sql
 import { registerCustomFieldFunctions } from "@handijitcom/domain-custom-field/sqlite";
 import { createDynamicFormService } from "@handijitcom/domain-dynamic-form/sqlite";
 import type { DynamicFormService } from "@handijitcom/domain-dynamic-form/sqlite";
+import { createEmployeeService } from "@handijitcom/domain-employee/sqlite";
 import type {
   Account,
   Contact,
@@ -31,6 +33,9 @@ import { createPartyStore } from "@handijitcom/domain-party/sqlite";
 import { createProductService } from "@handijitcom/domain-product/sqlite";
 import type { ProductService } from "@handijitcom/domain-product/sqlite";
 import { createSqliteReminderStore } from "@handijitcom/domain-reminder/sqlite";
+import { createSafekeepingService } from "@handijitcom/domain-safekeeping/sqlite";
+import type { SafekeepingService } from "@handijitcom/domain-safekeeping/sqlite";
+import { createSchedulingService } from "@handijitcom/domain-scheduling/sqlite";
 import { createStockService } from "@handijitcom/domain-stock/sqlite";
 import type { StockService } from "@handijitcom/domain-stock/sqlite";
 import { createTreasuryService } from "@handijitcom/domain-treasury/sqlite";
@@ -42,6 +47,7 @@ import {
   WORK_ORDER_PERMISSIONS,
   WORK_ORDER_TYPE,
 } from "@handijitcom/domain-work-order";
+import type { WorkOrderRequirementCheck } from "@handijitcom/domain-work-order";
 import type {
   WorkOrderEvent,
   WorkOrderLayers,
@@ -53,6 +59,7 @@ import type { RecordDefinition, RecordService } from "@handijitcom/engine-kit";
 import type { EngineWorld } from "@handijitcom/engine-kit/sqlite";
 import {
   SERVICE_PERMISSIONS,
+  SERVICE_SETTINGS,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceTexts } from "@handijitcom/engine-service-and-work-order";
@@ -79,6 +86,10 @@ type ServiceServices = {
   readonly treasury: TreasuryService;
   readonly templates: DocTemplateStore;
   readonly access: AccessStore;
+  readonly employees: ReturnType<typeof createEmployeeService>;
+  readonly scheduling: ReturnType<typeof createSchedulingService>;
+  readonly safekeeping: SafekeepingService;
+  readonly approvals: ReturnType<typeof createCustomerApprovalService>;
 };
 
 /**
@@ -98,7 +109,8 @@ type OutputProvider = {
   readonly data: (
     id: string,
     company: DocumentCompany,
-    params: Readonly<Record<string, unknown>>
+    params: Readonly<Record<string, unknown>>,
+    layout: string
   ) => Readonly<Record<string, unknown>>;
   /** The record as an Excel file's tables and its name, for an output that has one (A4 + Excel). */
   readonly excel?: (
@@ -155,6 +167,70 @@ type ServiceRegistry = {
    * registers its main warehouse). Null while `parts` is off: the line keeps no stock.
    */
   readonly stock: { defaultWarehouse: (() => string) | null };
+  /**
+   * A new open task about a record (`messaging` registers its `addTask`; `messaging` is a
+   * required module of those that open tasks).
+   */
+  readonly tasks: { add: ((task: NewTask) => string) | null };
+  /**
+   * The open goods kept for a work order or an object (`safekeeping` registers them): intake's
+   * open custody, a delivery's labels. Null while `safekeeping` is off: intake skips the step.
+   */
+  safekeeping: SafekeepingPort | null;
+  /** A label's fields by its kind (`object`, `workOrder`, `item`, `bin`, `part`): the owner's. */
+  readonly labels: Map<string, (id: string) => LabelData>;
+  /** A work order's resource plan (`planning` registers it): intake's plan step. */
+  readonly planning: {
+    assign: ((input: PlanAssignment) => string) | null;
+  };
+};
+
+/** A task to open (`messaging.task.create`'s fields). */
+type NewTask = {
+  readonly title: string;
+  readonly kind: string;
+  readonly subjectType: string;
+  readonly subjectId: string;
+  readonly assignee: string;
+  readonly due: string;
+};
+
+/** The fields of a printed label (`label`, section 6.4): one generic layout per size. */
+type LabelData = {
+  readonly title: string;
+  readonly text: string;
+  readonly meta: string;
+  /** What the bar code carries (a scan finds the record). */
+  readonly code: string;
+};
+
+/** What intake and the delivery ask of `safekeeping`. */
+type SafekeepingPort = {
+  /** The open goods of a work order or an object: id, label, what they are. */
+  readonly openFor: (ref: {
+    type: string;
+    id: string;
+  }) => readonly { id: string; label: string; description: string }[];
+  /** A new item taken in with a work order (`safekeeping.item.receive`'s work). */
+  readonly receive: (input: Readonly<Record<string, unknown>>) => {
+    id: string;
+    label: string;
+  };
+  /** Hands an open item of the work order back by its scanned label. */
+  readonly releaseByScan: (
+    workOrder: string,
+    label: string,
+    handedTo?: string
+  ) => string;
+};
+
+/** A work order's plan entry (`planning.assign`'s fields). */
+type PlanAssignment = {
+  readonly workOrder: string;
+  readonly resources: readonly string[];
+  readonly startsAt: string;
+  readonly durationMin: number;
+  readonly override?: string | undefined;
 };
 
 /** The add-ons the program's licence turns on (engine document section 7.4). */
@@ -178,6 +254,8 @@ type ServiceWorld = OperationWorld & {
   readonly today: () => string;
   /** The signed-in user, or null for the system. */
   readonly actor: () => string | null;
+  /** A setting's value (`service_setting`), else the sector's default, else the engine's. */
+  readonly setting: (key: string) => JsonValue;
   /** The document stylesheet (`@handijitcom/print/node`'s `readDocumentCss()`, given by main). */
   readonly stylesheet: string;
   /** Raises an event in the open write's transaction, where a sector's hooks may refuse it. */
@@ -202,6 +280,8 @@ type ServiceWorldOptions = {
   readonly stylesheet: string;
   /** The sector's layers over the work order's flows (its stage sets). */
   readonly workOrderFlows: WorkOrderLayers;
+  /** The sector's defaults of the settings. */
+  readonly settings?: Readonly<Record<string, JsonValue>>;
 };
 
 /** A text, or null for an empty one. */
@@ -227,6 +307,7 @@ const createServiceWorld = (
     addons,
     stylesheet,
     workOrderFlows,
+    settings = {},
   }: ServiceWorldOptions
 ): ServiceWorld => {
   const { context, undo } = engine;
@@ -240,9 +321,16 @@ const createServiceWorld = (
     instantToZonedTime(Date.parse(context.now()), { timeZone }).date;
 
   const asset = createAssetService(data, { timeZone });
+  // The goods kept (domain-safekeeping) guard a contact, a bin and a warehouse they stand on.
+  const kept: { service?: SafekeepingService } = {};
+  const safekeeping = (): SafekeepingService =>
+    kept.service as SafekeepingService;
   const stock = createStockService(data, {
     negativeStock: () => "warn",
     timeZone,
+    onEvent: (event) => {
+      safekeeping().onStockEvent(event);
+    },
   });
   const product = createProductService(data, {
     onEvent: (event) => {
@@ -252,8 +340,13 @@ const createServiceWorld = (
   const link: { ledger?: LedgerService } = {};
   const ledger = (): LedgerService => link.ledger as LedgerService;
   const treasury = createTreasuryService(data, { ledger, timeZone });
-  const party = createPartyStore(data, { timeZone, cash: treasury.cashBridge });
+  const party = createPartyStore(data, {
+    timeZone,
+    cash: treasury.cashBridge,
+    isContactInUse: (contactId) => safekeeping().contactInUse(contactId),
+  });
   link.ledger = party.ledger;
+  kept.service = createSafekeepingService(data, { timeZone });
   const permissionRegistry = mergePermissions(
     SERVICE_PERMISSIONS,
     WORKFLOW_PERMISSIONS,
@@ -262,11 +355,26 @@ const createServiceWorld = (
   const access = createAccessStore(data, { permissions: permissionRegistry });
   const forms = createDynamicFormService(data, { timeZone });
   const flow: { engine?: WorkflowEngine } = {};
+  // Engine contract E1: a work order does not close while goods it took in are still kept
+  // (domain-safekeeping's job close guard), while `safekeeping` is on.
+  const hostRequirements: readonly WorkOrderRequirementCheck[] = [
+    {
+      key: "service.open_safekeeping",
+      transitions: ["close"],
+      check: ({ workOrder }) =>
+        !isModuleOn("safekeeping") ||
+        safekeeping().jobCloseCheck({
+          type: WORK_ORDER_TYPE,
+          id: workOrder.id,
+        }),
+    },
+  ];
   const workOrders = createWorkOrderService(data, {
     workflow: () => flow.engine as WorkflowEngine,
     party,
     stock,
     today,
+    hostRequirements,
     hooks: {
       // The intake and field forms of the order (`forms`): a completion waits for their
       // required fields (BLOCKED, `formIncomplete`).
@@ -294,7 +402,7 @@ const createServiceWorld = (
     },
   });
   const workflow = createWorkflowService(data, {
-    workflows: compileWorkOrderWorkflows(workOrderFlows),
+    workflows: compileWorkOrderWorkflows(workOrderFlows, { hostRequirements }),
     permissions: {
       // Main's guard checks a channel's key; a flow's own key (a reopening's `workorder.reopen`)
       // is checked here, against the signed-in user's role. With users off anyone may.
@@ -351,7 +459,22 @@ const createServiceWorld = (
     treasury,
     templates: createDocTemplateStore(data),
     access,
+    employees: createEmployeeService(data, {
+      contacts: party.contacts,
+      timeZone,
+    }),
+    scheduling: createSchedulingService(data, {
+      // Section 4.2 Kaynak: a technician is scheduling's person; the lift, the team and the
+      // vehicle are the engine's own kinds, each holding one record at a time.
+      resources: { lift: {}, team: {}, vehicle: {} },
+      timeZone,
+    }),
+    safekeeping: safekeeping(),
+    // No message port in wave 1 (the message add-on is not published): a code request answers
+    // its code once, for the screen and the printed list.
+    approvals: createCustomerApprovalService(data),
   };
+
   const track = <T>(label: string, work: () => T): T => undo.track(label, work);
   /** Every bridged record's service by its id: a reference's display text and lookup. */
   const recordServices = new Map<string, RecordService>();
@@ -363,6 +486,10 @@ const createServiceWorld = (
       subjects: new Map(),
       workOrders: { summaries: null },
       stock: { defaultWarehouse: null },
+      tasks: { add: null },
+      safekeeping: null,
+      labels: new Map(),
+      planning: { assign: null },
     },
     addons,
     isModuleOn,
@@ -375,6 +502,18 @@ const createServiceWorld = (
     transaction: (work) => context.transaction(work),
     today,
     actor: () => context.actor(),
+    setting: (key) => {
+      const row = context.db
+        .prepare(
+          "SELECT value_json FROM service_setting WHERE key = ? AND deleted_at IS NULL"
+        )
+        .get(key) as { value_json: string } | undefined;
+      return row === undefined
+        ? // Every key the engine reads has its default.
+          (settings[key] ??
+            ((SERVICE_SETTINGS as Record<string, JsonValue>)[key] as JsonValue))
+        : (JSON.parse(row.value_json) as JsonValue);
+    },
     bridge: (definition, service) => {
       recordServices.set(definition.id, service);
       return serviceRecordOps(definition, service, {
@@ -411,7 +550,11 @@ const notFound = (
 };
 
 export type {
+  LabelData,
+  NewTask,
   OutputProvider,
+  PlanAssignment,
+  SafekeepingPort,
   WorkOrderSummary,
   WorkOrderSummaryQuery,
   ServiceAddons,

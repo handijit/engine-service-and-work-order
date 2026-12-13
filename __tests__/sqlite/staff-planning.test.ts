@@ -1,0 +1,539 @@
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import type { Row } from "../support/world";
+
+type Page = { rows: Row[]; total: number };
+
+const MISSING = "01a26e49-0000-7000-8000-000000000000";
+const USER = "01a26e49-0000-7000-8000-0000000000aa";
+
+describe("staff and planning: people, resources, the day plan and the board", () => {
+  let world: TestWorld;
+  let account: Row;
+  let type: Row;
+  const list = (channel: string, input: object = {}): Page =>
+    world.call<{ ok: true } & Page>(`${channel}:list`, input);
+  const order = (): Row =>
+    save(world, "workorder.work-order", { type: type.id, account: account.id });
+
+  beforeAll(() => {
+    world = createTestWorld({
+      now: () => Date.parse("2026-11-12T07:00:00.000Z"),
+    });
+    account = save(world, "party.account", {
+      name: "Ayşe Yılmaz",
+      kind: "individual",
+    });
+    type = save(world, "workorder.type", {
+      code: "ONR",
+      name: "Onarım",
+      stage_set: "standart",
+    });
+  });
+  afterAll(() => world.close());
+
+  it(
+    "keeps the skills and the staff cards over their contacts",
+    () => {
+      const brakes = save(world, "staff.skill", { code: "fren", name: "Fren" });
+      const electric = save(world, "staff.skill", {
+        code: "elk",
+        name: "Elektrik",
+      });
+      expect(
+        list("staff.skill", { search: "fre" }).rows.map((row) => row.code)
+      ).toEqual(["fren"]);
+      expect(list("staff.skill").total).toBe(2);
+      expect(
+        save(world, "staff.skill", {
+          id: electric.id,
+          version: electric.version,
+          name: "Oto elektrik",
+        })
+      ).toMatchObject({ name: "Oto elektrik" });
+      expect(world.call("staff.skill:get", MISSING)).toMatchObject({
+        ok: false,
+      });
+      const spare = save(world, "staff.skill", {
+        code: "yedek",
+        name: "Yedek",
+      });
+      valueOf(
+        world.call("staff.skill:remove", {
+          id: spare.id,
+          version: spare.version,
+        })
+      );
+      // A card that has left from the start keeps the day it was written.
+      expect(
+        save(world, "staff.employee", { name: "Eski Usta", active: false })
+      ).toMatchObject({ active: false });
+
+      const hasan = save(world, "staff.employee", {
+        name: "Hasan Usta",
+        title: "Usta",
+        phone: "0532 000 00 01",
+        skills: [brakes.id],
+        user: USER,
+      });
+      expect(hasan).toMatchObject({
+        name: "Hasan Usta",
+        phone: "+905320000001",
+        skills: [brakes.id],
+        user: USER,
+        active: true,
+      });
+      const ali = save(world, "staff.employee", { name: "Ali" });
+      expect(ali).toMatchObject({
+        title: null,
+        phone: null,
+        skills: [],
+        user: null,
+      });
+      expect(list("staff.employee", { search: "hasan" }).rows).toHaveLength(1);
+      expect(
+        list("staff.employee", { filters: { skills: [brakes.id] } }).rows.map(
+          (row) => row.id
+        )
+      ).toEqual([hasan.id]);
+      // A change of the name renames the contact; a change of the role alone leaves it.
+      const renamed = save(world, "staff.employee", {
+        id: hasan.id,
+        version: hasan.version,
+        name: "Hasan Kaya",
+        phone: "0532 000 00 02",
+        user: "",
+      });
+      expect(renamed).toMatchObject({ name: "Hasan Kaya", user: null });
+      const relinked = save(world, "staff.employee", {
+        id: renamed.id,
+        version: renamed.version,
+        user: "01a26e49-0000-7000-8000-0000000000bb",
+      });
+      expect(relinked.user).toBe("01a26e49-0000-7000-8000-0000000000bb");
+      const left = save(world, "staff.employee", {
+        id: ali.id,
+        version: ali.version,
+        title: "Çırak",
+        active: false,
+      });
+      expect(left).toMatchObject({ title: "Çırak", active: false });
+      expect(
+        refusalOf(
+          world.call("staff.employee:save", { name: "X", skills: [MISSING] })
+        )
+      ).toMatchObject({ code: "NOT_FOUND", reason: "skillNotFound" });
+      expect(world.call("staff.employee:get", MISSING)).toMatchObject({
+        ok: false,
+      });
+      valueOf(
+        world.call("staff.employee:remove", {
+          id: left.id,
+          version: left.version,
+        })
+      );
+      expect(
+        rowOf(
+          world.call("staff.employee:restore", {
+            id: left.id,
+            version: left.version + 1,
+          })
+        )
+      ).toMatchObject({ id: ali.id });
+    },
+    SLOW
+  );
+
+  it(
+    "keeps resources and appointments, checked on each resource they take",
+    () => {
+      const skill = save(world, "staff.skill", {
+        code: "motor",
+        name: "Motor",
+      });
+      const staff = save(world, "staff.employee", { name: "Mehmet Usta" });
+      const technician = save(world, "planning.resource", {
+        name: "Mehmet",
+        kind: "technician",
+        employee: staff.id,
+        skills: [skill.id],
+        phone: "0532 000 00 03",
+        daily_capacity_min: 480,
+      });
+      expect(technician).toMatchObject({
+        kind: "technician",
+        employee: staff.id,
+        skills: [skill.id],
+        phone: "+905320000003",
+        status: "in_service",
+      });
+      expect(
+        refusalOf(
+          world.call("planning.resource:save", {
+            name: "X",
+            kind: "technician",
+            skills: [MISSING],
+          })
+        ).reason
+      ).toBe("skillNotFound");
+      const lift = save(world, "planning.resource", {
+        name: "Lift A",
+        kind: "lift",
+      });
+      expect(
+        list("planning.resource", { search: "lift" }).rows.map((row) => row.id)
+      ).toEqual([lift.id]);
+      expect(
+        list("planning.resource", {
+          filters: { kind: ["technician"], status: ["in_service"] },
+        }).rows.map((row) => row.id)
+      ).toEqual([technician.id]);
+      const broken = save(world, "planning.resource", {
+        id: lift.id,
+        version: lift.version,
+        status: "broken",
+      });
+      expect(broken.status).toBe("broken");
+      expect(world.call("planning.resource:get", MISSING)).toMatchObject({
+        ok: false,
+      });
+      const spare = save(world, "planning.resource", {
+        name: "Yedek",
+        kind: "team",
+      });
+      valueOf(
+        world.call("planning.resource:remove", {
+          id: spare.id,
+          version: spare.version,
+        })
+      );
+
+      const target = order();
+      expect(
+        refusalOf(
+          world.call("planning.appointment:save", {
+            starts_at: "2026-11-16T15:00",
+            ends_at: "2026-11-16T16:00",
+          })
+        ).code
+      ).toBe("INVALID");
+      const car = save(world, "vehicle.profile", {
+        plate: "35 KLM 35",
+        owner: account.id,
+      });
+      expect(
+        save(world, "planning.appointment", {
+          starts_at: "2026-11-17T09:00",
+          ends_at: "2026-11-17T10:00",
+          resources: [technician.id],
+          object: car.object,
+        }).object
+      ).toBe(car.object);
+      const first = save(world, "planning.appointment", {
+        starts_at: "2026-11-16T10:00",
+        ends_at: "2026-11-16T11:00",
+        resources: [technician.id],
+        account: account.id,
+        work_order: target.id,
+        title: "34 ABC 123",
+        note: "Fren",
+      });
+      expect(first).toMatchObject({ work_order: target.id, status: "booked" });
+      const clash = {
+        starts_at: "2026-11-16T10:30",
+        ends_at: "2026-11-16T11:30",
+        resources: [technician.id],
+      };
+      expect(
+        refusalOf(world.call("planning.appointment:save", clash)).code
+      ).toBe("CONFLICT");
+      const forced = save(world, "planning.appointment", {
+        ...clash,
+        override_reason: "Müşteri bekliyor",
+      });
+      expect(forced.override_reason).toBe("Müşteri bekliyor");
+      const moved = save(world, "planning.appointment", {
+        id: first.id,
+        version: first.version,
+        starts_at: "2026-11-16T08:00",
+        ends_at: "2026-11-16T09:00",
+      });
+      expect(moved.starts_at).toBe("2026-11-16T08:00");
+      expect(
+        list("planning.appointment", {
+          search: "34 abc",
+          filters: { resource: [technician.id], status: ["booked"] },
+        }).rows.map((row) => row.id)
+      ).toEqual([first.id]);
+      expect(list("planning.appointment").total).toBe(3);
+      expect(world.call("planning.appointment:get", MISSING)).toMatchObject({
+        ok: false,
+      });
+      valueOf(
+        world.call("planning.appointment.cancel", {
+          id: forced.id,
+          reason: "Gelmedi",
+        })
+      );
+      valueOf(
+        world.call("planning.appointment:remove", {
+          id: first.id,
+          version: moved.version,
+        })
+      );
+      expect(
+        list("planning.appointment", { filters: { status: ["cancelled"] } })
+          .total
+      ).toBe(2);
+    },
+    SLOW
+  );
+
+  it(
+    "plans work orders, shows the board, moves cards and suggests the free ones",
+    () => {
+      const skill = save(world, "staff.skill", {
+        code: "klima",
+        name: "Klima",
+      });
+      const ahmet = save(world, "staff.employee", { name: "Ahmet Usta" });
+      const veli = save(world, "staff.employee", { name: "Veli Usta" });
+      const person = (staff: Row, name: string) =>
+        save(world, "planning.resource", {
+          name,
+          kind: "technician",
+          employee: staff.id,
+          skills: [skill.id],
+        }).id;
+      const ahmetResource = person(ahmet, "Ahmet");
+      const veliResource = person(veli, "Veli");
+      const bay = save(world, "planning.resource", {
+        name: "Lift B",
+        kind: "lift",
+      }).id;
+      const first = order();
+      const second = order();
+      const pooled = order();
+      const assign = (
+        workOrder: string,
+        resource: string,
+        startsAt: string,
+        extra = {}
+      ) =>
+        valueOf<{ plan: string }>(
+          world.call("planning.assign", {
+            workOrder,
+            resources: [resource],
+            startsAt,
+            durationMin: 60,
+            ...extra,
+          })
+        );
+      assign(first.id, ahmetResource, "2026-11-12T10:00");
+      expect(
+        rowOf(world.call("workorder.work-order:get", first.id))
+      ).toMatchObject({
+        status: "planned",
+        planned_start: "2026-11-12T10:00",
+        planned_end: "2026-11-12T11:00",
+      });
+      // Again: the same entry moves, the order stays planned.
+      const again = assign(first.id, ahmetResource, "2026-11-12T11:00");
+      expect(assign(first.id, ahmetResource, "2026-11-12T11:00").plan).toBe(
+        again.plan
+      );
+      assign(second.id, ahmetResource, "2026-11-12T11:30", {
+        override: "Acil",
+      });
+      assign(second.id, bay, "2026-11-12T11:30");
+
+      save(world, "planning.appointment", {
+        starts_at: "2026-11-12T15:00",
+        ends_at: "2026-11-12T16:00",
+        resources: [veliResource],
+        title: "Randevu",
+      });
+      const board = valueOf<{
+        items: unknown[];
+        pool: { id: string }[];
+        resources: unknown[];
+      }>(
+        world.call("planning.board", { from: "2026-11-12", to: "2026-11-12" })
+      );
+      expect(board.items.length).toBeGreaterThanOrEqual(2);
+      expect(board.pool.map((card) => card.id)).toContain(pooled.id);
+      expect(
+        valueOf<{ resources: Row[] }>(
+          world.call("planning.board", {
+            from: "2026-11-12",
+            to: "2026-11-12",
+            kind: "lift",
+            resources: [bay],
+          })
+        ).resources.map((row) => row.id)
+      ).toEqual([bay]);
+
+      const byStatus = valueOf<{
+        columns: { key: string }[];
+        cards: { id: string; column: string; minutes: number }[];
+      }>(world.call("planning.workshopBoard", {}));
+      expect(byStatus.columns.map((column) => column.key)).not.toContain(
+        "closed"
+      );
+      expect(byStatus.cards.find((card) => card.id === first.id)).toMatchObject(
+        {
+          column: "planned",
+        }
+      );
+      const byResource = valueOf<{
+        columns: { key: string }[];
+        cards: { id: string; column: string }[];
+      }>(world.call("planning.workshopBoard", { by: "resource" }));
+      expect(
+        byResource.cards.find((card) => card.id === pooled.id)?.column
+      ).toBe("");
+      expect(
+        byResource.cards.find((card) => card.id === second.id)?.column
+      ).toBe(bay);
+
+      const version = (id: string) =>
+        rowOf(world.call("workorder.work-order:get", id)).version;
+      valueOf(
+        world.call("planning.moveCard", {
+          workOrder: first.id,
+          version: version(first.id),
+          resource: veliResource,
+        })
+      );
+      expect(
+        valueOf<{ version: number }>(
+          world.call("planning.moveCard", {
+            workOrder: first.id,
+            version: version(first.id),
+            stage: "onarim",
+          })
+        ).version
+      ).toBeGreaterThan(1);
+      expect(
+        refusalOf(
+          world.call("planning.moveCard", {
+            workOrder: pooled.id,
+            version: version(pooled.id),
+            resource: bay,
+          })
+        )
+      ).toMatchObject({ code: "NOT_FOUND", reason: "notPlanned" });
+      expect(
+        refusalOf(
+          world.call("planning.moveCard", { workOrder: pooled.id, version: 1 })
+        ).code
+      ).toBe("INVALID");
+      expect(
+        refusalOf(
+          world.call("planning.assign", {
+            workOrder: MISSING,
+            resources: [bay],
+            startsAt: "2026-11-12T10:00",
+            durationMin: 30,
+          })
+        ).reason
+      ).toBe("workOrderNotFound");
+
+      const suggested = valueOf<{
+        lifts: { resource: { id: string } }[];
+        technicians: { resource: { id: string }; openJobs: number }[];
+      }>(
+        world.call("planning.suggestResource", {
+          workOrder: pooled.id,
+          skills: [skill.id],
+        })
+      );
+      expect(suggested.lifts.map((row) => row.resource.id)).toContain(bay);
+      expect(suggested.technicians[0]?.openJobs).toBe(0);
+      expect(
+        valueOf<{ lifts: unknown[] }>(
+          world.call("planning.suggestResource", {
+            workOrder: pooled.id,
+            at: "2026-11-12T11:30",
+            durationMin: 30,
+          })
+        ).lifts
+      ).toBeDefined();
+
+      // Veli could not come: Ahmet, free then and with this customer's work before, is offered.
+      const absent = valueOf<{ affected: { id: string }[] }>(
+        world.call("staff.availability.markAbsent", {
+          employee: veli.id,
+          from: "2026-11-12",
+          to: "2026-11-12",
+          reason: "Hasta",
+        })
+      );
+      expect(absent.affected.map((row) => row.id)).toContain(first.id);
+      save(world, "planning.appointment", {
+        starts_at: "2026-11-13T09:00",
+        ends_at: "2026-11-13T10:00",
+        resources: [veliResource],
+      });
+      expect(
+        valueOf<{ affected: { type: string }[] }>(
+          world.call("staff.availability.markAbsent", {
+            employee: veli.id,
+            from: "2026-11-13",
+            to: "2026-11-13",
+          })
+        ).affected.map((row) => row.type)
+      ).toEqual(["scheduling.appointment"]);
+      const [suggestion] = valueOf<
+        {
+          workOrder: { id: string };
+          candidates: {
+            resource: { id: string };
+            fits: boolean;
+            visited: boolean;
+          }[];
+        }[]
+      >(
+        world.call("planning.reschedule.suggest", {
+          employee: veli.id,
+          day: "2026-11-12",
+        })
+      );
+      expect(suggestion?.workOrder.id).toBe(first.id);
+      expect(
+        suggestion?.candidates.map((row) => row.resource.id)
+      ).not.toContain(veliResource);
+      const nobody = save(world, "staff.employee", { name: "Kaynaksız" });
+      expect(
+        valueOf(
+          world.call("planning.reschedule.suggest", {
+            employee: nobody.id,
+            day: "2026-11-12",
+          })
+        )
+      ).toEqual([]);
+      expect(
+        refusalOf(
+          world.call("staff.availability.markAbsent", {
+            employee: nobody.id,
+            from: "2026-11-12",
+            to: "2026-11-12",
+          })
+        )
+      ).toMatchObject({ code: "NOT_FOUND", reason: "noResource" });
+      expect(
+        refusalOf(
+          world.call("staff.availability.markAbsent", {
+            employee: MISSING,
+            from: "2026-11-12",
+            to: "2026-11-12",
+          })
+        ).reason
+      ).toBe("staffNotFound");
+    },
+    SLOW
+  );
+});

@@ -76,6 +76,21 @@ export {
   TAG_TONES,
 } from "./shared/records/party";
 export { VEHICLE } from "./shared/records/vehicle";
+export { EMPLOYEE, SKILL } from "./shared/records/staff";
+export {
+  APPOINTMENT,
+  APPOINTMENT_STATUS_OPTIONS,
+  RESOURCE,
+  RESOURCE_KIND_OPTIONS,
+  RESOURCE_STATUS_OPTIONS,
+} from "./shared/records/planning";
+export {
+  SAFEKEEPING_ITEM,
+  SAFEKEEPING_STATUS_OPTIONS,
+  SAFEKEEPING_TYPE_OPTIONS,
+  TIRE_SEASON_OPTIONS,
+} from "./shared/records/safekeeping";
+export { SERVICE_SETTINGS } from "./shared/settings";
 export {
   COVERAGE_TYPE_OPTIONS,
   WORK_ORDER,
@@ -84,7 +99,16 @@ export {
   WORK_ORDER_TYPE_RECORD,
 } from "./shared/records/workorder";
 export type { ServiceOutputCode } from "./shared/outputs";
-export { SERVICE_OUTPUTS, WORK_ORDER_TEMPLATE } from "./shared/outputs";
+export {
+  APPROVAL_LIST_TEMPLATES,
+  COMPARISON_TEMPLATE,
+  DELIVERY_RECEIPT_TEMPLATES,
+  INTAKE_RECEIPT_TEMPLATES,
+  LABEL_TEMPLATES,
+  SERVICE_OUTPUTS,
+  SERVICE_REPORT_TEMPLATE,
+  WORK_ORDER_TEMPLATE,
+} from "./shared/outputs";
 export type { ServiceNavItem } from "./shared/shell";
 export { SERVICE_NAV, serviceShell } from "./shared/shell";
 export { SERVICE_TERMS, termOf } from "./shared/terms";

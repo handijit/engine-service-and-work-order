@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 
 import { exportTables } from "@handijitcom/data/sheet";
+import { SERVICE_OUTPUTS } from "@handijitcom/engine-service-and-work-order";
 import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
 
 import type { DialogLike, ServiceHandlers } from "./handlers";
@@ -14,6 +15,7 @@ type OutputHandlers = Pick<
   | "outputs:excel"
   | "outputs:printers"
   | "attachments:add"
+  | "intake:signature"
 >;
 
 /** A printable document as the data process renders it (`outputs.render`, `outputs.merge`). */
@@ -40,16 +42,45 @@ type PrintPort = {
   >;
 };
 
-/** The part of domain-attachment's `AttachmentService` (`/node`) main's `attachments:add` uses. */
+type Entity = { type: string; id: string };
+
+/**
+ * The part of domain-attachment's `AttachmentService` (`/node`) main uses: files the user picks
+ * (`attachments:add`), a signature's image (`intake:signature`) and a record's images for a
+ * printout.
+ */
 type AttachmentPort = {
   readonly attachFiles: (input: {
-    entity: { type: string; id: string };
+    entity: Entity;
     paths: readonly string[];
     tag?: string;
     angle?: string;
     category?: string;
   }) => Promise<readonly unknown[]>;
+  readonly attachBytes: (input: {
+    entity: Entity;
+    files: readonly { name: string; bytes: Uint8Array }[];
+    tag?: string;
+    angle?: string;
+    category?: string;
+  }) => Promise<
+    readonly { status: string; document?: { id: string }; message?: string }[]
+  >;
+  readonly printables: (input: { entity: Entity; maxSide?: number }) => Promise<
+    readonly {
+      document: {
+        tag: string;
+        angle: string;
+        title: string;
+        createdAt: string;
+      };
+      image: string | null;
+    }[]
+  >;
 };
+
+/** The longest side of a photo on paper, in pixels. */
+const PRINT_SIDE = 1200;
 
 type OutputHandlersOptions<Window> = {
   readonly data: BackupRequester;
@@ -67,6 +98,15 @@ type Item = {
   layout?: string | undefined;
   params?: Record<string, unknown> | undefined;
 };
+
+/** The work order a printout's photos belong to: `params.workOrder`, else its record. */
+const photosOf = (item: Item): Entity => ({
+  type: "workorder.work_order",
+  id:
+    typeof item.params?.workOrder === "string"
+      ? item.params.workOrder
+      : item.record,
+});
 
 /** A roll prints as long as its document; a sheet at its size. */
 const jobOf = ({ html, paper, widthMm, heightMm }: Printed): PrintJob => ({
@@ -95,6 +135,33 @@ const createOutputHandlers = <Window>({
 }: OutputHandlersOptions<Window>): OutputHandlers => {
   const op = <T>(channel: string, input: unknown): Promise<Answer<T>> =>
     data.request<Answer<T>>({ type: "op", channel, input, actorId: null });
+  /**
+   * An output's item with its record's photos and signatures (section 6.4: the intake and
+   * delivery slips, the approval list, the comparison), read here where the files are.
+   */
+  const withImages = async (item: Item): Promise<Item> => {
+    const spec = SERVICE_OUTPUTS[
+      item.output as keyof typeof SERVICE_OUTPUTS
+    ] as { images?: boolean } | undefined;
+    if (spec?.images !== true) return item;
+    const images = await attachments.printables({
+      entity: photosOf(item),
+      maxSide: PRINT_SIDE,
+    });
+    return {
+      ...item,
+      params: {
+        ...item.params,
+        images: images.map(({ document, image }) => ({
+          tag: document.tag,
+          angle: document.angle,
+          title: document.title.replace(/\.[A-Za-z0-9]+$/, ""),
+          createdAt: document.createdAt,
+          image,
+        })),
+      },
+    };
+  };
   const saveAs = async (
     title: string,
     defaultPath: string,
@@ -131,7 +198,10 @@ const createOutputHandlers = <Window>({
       printer,
       ...item
     }: Item & { printer?: string | undefined }) => {
-      const answer = await op<Printed>("outputs.render", item);
+      const answer = await op<Printed>(
+        "outputs.render",
+        await withImages(item)
+      );
       if (!answer.ok) return { printed: false, error: answer.message ?? null };
       await print.print({
         ...jobOf(answer.value as Printed),
@@ -139,9 +209,14 @@ const createOutputHandlers = <Window>({
       });
       return { printed: true, error: null };
     },
-    "outputs:pdf": (item: Item) => savePdf("outputs.render", item, item.output),
-    "outputs:merge": ({ items }: { items: Item[] }) =>
-      savePdf("outputs.merge", { items }, (items[0] as Item).output),
+    "outputs:pdf": async (item: Item) =>
+      savePdf("outputs.render", await withImages(item), item.output),
+    "outputs:merge": async ({ items }: { items: Item[] }) =>
+      savePdf(
+        "outputs.merge",
+        { items: await Promise.all(items.map(withImages)) },
+        (items[0] as Item).output
+      ),
     "outputs:excel": async (item: Omit<Item, "layout">) => {
       const answer = await op<{ fileName: string; tables: unknown[] }>(
         "outputs.excel",
@@ -157,6 +232,44 @@ const createOutputHandlers = <Window>({
       );
     },
     "outputs:printers": () => print.printers(),
+    // Section 5.2 `intake.signature.capture`: the image drawn on the page (a PNG) is stored as
+    // the work order's attachment here, then the intake form's signature field points at it.
+    // The page draws it with ui's `SignaturePad`.
+    "intake:signature": async ({
+      workOrder,
+      png,
+      signer,
+      stage,
+    }: {
+      workOrder: string;
+      png: Uint8Array;
+      signer: string;
+      stage: "intake" | "delivery";
+    }) => {
+      const [outcome] = await attachments.attachBytes({
+        entity: { type: "workorder.work_order", id: workOrder },
+        files: [{ name: `${signer}.png`, bytes: png }],
+        tag: "signature",
+        angle: stage,
+      });
+      const added = outcome as {
+        status: string;
+        document?: { id: string };
+        message?: string;
+      };
+      if (added.document === undefined)
+        return { document: null, error: added.message ?? null };
+      if (stage === "delivery")
+        return { document: added.document.id, error: null };
+      const answer = await op("intake.signature.capture", {
+        workOrder,
+        document: added.document.id,
+        signer,
+      });
+      return answer.ok
+        ? { document: added.document.id, error: null }
+        : { document: null, error: answer.message ?? null };
+    },
     "attachments:add": async ({
       entity,
       ...options

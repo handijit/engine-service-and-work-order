@@ -133,6 +133,11 @@ describe("the pure surface", () => {
       "till",
       "message_template",
       "task",
+      "skill",
+      "employee",
+      "resource",
+      "appointment",
+      "safekeeping_item",
     ]);
     expect(serviceRecord("brand")?.channel).toBe("catalog.brand");
     expect(serviceRecord("nothing")).toBeUndefined();

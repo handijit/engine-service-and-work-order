@@ -217,6 +217,7 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
       assigneeUserId: fields.assignee,
       dueDate: fields.due,
     }).id;
+  if (world.isModuleOn("messaging")) world.registry.tasks.add = addTask;
   const taskOps = world.bridge(TASK as never, {
     list: ({ search, filters, offset, limit }) => {
       const page = readPage<{ id: string }>(db, {

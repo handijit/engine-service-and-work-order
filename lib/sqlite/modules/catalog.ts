@@ -20,6 +20,7 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage, searchClause } from "../read";
 import { SERVICE_TABLE } from "../schema";
+import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
 type Raw = Record<string, unknown> & { id: string; version: number };
@@ -110,6 +111,19 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
     const card = product.products.get(id);
     return card === null ? null : productRow(card);
   };
+  // A part's label (`label`, section 6.4): its name, its code and its first bar code.
+  if (world.isModuleOn("catalog"))
+    world.registry.labels.set("part", (productId) => {
+      const card =
+        product.products.get(productId) ??
+        notFound(world, "record", "productNotFound");
+      return {
+        title: card.name,
+        text: card.brand,
+        meta: card.code,
+        code: card.barcodes[0]?.code ?? card.code,
+      };
+    });
   const saveProduct = (
     { values, version }: RecordServiceSave,
     previous: RecordServiceRow | null

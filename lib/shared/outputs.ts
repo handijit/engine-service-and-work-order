@@ -4,7 +4,12 @@ import type { TemplateDefinition } from "@handijitcom/doc-template";
  * The printed outputs built so far (engine document section 6.4): each code's name, the module
  * that owns its data, the record it prints (a polymorphic type) and its layouts, the first the
  * default, and whether it also gives an Excel file (`outputs.excel`; a period report takes its
- * days as `params: { from, to }`). The other outputs come with their modules (FAZ4 section 2).
+ * days as `params: { from, to }`). An output with `images` prints the record's photos and signature: main reads them
+ * (domain-attachment's `printables`) and hands them in as `params.images`. A label's record is
+ * the one its `params.kind` names (`object`, `workOrder`, `item`, `bin`, `part`); a safekeeping
+ * slip's layout names its kind after the paper (`A5:release`, `receipt-80:pick`; a pick list's
+ * record is its items' ids joined by `,`). The other outputs come with their modules (FAZ4
+ * section 2).
  */
 const SERVICE_OUTPUTS = Object.freeze({
   "work-order": {
@@ -44,6 +49,59 @@ const SERVICE_OUTPUTS = Object.freeze({
     module: "billing",
     record: "treasury.session",
     layouts: ["A4", "receipt-80"],
+  },
+  "intake-receipt": {
+    name: "Kabul fişi / kabul formu",
+    module: "intake",
+    record: "workorder.work_order",
+    layouts: ["A4", "A5", "receipt-80"],
+    images: true,
+  },
+  "delivery-receipt": {
+    name: "Teslim fişi / araç teslim formu",
+    module: "intake",
+    record: "workorder.work_order",
+    layouts: ["A4", "A5", "receipt-80"],
+    images: true,
+  },
+  label: {
+    name: "Etiket",
+    module: "outputs",
+    record: "params.kind",
+    layouts: ["label-60x40", "label-40x30", "label-100x50"],
+  },
+  "approval-list": {
+    name: "Onay listesi / onarım teklifi",
+    module: "approval",
+    record: "customerapproval.request",
+    layouts: ["A4", "A5"],
+    images: true,
+  },
+  "safekeeping-receipt": {
+    name: "Emanet fişi / saklama teslim fişi / hazırlık listesi",
+    module: "safekeeping",
+    record: "safekeeping.item",
+    layouts: [
+      "A5",
+      "receipt-80",
+      "A5:release",
+      "receipt-80:release",
+      "A5:pick",
+      "receipt-80:pick",
+    ],
+  },
+  "service-report": {
+    name: "Servis raporu",
+    module: "workorder",
+    record: "workorder.work_order",
+    layouts: ["A4"],
+  },
+  comparison: {
+    name: "Onarım özeti (öncesi ve sonrası)",
+    module: "attachments",
+    record: "workorder.work_order",
+    layouts: ["A4"],
+    images: true,
   },
 } as const);
 
@@ -98,5 +156,226 @@ const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
 {{> footer}}`,
 });
 
+/** The customer's block of a work order's printouts. */
+const CUSTOMER_BOXES = `<div class="hd-boxes">
+<div class="hd-field hd-field--key"><div class="hd-field__label">İş emri no</div><div class="hd-field__value">{{workOrder.code}}</div></div>
+<div class="hd-field"><div class="hd-field__label">Tarih</div><div class="hd-field__value">{{workOrder.openedOn | day}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{customer.name}}</div></div>
+<div class="hd-field"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{customer.phone | phone | default:"–"}}</div></div>
+<div class="hd-field hd-field--accent"><div class="hd-field__label">Kimlik</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Marka / model</div><div class="hd-field__value">{{object.name | default:"–"}}</div></div>
+</div>`;
+
+/** The photos of a printout, two by two, each with its angle. */
+const PHOTOS = `{{#if photos}}
+<div class="hd-boxes">
+{{#each photos as photo}}
+<div class="hd-card hd-keep"><img class="hd-card__photo" src="{{photo.image | image}}"><div class="hd-card__body"><div class="hd-card__name">{{photo.label}}</div></div></div>
+{{/each}}
+</div>
+{{/if}}`;
+
+/** The customer's signature: the captured image, else the box to sign by hand. */
+const SIGNATURE = `<div class="hd-signs">
+<div><div class="hd-sign__title">Teslim alan</div><div class="hd-sign__caption">Ad soyad, imza</div></div>
+<div><div class="hd-sign__title">Müşteri</div>{{#if signature}}<img class="hd-code" src="{{signature.image | image}}"><div class="hd-sign__caption">{{signature.signer}} · {{signature.signedAt | datetime}}</div>{{else}}<div class="hd-sign__caption">Ad soyad, imza</div>{{/if}}</div>
+</div>`;
+
+/** A template for each paper of an output, one source. */
+const onPapers = (
+  key: string,
+  name: string,
+  kind: TemplateDefinition["kind"],
+  papers: readonly string[],
+  source: string
+): Readonly<Record<string, TemplateDefinition>> =>
+  Object.freeze(
+    Object.fromEntries(
+      papers.map((paper, index) => [
+        paper,
+        Object.freeze({
+          key: index === 0 ? key : `${key}-${paper.toLowerCase()}`,
+          name,
+          kind,
+          paper: paper as TemplateDefinition["paper"],
+          source,
+        }),
+      ])
+    )
+  );
+
+/**
+ * Kabul fişi (`intake-receipt`, A4, A5, 80 mm): the order, the customer, the object, what the
+ * intake form recorded (the meter, the fuel, the checks), the angle photos, the customer's
+ * declaration and signature, and the order's number as a QR code.
+ */
+const INTAKE_RECEIPT_TEMPLATES = onPapers(
+  "service.intake-receipt",
+  "Kabul fişi",
+  "receipt",
+  ["A4", "A5", "receipt-80"],
+  `{{> letterhead}}
+${CUSTOMER_BOXES}
+<div class="hd-section">ŞİKÂYET VE KABUL</div>
+<div class="hd-boxes">
+<div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
+{{#each answers as answer}}
+<div class="hd-field"><div class="hd-field__label">{{answer.label}}</div><div class="hd-field__value">{{answer.value}}</div></div>
+{{/each}}
+</div>
+${PHOTOS}
+<p class="hd-note">{{declaration}}</p>
+${SIGNATURE}
+<div class="hd-center"><img class="hd-code" src="{{workOrder.code | qr}}"></div>
+{{> footer}}`
+);
+
+/**
+ * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the order's work, the parts changed with their
+ * support days, the totals, who took the object, and the customer's signature.
+ */
+const DELIVERY_RECEIPT_TEMPLATES = onPapers(
+  "service.delivery-receipt",
+  "Teslim fişi",
+  "receipt",
+  ["A4", "A5", "receipt-80"],
+  `{{> letterhead}}
+${CUSTOMER_BOXES}
+<div class="hd-section">YAPILAN İŞLEM</div>
+<p class="hd-text">{{workOrder.workDone | default:"–"}}</p>
+<div class="hd-section">DEĞİŞEN PARÇALAR</div>
+<table class="hd-table">
+<thead><tr><th>Parça</th><th class="num">Miktar</th><th class="num">Destek (gün)</th></tr></thead>
+<tbody>
+{{#each parts as part}}
+<tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td><td class="num">{{part.supportDays | default:"–"}}</td></tr>
+{{else}}
+<tr><td colspan="3" class="hd-muted">Değişen parça yok.</td></tr>
+{{/each}}
+</tbody>
+</table>
+<table class="hd-totals">
+<tr><td>Genel toplam</td><td class="num">{{totals.gross | money}}</td></tr>
+</table>
+<div class="hd-boxes">
+<div class="hd-field hd-field--2"><div class="hd-field__label">Teslim alan</div><div class="hd-field__value">{{handedTo | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Teslim</div><div class="hd-field__value">{{deliveredAt | datetime | default:"–"}}</div></div>
+</div>
+${SIGNATURE}
+{{> footer}}`
+);
+
+/**
+ * Etiket (`label`, 60×40, 40×30, 100×50): one label of a record (an object, a work order's key
+ * tag, a kept item, a bin, a part) with its bar code; the owner module gives its fields.
+ */
+const LABEL_TEMPLATES = onPapers(
+  "service.label",
+  "Etiket",
+  "label",
+  ["label-60x40", "label-40x30", "label-100x50"],
+  `<div class="hd-label">
+<div class="hd-label__title">{{title}}</div>
+<div class="hd-label__text">{{text}}</div>
+<div class="hd-label__code"><img src="{{code | barcode}}"></div>
+<div class="hd-label__meta"><span>{{meta}}</span><span>{{code}}</span></div>
+</div>`
+);
+
+/**
+ * Onay listesi (`approval-list`, A4, A5): the request's numbered lines and their amounts, the
+ * photos of the work, and the code the customer answers with (printed only when it was just made).
+ */
+const APPROVAL_LIST_TEMPLATES = onPapers(
+  "service.approval-list",
+  "Onay listesi",
+  "offer",
+  ["A4", "A5"],
+  `{{> letterhead}}
+${CUSTOMER_BOXES}
+<div class="hd-section">ONAYINIZA SUNULAN İŞLER</div>
+<table class="hd-table">
+<thead><tr><th>#</th><th>İş</th><th class="num">Tutar</th></tr></thead>
+<tbody>
+{{#each lines as line}}
+<tr><td>{{line.position}}</td><td>{{line.label}}</td><td class="num">{{line.amount | money}}</td></tr>
+{{/each}}
+</tbody>
+</table>
+<table class="hd-totals"><tr><td>Toplam (KDV dahil)</td><td class="num">{{request.amount | money}}</td></tr></table>
+${PHOTOS}
+{{#if code}}<div class="hd-boxes"><div class="hd-field hd-field--key"><div class="hd-field__label">Onay kodu</div><div class="hd-field__value hd-mono">{{code}}</div></div><div class="hd-field hd-field--2"><div class="hd-field__label">Son geçerlilik</div><div class="hd-field__value">{{request.expiresAt | datetime}}</div></div></div>{{/if}}
+<p class="hd-note">Onayladığınız işlerin numaralarını bildirin; onaylanmayan iş yapılmaz ve tutara girmez.</p>
+{{> footer}}`
+);
+
+/**
+ * Servis raporu (`service-report`, A4): what was found and done, the parts and the labour, the
+ * forms' measurements.
+ */
+const SERVICE_REPORT_TEMPLATE: TemplateDefinition = Object.freeze({
+  key: "service.service-report",
+  name: "Servis raporu",
+  kind: "report",
+  paper: "A4",
+  source: `{{> letterhead}}
+${CUSTOMER_BOXES}
+<div class="hd-section">TESPİT VE YAPILAN İŞLEM</div>
+<div class="hd-boxes">
+<div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
+<div class="hd-field hd-field--4"><div class="hd-field__label">Tespit</div><div class="hd-field__value hd-text">{{workOrder.finding | default:"–"}}</div></div>
+<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işlem</div><div class="hd-field__value hd-text">{{workOrder.workDone | default:"–"}}</div></div>
+</div>
+<div class="hd-section">PARÇA VE İŞÇİLİK</div>
+<table class="hd-table">
+<thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Tutar</th></tr></thead>
+<tbody>
+{{#each lines as line}}
+<tr><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.net | money}}</td></tr>
+{{else}}
+<tr><td colspan="3" class="hd-muted">Kalem yok.</td></tr>
+{{/each}}
+</tbody>
+</table>
+<div class="hd-section">ÖLÇÜMLER</div>
+<div class="hd-boxes">
+{{#each answers as answer}}
+<div class="hd-field"><div class="hd-field__label">{{answer.label}}</div><div class="hd-field__value">{{answer.value}}</div></div>
+{{else}}
+<p class="hd-muted">Ölçüm yok.</p>
+{{/each}}
+</div>
+{{> footer}}`,
+});
+
+/** Onarım özeti (`comparison`, A4): the intake and delivery photos side by side, by angle. */
+const COMPARISON_TEMPLATE: TemplateDefinition = Object.freeze({
+  key: "service.comparison",
+  name: "Onarım özeti",
+  kind: "report",
+  paper: "A4",
+  source: `{{> letterhead}}
+${CUSTOMER_BOXES}
+<div class="hd-section">ÖNCESİ VE SONRASI</div>
+{{#each pairs as pair}}
+<div class="hd-boxes hd-keep">
+<div class="hd-card"><img class="hd-card__photo" src="{{pair.before | image}}"><div class="hd-card__body"><div class="hd-card__name">{{pair.label}} · öncesi</div></div></div>
+<div class="hd-card"><img class="hd-card__photo" src="{{pair.after | image}}"><div class="hd-card__body"><div class="hd-card__name">{{pair.label}} · sonrası</div></div></div>
+</div>
+{{else}}
+<p class="hd-muted">Eşleşen fotoğraf yok.</p>
+{{/each}}
+{{> footer}}`,
+});
+
 export type { ServiceOutputCode };
-export { SERVICE_OUTPUTS, WORK_ORDER_TEMPLATE };
+export {
+  APPROVAL_LIST_TEMPLATES,
+  COMPARISON_TEMPLATE,
+  DELIVERY_RECEIPT_TEMPLATES,
+  INTAKE_RECEIPT_TEMPLATES,
+  LABEL_TEMPLATES,
+  SERVICE_OUTPUTS,
+  SERVICE_REPORT_TEMPLATE,
+  WORK_ORDER_TEMPLATE,
+};

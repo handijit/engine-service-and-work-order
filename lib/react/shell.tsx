@@ -13,7 +13,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, valueOf } from "./bridge";
 import { SERVICE_RECORD_SCREENS, ServiceRecordScreen } from "./screens";
+import { Approvals } from "./approvals";
 import { CashClose } from "./cash-close";
+import { Intake } from "./intake";
+import { DayPlan, Reschedule, WorkshopBoard } from "./planning";
+import { Safekeeping, Uncollected } from "./safekeeping";
 import { ServiceSettings } from "./settings";
 
 /** A screen of the shell: a record screen's code or `settings`, with a record's id. */
@@ -46,6 +50,19 @@ const KIND_LABELS = {
   "work-order": "İş emri",
   product: "Ürün",
 };
+
+/** The function keys of section 6.1's screens. */
+const SCREEN_KEYS: Readonly<Record<string, string>> = {
+  F2: "intake",
+  F4: "day-plan",
+  F8: "approvals",
+};
+
+/** The company's day (Istanbul) of an instant, for the day plan's first day. */
+const dayOf = (instant: number): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(
+    instant
+  );
 
 const Frame = ({
   bridge,
@@ -83,6 +100,20 @@ const Frame = ({
       onSelect: () => void bridge.invoke("transfer:export-excel", {}),
     },
   ];
+  // Section 6.1's keys: F2 the intake, F4 the day plan, F8 the approvals (when they are on).
+  const { navigate } = navigation;
+  const [today] = useState(() => dayOf(Date.now()));
+  useEffect(() => {
+    const on = new Set(
+      layout.groups.flatMap((group) => group.items.map((item) => item.id))
+    );
+    const onKey = (event: KeyboardEvent): void => {
+      const target = SCREEN_KEYS[event.key];
+      if (target !== undefined && on.has(target)) navigate({ view: target });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [layout, navigate]);
   const { view } = navigation.route;
   return (
     <AppShell
@@ -116,6 +147,20 @@ const Frame = ({
         <ServiceSettings bridge={bridge} />
       ) : view === "cash-close" ? (
         <CashClose bridge={bridge} />
+      ) : view === "intake" ? (
+        <Intake bridge={bridge} />
+      ) : view === "approvals" ? (
+        <Approvals bridge={bridge} />
+      ) : view === "day-plan" ? (
+        <DayPlan bridge={bridge} today={today} />
+      ) : view === "workshop-board" ? (
+        <WorkshopBoard bridge={bridge} />
+      ) : view === "reschedule" ? (
+        <Reschedule bridge={bridge} today={today} />
+      ) : view === "safekeeping" ? (
+        <Safekeeping bridge={bridge} invoke={invoke} />
+      ) : view === "uncollected" ? (
+        <Uncollected bridge={bridge} />
       ) : view in SERVICE_RECORD_SCREENS ? (
         <ServiceRecordScreen key={view} screen={view} invoke={invoke} />
       ) : (
@@ -129,7 +174,7 @@ const Frame = ({
  * The frame of a service program (engine document section 6, `shell`): the sidebar main composed
  * at start, the global search (Ctrl+K: a plate, a phone, a work order's number, a name), the
  * command palette (Ctrl+Shift+P: every section, a backup now, the Excel file) and the screens:
- * the records and Settings.
+ * the records, the workshop's hand-made screens and Settings.
  */
 const ServiceShell = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
   const [layout, setLayout] = useState<Layout | null>(null);
