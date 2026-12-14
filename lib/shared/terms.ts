@@ -1,75 +1,138 @@
 /**
  * The engine's words a sector renames (engine document section 8, `terms`): the record names the
- * screens and menus use, each with its plural (`<key>.plural`). A sector package gives its own
+ * screens and menus use, each with its plural (`<key>.plural`) and its accusative (`<key>.acc`,
+ * "İlk iş emrini ekleyin"). A sector package gives its own
  * through `defineSector({ terms })` (oto servis: nesne → Araç, kaynak → Lift / Usta, emanet →
  * Lastik oteli).
  */
 const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
   account: "Hesap",
   "account.plural": "Hesaplar",
+  "account.acc": "hesabı",
   tag: "Etiket",
   "tag.plural": "Etiketler",
+  "tag.acc": "etiketi",
   location: "Lokasyon",
   "location.plural": "Lokasyonlar",
+  "location.acc": "lokasyonu",
   contactPerson: "İlgili kişi",
   "contactPerson.plural": "İlgili kişiler",
+  "contactPerson.acc": "ilgili kişiyi",
   object: "Nesne",
   "object.plural": "Nesneler",
+  "object.acc": "nesneyi",
   objectType: "Nesne türü",
   "objectType.plural": "Nesne türleri",
+  "objectType.acc": "nesne türünü",
   plan: "Plan kuralı",
   "plan.plural": "Plan kuralları",
+  "plan.acc": "plan kuralını",
   vehicle: "Araç",
   "vehicle.plural": "Araçlar",
+  "vehicle.acc": "aracı",
   product: "Ürün ve hizmet",
   "product.plural": "Ürünler ve hizmetler",
+  "product.acc": "ürünü ya da hizmeti",
   brand: "Marka",
   "brand.plural": "Markalar",
+  "brand.acc": "markayı",
   faultCode: "Arıza kodu",
   "faultCode.plural": "Arıza kodları",
+  "faultCode.acc": "arıza kodunu",
   formTemplate: "Form şablonu",
   "formTemplate.plural": "Form şablonları",
+  "formTemplate.acc": "form şablonunu",
   resource: "Kaynak",
   "resource.plural": "Kaynaklar",
+  "resource.acc": "kaynağı",
   workOrder: "İş emri",
   "workOrder.plural": "İş emirleri",
+  "workOrder.acc": "iş emrini",
   workOrderType: "İş emri türü",
   "workOrderType.plural": "İş emri türleri",
+  "workOrderType.acc": "iş emri türünü",
   invoice: "Fatura",
   "invoice.plural": "Faturalar",
+  "invoice.acc": "faturayı",
   partWait: "Parça bekleme",
   "partWait.plural": "Parça bekleyenler",
+  "partWait.acc": "parça beklemesini",
   purchaseOrder: "Tedarikçi siparişi",
   "purchaseOrder.plural": "Tedarikçi siparişleri",
+  "purchaseOrder.acc": "tedarikçi siparişini",
   documentSeries: "Belge serisi",
   "documentSeries.plural": "Belge serileri",
+  "documentSeries.acc": "belge serisini",
   till: "Kasa",
   "till.plural": "Kasalar",
+  "till.acc": "kasayı",
   messageTemplate: "Mesaj şablonu",
   "messageTemplate.plural": "Mesaj şablonları",
+  "messageTemplate.acc": "mesaj şablonunu",
   task: "Görev",
   "task.plural": "Görevler",
+  "task.acc": "görevi",
   custody: "Emanet",
   "custody.plural": "Emanetler",
+  "custody.acc": "emaneti",
   request: "Talep",
   "request.plural": "Talepler",
+  "request.acc": "talebi",
   part: "Parça",
   "part.plural": "Parçalar",
+  "part.acc": "parçayı",
   skill: "Uzmanlık",
   "skill.plural": "Uzmanlıklar",
+  "skill.acc": "uzmanlığı",
   employee: "Personel",
   "employee.plural": "Personel",
+  "employee.acc": "personeli",
   appointment: "Randevu",
   "appointment.plural": "Randevular",
+  "appointment.acc": "randevuyu",
   messageTrigger: "Tetikleyici",
   "messageTrigger.plural": "Tetikleyiciler",
+  "messageTrigger.acc": "tetikleyiciyi",
   recall: "Hatırlatma",
   "recall.plural": "Hatırlatmalar",
+  "recall.acc": "hatırlatmayı",
   complaint: "Şikâyet",
   "complaint.plural": "Şikâyetler",
+  "complaint.acc": "şikâyeti",
   commissionRule: "Prim kuralı",
   "commissionRule.plural": "Prim kuralları",
+  "commissionRule.acc": "prim kuralını",
 });
+
+/** The forms every word has beside itself: its plural and its accusative. */
+const TERM_FORMS = Object.freeze(["plural", "acc"] as const);
+
+/**
+ * The forms a sector's words leave out: a word it renames ("object": "Araç") must also give
+ * that word's plural and accusative, or the screens would mix its word with the engine's
+ * ("İlk nesneyi ekleyin" beside "Araçlar"). Empty when the sector says each word whole.
+ */
+const termGaps = (
+  sectorTerms: Readonly<Record<string, string>> = {}
+): string[] =>
+  Object.keys(sectorTerms)
+    .filter((key) => !key.includes(".") && key in SERVICE_TERMS)
+    .flatMap((key) =>
+      TERM_FORMS.map((form) => `${key}.${form}`).filter(
+        (formKey) => sectorTerms[formKey] === undefined
+      )
+    );
+
+/** Stops a program whose sector renames a word without its forms (see `termGaps`). */
+const assertSectorTerms = (
+  sectorTerms: Readonly<Record<string, string>> = {}
+): void => {
+  const gaps = termGaps(sectorTerms);
+  if (gaps.length > 0)
+    throw new Error(
+      `The sector's terms leave out ${gaps.join(", ")}: a renamed word needs its plural and accusative.`
+    );
+};
 
 /**
  * A term in the sector's words, the engine's otherwise, undefined when neither has it: app-kit's
@@ -86,4 +149,11 @@ const termOf = (sectorTerms: Readonly<Record<string, string>> = {}) => {
   return (key: string): string => lookup(key) ?? key;
 };
 
-export { SERVICE_TERMS, termLookupOf, termOf };
+export {
+  assertSectorTerms,
+  SERVICE_TERMS,
+  TERM_FORMS,
+  termGaps,
+  termLookupOf,
+  termOf,
+};

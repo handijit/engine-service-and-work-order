@@ -10,6 +10,7 @@ import {
 import type { EngineModule, EngineWorld } from "@handijitcom/engine-kit/sqlite";
 import {
   assertModuleSet,
+  assertSectorTerms,
   SERVICE_SETTINGS,
   SERVICE_TRIAL_COUNTERS,
   serviceTexts,
@@ -142,6 +143,7 @@ const createServiceDataHost = ({
   documentStylesheet = "",
 }: ServiceDataHostOptions): DataHost => {
   assertModuleSet(modules);
+  assertSectorTerms(sector.terms);
   const on = new Set(modules);
   const isModuleOn = (module: string): boolean => on.has(module);
   const trial = composeTrialCounters({

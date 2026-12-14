@@ -30,10 +30,13 @@ const WAIT = { timeout: 20_000 };
 const TERMS = {
   object: "Araç",
   "object.plural": "Araçlar",
+  "object.acc": "aracı",
   workOrder: "Servis kaydı",
   "workOrder.plural": "Servis kayıtları",
+  "workOrder.acc": "servis kaydını",
   plan: "Bakım planı",
   "plan.plural": "Bakım planları",
+  "plan.acc": "bakım planını",
 };
 
 /** Section 1.1's maintenance suggestion (bakım 12 ay / 10.000 km, "öneri"). */

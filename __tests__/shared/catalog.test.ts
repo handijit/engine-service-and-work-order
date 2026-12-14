@@ -20,6 +20,9 @@ import {
   serviceError,
   serviceRecord,
   serviceTexts,
+  assertSectorTerms,
+  TERM_FORMS,
+  termGaps,
   termLookupOf,
   termOf,
 } from "@handijitcom/engine-service-and-work-order";
@@ -96,7 +99,8 @@ describe("the pure surface", () => {
     expect(termOf()("object")).toBe(SERVICE_TERMS.object);
     // app-kit's lookup: no word is undefined, so it says "kaydı" for a missing accusative.
     expect(termLookupOf({ object: "Araç" })("object")).toBe("Araç");
-    expect(termLookupOf()("appointment.acc")).toBeUndefined();
+    expect(termLookupOf()("appointment.acc")).toBe("randevuyu");
+    expect(termLookupOf()("lift.acc")).toBeUndefined();
     expect(serviceTexts({ notFound: "Yok." }).notFound).toBe("Yok.");
     expect(serviceTexts().saved).toBe(SERVICE_TEXTS.saved);
     // E25: a sentence names the object in the sector's word.
@@ -105,6 +109,35 @@ describe("the pure surface", () => {
       serviceTexts({}, (key) => (key === "object" ? "Araç" : key))
         .intakeDeclaration
     ).toMatch(/^Araç yukarıda yazılı durumda servise teslim edildi\./);
+  });
+
+  it("has every record's word with its plural and accusative (audit E13)", () => {
+    // An empty list says "İlk iş emrini ekleyin": app-kit asks `<one>.acc` of each record.
+    const missing = SERVICE_RECORDS.flatMap((record) => [
+      record.terms.one,
+      record.terms.many,
+      ...TERM_FORMS.map((form) => `${record.terms.one}.${form}`),
+    ]).filter((key) => SERVICE_TERMS[key] === undefined);
+    expect(missing).toEqual([]);
+    expect(SERVICE_TERMS["workOrder.acc"]).toBe("iş emrini");
+  });
+
+  it("refuses a sector's renamed word without its forms (audit E13)", () => {
+    expect(termGaps()).toEqual([]);
+    expect(termGaps({ object: "Araç", "object.plural": "Araçlar" })).toEqual([
+      "object.acc",
+    ]);
+    expect(termGaps({ lift: "Lift", "object.plural": "Araçlar" })).toEqual([]);
+    expect(() => assertSectorTerms({ custody: "Lastik takımı" })).toThrow(
+      /custody\.plural, custody\.acc/
+    );
+    expect(() =>
+      assertSectorTerms({
+        custody: "Lastik takımı",
+        "custody.plural": "Lastik oteli",
+        "custody.acc": "lastik takımını",
+      })
+    ).not.toThrow();
   });
 
   it("has a rule for every page channel, each key in the registry", () => {

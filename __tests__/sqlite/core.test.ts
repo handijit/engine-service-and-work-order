@@ -4,13 +4,23 @@ import { describe, expect, it } from "vitest";
 import { refusalOf, save, SLOW, valueOf } from "../support/world";
 
 describe("core: settings, terms and the trial", () => {
+  it("does not open with a sector's renamed word missing its forms (audit E13)", () => {
+    expect(() =>
+      createTestWorld({ sector: { terms: { object: "Araç" } } })
+    ).toThrow(/object\.plural, object\.acc/);
+  });
+
   it(
     "reads a setting's default, keeps a change under its version",
     () => {
       const world = createTestWorld({
         sector: {
           settings: { "sector.otoservis.bakim_ay": 12 },
-          terms: { object: "Araç" },
+          terms: {
+            object: "Araç",
+            "object.plural": "Araçlar",
+            "object.acc": "aracı",
+          },
           trialCounters: [
             {
               key: "lift",
