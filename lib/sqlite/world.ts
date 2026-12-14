@@ -1,7 +1,7 @@
 import { mergePermissions } from "@handijitcom/access";
 import { createAccessStore } from "@handijitcom/access/sqlite";
 import type { AccessStore } from "@handijitcom/access/sqlite";
-import { instantToZonedTime } from "@handijitcom/date";
+import { addDays, instantToZonedTime } from "@handijitcom/date";
 import { createDocTemplateStore } from "@handijitcom/doc-template/sqlite";
 import type { DocTemplateStore } from "@handijitcom/doc-template/sqlite";
 import type { DataTable, JsonValue } from "@handijitcom/data";
@@ -330,6 +330,11 @@ type ServiceWorldOptions = {
   readonly workOrderFlows: WorkOrderLayers;
   /** The sector's defaults of the settings. */
   readonly settings?: Readonly<Record<string, JsonValue>>;
+  /**
+   * Days the company's day is moved by (a sample load writing a day of its past, section 10;
+   * 0 otherwise). The instants (a row's stamps, the journal) stay the clock's.
+   */
+  readonly dayShift: () => number;
 };
 
 /** The stage sets of the sector's work order flows, in the order the sector gives them. */
@@ -367,6 +372,7 @@ const createServiceWorld = (
     stylesheet,
     workOrderFlows,
     settings = {},
+    dayShift,
   }: ServiceWorldOptions
 ): ServiceWorld => {
   const { context, undo } = engine;
@@ -392,7 +398,10 @@ const createServiceWorld = (
     recipient: { of: null },
   };
   const today = (): string =>
-    instantToZonedTime(Date.parse(context.now()), { timeZone }).date;
+    addDays(
+      instantToZonedTime(Date.parse(context.now()), { timeZone }).date,
+      dayShift()
+    );
 
   const asset = createAssetService(data, { timeZone });
   // The goods kept (domain-safekeeping) guard a contact, a bin and a warehouse they stand on.

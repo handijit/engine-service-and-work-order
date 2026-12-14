@@ -26,11 +26,19 @@ export type {
 } from "./sqlite/payer-split";
 export { splitPayers } from "./sqlite/payer-split";
 export { PERIOD_REPORT } from "./sqlite/modules/billing";
-export { SERVICE_SAMPLE_SCRIPT } from "./sqlite/modules/sample-script";
+export {
+  SERVICE_SAMPLE_DATA,
+  SERVICE_SAMPLE_SCRIPT,
+  workshopSampleScript,
+} from "./sqlite/modules/sample-script";
 export type {
   SampleCall,
   SampleContext,
+  SampleJob,
+  SamplePart,
   SampleScript,
+  SampleVehicle,
+  WorkshopSampleData,
 } from "./sqlite/modules/sample-script";
 export type { ShellHit } from "./sqlite/modules/shell";
 export { EXPORT_KINDS, IMPORT_KINDS } from "./sqlite/modules/transfer";

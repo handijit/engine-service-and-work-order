@@ -15,7 +15,9 @@ describe("sample: the frame of a program's sample data", () => {
   it(
     "loads once, marks every row it wrote, keeps them out of the trial and clears them",
     () => {
-      const world = createTestWorld();
+      const world = createTestWorld({
+        now: () => Date.parse("2026-12-14T09:00:00.000Z"),
+      });
       try {
         const loaded = valueOf<{ rows: number }>(world.call("sample.load"));
         // FAZ4 section 1's workshop: 25 vehicles, 40 work orders, 3 lifts, 4 technicians, 60
@@ -42,6 +44,54 @@ describe("sample: the frame of a program's sample data", () => {
           deferred: 6,
           tyreSets: 8,
         });
+        // Section 10: the dates lie in the past and follow the day it is loaded on; a delivered
+        // order is invoiced and paid, the parts come from stock, the vehicles have their make.
+        const today = "2026-12-14";
+        const [span] = world.read<{
+          first: string;
+          last: string;
+          days: number;
+        }>(
+          "SELECT MIN(opened_on) AS first, MAX(opened_on) AS last, COUNT(DISTINCT opened_on) AS days FROM workorder_work_order"
+        );
+        expect(span).toEqual({
+          first: "2026-08-18",
+          last: "2026-12-13",
+          days: 40,
+        });
+        expect({
+          invoices: count(
+            "commercialdocument_document WHERE type = 'sales_invoice' AND status = 'final'"
+          ),
+          undated: count(
+            "commercialdocument_document WHERE type = 'sales_invoice' AND date >= (SELECT MAX(opened_on) FROM workorder_work_order)"
+          ),
+          payments: count("treasury_movement"),
+          stocked: count("stock_balance WHERE quantity > 0"),
+          openOrders: count(
+            "commercialdocument_document WHERE type = 'purchase_order'"
+          ),
+          withoutMake: count("vehicle_profile WHERE make IS NULL OR make = ''"),
+          placedSets: count(
+            "safekeeping_position p JOIN safekeeping_item i ON i.id = p.item_id WHERE p.bin_location_id IS NOT NULL AND i.asset_id IS NOT NULL AND i.piece_count = 4"
+          ),
+          appointments: count(
+            `scheduling_appointment WHERE starts_at > '${today}'`
+          ),
+          complaints: count("service_complaint"),
+          recalls: count("service_recall"),
+        }).toEqual({
+          invoices: 34,
+          undated: 0,
+          payments: 34,
+          stocked: 60,
+          openOrders: 2,
+          withoutMake: 0,
+          placedSets: 8,
+          appointments: 3,
+          complaints: 1,
+          recalls: 25,
+        });
         // The sample rows count toward no trial counter (section 10).
         expect(valueOf(world.call("core.trial.usage", {}))).toMatchObject({
           is_emri: 0,
@@ -60,9 +110,47 @@ describe("sample: the frame of a program's sample data", () => {
         });
         expect(valueOf(world.call("sample.clear"))).toEqual(loaded);
         expect(valueOf(world.call("sample.status"))).toEqual({ rows: 0 });
+        // Nothing of the sample's stock is left in the derived tables either.
+        expect(
+          world.read(
+            "SELECT (SELECT COUNT(*) FROM stock_balance) + (SELECT COUNT(*) FROM stock_summary) + (SELECT COUNT(*) FROM stock_daily) AS n"
+          )
+        ).toEqual([{ n: 0 }]);
         expect(world.read("SELECT name FROM party_account")).toEqual([
           { name: "Gerçek müşteri" },
         ]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "takes the sector's work types and adds none beside them",
+    () => {
+      const world = createTestWorld();
+      try {
+        // A sector's list, installed before the sample (oto servis' set-up): one of its codes
+        // is a job's, the other is not.
+        for (const [code, name] of [
+          ["ORN-BAKIM", "Bakım"],
+          ["ARIZA", "Arıza"],
+        ] as const)
+          save(world, "workorder.type", { code, name, stage_set: "standart" });
+        valueOf(world.call("sample.load"));
+        expect(
+          world.read(
+            "SELECT t.code, COUNT(w.id) AS orders FROM workorder_type t LEFT JOIN workorder_work_order w ON w.type_id = t.id GROUP BY t.code ORDER BY t.code"
+          )
+        ).toEqual([
+          { code: "ARIZA", orders: 16 },
+          { code: "ORN-BAKIM", orders: 24 },
+        ]);
+        valueOf(world.call("sample.clear"));
+        expect(
+          world.read("SELECT code FROM workorder_type ORDER BY code")
+        ).toEqual([{ code: "ARIZA" }, { code: "ORN-BAKIM" }]);
       } finally {
         world.close();
       }
@@ -93,8 +181,9 @@ describe("sample: the frame of a program's sample data", () => {
     () => {
       const world = createTestWorld({
         sector: {
-          sample: (call, { today }) => {
+          sample: (call, { today, documentLines }) => {
             expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+            expect(documentLines("no-such-document")).toEqual([]);
             const value = call<{ value: string }>("core.settings.save", {
               key: "sector.demo.ready",
               value: true,
@@ -113,6 +202,8 @@ describe("sample: the frame of a program's sample data", () => {
         expect(world.read("SELECT COUNT(*) AS n FROM party_account")).toEqual([
           { n: 0 },
         ]);
+        // Nothing to clear: no row, no stock to build again.
+        expect(valueOf(world.call("sample.clear"))).toEqual({ rows: 0 });
       } finally {
         world.close();
       }
@@ -177,7 +268,8 @@ describe("shell: the global search and the company's identity", () => {
         expect(search("34ABC123")).toMatchObject([{ subtitle: "Beyaz Doblo" }]);
         expect(search("ayşe").map((hit) => [hit.kind, hit.subtitle])).toEqual([
           ["account", undefined],
-          ["account", "+905329876543"],
+          // The phone as people read it, not as it is kept.
+          ["account", "0532 987 65 43"],
           ["product", "AYS"],
         ]);
         const dbObject = world.read<{ id: string }>(

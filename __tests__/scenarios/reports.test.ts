@@ -106,16 +106,18 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
         );
         expect(opened.options.type).toHaveLength(5);
         expect(opened.options.employee?.length).toBeGreaterThan(0);
-        // The sample's six open work orders, waiting since they were opened.
-        expect(pages.get("R02")?.total).toBe(6);
+        // The sample's open and in-work orders (two each), waiting since they were opened; the
+        // two done and waiting to be delivered are not open work.
+        expect(pages.get("R02")?.total).toBe(4);
         expect(
           (pages.get("R02")?.rows ?? []).every(
             (row) => typeof row.values.stage_label === "string"
           )
         ).toBe(true);
-        // Every delivered sample order is a row of the profitability, its margin net less cost.
+        // Every completed sample order (34 delivered, 2 waiting to be) is a row of the
+        // profitability, its margin net less cost.
         const profit = pages.get("R16") as ReportPage;
-        expect(profit.total).toBe(34);
+        expect(profit.total).toBe(36);
         for (const row of profit.rows)
           expect(row.values.margin).toBe(
             Number(row.values.net) - Number(row.values.cost)
@@ -137,7 +139,8 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
           })
         );
         expect(printed.paper).toBe("A4-landscape");
-        expect(printed.html).toContain("12.305,00 TL");
+        // The 36 rows' net: labour and stock parts at their card prices.
+        expect(printed.html).toContain("12.975,00 TL");
         const excel = valueOf<{ fileName: string; tables: unknown[] }>(
           world.call("outputs.excel", {
             output: "report",
@@ -162,7 +165,7 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
           valueOf<ReportPage>(
             world.call("dashboard.report.page", { id: "service.r16" })
           ).total
-        ).toBe(34);
+        ).toBe(36);
         expect(
           valueOf<{ html: string }>(
             world.call("outputs.render", {
@@ -170,7 +173,7 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
               record: "service.r16",
             })
           ).html
-        ).toContain("12.305,00 TL");
+        ).toContain("12.975,00 TL");
         expect(
           valueOf<{ tables: unknown[] }>(
             world.call("outputs.excel", {
