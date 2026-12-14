@@ -1,6 +1,5 @@
 import { readCompany } from "@handijitcom/data/sqlite";
 import type { DocumentCompany } from "@handijitcom/document-theme";
-import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import {
   LABEL_TEMPLATES,
   SERVICE_OUTPUTS,
@@ -75,18 +74,22 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           logo: logoUrl(world),
         };
   };
-  /** The object a document's data names (by id, else by its stored code), null for none. */
+  /**
+   * The object a document's data names: a work order's own (the record is the order, whose data
+   * named its object), else the one object that keeps the code it gave.
+   */
   const objectIdOf = (
     output: string,
     record: string,
-    given: { id?: unknown; code?: unknown }
+    given: { code?: unknown }
   ): string | null => {
-    if (typeof given.id === "string") return given.id;
     const declared = SERVICE_OUTPUTS[output as keyof typeof SERVICE_OUTPUTS];
-    if (declared?.record === "workorder.work_order") {
-      const order = world.services.workOrders.getWorkOrder({ id: record });
-      return order?.objectType === OBJECT_ENTITY ? order.objectId : null;
-    }
+    if (declared?.record === "workorder.work_order")
+      return (
+        world.services.workOrders.getWorkOrder({ id: record }) as {
+          objectId: string;
+        }
+      ).objectId;
     const found = world.engine.db.all<{ id: string }>(
       "SELECT id FROM asset_object WHERE deleted_at IS NULL AND code = ? LIMIT 2",
       String(given.code)
@@ -104,7 +107,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
     data: Readonly<Record<string, unknown>>
   ): Readonly<Record<string, unknown>> => {
     const terms = { object: world.term("object") };
-    const given = data.object as { id?: unknown; code?: unknown } | null;
+    const given = data.object as { code?: unknown } | null;
     if (given === null || typeof given !== "object") return { ...data, terms };
     const objectId = objectIdOf(output, record, given);
     const declared = SERVICE_OUTPUTS[output as keyof typeof SERVICE_OUTPUTS];
