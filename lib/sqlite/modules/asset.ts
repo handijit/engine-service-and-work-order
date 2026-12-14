@@ -15,6 +15,7 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage, searchClause } from "../read";
 import type { ServiceWorld } from "../world";
+import { shownCode } from "../object-card";
 
 type Raw = Record<string, unknown> & { id: string; version: number };
 
@@ -102,15 +103,22 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
     },
   });
 
+  /**
+   * An object's row with its identity as people read it (audit E22: a vehicle's plate spaced, the
+   * card's). Saved back, domain-asset keeps it compact again (the vehicle type's `compact` code).
+   */
+  const shown = (row: Raw): Raw => ({
+    ...row,
+    code: shownCode(world, row.id, String(row.code)),
+  });
   const getObject = (id: string): RecordServiceRow | null => {
     const select = OBJECT_SELECT(world.today());
-    return (
-      (db
-        .prepare(
-          `SELECT ${select.sql} FROM asset_object o WHERE o.deleted_at IS NULL AND o.id = ?`
-        )
-        .get(...select.params, id) as Raw | undefined) ?? null
-    );
+    const raw = db
+      .prepare(
+        `SELECT ${select.sql} FROM asset_object o WHERE o.deleted_at IS NULL AND o.id = ?`
+      )
+      .get(...select.params, id) as Raw | undefined;
+    return raw === undefined ? null : shown(raw);
   };
 
   const setOwner = ownerSetter(world);
@@ -118,7 +126,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
   const objectOps = world.bridge(ASSET_OBJECT, {
     list: ({ search, filters, offset, limit }) => {
       const select = OBJECT_SELECT(world.today());
-      return readPage<Raw>(db, {
+      const page = readPage<Raw>(db, {
         select: select.sql,
         selectParams: select.params,
         from: "asset_object o",
@@ -132,6 +140,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
         offset,
         limit,
       });
+      return { rows: page.rows.map(shown), total: page.total };
     },
     get: getObject,
     save: ({ values, version }, previous) => {

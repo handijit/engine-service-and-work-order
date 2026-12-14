@@ -65,3 +65,21 @@
   padding: 0;
   list-style: none;
 }
+
+/* A form's fields side by side, as many as the width takes (the intake, the delivery). */
+.hd-service-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  align-items: start;
+  gap: var(--hd-space-3);
+}
+
+/* The intake's angle photos, one card each. */
+.hd-service-photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+  gap: var(--hd-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

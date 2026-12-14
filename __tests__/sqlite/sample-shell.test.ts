@@ -260,7 +260,7 @@ describe("shell: the global search and the company's identity", () => {
         ]);
         expect(search("ie 2").map((hit) => hit.title)).toEqual(["IE000002"]);
         expect(search("34ABC123")).toMatchObject([
-          { kind: "object", title: "34ABC123" },
+          { kind: "object", title: "34 ABC 123" },
         ]);
         const db = writer(world);
         db.prepare("UPDATE asset_object SET name = 'Beyaz Doblo'").run();

@@ -304,7 +304,7 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
           "Hasar",
         ])
           expect(slip).toContain(text);
-        expect(render("intake-receipt")).toContain("Ad soyad, imza");
+        expect(render("intake-receipt")).toContain("Müşteri, ad soyad, imza");
         expect(render("comparison", { images })).toContain("Ön · sonrası");
         expect(render("comparison")).toContain("Eşleşen fotoğraf yok");
         expect(render("service-report")).toContain("Çizik var");

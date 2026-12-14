@@ -78,6 +78,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "forms.template.publish": op("forms", "write", "service.forms.publish"),
     "forms.template.fields.get": op("forms", "read"),
     "forms.template.fields.save": op("forms", "write"),
+    "forms.template.match": op("forms", "read"),
     "forms.response.start": op("forms", "write"),
     "forms.response.answer": op("forms", "write"),
     "forms.response.previous": op("forms", "read"),

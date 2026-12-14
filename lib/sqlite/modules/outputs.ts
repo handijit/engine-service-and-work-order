@@ -1,7 +1,9 @@
 import { readCompany } from "@handijitcom/data/sqlite";
 import type { DocumentCompany } from "@handijitcom/document-theme";
+import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import {
   LABEL_TEMPLATES,
+  SERVICE_OUTPUTS,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
@@ -9,6 +11,7 @@ import { z } from "zod";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { logoUrl } from "../company";
+import { objectCard } from "../object-card";
 import type { OutputProvider, ServiceWorld } from "../world";
 
 const text = (value: string | null): string | null =>
@@ -72,6 +75,53 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           logo: logoUrl(world),
         };
   };
+  /** The object a document's data names (by id, else by its stored code), null for none. */
+  const objectIdOf = (
+    output: string,
+    record: string,
+    given: { id?: unknown; code?: unknown }
+  ): string | null => {
+    if (typeof given.id === "string") return given.id;
+    const declared = SERVICE_OUTPUTS[output as keyof typeof SERVICE_OUTPUTS];
+    if (declared?.record === "workorder.work_order") {
+      const order = world.services.workOrders.getWorkOrder({ id: record });
+      return order?.objectType === OBJECT_ENTITY ? order.objectId : null;
+    }
+    const found = world.engine.db.all<{ id: string }>(
+      "SELECT id FROM asset_object WHERE deleted_at IS NULL AND code = ? LIMIT 2",
+      String(given.code)
+    );
+    return found.length === 1 ? (found[0] as { id: string }).id : null;
+  };
+  /**
+   * A document's data as every template reads it (audit E22, E30): the sector's words
+   * (`terms.object`) and the object it names as people read it (the object card: "Plaka"
+   * 34 ORN 100, make and model, the work order's meter reading), whichever module gave the data.
+   */
+  const documentOf = (
+    output: string,
+    record: string,
+    data: Readonly<Record<string, unknown>>
+  ): Readonly<Record<string, unknown>> => {
+    const terms = { object: world.term("object") };
+    const given = data.object as { id?: unknown; code?: unknown } | null;
+    if (given === null || typeof given !== "object") return { ...data, terms };
+    const objectId = objectIdOf(output, record, given);
+    const declared = SERVICE_OUTPUTS[output as keyof typeof SERVICE_OUTPUTS];
+    const card =
+      objectId === null
+        ? null
+        : objectCard(
+            world,
+            objectId,
+            declared?.record === "workorder.work_order" ? record : undefined
+          );
+    return {
+      ...data,
+      terms,
+      object: card === null ? given : { ...given, ...card },
+    };
+  };
   const providerOf = (code: string): OutputProvider => {
     const provider = world.registry.outputs.get(code);
     if (provider === undefined)
@@ -121,7 +171,11 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           paper,
           templates.render(
             template.key,
-            provider.data(record, companyOf(), params ?? {}, paper),
+            documentOf(
+              output,
+              record,
+              provider.data(record, companyOf(), params ?? {}, paper)
+            ),
             { title: template.name, stylesheet: world.stylesheet }
           )
         );
@@ -153,7 +207,11 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           templates.renderPages(
             template.key,
             items.map((other) =>
-              provider.data(other.record, company, other.params ?? {}, paper)
+              documentOf(
+                other.output,
+                other.record,
+                provider.data(other.record, company, other.params ?? {}, paper)
+              )
             ),
             { title: template.name, stylesheet: world.stylesheet }
           )

@@ -1,3 +1,4 @@
+import { messageOf } from "@handijitcom/app-kit";
 import { Alert } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 
@@ -6,14 +7,16 @@ type Notice = { readonly text: string; readonly tone: "info" | "danger" };
 
 /**
  * Runs a screen's work and tells its end: the sentence it returns as information, a refusal's
- * sentence (the data process's own words) as a danger.
+ * sentence (the data process's own words) as a danger. A failure that is not a sentence for the
+ * user (Electron's "Error invoking remote method…", an English fault) is said in app-kit's
+ * Turkish words instead (`messageOf`, audit E17).
  */
 const reporter =
   (setNotice: (notice: Notice) => void) =>
   (work: Promise<string>): void => {
     void work.then(
       (text) => setNotice({ text, tone: "info" }),
-      (error: Error) => setNotice({ text: error.message, tone: "danger" })
+      (error: unknown) => setNotice({ text: messageOf(error), tone: "danger" })
     );
   };
 

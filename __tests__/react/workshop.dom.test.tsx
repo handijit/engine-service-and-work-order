@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import {
   Approvals,
   DayPlan,
-  Intake,
   ServiceShell,
   Uncollected,
   WorkshopBoard,
@@ -147,188 +146,6 @@ const type = (label: string, value: string) =>
 const click = (text: string) => fireEvent.click(screen.getByText(text));
 
 describe("the workshop's screens", () => {
-  it("takes a car in through the wizard: identity, intake, photos, signature, slips", async () => {
-    let found = false;
-    const bridge = bridgeOf(
-      {
-        // A record list answers its page as it is, without `ok` (the M5b regression: the type
-        // list read it as a refusal and stayed empty).
-        "workorder.type:list": () => ({
-          rows: [{ id: "t1", name: "Bakım" }],
-          total: 1,
-        }),
-        "core.settings.get": () =>
-          ok({ "intake.angles": { value: [{ code: "front", label: "Ön" }] } }),
-        "intake.start": () =>
-          ok({
-            objects: found
-              ? [
-                  {
-                    object: { id: "o1", code: "34ABC123", name: null },
-                    deferred: [{}],
-                    openWorkOrders: [],
-                  },
-                ]
-              : [],
-          }),
-        "intake.finish": (input) =>
-          input.meter === undefined
-            ? no("Kilometreyi yazın.")
-            : ok({
-                workOrder: { id: "w1", code: "IE000001" },
-                prints: [
-                  { output: "intake-receipt", record: "w1" },
-                  {
-                    output: "label",
-                    record: "w1",
-                    params: { kind: "workOrder" },
-                  },
-                  { output: "other", record: "w1" },
-                ],
-              }),
-      },
-      {
-        "attachments:add": () => ({ outcomes: [] }),
-        "intake:signature": (input) =>
-          input.signer === "Hata"
-            ? { error: "İmza kaydedilemedi." }
-            : { error: null },
-        "outputs:print": (input) =>
-          input.output === "intake-receipt"
-            ? { printed: true, error: null }
-            : input.output === "label"
-              ? { printed: false, error: "Yazıcı yok." }
-              : { printed: false, error: null },
-      }
-    );
-    render(<Intake bridge={bridge} />);
-    type("Plaka, seri ya da IMEI", "34 abc 123");
-    click("İleri");
-    expect(
-      await screen.findByText(/Bu kimlikte kayıt yok/, {}, WAIT)
-    ).toBeTruthy();
-    found = true;
-    click("İleri");
-    await screen.findByLabelText("Şikâyet", {}, WAIT);
-    fireEvent.click(screen.getByLabelText("İş emri türü"));
-    fireEvent.click(await screen.findByRole("option", { name: "Bakım" }, WAIT));
-    type("Şikâyet", "Ses");
-    click("İleri");
-    expect(
-      await screen.findByText("Kilometreyi yazın.", {}, WAIT)
-    ).toBeTruthy();
-    type("Kilometre", "120000");
-    click("İleri");
-    fireEvent.click(await screen.findByText("Ön fotoğrafı ekle", {}, WAIT));
-    expect(bridge.invoke).toHaveBeenCalledWith("attachments:add", {
-      entity: { type: "workorder.work_order", id: "w1" },
-      tag: "intake",
-      angle: "front",
-    });
-    expect(bridge.invoke).toHaveBeenCalledWith("service:invoke", {
-      channel: "intake.finish",
-      input: { object: "o1", type: "t1", complaint: "Ses", meter: 120_000 },
-    });
-    // Back to the identity, which shows what was found, and on again: the order is made once.
-    click("Geri");
-    await screen.findByLabelText("Şikâyet", {}, WAIT);
-    click("Geri");
-    expect(await screen.findByTestId("intake-found", {}, WAIT)).toBeTruthy();
-    click("İleri");
-    await screen.findByLabelText("Şikâyet", {}, WAIT);
-    click("İleri");
-    await screen.findByText("Ön fotoğrafı ekle", {}, WAIT);
-    click("İleri");
-    // The signature: an empty pad goes on; a drawn one is stored, a refusal shown.
-    await screen.findByText("imza alanı", {}, WAIT);
-    pad.blob = new Blob([new Uint8Array([1, 2])], { type: "image/png" });
-    type("İmzalayan", "Hata");
-    click("İleri");
-    expect(
-      await screen.findByText("İmza kaydedilemedi.", {}, WAIT)
-    ).toBeTruthy();
-    type("İmzalayan", "Ahmet Demir");
-    click("İleri");
-    fireEvent.click(await screen.findByText("Kabul fişini yazdır", {}, WAIT));
-    expect(
-      await screen.findByText("Yazıcıya gönderildi.", {}, WAIT)
-    ).toBeTruthy();
-    click("Etiketi yazdır");
-    expect(await screen.findByText("Yazıcı yok.", {}, WAIT)).toBeTruthy();
-    click("other");
-    click("Geri");
-    pad.blob = null;
-    click(await screen.findByText("İleri", {}, WAIT).then(() => "İleri"));
-    fireEvent.click(await screen.findByText("Bitir", {}, WAIT));
-    expect(await screen.findByText("Kabul tamamlandı.", {}, WAIT)).toBeTruthy();
-  }, 20_000);
-
-  it("delivers by the work order's number and the scanned label", async () => {
-    let rows: unknown[] = [];
-    let status = "closed";
-    let listRefused = true;
-    const bridge = bridgeOf({
-      "workorder.type:list": () => ({ ok: true, rows: [] }),
-      "core.settings.get": () => ok({ "intake.angles": { value: [] } }),
-      "workorder.work-order:list": () =>
-        rows.length === 0 && listRefused
-          ? no("Liste okunamadı.")
-          : { rows, total: rows.length },
-      "intake.delivery.complete": (input) =>
-        input.scan === "YANLIS"
-          ? no("Okutulan etiket bu iş emrinin değil.")
-          : ok({
-              status,
-              prints: [{ output: "delivery-receipt", record: "w1" }],
-            }),
-    });
-    render(<Intake bridge={bridge} />);
-    fireEvent.click(screen.getByText("Teslim"));
-    type("İş emri no", "IE000001");
-    click("Teslim et");
-    expect(await screen.findByText("Liste okunamadı.", {}, WAIT)).toBeTruthy();
-    listRefused = false;
-    click("Teslim et");
-    expect(
-      await screen.findByText("Bu numarada iş emri yok.", {}, WAIT)
-    ).toBeTruthy();
-    rows = [{ id: "w1", version: 3 }];
-    type("Okutulan etiket", "YANLIS");
-    click("Teslim et");
-    expect(
-      await screen.findByText(/bu iş emrinin değil/, {}, WAIT)
-    ).toBeTruthy();
-    type("Okutulan etiket", "IE000001");
-    const amount = screen.getByLabelText("Tahsilat");
-    fireEvent.change(amount, { target: { value: "120" } });
-    fireEvent.blur(amount);
-    type("Teslim alan", "Ahmet");
-    click("Teslim et");
-    expect(await screen.findByText(/iş emri kapandı/, {}, WAIT)).toBeTruthy();
-    expect(bridge.invoke).toHaveBeenCalledWith("service:invoke", {
-      channel: "intake.delivery.complete",
-      input: {
-        workOrder: "w1",
-        version: 3,
-        scan: "IE000001",
-        payment: { amount: 12_000, method: "cash" },
-        handedTo: "Ahmet",
-      },
-    });
-    expect(bridge.invoke).toHaveBeenCalledWith("outputs:print", {
-      output: "delivery-receipt",
-      record: "w1",
-    });
-    status = "delivered";
-    fireEvent.change(amount, { target: { value: "" } });
-    fireEvent.blur(amount);
-    type("Teslim alan", "");
-    click("Teslim et");
-    expect(
-      await screen.findByText(/teslim edilmeyen emanet var/, {}, WAIT)
-    ).toBeTruthy();
-  });
-
   it("takes the customer's answer in the approval queue", async () => {
     let answered = 0;
     const request = (mode: string) => ({
@@ -584,9 +401,7 @@ describe("the workshop's screens", () => {
         channel === "service:layout" ? layout : fake.invoke(channel, input),
     };
     render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
-    expect(
-      await screen.findByLabelText("Kabul ve teslim", {}, WAIT)
-    ).toBeTruthy();
+    expect(await screen.findByTestId("intake-screen", {}, WAIT)).toBeTruthy();
     fireEvent.keyDown(window, { key: "F8" });
     expect(await screen.findByLabelText("Onay kuyruğu", {}, WAIT)).toBeTruthy();
     fireEvent.keyDown(window, { key: "F4" });
@@ -597,9 +412,7 @@ describe("the workshop's screens", () => {
     window.dispatchEvent(taken);
     expect(screen.getByLabelText("Gün planı")).toBeTruthy();
     fireEvent.keyDown(window, { key: "F2" });
-    expect(
-      await screen.findByLabelText("Kabul ve teslim", {}, WAIT)
-    ).toBeTruthy();
+    expect(await screen.findByTestId("intake-screen", {}, WAIT)).toBeTruthy();
     fireEvent.keyDown(window, { key: "F9" });
     for (const [label, testId] of [
       ["ekran workshop-board", "workshop-board-page"],

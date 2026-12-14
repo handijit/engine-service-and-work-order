@@ -52,7 +52,7 @@ const MAINTENANCE = {
 const LAYOUT = {
   name: "Oto Servis",
   mark: "OS",
-  modules: [],
+  modules: ["vehicle"],
   addons: [],
   tour: [],
   groups: [
@@ -240,19 +240,16 @@ describe("the screens in the sector's words", () => {
 
       // The intake opens the work order it made in the editor.
       fireEvent.click(screen.getAllByText("Kabul ve teslim")[0] as HTMLElement);
-      fireEvent.change(
-        await screen.findByLabelText("Plaka, seri ya da IMEI", {}, WAIT),
-        {
-          target: { value: "34 abc 123" },
-        }
-      );
+      fireEvent.change(await screen.findByLabelText(/^Plaka/, {}, WAIT), {
+        target: { value: "34 abc 123" },
+      });
       fireEvent.click(screen.getByText("İleri"));
-      fireEvent.click(await screen.findByLabelText("İş emri türü", {}, WAIT));
+      fireEvent.click(await screen.findByLabelText(/^İş emri türü/, {}, WAIT));
       fireEvent.click(
         await screen.findByRole("option", { name: "Sigortalı hasar" }, WAIT)
       );
       fireEvent.click(screen.getByText("İleri"));
-      await screen.findByText("Ön fotoğrafı ekle", {}, WAIT);
+      await screen.findByLabelText("Açı fotoğrafları", {}, WAIT);
       fireEvent.click(screen.getByText("İleri"));
       await screen.findByText("imza alanı", {}, WAIT);
       fireEvent.click(screen.getByText("İleri"));

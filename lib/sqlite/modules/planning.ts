@@ -22,6 +22,7 @@ import type { ModuleOps } from "../operation";
 import { fieldOf, textOf } from "../values";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import type { PlanAssignment, ServiceWorld } from "../world";
+import { shownCode } from "../object-card";
 import { PERSON } from "./staff";
 
 const id = z.string().min(1);
@@ -373,7 +374,8 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       .prepare(
         `SELECT w.id AS id, w.version AS version, w.code AS code, w.status AS status,
            w.stage AS stage, y.stage_set AS stageSet,
-           c.name AS account, o.code AS object, w.planned_start AS plannedStart,
+           c.name AS account, o.code AS object, o.id AS objectId,
+           w.planned_start AS plannedStart,
            (SELECT MAX(t.occurred_at) FROM workflow_transition t
              WHERE t.subject_type = ? AND t.subject_id = w.id) AS since
          FROM workorder_work_order w
@@ -394,11 +396,17 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       stageSet: string | null;
       account: string;
       object: string | null;
+      objectId: string | null;
       plannedStart: string | null;
       since: string;
     }[];
-    return rows.map(({ stageSet, ...row }) => ({
+    return rows.map(({ stageSet, objectId, ...row }) => ({
       ...row,
+      // The object as people read it ("34 ORN 100", audit E22).
+      object:
+        objectId === null || row.object === null
+          ? null
+          : shownCode(world, objectId, row.object),
       stageSet,
       minutes: Math.max(0, Math.floor((at - Date.parse(row.since)) / 60_000)),
       resources: planOf(row.id)?.resources.map((use) => use.resourceId) ?? [],

@@ -41,10 +41,10 @@ const lira = (kurus: number): string =>
     kurus / 100
   );
 
-const type = (label: string, value: string) =>
+const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (text: string) => fireEvent.click(screen.getByText(text));
-const choose = async (label: string, option: string) => {
+const choose = async (label: string | RegExp, option: string) => {
   fireEvent.click(await screen.findByLabelText(label, {}, WAIT));
   fireEvent.click(await screen.findByRole("option", { name: option }, WAIT));
 };
@@ -125,15 +125,19 @@ describe("S01-kısa through the screens", () => {
       // The intake: the plate, a type of the real list (the `:list` reply has no `ok`).
       const opened = vi.fn();
       const intake = render(
-        <Intake bridge={bridge} onOpenWorkOrder={opened} />
+        <Intake
+          bridge={bridge}
+          modules={["vehicle"]}
+          onOpenWorkOrder={opened}
+        />
       );
-      type("Plaka, seri ya da IMEI", "34 abc 123");
+      type(/^Plaka/, "34 abc 123");
       click("İleri");
-      await choose("İş emri türü", "Periyodik bakım");
+      await choose(/^İş emri türü/, "Periyodik bakım");
       type("Şikâyet", "Frenden ses geliyor");
       type("Kilometre", "120000");
       click("İleri");
-      await screen.findByText("Ön fotoğrafı ekle", {}, WAIT);
+      await screen.findByLabelText("Açı fotoğrafları", {}, WAIT);
       click("İleri");
       await screen.findByText("imza alanı", {}, WAIT);
       click("İleri");
@@ -151,7 +155,7 @@ describe("S01-kısa through the screens", () => {
       render(<WorkOrderEditor bridge={bridge} id={id} />);
       await screen.findByText("İş emri IE000001", {}, WAIT);
       expect(screen.getByText("Ahmet Demir")).toBeTruthy();
-      expect(screen.getByText("34ABC123")).toBeTruthy();
+      expect(screen.getByText("34 ABC 123")).toBeTruthy();
       // The card's picker (a combobox under its label): its options are the catalog's.
       fireEvent.click(screen.getByTitle("Kartsız"));
       fireEvent.click(

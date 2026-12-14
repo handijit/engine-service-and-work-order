@@ -4,6 +4,7 @@ import {
   Card,
   CardBody,
   CardMedia,
+  Field,
   Input,
   SectionHeader,
 } from "@handijitcom/ui";
@@ -171,12 +172,16 @@ const Compare = ({
   return (
     <section aria-label="Öncesi ve sonrası">
       <SectionHeader title="Öncesi ve sonrası" as="h2" />
-      <div>
-        <Input
-          aria-label="İş emri numarası"
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-        />
+      <div className="hd-service-row">
+        <Field label={`${term("workOrder")} numarası`}>
+          {(props) => (
+            <Input
+              {...props}
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+            />
+          )}
+        </Field>
         <Button onClick={() => attempt(find)} disabled={code.trim() === ""}>
           Göster
         </Button>
@@ -185,7 +190,7 @@ const Compare = ({
       {order === null ? null : (
         <>
           <SectionHeader
-            title={`İş emri ${order.code}`}
+            title={`${term("workOrder")} ${order.code}`}
             size="sm"
             as="h3"
             action={

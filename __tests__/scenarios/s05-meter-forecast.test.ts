@@ -80,7 +80,7 @@ describe("S05: the meter's forecast", () => {
           account: owner.id,
           object,
           reason: "maintenance",
-          title: "Periyodik bakım (34SAY05)",
+          title: "Periyodik bakım (34 SAY 05)",
           due_on: "2027-06-10",
           status: "listed",
           consent: true,

@@ -15,6 +15,7 @@ import type { ModuleOps } from "../operation";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import type { ServiceWorld } from "../world";
 import { angleLabels, formAnswers, imagesOf } from "./intake-data";
+import { objectCard, shownCode } from "../object-card";
 import type { PrintedImage } from "./intake-data";
 
 const id = z.string().min(1);
@@ -194,12 +195,13 @@ const intakeOperations = (
     });
     world.registry.labels.set("workOrder", (orderId) => {
       const order = requiredOrder(orderId);
-      const data = orderData(orderId) as {
-        customer: { name: string };
-        object: { code: string } | null;
-      };
+      const data = orderData(orderId) as { customer: { name: string } };
       return {
-        title: data.object?.code ?? order.code,
+        // The object as people read it ("34 ORN 100"), the order's number without one.
+        title:
+          order.objectType === OBJECT_ENTITY && order.objectId !== null
+            ? (objectCard(world, order.objectId)?.code ?? order.code)
+            : order.code,
         text: data.customer.name,
         // The opening day as the printouts write it (`14.12.2026`).
         meta: order.openedOn.split("-").reverse().join("."),
@@ -211,7 +213,7 @@ const intakeOperations = (
         asset.objects.get(objectId) ??
         notFound(world, "record", "objectNotFound");
       return {
-        title: object.code,
+        title: shownCode(world, object.id, object.code),
         text: object.name,
         meta: object.secondCode ?? "",
         code: object.labelCode ?? object.code,

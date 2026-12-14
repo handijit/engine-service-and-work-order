@@ -171,6 +171,31 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
         return { id: saved.id, version: saved.version };
       },
     }),
+    "forms.template.match": operation({
+      input: z.object({
+        kind: z.string().min(1),
+        workOrderType: z.string().optional(),
+        objectType: z.string().optional(),
+      }),
+      // The form a screen fills before its record exists (the intake's, audit E07): the first
+      // template `forms.response.start` would take, with the fields of its revision in force.
+      run: ({ kind, workOrderType, objectType }) => {
+        const found = forms.templates.match({
+          kind,
+          ...(workOrderType === undefined ? {} : { ownerKind: workOrderType }),
+          ...(objectType === undefined
+            ? {}
+            : { targetType: OBJECT_ENTITY, targetKind: objectType }),
+        })[0];
+        const revision =
+          found === undefined
+            ? null
+            : forms.templates.revisionInForce(found.id, world.today());
+        return found === undefined || revision === null
+          ? null
+          : { template: found.id, name: found.name, fields: revision.fields };
+      },
+    }),
     "forms.response.start": operation({
       input: z.object({
         template: id.optional(),

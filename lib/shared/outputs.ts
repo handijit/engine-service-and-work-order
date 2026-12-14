@@ -120,6 +120,16 @@ const SERVICE_OUTPUTS = Object.freeze({
 type ServiceOutputCode = keyof typeof SERVICE_OUTPUTS;
 
 /**
+ * An object's block (audit E22, E30): its identity under its own name ("Plaka" 34 ORN 100, the
+ * outputs module's object card), its make and model or name, and the document's meter reading.
+ */
+const OBJECT_BOXES = `<div class="hd-boxes">
+<div class="hd-field hd-field--accent"><div class="hd-field__label">{{object.codeLabel | default:"Kimlik no"}}</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">{{#if object.make}}Marka / model{{else}}Ad{{/if}}</div><div class="hd-field__value">{{object.name | default:"–"}}</div></div>
+<div class="hd-field"><div class="hd-field__label">{{object.meter.label | default:"Sayaç"}}</div><div class="hd-field__value">{{#if object.meter}}{{object.meter.value | number}} {{object.meter.unit}}{{else}}–{{/if}}</div></div>
+</div>`;
+
+/**
  * İş emri (`work-order`, A4): the engine's own template in `@handijitcom/document-theme`'s look
  * (its letterhead, section bars, field boxes, line table, totals and signature boxes; only the
  * company's identity is printed, D30). Its data is the `workorder` module's.
@@ -137,15 +147,18 @@ const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
 <div class="hd-field hd-field--2"><div class="hd-field__label">Tür</div><div class="hd-field__value">{{workOrder.type}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{customer.name}}</div></div>
 <div class="hd-field"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{customer.phone | phone}}</div></div>
-<div class="hd-field"><div class="hd-field__label">Kimlik</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>
 </div>
-<div class="hd-section">02 · ŞİKÂYET VE YAPILAN İŞLEM</div>
+{{#if object}}
+<div class="hd-section">02 · {{terms.object | upper}}</div>
+${OBJECT_BOXES}
+{{/if}}
+<div class="hd-section">03 · ŞİKÂYET VE YAPILAN İŞLEM</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Tespit</div><div class="hd-field__value hd-text">{{workOrder.finding | default:"–"}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işlem</div><div class="hd-field__value hd-text">{{workOrder.workDone | default:"–"}}</div></div>
 </div>
-<div class="hd-section">03 · KALEMLER</div>
+<div class="hd-section">04 · KALEMLER</div>
 <table class="hd-table">
 <thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Birim fiyat</th><th class="num">İskonto</th><th class="num">KDV</th><th class="num">Tutar</th></tr></thead>
 <tbody>
@@ -162,21 +175,20 @@ const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
 <tr><td>Genel toplam</td><td class="num">{{totals.gross | money}}</td></tr>
 </table>
 <div class="hd-signs">
-<div><div class="hd-sign__title">Teslim alan</div><div class="hd-sign__caption">Ad soyad, imza</div></div>
+<div><div class="hd-sign__title">Servis yetkilisi</div><div class="hd-sign__caption">Ad soyad, imza</div></div>
 <div><div class="hd-sign__title">Müşteri</div><div class="hd-sign__caption">Ad soyad, imza</div></div>
 </div>
 {{> footer}}`,
 });
 
-/** The customer's block of a work order's printouts. */
+/** The customer's block of a work order's printouts, with its object's (`OBJECT_BOXES`). */
 const CUSTOMER_BOXES = `<div class="hd-boxes">
 <div class="hd-field hd-field--key"><div class="hd-field__label">İş emri no</div><div class="hd-field__value">{{workOrder.code}}</div></div>
 <div class="hd-field"><div class="hd-field__label">Tarih</div><div class="hd-field__value">{{workOrder.openedOn | day}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{customer.name}}</div></div>
 <div class="hd-field"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{customer.phone | phone | default:"–"}}</div></div>
-<div class="hd-field hd-field--accent"><div class="hd-field__label">Kimlik</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">Marka / model</div><div class="hd-field__value">{{object.name | default:"–"}}</div></div>
-</div>`;
+</div>
+{{#if object}}${OBJECT_BOXES}{{/if}}`;
 
 /** The photos of a printout, two by two, each with its angle. */
 const PHOTOS = `{{#if photos}}
@@ -187,10 +199,15 @@ const PHOTOS = `{{#if photos}}
 </div>
 {{/if}}`;
 
-/** The customer's signature: the captured image, else the box to sign by hand. */
-const SIGNATURE = `<div class="hd-signs">
-<div><div class="hd-sign__title">Teslim alan</div><div class="hd-sign__caption">Ad soyad, imza</div></div>
-<div><div class="hd-sign__title">Müşteri</div>{{#if signature}}<img class="hd-code" src="{{signature.image | image}}"><div class="hd-sign__caption">{{signature.signer}} · {{signature.signedAt | datetime}}</div>{{else}}<div class="hd-sign__caption">Ad soyad, imza</div>{{/if}}</div>
+/**
+ * The two signatures of a hand-over (audit E30): the service's, signed by hand, and the
+ * customer's, its captured image or the box to sign. At the intake the service takes the object
+ * from the customer; at the delivery it hands it back to the one named.
+ */
+const signatures = (service: string, customer: string, caption: string) =>
+  `<div class="hd-signs">
+<div><div class="hd-sign__title">${service}</div><div class="hd-sign__caption">Servis yetkilisi, imza</div></div>
+<div><div class="hd-sign__title">${customer}</div>{{#if signature}}<img class="hd-code" src="{{signature.image | image}}"><div class="hd-sign__caption">{{signature.signer}} · {{signature.signedAt | datetime}}</div>{{else}}<div class="hd-sign__caption">${caption}</div>{{/if}}</div>
 </div>`;
 
 /** A template for each paper of an output, one source. */
@@ -237,7 +254,7 @@ ${CUSTOMER_BOXES}
 </div>
 ${PHOTOS}
 <p class="hd-note">{{declaration}}</p>
-${SIGNATURE}
+${signatures("Teslim alan", "Teslim eden", "Müşteri, ad soyad, imza")}
 <div class="hd-center"><img class="hd-code" src="{{workOrder.code | qr}}"></div>
 {{> footer}}`
 );
@@ -270,10 +287,9 @@ ${CUSTOMER_BOXES}
 <tr><td>Genel toplam</td><td class="num">{{totals.gross | money}}</td></tr>
 </table>
 <div class="hd-boxes">
-<div class="hd-field hd-field--2"><div class="hd-field__label">Teslim alan</div><div class="hd-field__value">{{handedTo | default:"–"}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">Teslim</div><div class="hd-field__value">{{deliveredAt | datetime | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Teslim tarihi</div><div class="hd-field__value">{{deliveredAt | datetime | default:"–"}}</div></div>
 </div>
-${SIGNATURE}
+${signatures("Teslim eden", "Teslim alan", '{{handedTo | default:"Ad soyad"}}, imza')}
 {{> footer}}`
 );
 

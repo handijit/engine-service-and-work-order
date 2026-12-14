@@ -84,7 +84,7 @@ describe("S16: the recall list, without the message add-on and with it", () => {
             params: { reason: ["maintenance"] },
           })
         );
-        expect(printed.html.match(/34HT\d{3}/g)).toHaveLength(100);
+        expect(printed.html.match(/34 HT \d{3}/g)).toHaveLength(100);
         // The phone and the day as people read them (E23, E24).
         expect(printed.html).toContain("0532 100 00 00");
         expect(printed.html).not.toContain("+905321000000");

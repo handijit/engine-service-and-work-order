@@ -16,6 +16,7 @@ import { SERVICE_TABLE } from "../schema";
 import { fieldOf } from "../values";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
+import { shownCode } from "../object-card";
 
 type RecallRaw = {
   id: string;
@@ -103,13 +104,13 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
     }
     const plan = db
       .prepare(
-        `SELECT r.name AS name, o.code AS code FROM asset_plan_rule r
+        `SELECT r.name AS name, o.code AS code, o.id AS object FROM asset_plan_rule r
            JOIN asset_object o ON o.id = r.object_id WHERE r.id = ?`
       )
-      .get(raw.source_id) as { name: string; code: string };
+      .get(raw.source_id) as { name: string; code: string; object: string };
     return world.texts.recallMaintenance
       .replace("{plan}", plan.name)
-      .replace("{object}", plan.code);
+      .replace("{object}", shownCode(world, plan.object, plan.code));
   };
   // An account's recipient always names its phone (null without one).
   const phoneOf = (account: string): string | null =>

@@ -243,7 +243,8 @@ describe("S01: the workshop end to end", () => {
         expect(slip.html).toContain("Ahmet Demir");
         expect(
           valueOf<Printed>(world.call("outputs.render", intake.prints[1])).html
-        ).toContain("34ABC123");
+          // The plate as people read it (audit E22).
+        ).toContain("34 ABC 123");
 
         // The finding, two labour and two part lines.
         const row = rowOf(world.call("workorder.work-order:get", order));
