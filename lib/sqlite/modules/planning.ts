@@ -1,8 +1,14 @@
 import { addDays } from "@handijitcom/date";
 import { addMinutes, wallOfInstant } from "@handijitcom/domain-scheduling";
 import type { Appointment, Resource } from "@handijitcom/domain-scheduling";
-import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
+import {
+  SIDE_STATES,
+  WORK_ORDER_STATES,
+  WORK_ORDER_TYPE,
+  WORKSHOP_FLOW,
+} from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
+import type { WorkflowStageSet } from "@handijitcom/workflow";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import {
   APPOINTMENT,
@@ -36,10 +42,56 @@ const KIND_OF_SCHEDULING: Readonly<Record<string, string>> = {
   lift: "lift",
 };
 
-/** The states that stay on the workshop board (the delivered, closed and cancelled leave it). */
-const ON_BOARD = WORK_ORDER_STATUS_OPTIONS.filter(
-  (option) => !["delivered", "closed", "cancelled"].includes(option.value)
-);
+/** The states that leave the workshop board: the delivered, closed and cancelled work. */
+const OFF_BOARD: readonly string[] = ["delivered", "closed", "cancelled"];
+
+/** A stage of the board's columns: its key, its words and the core state it belongs to. */
+type BoardStage = {
+  readonly key: string;
+  readonly label: string;
+  readonly state: string;
+};
+
+/**
+ * The board of a program without a stage set: a column for each state that stays on the board
+ * (the delivered, closed and cancelled leave it).
+ */
+const STATE_COLUMNS: { readonly stages: readonly BoardStage[] } = {
+  stages: WORK_ORDER_STATUS_OPTIONS.map((option) => ({
+    key: option.value,
+    label: option.label,
+    state: option.value,
+  })),
+};
+
+/** A state's place in the flow (domain-work-order's order of states). */
+const stateIndex = (state: string): number =>
+  (WORK_ORDER_STATES as readonly string[]).indexOf(state);
+
+/**
+ * The stage of `set` a card stands in: its own stage when the set has it for the card's state;
+ * else the state's first stage; a side state (approval, parts, outside repairer) the set has no
+ * stage for stands in the work's stage (`in_progress`); any other state in the last stage of
+ * the states before it (a planned job waits in the intake's last stage).
+ */
+const stageOfCard = (
+  set: { readonly stages: readonly BoardStage[] },
+  card: { status: string; stage: string | null }
+): string => {
+  const own = set.stages.find((stage) => stage.key === card.stage);
+  if (own !== undefined && own.state === card.status) return own.key;
+  const state =
+    (SIDE_STATES as readonly string[]).includes(card.status) &&
+    !set.stages.some((stage) => stage.state === card.status)
+      ? "in_progress"
+      : card.status;
+  const first = set.stages.find((stage) => stage.state === state);
+  if (first !== undefined) return first.key;
+  const before = set.stages.filter(
+    (stage) => stateIndex(stage.state) < stateIndex(state)
+  );
+  return (before.at(-1) ?? (set.stages[0] as { key: string })).key;
+};
 
 const STAFF = "employee.staff";
 /** What holds a resource for a plan entry (domain-scheduling's allocation owner). */
@@ -306,8 +358,8 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       rowKey: "id",
       columns: [
         { key: "time", label: "Saat", kind: "text" },
-        { key: "code", label: "İş emri", kind: "code" },
-        { key: "object", label: "Nesne", kind: "code" },
+        { key: "code", label: world.term("workOrder"), kind: "code" },
+        { key: "object", label: world.term("object"), kind: "code" },
       ],
       limit: 20,
       link: "day-plan",
@@ -320,11 +372,12 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     const rows = db
       .prepare(
         `SELECT w.id AS id, w.version AS version, w.code AS code, w.status AS status,
-           w.stage AS stage,
+           w.stage AS stage, y.stage_set AS stageSet,
            c.name AS account, o.code AS object, w.planned_start AS plannedStart,
            (SELECT MAX(t.occurred_at) FROM workflow_transition t
              WHERE t.subject_type = ? AND t.subject_id = w.id) AS since
          FROM workorder_work_order w
+         JOIN workorder_type y ON y.id = w.type_id
          JOIN party_account a ON a.id = w.customer_account_id
          JOIN party_contact c ON c.id = a.contact_id
          LEFT JOIN asset_object o ON o.id = w.object_id
@@ -338,16 +391,33 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       code: string;
       status: string;
       stage: string | null;
+      stageSet: string | null;
       account: string;
       object: string | null;
       plannedStart: string | null;
       since: string;
     }[];
-    return rows.map((row) => ({
+    return rows.map(({ stageSet, ...row }) => ({
       ...row,
+      stageSet,
       minutes: Math.max(0, Math.floor((at - Date.parse(row.since)) / 60_000)),
       resources: planOf(row.id)?.resources.map((use) => use.resourceId) ?? [],
     }));
+  };
+
+  /**
+   * The stages the board's columns follow: of the workshop flow's sets, the first one a type of
+   * the open work names, else the flow's first; the engine's states when the sector gives none.
+   */
+  const boardStageSet = (
+    named: readonly (string | null)[]
+  ): { readonly stages: readonly BoardStage[] } => {
+    const sets: readonly WorkflowStageSet[] = workflow
+      .getWorkflow(actor(), { workflow: WORKSHOP_FLOW })
+      .stageSets.filter((set) => set.stages.length > 0);
+    return (
+      sets.find((set) => named.includes(set.key)) ?? sets[0] ?? STATE_COLUMNS
+    );
   };
 
   const handwritten = operationTable(world, "planning", {
@@ -409,14 +479,20 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({ by: z.enum(["status", "resource"]).optional() }),
       run: ({ by = "status" }) => {
         const all = cards();
-        if (by === "status")
+        if (by === "status") {
+          // The sector's stages (oto servis: Kabul … Hazır), the delivered ones left out; the
+          // engine's states only for a program without a stage set.
+          const set = boardStageSet(all.map((card) => card.stageSet));
           return {
-            columns: ON_BOARD.map((option) => ({
-              key: option.value,
-              label: option.label,
+            columns: set.stages
+              .filter((stage) => !OFF_BOARD.includes(stage.state))
+              .map((stage) => ({ key: stage.key, label: stage.label })),
+            cards: all.map((card) => ({
+              ...card,
+              column: stageOfCard(set, card),
             })),
-            cards: all.map((card) => ({ ...card, column: card.status })),
           };
+        }
         const resources = scheduling.resources.list();
         return {
           columns: [

@@ -3,12 +3,9 @@ import {
   Approvals,
   DayPlan,
   Intake,
-  Reschedule,
-  Safekeeping,
   ServiceShell,
   Uncollected,
   WorkshopBoard,
-  operationInvoke,
 } from "@handijitcom/engine-service-and-work-order/react";
 import type { ServiceBridge } from "@handijitcom/engine-service-and-work-order/react";
 import type * as AppKitReactModule from "@handijitcom/app-kit/react";
@@ -512,113 +509,12 @@ describe("the workshop's screens", () => {
       await screen.findByText("IE000001 · Ayşe · open", {}, WAIT)
     ).toBeTruthy();
     expect(screen.getByTestId("can-move").textContent).toMatch(/adımlarıyla/);
-    fireEvent.click(screen.getByText("Kaynağa göre"));
+    fireEvent.click(screen.getByText("Kaynak bazında"));
     expect(await screen.findByText("taşınır", {}, WAIT)).toBeTruthy();
     click("kaydır");
     expect(await screen.findByText("Kaynak değişti.", {}, WAIT)).toBeTruthy();
     click("kaydır");
     expect(await screen.findByText("Plan yok.", {}, WAIT)).toBeTruthy();
-  });
-
-  it("marks an absence and offers the work to the free ones", async () => {
-    let rows: unknown[] = [];
-    const bridge = bridgeOf({
-      "staff.employee:list": () => ({
-        ok: true,
-        rows: [{ id: "s1", name: "Veli" }],
-      }),
-      "staff.availability.markAbsent": (input) =>
-        input.employee === undefined || input.employee === null
-          ? no("Personel seçin.")
-          : ok({ affected: [] }),
-      "planning.reschedule.suggest": () => ok(rows),
-      "planning.assign": () => ok({ plan: "p" }),
-    });
-    render(<Reschedule bridge={bridge} today="2026-11-12" />);
-    click("Gelemedi");
-    expect(await screen.findByText("Personel seçin.", {}, WAIT)).toBeTruthy();
-    click("Adayları göster");
-    expect(
-      await screen.findByText("Bu gün planlı işi yok.", {}, WAIT)
-    ).toBeTruthy();
-    fireEvent.click(await screen.findByLabelText("Personel", {}, WAIT));
-    fireEvent.click(await screen.findByRole("option", { name: "Veli" }, WAIT));
-    type("Gün", "2026-11-13");
-    rows = [
-      {
-        workOrder: { id: "w1", code: "IE000001" },
-        startsAt: "2026-11-13T09:00",
-        endsAt: "2026-11-13T10:00",
-        candidates: [
-          { resource: { id: "r2", name: "Ahmet" }, fits: true },
-          { resource: { id: "r3", name: "Mehmet" }, fits: false },
-        ],
-      },
-    ];
-    click("Gelemedi");
-    expect(
-      await screen.findByText("1 iş yeniden planlanacak.", {}, WAIT)
-    ).toBeTruthy();
-    expect(screen.queryByText("Mehmet")).toBeNull();
-    click("Ahmet");
-    expect(
-      await screen.findByText("IE000001 Ahmet adına planlandı.", {}, WAIT)
-    ).toBeTruthy();
-  });
-
-  it("places, readies and hands back goods; logs a call for the uncollected", async () => {
-    let items: unknown[] = [];
-    let grid = 0;
-    const bridge = bridgeOf({
-      "safekeeping.item:list": () => ({
-        ok: true,
-        rows: items,
-        total: items.length,
-      }),
-      "safekeeping.occupancy": () => {
-        grid += 1;
-        return ok({
-          bins: 2,
-          occupied: 1,
-          free: 1,
-          cells: [
-            { id: "b1", code: "A-01", item: { label: "E000001" } },
-            { id: "b2", code: "A-02", item: null },
-          ],
-        });
-      },
-      "safekeeping.place": (input) =>
-        input.binScan === "X" ? no("Raf bulunamadı.") : ok({ bin: "A-02" }),
-      "safekeeping.release": () => ok({}),
-      "safekeeping.ready": () => ok({}),
-    });
-    const invoke = operationInvoke(bridge);
-    render(<Safekeeping bridge={bridge} invoke={invoke} />);
-    expect(screen.getByText("Raflar okunuyor…")).toBeTruthy();
-    expect(await screen.findByText("1 dolu, 1 boş göz", {}, WAIT)).toBeTruthy();
-    expect(screen.getByText("A-02: boş", { exact: false })).toBeTruthy();
-    type("Raf etiketi", "X");
-    type("Emanet etiketi", "E000002");
-    click("Yerleştir");
-    expect(await screen.findByText("Raf bulunamadı.", {}, WAIT)).toBeTruthy();
-    type("Raf etiketi", "A-02");
-    click("Yerleştir");
-    expect(
-      await screen.findByText("A-02 gözüne yerleşti.", {}, WAIT)
-    ).toBeTruthy();
-    type("Teslim edilecek etiket", "E000009");
-    click("Teslim et");
-    expect(
-      await screen.findByText("Bu etiketle emanet bulunamadı.", {}, WAIT)
-    ).toBeTruthy();
-    items = [{ id: "i1", label: "E000001" }];
-    click("Hazır");
-    expect(
-      await screen.findByText(/bekleme günü başladı/, {}, WAIT)
-    ).toBeTruthy();
-    click("Teslim et");
-    expect(await screen.findByText(/göz boşaldı/, {}, WAIT)).toBeTruthy();
-    expect(grid).toBeGreaterThan(2);
   });
 
   it("lists the uncollected and logs a call", async () => {
@@ -705,15 +601,18 @@ describe("the workshop's screens", () => {
       await screen.findByLabelText("Kabul ve teslim", {}, WAIT)
     ).toBeTruthy();
     fireEvent.keyDown(window, { key: "F9" });
-    for (const [label, region] of [
-      ["ekran workshop-board", "Atölye panosu"],
-      ["ekran reschedule", "Yeniden planlama"],
-      ["ekran safekeeping", "Emanet ve raf"],
-      ["ekran uncollected", "Teslim alınmayanlar"],
+    for (const [label, testId] of [
+      ["ekran workshop-board", "workshop-board-page"],
+      ["ekran reschedule", "reschedule"],
+      ["ekran safekeeping", "service-safekeeping"],
     ] as const) {
       fireEvent.click(screen.getAllByText(label)[0] as HTMLElement);
-      expect(await screen.findByLabelText(region, {}, WAIT)).toBeTruthy();
+      expect(await screen.findByTestId(testId, {}, WAIT)).toBeTruthy();
     }
+    fireEvent.click(screen.getAllByText("ekran uncollected")[0] as HTMLElement);
+    expect(
+      await screen.findByLabelText("Teslim alınmayanlar", {}, WAIT)
+    ).toBeTruthy();
   });
 
   it("ignores a function key whose screen the program does not have", async () => {

@@ -148,7 +148,7 @@ const createServiceDataHost = ({
     counters: SERVICE_TRIAL_COUNTERS,
     sector: { trialCounters: sector.trialCounters ?? [] },
   });
-  const sentences = serviceTexts(texts);
+  const sentences = serviceTexts(texts, termOf(sector.terms));
   return createEngineDataHost({
     engine: { name: "service", prefix: "service_" },
     modules: SERVICE_MIGRATION_CHAIN,

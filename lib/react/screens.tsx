@@ -152,6 +152,8 @@ type ServiceRecordScreenProps = {
   readonly onCreateChild?: ScreenProps["onCreateChild"];
   /** Tabs of the detail after the record's fields (a work order's editor, a plan). */
   readonly detailTabs?: ScreenProps["detailTabs"];
+  /** The screen's own buttons in its header, before the record's (a recall's scan). */
+  readonly actions?: ScreenProps["actions"];
 };
 
 /**

@@ -61,10 +61,8 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
         );
         const all = catalogue.flatMap((group) => group.reports);
         expect(all.map((each) => each.code).sort()).toEqual(BUILT);
-        expect(catalogue[0]).toMatchObject({
-          module: "asset",
-          label: expect.any(String),
-        });
+        // E25: the object's group in the sector's word (the engine's "Nesne" here).
+        expect(catalogue[0]).toMatchObject({ module: "asset", label: "Nesne" });
         expect(
           valueOf<Catalogue>(
             world.call("dashboard.report.list", { query: "avans" })

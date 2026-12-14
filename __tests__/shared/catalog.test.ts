@@ -99,6 +99,12 @@ describe("the pure surface", () => {
     expect(termLookupOf()("appointment.acc")).toBeUndefined();
     expect(serviceTexts({ notFound: "Yok." }).notFound).toBe("Yok.");
     expect(serviceTexts().saved).toBe(SERVICE_TEXTS.saved);
+    // E25: a sentence names the object in the sector's word.
+    expect(serviceTexts().intakeDeclaration).toMatch(/^\{term:object\} /);
+    expect(
+      serviceTexts({}, (key) => (key === "object" ? "Araç" : key))
+        .intakeDeclaration
+    ).toMatch(/^Araç yukarıda yazılı durumda servise teslim edildi\./);
   });
 
   it("has a rule for every page channel, each key in the registry", () => {

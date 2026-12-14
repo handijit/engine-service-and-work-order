@@ -7,6 +7,8 @@
 type ServiceModuleSpec = {
   readonly code: string;
   readonly label: string;
+  /** The sector's term the module is named by where it has one (E25: `asset` is "Araç"). */
+  readonly term?: string;
   readonly requires: readonly string[];
   readonly optional: readonly string[];
   readonly wave: 1 | 2;
@@ -82,6 +84,7 @@ const SERVICE_MODULE_LIST: readonly ServiceModuleSpec[] = Object.freeze([
   {
     code: "asset",
     label: "Servis nesnesi",
+    term: "object",
     requires: ["core", "party", "attachments"],
     optional: [],
     wave: 1,

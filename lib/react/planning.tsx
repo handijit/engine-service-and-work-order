@@ -1,16 +1,27 @@
-import { CalendarBoard, KanbanBoard } from "@handijitcom/app-kit/react";
 import {
-  Alert,
+  CalendarBoard,
+  KanbanBoard,
+  Page,
+  WriteButton,
+} from "@handijitcom/app-kit/react";
+import {
   Button,
-  Input,
+  DateField,
+  EmptyState,
+  Field,
   SegmentedControl,
   Select,
+  Table,
+  UISize,
+  UIVariant,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, rowsOf, valueOf } from "./bridge";
+import { NoticeAlert, reporter } from "./notice";
+import type { Notice } from "./notice";
 import { lower, useTerm } from "./terms";
 
 type Card = {
@@ -42,12 +53,13 @@ const minutesOf = (start: string, end: string): number =>
     Math.round((Date.parse(`${end}Z`) - Date.parse(`${start}Z`)) / 60_000)
   );
 
-/** A refusal's sentence shown; the work's own message otherwise. */
-const tell =
-  (setNotice: (text: string) => void) =>
-  (work: Promise<string>): void => {
-    void work.then(setNotice, (error: Error) => setNotice(error.message));
-  };
+/** How long a card has stood in its column: minutes, then hours, then days. */
+const waited = (minutes: number): string =>
+  minutes < 60
+    ? `${String(minutes)} dk`
+    : minutes < 24 * 60
+      ? `${String(Math.floor(minutes / 60))} sa`
+      : `${String(Math.floor(minutes / (24 * 60)))} gün`;
 
 /**
  * Gün planı ve randevu (`day-plan`, section 6.1, F4): the resources' day on app-kit's calendar
@@ -65,7 +77,7 @@ const DayPlan = ({
   const [date, setDate] = useState(today);
   const [view, setView] = useState<"day" | "week" | "month">("day");
   const [board, setBoard] = useState<Board | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const load = useCallback(() => {
     void valueOf<Board>(
       operationInvoke(bridge)("planning.board", { from: date, to: date })
@@ -76,7 +88,7 @@ const DayPlan = ({
     workOrder: string,
     slot: { start: string; end: string; resourceId?: string }
   ) =>
-    tell(setNotice)(
+    reporter(setNotice)(
       valueOf(
         invoke("planning.assign", {
           workOrder,
@@ -121,17 +133,16 @@ const DayPlan = ({
         onEventChange={(change) => assign(change.id, change)}
         testId="day-plan"
       />
-      {notice === null ? null : (
-        <Alert data-testid="plan-notice">{notice}</Alert>
-      )}
+      <NoticeAlert notice={notice} testId="plan-notice" />
     </section>
   );
 };
 
 /**
- * Atölye panosu (`workshop-board`, section 6.1): the open work orders by state or by resource,
- * each with the time it has stood there; by resource a card moves to another resource
- * (`planning.moveCard`), a state changes only through the work order's own steps.
+ * Atölye panosu (`workshop-board`, section 6.1): the open work orders by the sector's stage
+ * (`planning.workshopBoard`) or by resource, each with the time it has stood there; by resource
+ * a card moves to another resource (`planning.moveCard`), a stage changes only through the work
+ * order's own steps.
  */
 const WorkshopBoard = ({
   bridge,
@@ -145,7 +156,7 @@ const WorkshopBoard = ({
     columns: { key: string; label: string }[];
     cards: Card[];
   } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const load = useCallback(() => {
     void valueOf<{ columns: { key: string; label: string }[]; cards: Card[] }>(
       operationInvoke(bridge)("planning.workshopBoard", { by })
@@ -153,16 +164,21 @@ const WorkshopBoard = ({
   }, [bridge, by]);
   useEffect(load, [load]);
   return (
-    <section aria-label="Atölye panosu">
-      <SegmentedControl
-        label="Sütunlar"
-        value={by}
-        onChange={setBy}
-        options={[
-          { value: "status", label: "Duruma göre" },
-          { value: "resource", label: "Kaynağa göre" },
-        ]}
-      />
+    <Page
+      title="Atölye panosu"
+      testId="workshop-board-page"
+      toolbar={
+        <SegmentedControl
+          label="Sütunlar"
+          value={by}
+          onChange={setBy}
+          options={[
+            { value: "status", label: "Aşamaya göre" },
+            { value: "resource", label: `${term("resource")} bazında` },
+          ]}
+        />
+      }
+    >
       <KanbanBoard
         label="Atölye panosu"
         isLoading={board === null}
@@ -175,18 +191,18 @@ const WorkshopBoard = ({
           columnId: card.column,
           title: card.code,
           subtitle: [card.object, card.account].filter(Boolean).join(" · "),
-          meta: `${String(card.minutes)} dk`,
+          meta: waited(card.minutes),
         }))}
         canMove={() =>
           by === "status"
-            ? `Durum, ${lower(term("workOrder"))} adımlarıyla değişir.`
+            ? `Aşama, ${lower(term("workOrder"))} adımlarıyla değişir.`
             : null
         }
         onMove={(cardId, columnId) => {
           const card = (board as { cards: Card[] }).cards.find(
             (row) => row.id === cardId
           ) as Card;
-          tell(setNotice)(
+          reporter(setNotice)(
             valueOf(
               invoke("planning.moveCard", {
                 workOrder: card.id,
@@ -201,10 +217,8 @@ const WorkshopBoard = ({
         }}
         testId="workshop-board"
       />
-      {notice === null ? null : (
-        <Alert data-testid="board-notice">{notice}</Alert>
-      )}
-    </section>
+      <NoticeAlert notice={notice} testId="board-notice" />
+    </Page>
   );
 };
 
@@ -218,7 +232,8 @@ type Suggestion = {
 /**
  * Yeniden planlama (`reschedule`, section 6.1): a staff member who could not come is marked
  * away for the day (`staff.availability.markAbsent`), and each of their work orders that day is
- * offered to the free ones (`planning.reschedule.suggest`), one click assigning it.
+ * offered to the free ones (`planning.reschedule.suggest`), one click assigning it. app-kit's
+ * page: the staff member and the day in its toolbar, the two steps in its actions.
  */
 const Reschedule = ({
   bridge,
@@ -232,8 +247,9 @@ const Reschedule = ({
   const [staff, setStaff] = useState<{ value: string; label: string }[]>([]);
   const [employee, setEmployee] = useState<string | null>(null);
   const [day, setDay] = useState(today);
-  const [rows, setRows] = useState<Suggestion[]>([]);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [rows, setRows] = useState<Suggestion[] | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const tell = reporter(setNotice);
   useEffect(() => {
     void rowsOf<{ id: string; name: string }>(
       operationInvoke(bridge)("staff.employee:list", { limit: 200 })
@@ -250,73 +266,138 @@ const Reschedule = ({
       ? "Bu gün planlı işi yok."
       : `${String(found.length)} iş yeniden planlanacak.`;
   };
+  const assign = (row: Suggestion, candidate: Suggestion["candidates"][0]) =>
+    tell(
+      valueOf(
+        invoke("planning.assign", {
+          workOrder: row.workOrder.id,
+          resources: [candidate.resource.id],
+          startsAt: row.startsAt,
+          durationMin: minutesOf(row.startsAt, row.endsAt),
+        })
+      ).then(
+        () =>
+          `${row.workOrder.code} ${candidate.resource.name} adına planlandı.`
+      )
+    );
   return (
-    <section aria-label="Yeniden planlama">
-      <Select
-        label={term("employee")}
-        options={staff}
-        value={employee}
-        onChange={setEmployee}
-      />
-      <Input
-        aria-label="Gün"
-        type="date"
-        value={day}
-        onChange={(event) => setDay(event.target.value)}
-      />
-      <Button
-        onClick={() =>
-          tell(setNotice)(
-            valueOf(
-              invoke("staff.availability.markAbsent", {
-                employee,
-                from: day,
-                to: day,
-              })
-            ).then(suggest)
-          )
-        }
-      >
-        Gelemedi
-      </Button>
-      <Button onClick={() => tell(setNotice)(suggest())}>
-        Adayları göster
-      </Button>
-      <ul>
-        {rows.map((row) => (
-          <li key={row.workOrder.id}>
-            {row.workOrder.code} · {row.startsAt}
-            {row.candidates
-              .filter((candidate) => candidate.fits)
-              .map((candidate) => (
-                <Button
-                  key={candidate.resource.id}
-                  onClick={() =>
-                    tell(setNotice)(
-                      valueOf(
-                        invoke("planning.assign", {
-                          workOrder: row.workOrder.id,
-                          resources: [candidate.resource.id],
-                          startsAt: row.startsAt,
-                          durationMin: minutesOf(row.startsAt, row.endsAt),
-                        })
-                      ).then(
-                        () =>
-                          `${row.workOrder.code} ${candidate.resource.name} adına planlandı.`
-                      )
-                    )
-                  }
-                >
-                  {candidate.resource.name}
-                </Button>
-              ))}
-          </li>
-        ))}
-      </ul>
-      {notice === null ? null : (
-        <Alert data-testid="reschedule-notice">{notice}</Alert>
+    <Page
+      title="Yeniden planlama"
+      subtitle={`Gelemeyen ${lower(term("employee"))} işaretlenir, o günkü işleri boştaki ${lower(term("resource.plural"))} arasında yeniden planlanır.`}
+      layout="scroll"
+      testId="reschedule"
+      toolbar={
+        <>
+          <Field label={term("employee")}>
+            {(props) => (
+              <Select
+                id={props.id}
+                label={term("employee")}
+                placeholder="Seçin"
+                options={staff}
+                value={employee}
+                onChange={setEmployee}
+              />
+            )}
+          </Field>
+          <Field label="Gün">
+            {(props) => (
+              <DateField
+                {...props}
+                value={day}
+                onChange={(event) => setDay(event.target.value)}
+              />
+            )}
+          </Field>
+        </>
+      }
+      actions={
+        <>
+          <Button
+            variant={UIVariant.SECONDARY}
+            size={UISize.SMALL}
+            onClick={() => tell(suggest())}
+          >
+            Adayları göster
+          </Button>
+          <WriteButton
+            variant={UIVariant.PRIMARY}
+            size={UISize.SMALL}
+            onClick={() =>
+              tell(
+                valueOf(
+                  invoke("staff.availability.markAbsent", {
+                    employee,
+                    from: day,
+                    to: day,
+                  })
+                ).then(suggest)
+              )
+            }
+          >
+            Gelemedi
+          </WriteButton>
+        </>
+      }
+    >
+      <NoticeAlert notice={notice} testId="reschedule-notice" />
+      {rows === null || rows.length === 0 ? (
+        <EmptyState
+          size="sm"
+          title={
+            rows === null
+              ? `${term("employee")} ve günü seçin`
+              : "Yeniden planlanacak iş yok"
+          }
+          description={
+            rows === null
+              ? "Gelemedi, o günün işlerini boştaki adaylara açar."
+              : "Bu personelin o gün planlı işi yok."
+          }
+        />
+      ) : (
+        <Table density="compact" aria-label="Yeniden planlanacak işler">
+          <thead>
+            <tr>
+              <th scope="col">{term("workOrder")}</th>
+              <th scope="col">Planlı saat</th>
+              <th scope="col">Uygun {lower(term("resource.plural"))}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const fits = row.candidates.filter((candidate) => candidate.fits);
+              return (
+                <tr key={row.workOrder.id}>
+                  <td>{row.workOrder.code}</td>
+                  <td>
+                    {row.startsAt.slice(11)}–{row.endsAt.slice(11)}
+                  </td>
+                  <td>
+                    {fits.length === 0 ? (
+                      "Bu saatte boş aday yok."
+                    ) : (
+                      <span className="hd-service-actions">
+                        {fits.map((candidate) => (
+                          <WriteButton
+                            key={candidate.resource.id}
+                            variant={UIVariant.SECONDARY}
+                            size={UISize.SMALL}
+                            onClick={() => assign(row, candidate)}
+                          >
+                            {candidate.resource.name}
+                          </WriteButton>
+                        ))}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </Table>
       )}
-    </section>
+    </Page>
   );
 };
 

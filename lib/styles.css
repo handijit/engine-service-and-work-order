@@ -17,3 +17,51 @@
 @import "@handijitcom/report/styles.css";
 @import "@handijitcom/subscription/styles.css";
 @import "@handijitcom/electron/styles.css";
+
+/*
+ * The engine's own screens: page layout only (stacks, rows, grids and their gaps, in ui's
+ * spacing tokens). Every colour, border, type and component look is ui's and app-kit's.
+ */
+.hd-service-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-3);
+  height: 100%;
+  min-height: 0;
+}
+
+.hd-service-screen__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.hd-service-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-3);
+}
+
+.hd-service-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--hd-space-3);
+}
+
+.hd-service-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--hd-space-2);
+}
+
+.hd-service-bins {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: var(--hd-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

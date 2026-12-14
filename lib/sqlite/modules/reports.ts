@@ -1467,7 +1467,10 @@ const reportOperations = (
             : [
                 {
                   module: module.code,
-                  label: module.label,
+                  label:
+                    module.term === undefined
+                      ? module.label
+                      : world.term(module.term),
                   reports: reports.map((each) => ({
                     id: each.id,
                     title: each.title,

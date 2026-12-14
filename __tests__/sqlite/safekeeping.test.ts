@@ -57,6 +57,8 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
           size: "225/45 R17",
           with_rim: true,
           status: "received",
+          // E36: taken in today, kept 0 days; not ready, so not waiting yet.
+          kept_days: 0,
           waiting_days: null,
         });
         const box = save(world, "safekeeping.item", {
@@ -161,9 +163,13 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
         );
         expect(waiting.map((row) => row.item.id)).toEqual([set.id]);
         expect(waiting[0]?.waitingDays).toBe(40);
+        expect(rowOf(world.call("safekeeping.item:get", set.id))).toMatchObject(
+          { waiting_days: 40, kept_days: 40 }
+        );
+        // A closed item counts the days it was kept, up to its hand-back.
         expect(
-          rowOf(world.call("safekeeping.item:get", set.id)).waiting_days
-        ).toBe(40);
+          rowOf(world.call("safekeeping.item:get", box.id)).kept_days
+        ).toBe(0);
         // Goods without a tyre, on the car: what intake shows of them.
         valueOf(
           world.call("safekeeping.item.receive", {

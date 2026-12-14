@@ -1,4 +1,4 @@
-import { addDays, daysBetween } from "@handijitcom/date";
+import { addDays, daysBetween, instantToZonedTime } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import {
   binLabelData,
@@ -76,6 +76,9 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
   const requiredItem = (itemId: string): Item =>
     safekeeping.get(itemId as never) ?? notFound(world, "item", "itemNotFound");
 
+  /** The company's day of an instant. */
+  const dayOf = (instant: string): string =>
+    instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;
   const itemRow = (item: Item): RecordServiceRow => ({
     id: item.id,
     version: item.version,
@@ -100,6 +103,16 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
     bin: item.bin?.code ?? null,
     status: item.status,
     received_at: item.receivedAt,
+    // E36: the days kept, from the company's day of its intake to today (to its hand-back once
+    // closed): a set taken in today has kept 0 days. The waiting days count only from the day
+    // it was ready to be taken.
+    kept_days: Math.max(
+      0,
+      daysBetween(
+        dayOf(item.receivedAt),
+        item.closedAt === null ? world.today() : dayOf(item.closedAt)
+      )
+    ),
     waiting_days:
       item.waitingSince === null
         ? null

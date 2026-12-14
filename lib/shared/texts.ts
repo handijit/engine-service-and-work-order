@@ -82,8 +82,9 @@ const SERVICE_TEXTS = Object.freeze({
   signatureClear: "Temizle",
   signatureUndo: "Geri al",
   labelKindUnknown: "Bu etiket türü tanımlı değil.",
+  // E25: the object in the sector's word ("Araç", "Cihaz"), never a fixed one.
   intakeDeclaration:
-    "Aracımı/cihazımı yukarıdaki durumda teslim ettim. Onayım alınmadan ek iş yapılmaz; araçta bırakılan eşyadan servis sorumlu değildir.",
+    "{term:object} yukarıda yazılı durumda servise teslim edildi. Onayım alınmadan ek iş yapılmaz; içinde bırakılan eşyadan servis sorumlu değildir.",
   informCustomer: "Müşteriye bilgi ver: {code} ({template})",
   recallFromScan:
     "Hatırlatma satırı taramayla açılır; listeden vazgeçebilir ya da davet edebilirsiniz.",
@@ -111,11 +112,27 @@ const SERVICE_TEXTS = Object.freeze({
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };
 
-/** The engine's sentences with a program's over them. */
-const serviceTexts = (overrides: Partial<ServiceTexts> = {}): ServiceTexts => ({
-  ...SERVICE_TEXTS,
-  ...overrides,
-});
+/** A sentence's place for a term of the sector (`{term:object}`). */
+const TERM_PLACE = /\{term:([^}]+)\}/g;
+
+/**
+ * The engine's sentences with a program's over them, each `{term:<key>}` in the sector's word
+ * when `term` is given (the data process's: "Araç" for an oto servis, "Cihaz" for a repairer).
+ */
+const serviceTexts = (
+  overrides: Partial<ServiceTexts> = {},
+  term?: (key: string) => string
+): ServiceTexts => {
+  const texts = { ...SERVICE_TEXTS, ...overrides };
+  return term === undefined
+    ? texts
+    : (Object.fromEntries(
+        Object.entries(texts).map(([key, text]) => [
+          key,
+          text.replace(TERM_PLACE, (_, name: string) => term(name)),
+        ])
+      ) as ServiceTexts);
+};
 
 export type { ServiceTexts };
 export { SERVICE_TEXTS, serviceTexts };

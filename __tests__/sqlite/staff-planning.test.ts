@@ -380,12 +380,16 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         columns: { key: string }[];
         cards: { id: string; column: string; minutes: number }[];
       }>(world.call("planning.workshopBoard", {}));
-      expect(byStatus.columns.map((column) => column.key)).not.toContain(
-        "closed"
-      );
+      // E12: the columns are the sector's stages (the test sector's `standart`), not the
+      // engine's states; a planned job, whose state has no stage, waits in the intake's.
+      expect(byStatus.columns).toEqual([
+        { key: "kabul", label: "Kabul" },
+        { key: "onarim", label: "Onarım" },
+        { key: "hazir", label: "Hazır" },
+      ]);
       expect(byStatus.cards.find((card) => card.id === first.id)).toMatchObject(
         {
-          column: "planned",
+          column: "kabul",
         }
       );
       const byResource = valueOf<{
