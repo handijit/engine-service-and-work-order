@@ -12,7 +12,11 @@ export { TermsProvider, useTerm } from "./react/terms";
 export { WorkOrderEditor } from "./react/work-order";
 export { FormFieldEditor } from "./react/form-fields";
 export type { PartLine } from "./react/part-stock";
-export { PartStockPanel } from "./react/part-stock";
+export {
+  PartStockPanel,
+  PartsWaitingScreen,
+  PurchaseOrdersScreen,
+} from "./react/part-stock";
 export { CashClose } from "./react/cash-close";
 export { Commission } from "./react/commission";
 export { Compare } from "./react/compare";

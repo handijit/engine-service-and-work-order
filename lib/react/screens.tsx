@@ -154,6 +154,8 @@ type ServiceRecordScreenProps = {
   readonly detailTabs?: ScreenProps["detailTabs"];
   /** The screen's own buttons in its header, before the record's (a recall's scan). */
   readonly actions?: ScreenProps["actions"];
+  /** False for records the program opens itself (a part's wait): no "Yeni". */
+  readonly canCreate?: ScreenProps["canCreate"];
 };
 
 /**

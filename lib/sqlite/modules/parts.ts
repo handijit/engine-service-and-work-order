@@ -353,8 +353,11 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       },
     });
 
-  /** The lines that wait for stock: counted part lines of orders not locked that hold none. */
-  const toOrderLines = (): ToOrderLine[] => {
+  /**
+   * The lines that wait for stock: counted part lines of orders not locked that hold none (of
+   * one work order, or of all).
+   */
+  const toOrderLines = (orderId: string | null = null): ToOrderLine[] => {
     const rows = db
       .prepare(
         `SELECT l.id AS id, w.code AS code FROM workorder_line l
@@ -363,9 +366,10 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
            AND l.item_type = ? AND l.item_id IS NOT NULL AND l.warehouse_id IS NOT NULL
            AND l.approval_status IN ('not_required', 'pending', 'approved')
            AND w.status NOT IN ('completed', 'delivered', 'closed', 'cancelled')
+           AND (? IS NULL OR w.id = ?)
          ORDER BY l.created_at, l.id`
       )
-      .all(VARIANT_TYPE) as { id: string; code: string }[];
+      .all(VARIANT_TYPE, orderId, orderId) as { id: string; code: string }[];
     return rows.flatMap(({ id: lineId, code }) => {
       // Every line the query reads is a stocked part line: it has its stock.
       const lineStock = workOrders.lineStock({ id: lineId }) as LineStock;
@@ -395,6 +399,46 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       ];
     });
   };
+
+  /**
+   * A work order's waits follow its lines (section 5.2 `workorder.line.add`: a part without its
+   * stock is "Sipariş edilecek"): a line waiting for stock without a wait opens one to order; a
+   * wait still to order whose line holds its stock now arrived, one whose line no longer waits
+   * (removed, rejected, deferred, its order locked) is cancelled. The list, the dashboard's
+   * figure and "Sipariş edilecek" count the same lines.
+   */
+  const syncWaits = (orderId: string): void => {
+    const waiting = new Set(toOrderLines(orderId).map((line) => line.line));
+    for (const lineId of waiting)
+      if (waitOf(lineId) === undefined)
+        changed(
+          waits.insert({ work_order_line_id: lineId, status: "to_order" })
+        );
+    const open = db
+      .prepare(
+        `SELECT p.id AS id FROM service_part_wait p
+         JOIN workorder_line l ON l.id = p.work_order_line_id
+         WHERE p.deleted_at IS NULL AND p.status = 'to_order' AND l.work_order_id = ?`
+      )
+      .all(orderId) as { id: string }[];
+    for (const { id: waitId } of open) {
+      const wait = waits.get(waitId) as WaitRaw;
+      if (waiting.has(wait.work_order_line_id)) continue;
+      // Its line holds its stock now: arrived; else (removed, rejected, issued short) no wait.
+      const stock = workOrders.lineStock({ id: wait.work_order_line_id });
+      const held = stock?.toOrder === false && stock.reserved > 0;
+      changed(
+        waits.update(
+          wait.id,
+          wait.version,
+          held
+            ? { status: "arrived", arrived_at: world.engine.context.now() }
+            : { status: "cancelled" }
+        )
+      );
+    }
+  };
+  if (world.isModuleOn("parts")) world.registry.parts.sync = syncWaits;
 
   /** The work orders waiting for parts that wait for none any more: resumed (S07). */
   const resumeReady = (): string[] => {
@@ -578,6 +622,35 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
           });
           return order.id;
         });
+      },
+    }),
+    "parts.purchaseOrder.lines": operation({
+      input: z.object({ id }),
+      run: ({ id: orderId }) => {
+        const order = requiredOrder(orderId);
+        // What came of each line: its receipts' quantities (live purchase dispatches).
+        const received = db.prepare(
+          `SELECT COALESCE(SUM(l.quantity), 0) AS quantity FROM commercialdocument_line l
+           JOIN commercialdocument_document d ON d.id = l.document_id
+           WHERE l.source_line_id = ? AND l.deleted_at IS NULL AND d.deleted_at IS NULL
+             AND d.status <> 'cancelled'`
+        );
+        return {
+          id: order.id,
+          version: order.version,
+          number: order.number,
+          status: order.status,
+          lines: order.lines.map((line) => ({
+            id: line.id,
+            position: line.position,
+            code: line.itemCode,
+            description: line.description,
+            quantity: line.quantity,
+            received: (received.get(line.id) as { quantity: number }).quantity,
+            // Every line of an order the engine drafts names its part's variant.
+            tracking: cardOfVariant((line.item as { id: string }).id).tracking,
+          })),
+        };
       },
     }),
     "parts.purchaseOrder.issue": operation({
@@ -969,20 +1042,29 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
         })
         .optional(),
       run: (input) => {
+        // Each warehouse short of a part: what it holds and the day of its last movement out.
         const negative = db
           .prepare(
-            `SELECT t.variant_id AS variant, p.id AS product, p.name AS name, t.quantity AS onHand
-             FROM stock_item_total t
-             JOIN product_variant v ON v.id = t.variant_id
+            `SELECT s.variant_id AS variant, p.id AS product, p.name AS name, s.quantity AS onHand,
+               s.warehouse_id AS warehouseId, wh.name AS warehouse,
+               (SELECT MAX(m.date) FROM stock_movement m
+                 WHERE m.variant_id = s.variant_id AND m.warehouse_id = s.warehouse_id
+                   AND m.deleted_at IS NULL AND m.direction < 0) AS since
+             FROM stock_summary s
+             JOIN stock_warehouse wh ON wh.id = s.warehouse_id
+             JOIN product_variant v ON v.id = s.variant_id
              JOIN product_product p ON p.id = v.product_id
-             WHERE t.quantity < 0 AND (? IS NULL OR p.id = ?)
-             ORDER BY p.name, p.id`
+             WHERE s.quantity < 0 AND (? IS NULL OR p.id = ?)
+             ORDER BY p.name, p.id, wh.name`
           )
           .all(input?.product ?? null, input?.product ?? null) as {
           variant: string;
           product: string;
           name: string;
           onHand: number;
+          warehouseId: string;
+          warehouse: string;
+          since: string | null;
         }[];
         return negative.map((item) => ({
           ...item,
@@ -991,13 +1073,15 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
               `SELECT w.id AS id, w.code AS code, MAX(m.date) AS date,
                  SUM(m.quantity * m.direction) * -1 AS quantity
                FROM stock_movement m JOIN workorder_work_order w ON w.id = m.source_id
-               WHERE m.variant_id = ? AND m.source_type = ? AND m.kind IN ('issue', 'sales_return')
+               WHERE m.variant_id = ? AND m.warehouse_id = ? AND m.source_type = ?
+                 AND m.kind IN ('issue', 'sales_return')
                  AND (? IS NULL OR m.date >= ?) AND (? IS NULL OR m.date <= ?)
                GROUP BY w.id, w.code HAVING SUM(m.quantity * m.direction) < 0
                ORDER BY date, w.code`
             )
             .all(
               item.variant,
+              item.warehouseId,
               WORK_ORDER_TYPE,
               input?.from ?? null,
               input?.from ?? null,

@@ -425,8 +425,16 @@ describe("messaging: the triggers (E14)", () => {
             quantity: 10_000,
           })
         );
+        // The short line's wait opened by itself (E04); its reason is written.
+        const [opened] = world.read<{ id: string }>(
+          "SELECT id FROM service_part_wait"
+        );
         const wait = valueOf<string>(
-          world.call("parts.wait.update", { line, reason: "Yolda" })
+          world.call("parts.wait.update", {
+            line,
+            version: rowOf(world.call("parts.wait:get", opened?.id)).version,
+            reason: "Yolda",
+          })
         );
         valueOf(
           world.call("parts.wait.update", {

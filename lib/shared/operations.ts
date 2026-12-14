@@ -31,7 +31,7 @@ const COLLECT = "service.billing.collect";
  * `label` output, `intake.signature.capture`'s image is main's `intake:signature`. The add-ons
  * list is `@handijitcom/subscription`'s channels. The scan inbox (main's watched folder) is not built yet;
  * the vehicle stock and the external service come with wave 2. `safekeeping.ready` marks an item
- * ready to be taken (the uncollected list's start); `approval.get` reads one request for the approval queue's code panel and its printed list. `messaging.send` and `messaging.outbox.*` answer
+ * ready to be taken (the uncollected list's start); `approval.get` reads one request for the approval queue's code panel and its printed list; `parts.purchaseOrder.lines` reads a purchase order's lines with what came of each for its goods receipt; `workorder.head` reads the work order editor's head (the customer, the object, its vehicle, its last meter reading). `messaging.send` and `messaging.outbox.*` answer
  * `NOT_ENTITLED` without the message add-on, as does `recall.campaign.wizard`.
  *
  * M4: `recall.list` is the record's list (`recall.recall:list`, its filters the reason, the
@@ -83,6 +83,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "forms.response.answer": op("forms", "write"),
     "forms.response.previous": op("forms", "read"),
     "workorder.transition": op("workorder", "write"),
+    "workorder.head": op("workorder", "read"),
     "workorder.line.list": op("workorder", "read"),
     "workorder.line.add": op("workorder", "write"),
     "workorder.line.update": op("workorder", "write"),
@@ -102,6 +103,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "parts.toOrder.list": op("parts", "read"),
     "parts.toOrder.retry": op("parts", "write"),
     "parts.purchaseOrder.draft": op("parts", "write"),
+    "parts.purchaseOrder.lines": op("parts", "read"),
     "parts.purchaseOrder.issue": op("parts", "write"),
     "parts.wait.update": op("parts", "write"),
     "parts.receive": op("parts", "write"),

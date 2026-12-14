@@ -347,7 +347,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       kind: "list",
       source: (values) => ({
         sql: `SELECT p.id AS id, substr(p.starts_at, 12, 5) AS time, w.code AS code,
-                COALESCE(o.code, '') AS object, w.status AS status
+                COALESCE(service_object_code(o.id, o.code), '') AS object, w.status AS status
               FROM scheduling_plan p
               JOIN workorder_work_order w ON w.id = p.owner_id AND p.owner_type = ?
               LEFT JOIN asset_object o ON o.id = w.object_id
@@ -374,7 +374,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       .prepare(
         `SELECT w.id AS id, w.version AS version, w.code AS code, w.status AS status,
            w.stage AS stage, y.stage_set AS stageSet,
-           c.name AS account, o.code AS object, o.id AS objectId,
+           c.name AS account, service_object_code(o.id, o.code) AS object, o.id AS objectId,
            w.planned_start AS plannedStart,
            (SELECT MAX(t.occurred_at) FROM workflow_transition t
              WHERE t.subject_type = ? AND t.subject_id = w.id) AS since

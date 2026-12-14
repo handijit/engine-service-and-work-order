@@ -47,6 +47,7 @@ import { staffOperations } from "./modules/staff";
 import { transferOperations } from "./modules/transfer";
 import { vehicleOperations } from "./modules/vehicle";
 import { workorderOperations } from "./modules/workorder";
+import { registerObjectCode } from "./object-card";
 import { createServiceWorld, stageSetsOf } from "./world";
 import type { ServiceAddons, ServiceWorld } from "./world";
 
@@ -175,6 +176,7 @@ const createServiceDataHost = ({
         settings: sector.settings ?? {},
         dayShift: sampleDay.shift,
       });
+      registerObjectCode(world);
       const ops: Record<string, (input?: unknown) => unknown> = Object.assign(
         {},
         coreOperations(world, {

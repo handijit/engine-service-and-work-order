@@ -174,6 +174,11 @@ type ServiceRegistry = {
    */
   readonly stock: { defaultWarehouse: (() => string) | null };
   /**
+   * A work order's part lines changed (a line written, its approval answered, the order moved):
+   * `parts` opens and closes their waits to follow them. Null while `parts` is off.
+   */
+  readonly parts: { sync: ((workOrder: string) => void) | null };
+  /**
    * A new open task about a record (`messaging` registers its `addTask`; `messaging` is a
    * required module of those that open tasks).
    */
@@ -387,6 +392,7 @@ const createServiceWorld = (
     subjects: new Map(),
     workOrders: { summaries: null },
     stock: { defaultWarehouse: null },
+    parts: { sync: null },
     tasks: { add: null, complete: null },
     safekeeping: null,
     labels: new Map(),

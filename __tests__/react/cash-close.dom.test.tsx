@@ -51,20 +51,26 @@ describe("the cash close", () => {
   it("opens the till with its count and closes it with the report saved", async () => {
     const bridge = tillBridge({ saved: "kasa.pdf" });
     render(<CashClose bridge={bridge} />);
-    expect(screen.getByText("Kasa okunuyor…")).toBeTruthy();
     await screen.findByText(/Kasa açık değil/, {}, WAIT);
     amount("Açılış sayımı", "500");
-    fireEvent.click(screen.getByText("Kasayı aç"));
+    fireEvent.change(screen.getByLabelText("Fark nedeni"), {
+      target: { value: "Bozuk para eklendi" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Kasayı aç" }));
     expect(await screen.findByTestId("cash-expected", {}, WAIT)).toBeTruthy();
     expect(await screen.findByText("Kasa açıldı.", {}, WAIT)).toBeTruthy();
     amount("Sayılan", "590");
     fireEvent.change(screen.getByLabelText("Fark notu"), {
       target: { value: "Bozuk para" },
     });
-    fireEvent.click(screen.getByText("Kasayı kapat"));
+    fireEvent.click(screen.getByRole("button", { name: "Kasayı kapat" }));
     expect(
       await screen.findByText(/tutanak kasa.pdf olarak kaydedildi/, {}, WAIT)
     ).toBeTruthy();
+    expect(bridge.invoke).toHaveBeenCalledWith("service:invoke", {
+      channel: "billing.cashSession.open",
+      input: { openingCount: 50_000, note: "Bozuk para eklendi" },
+    });
     expect(bridge.invoke).toHaveBeenCalledWith("service:invoke", {
       channel: "billing.cashSession.close",
       input: { session: "s1", counted: 59_000, note: "Bozuk para" },
@@ -74,19 +80,36 @@ describe("the cash close", () => {
   it("opens without a count, closes without a note or a file and shows a refusal", async () => {
     const plain = tillBridge();
     const { unmount } = render(<CashClose bridge={plain} />);
-    fireEvent.click(await screen.findByText("Kasayı aç", {}, WAIT));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Kasayı aç" }, WAIT)
+    );
     await screen.findByTestId("cash-expected", {}, WAIT);
     amount("Sayılan", "600");
-    fireEvent.click(screen.getByText("Kasayı kapat"));
+    fireEvent.click(screen.getByRole("button", { name: "Kasayı kapat" }));
     expect(await screen.findByText("Kasa kapandı.", {}, WAIT)).toBeTruthy();
     unmount();
     render(<CashClose bridge={tillBridge({ open: true, refuse: true })} />);
     await screen.findByTestId("cash-expected", {}, WAIT);
     amount("Sayılan", "100");
-    fireEvent.click(screen.getByText("Kasayı kapat"));
+    fireEvent.click(screen.getByRole("button", { name: "Kasayı kapat" }));
     expect(
       await screen.findByText("Fark için not yazın.", {}, WAIT)
     ).toBeTruthy();
+  });
+
+  it("says it could not read the till, and reads it again", async () => {
+    let refuse = true;
+    const bridge: ServiceBridge = {
+      invoke: async () =>
+        refuse
+          ? { ok: false, message: "Kasa okunamadı." }
+          : { ok: true, value: null },
+    };
+    render(<CashClose bridge={bridge} />);
+    expect(await screen.findByText(/Kasa okunamadı/, {}, WAIT)).toBeTruthy();
+    refuse = false;
+    fireEvent.click(screen.getByText("Yeniden dene"));
+    expect(await screen.findByText(/Kasa açık değil/, {}, WAIT)).toBeTruthy();
   });
 
   it("is a screen of the shell", async () => {

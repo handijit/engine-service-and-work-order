@@ -31,6 +31,7 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage, searchClause } from "../read";
 import { fieldOf, textOf } from "../values";
+import { shownCode } from "../object-card";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import { formAnswers } from "./intake-data";
 import type {
@@ -521,6 +522,27 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     });
   }
 
+  /** The waits of an order's part lines follow them (`parts`, when it is on). */
+  const syncParts = (orderId: string): void => {
+    world.registry.parts.sync?.(orderId);
+  };
+  /** The order of a line (read before the line changes). */
+  const orderOfLine = (lineId: string): string =>
+    workOrders.getLine({ id: lineId })?.workOrderId ??
+    notFound(world, "id", "lineNotFound");
+  /** The part lines of an order that wait for their stock ("Sipariş edilecek"). */
+  const shortParts = (orderId: string) =>
+    workOrders
+      .listLines({ workOrderId: orderId })
+      .filter(
+        (line) =>
+          line.kind === "part" &&
+          (line.approvalStatus === "not_required" ||
+            line.approvalStatus === "approved") &&
+          (line as LineView & { stock: { toOrder: boolean } | null }).stock
+            ?.toOrder === true
+      );
+
   const handwritten = operationTable(world, "workorder", {
     "workorder.transition": operation({
       input: z.object({
@@ -531,18 +553,97 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       }),
       write: true,
       run: ({ id: subjectId, version: seen, transition, reason }) => {
-        const result = workflow.transition(actor(), {
+        let result = workflow.transition(actor(), {
           subjectType: WORK_ORDER_TYPE,
           subjectId,
           transition,
           version: seen,
           ...(reason === undefined ? {} : { reason }),
         });
+        // A job does not start without its parts: a part line that holds no stock takes the
+        // started order on to waiting for its parts (`parts.receive` resumes it, S07).
+        const short = transition === "start" ? shortParts(subjectId) : [];
+        if (short.length > 0)
+          result = workflow.transition(actor(), {
+            subjectType: WORK_ORDER_TYPE,
+            subjectId,
+            transition: "await_parts",
+            version: result.version,
+            reason: world.texts.partsShort.replace(
+              "{parts}",
+              short.map((line) => line.description).join(", ")
+            ),
+          });
+        syncParts(subjectId);
         return {
           status: result.state,
           stage: result.stage,
           version: result.version,
-          warnings: transition === "complete" ? negativeStock(subjectId) : [],
+          warnings: [
+            ...(short.length > 0
+              ? [
+                  {
+                    reason: "awaitingParts",
+                    message: world.texts.awaitingParts.replace(
+                      "{parts}",
+                      short.map((line) => line.description).join(", ")
+                    ),
+                  },
+                ]
+              : []),
+            ...(transition === "complete" ? negativeStock(subjectId) : []),
+          ],
+        };
+      },
+    }),
+    "workorder.head": operation({
+      input: z.object({ id }),
+      run: ({ id: orderId }) => {
+        const order = requiredOrder(orderId);
+        // The engine's orders have their customer (the record requires the account).
+        const customer = db
+          .prepare(
+            `SELECT c.name AS name, NULLIF(c.phone_e164, '') AS phone
+             FROM party_account a JOIN party_contact c ON c.id = a.contact_id WHERE a.id = ?`
+          )
+          .get(order.customerAccountId) as {
+          name: string;
+          phone: string | null;
+        };
+        const objectId =
+          order.objectType === OBJECT_ENTITY ? order.objectId : null;
+        const object =
+          objectId === null ? null : world.services.asset.objects.get(objectId);
+        const vehicle =
+          objectId === null || !world.isModuleOn("vehicle")
+            ? null
+            : world.services.vehicles.byObject(objectId as never);
+        const reading =
+          objectId === null
+            ? null
+            : world.services.asset.meters.last(objectId as never);
+        return {
+          customer,
+          object:
+            object === null
+              ? null
+              : {
+                  id: object.id,
+                  code: shownCode(world, object.id, object.code),
+                  name: object.name,
+                },
+          vehicle:
+            vehicle === null
+              ? null
+              : {
+                  make: vehicle.make,
+                  model: vehicle.model,
+                  year: vehicle.modelYear,
+                },
+          meter:
+            reading === null
+              ? null
+              : { value: reading.value, unit: reading.unit, day: reading.day },
         };
       },
     }),
@@ -573,13 +674,15 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         const fields = lineFieldsOf(input, kind === "part");
         requireDescription(fields.description);
         requirePrice(fields);
-        return workOrders.addLine({
+        const added = workOrders.addLine({
           ...fields,
           workOrderId: workOrder,
           kind,
           quantity,
           unitCode: input.unitCode ?? "C62",
         } as never).id;
+        syncParts(workOrder);
+        return added;
       },
     }),
     "workorder.line.update": operation({
@@ -594,18 +697,22 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         const fields = lineFieldsOf(input);
         if (fields.description !== undefined)
           requireDescription(fields.description);
-        return workOrders.updateLine({
+        const updated = workOrders.updateLine({
           ...fields,
           id: lineId,
           version: seen,
-        } as never).version;
+        } as never);
+        syncParts(updated.workOrderId);
+        return updated.version;
       },
     }),
     "workorder.line.remove": operation({
       input: ref,
       undo: "Kalem silindi",
       run: (item) => {
+        const orderId = orderOfLine(item.id);
         workOrders.removeLine(item);
+        syncParts(orderId);
         return {};
       },
     }),
@@ -618,8 +725,12 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       }),
       undo: "Kalem onayı değişti",
       run: ({ lines, ...approval }) => {
+        const orders = new Set<string>();
         for (const line of lines)
-          workOrders.setLineApproval({ ...line, ...approval });
+          orders.add(
+            workOrders.setLineApproval({ ...line, ...approval }).workOrderId
+          );
+        for (const orderId of orders) syncParts(orderId);
         return {};
       },
     }),
@@ -632,12 +743,14 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       }),
       undo: "Kalem ertelendi",
       run: ({ urgency, until, ...line }) => {
-        workOrders.setLineApproval({
-          ...line,
-          status: "deferred",
-          deferUrgency: urgency,
-          deferUntil: until,
-        });
+        syncParts(
+          workOrders.setLineApproval({
+            ...line,
+            status: "deferred",
+            deferUrgency: urgency,
+            deferUntil: until,
+          }).workOrderId
+        );
         return {};
       },
     }),
@@ -665,10 +778,14 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     "workorder.deferred.move": operation({
       input: z.object({ lines: z.array(ref).min(1), to: id }),
       undo: "Ertelenen işler taşındı",
-      run: ({ lines, to }) =>
-        lines.map(
+      run: ({ lines, to }) => {
+        const from = new Set(lines.map((line) => orderOfLine(line.id)));
+        const moved = lines.map(
           (line) => workOrders.moveLine({ ...line, toWorkOrderId: to }).id
-        ),
+        );
+        for (const orderId of new Set([...from, to])) syncParts(orderId);
+        return moved;
+      },
     }),
     "workorder.deferred.abandon": operation({
       input: z.object({ id, version, abandon: z.boolean() }),

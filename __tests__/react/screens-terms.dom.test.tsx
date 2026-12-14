@@ -171,7 +171,7 @@ describe("the screens in the sector's words", () => {
         await screen.findByText("Servis kaydı IE000002 aç", {}, WAIT)
       );
       await screen.findByText("Servis kaydı IE000002", {}, WAIT);
-      expect(screen.getByText("–")).toBeTruthy();
+      expect(screen.getAllByText("–").length).toBeGreaterThan(0);
       fireEvent.click(screen.getByText("İptal et"));
       fireEvent.click(await screen.findByText("Vazgeç", {}, WAIT));
       fireEvent.click(screen.getByText("İptal et"));
@@ -180,13 +180,11 @@ describe("the screens in the sector's words", () => {
       });
       fireEvent.click(screen.getByText("Tamam"));
       expect(
-        await screen.findByText("İptal et: tamam.", {}, WAIT)
+        await screen.findByText("İş emri iptal edildi.", {}, WAIT)
       ).toBeTruthy();
       expect(screen.queryByLabelText("Kalem açıklaması")).toBeNull();
       expect(
-        within(screen.getByLabelText("Geçmiş")).getByText(
-          "İptal et · Müşteri vazgeçti"
-        )
+        within(screen.getByLabelText("Geçmiş")).getByText("Müşteri vazgeçti")
       ).toBeTruthy();
 
       // The insured work order through the search: one draft per payer.
@@ -198,13 +196,9 @@ describe("the screens in the sector's words", () => {
         (await screen.findAllByText("IE000001", {}, WAIT))[0] as HTMLElement
       );
       fireEvent.click(await screen.findByText("Fatura hazırla", {}, WAIT));
-      expect(
-        await screen.findByText(
-          "2 ödeyen için fatura taslağı hazırlandı.",
-          {},
-          WAIT
-        )
-      ).toBeTruthy();
+      // One draft per payer, each its own panel.
+      await screen.findByText(/Güven Sigorta/, {}, WAIT);
+      expect(screen.getAllByText(/^Fatura taslağı · /)).toHaveLength(2);
       expect(await screen.findByText(/Güven Sigorta/, {}, WAIT)).toBeTruthy();
 
       // An invoice's billing from its record's tab.

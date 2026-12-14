@@ -1,5 +1,14 @@
 import { COMMISSION_PERIOD_STATUS_OPTIONS } from "@handijitcom/engine-service-and-work-order";
-import { Alert, Button, ChipGroup, Input } from "@handijitcom/ui";
+import { Page } from "@handijitcom/app-kit/react";
+import {
+  Alert,
+  Button,
+  ChipGroup,
+  Field,
+  Input,
+  Panel,
+  PanelForm,
+} from "@handijitcom/ui";
 import type { ChipOption } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
@@ -81,11 +90,15 @@ const StageWorkPanel = ({
     );
   return (
     <div aria-label="Aşama çalışanları">
-      <Input
-        aria-label="İş emri no"
-        value={reference}
-        onChange={(event) => setReference(event.target.value)}
-      />
+      <Field label="İş emri no">
+        {(props) => (
+          <Input
+            {...props}
+            value={reference}
+            onChange={(event) => setReference(event.target.value)}
+          />
+        )}
+      </Field>
       <Button onClick={open}>Aşamaları getir</Button>
       {work === null ? null : (
         <div>
@@ -155,41 +168,59 @@ const Commission = ({
       )
     );
   return (
-    <section aria-label="Prim">
-      <div aria-label="Yeni dönem">
-        <Input
-          aria-label="İlk gün"
-          type="date"
-          value={startsOn}
-          onChange={(event) => setStartsOn(event.target.value)}
-        />
-        <Input
-          aria-label="Son gün"
-          type="date"
-          value={endsOn}
-          onChange={(event) => setEndsOn(event.target.value)}
-        />
-        <Input
-          aria-label="Dönem adı"
-          value={label}
-          onChange={(event) => setLabel(event.target.value)}
-        />
-        <Button
-          onClick={() =>
-            computed(
-              valueOf<Computed>(
-                invoke("commission.period.compute", {
-                  startsOn,
-                  endsOn,
-                  ...(label === "" ? {} : { label }),
-                })
+    <Page title="Prim" layout="scroll" testId="commission">
+      <Panel
+        title="Yeni dönem"
+        footer={
+          <Button
+            onClick={() =>
+              computed(
+                valueOf<Computed>(
+                  invoke("commission.period.compute", {
+                    startsOn,
+                    endsOn,
+                    ...(label === "" ? {} : { label }),
+                  })
+                )
               )
-            )
-          }
-        >
-          Hesapla
-        </Button>
-      </div>
+            }
+          >
+            Hesapla
+          </Button>
+        }
+      >
+        <PanelForm columns={2}>
+          <Field label="İlk gün">
+            {(props) => (
+              <Input
+                {...props}
+                type="date"
+                value={startsOn}
+                onChange={(event) => setStartsOn(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Son gün">
+            {(props) => (
+              <Input
+                {...props}
+                type="date"
+                value={endsOn}
+                onChange={(event) => setEndsOn(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Dönem adı">
+            {(props) => (
+              <Input
+                {...props}
+                value={label}
+                onChange={(event) => setLabel(event.target.value)}
+              />
+            )}
+          </Field>
+        </PanelForm>
+      </Panel>
       <ul aria-label="Prim dönemleri">
         {periods.map((period) => (
           <li key={period.id}>
@@ -249,7 +280,7 @@ const Commission = ({
       {notice === null ? null : <Alert>{notice}</Alert>}
       <StageWorkPanel bridge={bridge} />
       <ServiceRecordScreen screen="commission-rules" invoke={invoke} />
-    </section>
+    </Page>
   );
 };
 

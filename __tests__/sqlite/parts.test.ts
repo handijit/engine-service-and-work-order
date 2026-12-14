@@ -61,6 +61,26 @@ const issuedOrder = (items: object[]) => {
 
 describe("parts: waits, purchase orders and goods receipts", () => {
   it(
+    "opens a wait by hand for a line that holds its stock, and opens none by itself",
+    () => {
+      const card = partCard(world, "P9");
+      orderAndReceive(world, [
+        { supplier: supplier.id, product: card.id, quantity: 10_000 },
+      ]);
+      const line = partLine(world, order.id, card.id, 10_000);
+      expect(world.read("SELECT id FROM service_part_wait")).toEqual([]);
+      const wait = valueOf<string>(
+        world.call("parts.wait.update", { line, reason: "Özel sipariş" })
+      );
+      expect(rowOf(world.call("parts.wait:get", wait))).toMatchObject({
+        status: "to_order",
+        wait_reason: "Özel sipariş",
+      });
+    },
+    SLOW
+  );
+
+  it(
     "keeps a line's wait as a record and as an operation",
     () => {
       const card = partCard(world, "P1");
@@ -81,13 +101,20 @@ describe("parts: waits, purchase orders and goods receipts", () => {
       expect(
         refusalOf(world.call("parts.wait.update", { line: MISSING }))
       ).toMatchObject({ code: "NOT_FOUND", reason: "lineNotFound" });
+      // The short line's wait opened by itself, to order (E04).
+      const [opened] = world.read<{ id: string; status: string }>(
+        "SELECT id, status FROM service_part_wait"
+      );
+      expect(opened?.status).toBe("to_order");
       const waitId = valueOf<string>(
         world.call("parts.wait.update", {
           line,
+          version: rowOf(world.call("parts.wait:get", opened?.id)).version,
           supplier: supplier.id,
           reason: "Bayide yok",
         })
       );
+      expect(waitId).toBe(opened?.id);
       expect(
         refusalOf(world.call("parts.wait.update", { line, status: "ordered" }))
       ).toMatchObject({ code: "INVALID", reason: "versionRequired" });
@@ -130,7 +157,7 @@ describe("parts: waits, purchase orders and goods receipts", () => {
         /^2026-11-12T09:00/
       );
       expect(
-        refusalOf(world.call("parts.wait:save", { line, status: "to_order" }))
+        refusalOf(world.call("parts.wait:save", { status: "to_order" }))
       ).toMatchObject({ code: "INVALID", reason: "waitFromLine" });
       expect(
         world.call<Page>("parts.wait:list", {

@@ -12,8 +12,11 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 // 2.7 kB with the test license) or a peer copied into the build.
 const BUDGETS = {
   "build/index.mjs": 35_000,
-  "build/sqlite.mjs": 112_000,
-  "build/react.mjs": 47_000,
+  // Area A of the audit (14 Dec 2026): the wait sync, the payment accounts, the receipt's
+  // reference (sqlite, measured 113.7 kB); the approval queue and request, the plan dialog, the
+  // parts waiting and purchase order screens (react, measured 54.6 kB).
+  "build/sqlite.mjs": 116_000,
+  "build/react.mjs": 57_000,
   "build/testing.mjs": 3_000,
   "build/main.mjs": 13_000,
   "build/preload.mjs": 1_000,

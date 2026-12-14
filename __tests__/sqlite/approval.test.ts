@@ -358,4 +358,108 @@ describe("approval: requests, answers, the engine's rules and the list", () => {
     },
     SLOW
   );
+
+  it(
+    "sends a code to the customer's own phone without the add-on and moves the order with its approval (E37, E16)",
+    () => {
+      const world = createTestWorld({
+        now: () => Date.parse("2026-11-12T09:00:00.000Z"),
+      });
+      try {
+        const owner = save(world, "party.account", {
+          name: "Ayşe Yılmaz",
+          kind: "individual",
+          phone: "0532 123 45 67",
+        });
+        const silent = save(world, "party.account", {
+          name: "Telefonsuz",
+          kind: "individual",
+        });
+        const type = save(world, "workorder.type", {
+          code: "GEN",
+          name: "Genel",
+          stage_set: "standart",
+        });
+        const orderOf = (account: string) =>
+          save(world, "workorder.work-order", { type: type.id, account });
+        const order = orderOf(owner.id);
+        const add = (orderId: string) =>
+          valueOf<string>(
+            world.call("workorder.line.add", {
+              workOrder: orderId,
+              kind: "service",
+              description: "Balata",
+              quantity: 10_000,
+              unitPrice: 1_000_000,
+              vatRate: 2000,
+            })
+          );
+        const line = add(order.id);
+        const move = (transition: string) =>
+          valueOf(
+            world.call("workorder.transition", {
+              id: order.id,
+              version: rowOf(world.call("workorder.work-order:get", order.id))
+                .version,
+              transition,
+            })
+          );
+        const status = () =>
+          rowOf(world.call("workorder.work-order:get", order.id)).status;
+        move("start");
+        // No recipient written: the code goes to the customer's phone (shown, never sent).
+        const asked = valueOf<Requested & { recipient: string }>(
+          world.call("approval.request", {
+            workOrder: order.id,
+            lines: [line],
+            mode: "code",
+            channel: "sms",
+          })
+        );
+        expect(asked.code).toMatch(/^\d{6}$/);
+        expect(asked.recipient).toBe("+905321234567");
+        // The order at work waits for the customer, then goes back to work.
+        expect(status()).toBe("awaiting_approval");
+        valueOf(
+          world.call("approval.answer", {
+            request: asked.request,
+            code: asked.code,
+            replyChannel: "sms",
+            lines: [{ line, outcome: "approved" }],
+          })
+        );
+        expect(status()).toBe("in_progress");
+        // No e-mail on the card: the package asks where the code goes.
+        expect(
+          refusalOf(
+            world.call("approval.request", {
+              workOrder: order.id,
+              lines: [add(order.id)],
+              mode: "code",
+              channel: "email",
+            })
+          ).code
+        ).toBe("INVALID");
+        // A customer without a phone: the package asks for the recipient.
+        const other = orderOf(silent.id);
+        expect(
+          refusalOf(
+            world.call("approval.request", {
+              workOrder: other.id,
+              lines: [add(other.id)],
+              mode: "code",
+              channel: "sms",
+            })
+          ).code
+        ).toBe("INVALID");
+        // An order not at work yet stays as it is.
+        expect(
+          rowOf(world.call("workorder.work-order:get", other.id)).status
+        ).toBe("open");
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
 });

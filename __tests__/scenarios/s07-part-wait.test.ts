@@ -38,10 +38,36 @@ describe("S07: a part waits, is ordered and arrives", () => {
         const pumpFirst = partLine(world, first.id, pump.id, 20_000);
         const pumpSecond = partLine(world, second.id, pump.id, 10_000);
         const filterSecond = partLine(world, second.id, filter.id, 10_000);
+        // A started job short of a part waits for its parts by itself, and says why (E05).
         for (const order of [first.id, second.id]) {
-          step(world, order, "start");
-          step(world, order, "await_parts");
+          expect(
+            step(world, order, "start").warnings.map(
+              (warning) => warning.reason
+            )
+          ).toEqual(["awaitingParts"]);
+          expect(
+            rowOf(world.call("workorder.work-order:get", order)).status
+          ).toBe("awaiting_parts");
         }
+        // Each short line's wait is open to order: the waits' list, the dashboard's figure and
+        // "Sipariş edilecek" count the same three lines (E04).
+        expect(
+          world.read("SELECT status FROM service_part_wait ORDER BY created_at")
+        ).toEqual([
+          { status: "to_order" },
+          { status: "to_order" },
+          { status: "to_order" },
+        ]);
+        const figures = valueOf<{
+          figures: {
+            id: string;
+            result: { rows: { values: { count: number } }[] };
+          }[];
+        }>(world.call("dashboard.tiles")).figures;
+        expect(
+          figures.find((figure) => figure.id === "parts.waiting")?.result
+            .rows[0]?.values
+        ).toEqual({ count: 3 });
         // The line holds no reservation and waits ("Sipariş edilecek").
         expect(lineOf(world, first.id, pumpFirst).stock).toEqual({
           reserved: 0,
@@ -103,6 +129,19 @@ describe("S07: a part waits, is ordered and arrives", () => {
         expect(firstReceipt).toMatchObject({
           reserved: 1,
           resumed: [first.id],
+        });
+        // The order's lines with what came of each, for the goods receipt screen.
+        expect(
+          valueOf<{
+            status: string;
+            lines: { quantity: number; received: number; tracking: string }[];
+          }>(world.call("parts.purchaseOrder.lines", { id: orderA }))
+        ).toMatchObject({
+          status: "final",
+          lines: [
+            { quantity: 20_000, received: 20_000, tracking: "none" },
+            { quantity: 10_000, received: 0, tracking: "none" },
+          ],
         });
         expect(lineOf(world, first.id, pumpFirst).stock).toMatchObject({
           reserved: 20_000,

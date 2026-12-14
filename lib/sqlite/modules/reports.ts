@@ -250,7 +250,7 @@ const ORDER_JOINS = `JOIN workorder_type t ON t.id = w.type_id
   LEFT JOIN party_account a ON a.id = w.customer_account_id
   LEFT JOIN asset_object o ON o.id = w.object_id`;
 const ORDER_COLUMNS = `w.code AS code, COALESCE(a.name, '') AS account,
-  COALESCE(a.search, '') AS account_search, COALESCE(o.code, '') AS object, t.name AS type_name,
+  COALESCE(a.search, '') AS account_search, COALESCE(service_object_code(o.id, o.code), '') AS object, t.name AS type_name,
   w.type_id AS type_id`;
 const ORDER_VIEW = [
   code("code", "İş emri"),
@@ -584,7 +584,7 @@ const serviceReports = ({
             UNION ALL
             SELECT 'c:' || c.id, 'complaint', '${REPEAT_ROW_OPTIONS[1].label}',
               service_day(c.opened_at), COALESCE(w.code, ''), a.name, a.search,
-              COALESCE(o.code, ''), COALESCE(t.name, ''), w.type_id, '',
+              COALESCE(service_object_code(o.id, o.code), ''), COALESCE(t.name, ''), w.type_id, '',
               CASE WHEN c.closed_at IS NULL THEN NULL
                 ELSE CAST(julianday(c.closed_at) - julianday(c.opened_at) AS INTEGER) END,
               CASE WHEN c.closed_at IS NULL THEN 0 ELSE 1 END, c.description, 1
@@ -678,7 +678,7 @@ const serviceReports = ({
         "Bakım, muayene ve sigorta gibi periyodik işlerin gelen ve geçen günleri.",
       keywords: "bakım muayene sigorta süresi geçen",
       source: (values) => ({
-        sql: `SELECT r.id AS id, o.code AS object, o.name AS object_name, r.name AS plan,
+        sql: `SELECT r.id AS id, service_object_code(o.id, o.code) AS object, o.name AS object_name, r.name AS plan,
             r.name_sort AS plan_sort, r.kind AS kind, s.due_on AS due_on,
             s.forecast_on AS forecast_on, s.remind_on AS remind_on,
             CAST(julianday(s.due_on) - julianday(?) AS INTEGER) AS days_left,
@@ -729,7 +729,7 @@ const serviceReports = ({
       source: `SELECT r.id AS id, r.due_on AS due_on, strftime('%Y-%m', r.due_on) AS month,
           r.reason_code AS reason, ${labelSql("r.reason_code", RECALL_REASON_OPTIONS)} AS reason_label,
           r.status AS status, ${labelSql("r.status", RECALL_STATUS_OPTIONS)} AS status_label,
-          a.name AS account, a.search AS account_search, COALESCE(o.code, '') AS object,
+          a.name AS account, a.search AS account_search, COALESCE(service_object_code(o.id, o.code), '') AS object,
           COALESCE(w.code, '') AS work_order, 1 AS listed,
           CASE WHEN r.invited_at IS NOT NULL OR r.status IN ('invited', 'booked', 'converted')
             THEN 1 ELSE 0 END AS invited,
@@ -1194,11 +1194,14 @@ const serviceReports = ({
         JOIN stock_warehouse wh ON wh.id = m.warehouse_id
         WHERE m.deleted_at IS NULL AND m.kind = 'count'
         UNION ALL
-        SELECT 'n:' || t.variant_id, 'negative', '${STOCK_ROW_OPTIONS[1].label}', NULL, p.code, p.name,
-          '', t.quantity, ''
-        FROM stock_item_total t JOIN product_variant v ON v.id = t.variant_id
+        SELECT 'n:' || s.variant_id || ':' || s.warehouse_id, 'negative', '${STOCK_ROW_OPTIONS[1].label}',
+          (SELECT MAX(o.date) FROM stock_movement o WHERE o.variant_id = s.variant_id
+            AND o.warehouse_id = s.warehouse_id AND o.deleted_at IS NULL AND o.direction < 0),
+          p.code, p.name, wh.name, s.quantity, ''
+        FROM stock_summary s JOIN product_variant v ON v.id = s.variant_id
         JOIN product_product p ON p.id = v.product_id
-        WHERE t.quantity < 0
+        JOIN stock_warehouse wh ON wh.id = s.warehouse_id
+        WHERE s.quantity < 0
         UNION ALL
         SELECT 'u:' || m.id, 'usage', '${STOCK_ROW_OPTIONS[2].label}', m.date, p.code, p.name, wh.name,
           m.direction * m.quantity, w.code
@@ -1207,7 +1210,8 @@ const serviceReports = ({
         JOIN stock_warehouse wh ON wh.id = m.warehouse_id
         JOIN workorder_work_order w ON m.source_type = '${WORK_ORDER_TYPE}' AND w.id = m.source_id
         WHERE m.deleted_at IS NULL AND m.kind = 'issue'
-          AND m.variant_id IN (SELECT variant_id FROM stock_item_total WHERE quantity < 0)`,
+          AND EXISTS (SELECT 1 FROM stock_summary n WHERE n.variant_id = m.variant_id
+            AND n.warehouse_id = m.warehouse_id AND n.quantity < 0)`,
       rowKey: "id",
       columns: [
         text("kind_label", "Tür"),
@@ -1236,7 +1240,7 @@ const serviceReports = ({
       description:
         "Formların ölçüm alanları, nesne ve yıla göre; normal aralığın dışında kalanlar işaretli.",
       keywords: "ölçüm form sınır",
-      source: `SELECT an.id AS id, COALESCE(o.code, '') AS object, COALESCE(o.name, '') AS object_name,
+      source: `SELECT an.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object, COALESCE(o.name, '') AS object_name,
           an.field_code AS field, service_day(r.filled_at) AS day,
           substr(service_day(r.filled_at), 1, 4) AS year, an.value_number AS low,
           an.value_number AS high, CASE WHEN an.normal = 0 THEN 1 ELSE 0 END AS outside,

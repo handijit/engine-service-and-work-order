@@ -185,15 +185,38 @@ describe("billing: deposits, the till's session and the day end", () => {
       const till = (
         world.call<Page>("billing.till:list", { search: "kas" }).rows[0] as Row
       ).id;
+      // A count other than what the till holds asks why (E18).
+      expect(
+        refusalOf(
+          world.call("billing.cashSession.open", { till, openingCount: 50_000 })
+        )
+      ).toMatchObject({ code: "INVALID", reason: "openingDifference" });
       valueOf(
-        world.call("billing.cashSession.open", { till, openingCount: 50_000 })
+        world.call("billing.cashSession.open", {
+          till,
+          openingCount: 50_000,
+          note: "Bozuk para eklendi",
+        })
       );
+      expect(
+        world.read(
+          "SELECT COUNT(*) AS n FROM data_journal WHERE op = 'event' AND reason = 'Bozuk para eklendi'"
+        )
+      ).toEqual([{ n: 1 }]);
       valueOf(
         world.call("billing.payment.collect", {
           account: owner.id,
           amount: 10_000,
           method: "cash",
           till,
+        })
+      );
+      // A card goes to the POS, never into the till's cash (E18).
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: owner.id,
+          amount: 7_000,
+          method: "card",
         })
       );
       const summary = valueOf<{ session: { id: string }; expected: number }>(
@@ -221,21 +244,39 @@ describe("billing: deposits, the till's session and the day end", () => {
         })
       );
       expect(report.paper).toBe("receipt-80");
-      valueOf(world.call("billing.cashSession.open", {}));
-      const current = valueOf<{ session: { id: string } }>(
-        world.call("billing.cashSession.current", {})
+      // Cash taken while the till is closed opens its session at what it holds: the next count
+      // sees it once (E18).
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: owner.id,
+          amount: 5_000,
+          method: "cash",
+        })
       );
+      const current = valueOf<{
+        session: { id: string; openingCount: number };
+        expected: number;
+      }>(world.call("billing.cashSession.current", {}));
+      expect(current.session.openingCount).toBe(0);
+      expect(current.expected).toBe(5_000);
       valueOf(
         world.call("billing.cashSession.close", {
           session: current.session.id,
-          breakdown: [{ value: 20_000, count: 0 }],
+          breakdown: [{ value: 5_000, count: 1 }],
         })
       );
+      // Opened without a count: at what the till holds, no difference to explain.
+      valueOf(world.call("billing.cashSession.open", {}));
+      expect(
+        valueOf<{ session: { openingCount: number } }>(
+          world.call("billing.cashSession.current", {})
+        ).session.openingCount
+      ).toBe(5_000);
       const day = valueOf<{ byMethod: { method: string; inBase: number }[] }>(
         world.call("billing.dayEnd", {})
       );
       expect(day.byMethod).toContainEqual(
-        expect.objectContaining({ method: "cash", inBase: 10_000 })
+        expect.objectContaining({ method: "cash", inBase: 15_000 })
       );
       expect(
         valueOf<{ rows: unknown[] }>(

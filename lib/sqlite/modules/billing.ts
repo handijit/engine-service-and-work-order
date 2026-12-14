@@ -55,6 +55,7 @@ import type { ModuleOps } from "../operation";
 import { splitPayers } from "../payer-split";
 import type { DraftPlan, PlanLine } from "../payer-split";
 import { fieldOf, textOf } from "../values";
+import { shownCode } from "../object-card";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
@@ -73,6 +74,12 @@ const INVOICED_STATES = ["completed", "delivered", "closed"] as const;
 /** The payment methods a collection takes (section 5.2: nakit, kart, havale). */
 const COLLECT_METHODS = ["cash", "card", "wire_transfer"] as const;
 
+/** An amount in kuruş as the screens write it ("1.388,00 ₺"). */
+const tl = (kurus: number): string =>
+  new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" }).format(
+    kurus / 100
+  );
+
 /** A day as the printouts write it (`12.11.2026`). */
 const dayText = (value: string): string => value.split("-").reverse().join(".");
 
@@ -85,7 +92,7 @@ const PERIOD_REPORT = defineReport({
   id: "service.period-report",
   title: "Dönem servis dökümü",
   source: (values: FilterValues) => ({
-    sql: `SELECT w.id AS id, COALESCE(o.code, '') AS object_code, COALESCE(o.name, '') AS object_name,
+    sql: `SELECT w.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object_code, COALESCE(o.name, '') AS object_name,
         w.code AS code, w.completed_on AS completed_on, t.name AS type_name,
         w.work_done AS work_done, tot.labour_net AS labour_net, tot.part_net AS part_net,
         tot.net AS net, tot.vat AS vat, tot.gross AS gross
@@ -139,6 +146,15 @@ const PERIOD_REPORT = defineReport({
  */
 const billingOperations = (world: ServiceWorld): ModuleOps => {
   const { documents, treasury, workOrders, party } = world.services;
+  // The period report names the object in the sector's word ("Araç", "Cihaz").
+  const periodReport = {
+    ...PERIOD_REPORT,
+    columns: PERIOD_REPORT.columns.map((column) =>
+      column.key === "object_name"
+        ? { ...column, label: world.term("object") }
+        : column
+    ),
+  } as typeof PERIOD_REPORT;
   const db = world.engine.context.db;
 
   if (world.isModuleOn("billing"))
@@ -165,6 +181,31 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         details: { reason: "tillNotFound" },
       });
     return account.id;
+  };
+  /**
+   * Where a collection's money goes by how it is paid: cash into the till, always into its open
+   * session (one is opened at what the till holds when none is: cash taken while it was closed
+   * would be counted again as a difference at the next count); a card to the POS and a transfer
+   * to the bank, each made once, never into the till's cash.
+   */
+  const accountFor = (
+    method: (typeof COLLECT_METHODS)[number],
+    till: string | undefined
+  ): TreasuryAccountId => {
+    if (method === "cash") {
+      const account = tillOf(till);
+      if (treasury.currentSession(account) === null)
+        treasury.openSession({ accountId: account, date: world.today() });
+      return account;
+    }
+    const kind = method === "card" ? "pos" : "bank";
+    return (
+      treasury.listAccounts({ kind })[0] ??
+      treasury.createAccount({
+        kind,
+        name: kind === "pos" ? world.texts.posAccount : world.texts.bankAccount,
+      })
+    ).id;
   };
 
   const requiredInvoice = (invoiceId: string): CommercialDocument =>
@@ -318,7 +359,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       values,
       reading: readReport(
         db,
-        PERIOD_REPORT,
+        periodReport,
         { filters: values },
         {
           timeZone: world.timeZone,
@@ -351,10 +392,20 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         "A5-landscape": receiptTemplates.receipt,
         "receipt-80": receiptTemplates.receiptRoll,
       },
-      data: (movementId, company) =>
-        receiptPrintData(treasury.receiptData(movementId as never), {
-          company,
-        }),
+      data: (movementId, company) => {
+        const printed = receiptPrintData(
+          treasury.receiptData(movementId as never),
+          { company }
+        );
+        // The receipt names what it was paid for and who signs it (audit E30).
+        const reference = receiptReference(movementId);
+        return {
+          ...printed,
+          documentRef: reference ?? printed.documentRef,
+          firstSign: world.texts.receiptPayer,
+          secondSign: world.texts.receiptCollector,
+        };
+      },
     });
     world.registry.outputs.set("invoice", {
       code: "invoice",
@@ -382,7 +433,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       data: (account, company, params) => {
         const { values, reading } = reportOf(account, params);
         return reportPrintData(
-          toReportDocument(PERIOD_REPORT, {
+          toReportDocument(periodReport, {
             rows: [...reading.pages()].flat(),
             total: reading.total,
             totals: reading.totals,
@@ -396,7 +447,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         const { reading } = reportOf(account, params);
         return {
           fileName: `donem-dokumu-${String(params.from)}-${String(params.to)}.xlsx`,
-          tables: toReportTables(PERIOD_REPORT, reading, {
+          tables: toReportTables(periodReport, reading, {
             format: "xlsx",
             timeZone: world.timeZone,
           }),
@@ -405,11 +456,86 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     });
   }
 
+  /**
+   * What a collection or a deposit was taken for, as its receipt names it: the invoice's number,
+   * its work order and the object ("SFT… · İş emri IE000041 · 34 ABC 123"); null for one that
+   * names neither.
+   */
+  const receiptReference = (movementId: string): string | null => {
+    const movement = treasury.getMovement(movementId as never);
+    const invoice =
+      movement.sourceType === DOCUMENT_TYPE
+        ? requiredInvoice(movement.sourceId as string)
+        : null;
+    const orderId =
+      movement.sourceType === WORK_ORDER_TYPE
+        ? movement.sourceId
+        : invoice?.origin?.type === WORK_ORDER_TYPE
+          ? invoice.origin.id
+          : null;
+    const order =
+      orderId === null ? null : workOrders.getWorkOrder({ id: orderId });
+    const parts = [
+      invoice?.number ?? null,
+      order === null ? null : `${world.term("workOrder")} ${order.code}`,
+      order === null || order.objectId === null
+        ? null
+        : shownCode(
+            world,
+            order.objectId,
+            (
+              world.services.asset.objects.get(order.objectId) as {
+                code: string;
+              }
+            ).code
+          ),
+    ].filter((part): part is string => part !== null);
+    return parts.length === 0 ? null : parts.join(" · ");
+  };
+
   // --- The payer split -------------------------------------------------------------------------
+  /** A work order line's card on the invoice: the item and its code (a part's, a service's). */
+  const itemOf = (
+    lineId: string
+  ): { item?: { type: string; id: string }; itemCode?: string } => {
+    const card = db
+      .prepare(
+        `SELECT l.item_id AS id, p.code AS code FROM workorder_line l
+         JOIN product_variant v ON v.id = l.item_id AND l.item_type = 'product.variant'
+         JOIN product_product p ON p.id = v.product_id WHERE l.id = ?`
+      )
+      .get(lineId) as { id: string; code: string } | undefined;
+    return card === undefined
+      ? {}
+      : { item: { type: "product.variant", id: card.id }, itemCode: card.code };
+  };
+  /** The invoice's note: the work order and its object ("İş emri IE000041 · Araç: 34 ABC 123"). */
+  const orderNote = (order: WorkOrder): string => {
+    const object =
+      order.objectId === null
+        ? null
+        : // An order names a live object (its record's reference).
+          (world.services.asset.objects.get(order.objectId) as NonNullable<
+            ReturnType<typeof world.services.asset.objects.get>
+          >);
+    return [
+      `${world.term("workOrder")} ${order.code}`,
+      object === null
+        ? null
+        : `${world.term("object")}: ${shownCode(world, object.id, object.code)}${
+            object.name === "" || object.name === object.code
+              ? ""
+              : ` (${object.name})`
+          }`,
+    ]
+      .filter((part): part is string => part !== null)
+      .join(" · ");
+  };
   /** A planned line as an invoice line; a share's description names the order. */
   const invoiceLine = (order: WorkOrder, line: PlanLine): LineInput =>
     line.kind === "line"
       ? {
+          ...itemOf(line.line.id),
           description: line.line.description,
           quantity: line.line.quantity as never,
           unitCode: line.line.unitCode,
@@ -515,6 +641,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
               date: world.today(),
               accountId: account,
               origin: { type: WORK_ORDER_TYPE, id: order.id },
+              note: orderNote(order),
               lines: plan.lines.map((line) => invoiceLine(order, line)),
             }).id
         );
@@ -618,7 +745,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             details: { reason: "accountRequired" },
           });
         const movement = treasury.recordMovement({
-          accountId: tillOf(till),
+          accountId: accountFor(method, till),
           kind: "collection",
           amount: amount as never,
           date: world.today(),
@@ -662,7 +789,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         // A down payment: the cash comes in, the customer's ledger is credited, unallocated
         // until the invoice comes (`billing.deposit.apply`); its receipt is the deposit's.
         const movement = treasury.recordMovement({
-          accountId: tillOf(till),
+          accountId: accountFor(method, till),
           kind: "down_payment",
           amount: amount as never,
           date: world.today(),
@@ -732,16 +859,44 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({
         till: id.optional(),
         openingCount: kurus.optional(),
+        note: z.string().trim().min(1).optional(),
       }),
       write: true,
-      run: ({ till, openingCount }) =>
-        treasury.openSession({
-          accountId: tillOf(till),
+      run: ({ till, openingCount, note }) => {
+        const accountId = tillOf(till);
+        // A count other than what the till holds is a difference: it needs its reason, kept in
+        // the journal beside domain-treasury's difference line.
+        const balance = (
+          treasury
+            .listAccounts({ kind: "cash", includeInactive: true })
+            .find((account) => account.id === accountId) as { balance: number }
+        ).balance;
+        const isDifferent =
+          openingCount !== undefined && openingCount !== balance;
+        if (isDifferent && note === undefined) {
+          const message = world.texts.openingDifference
+            .replace("{balance}", tl(balance))
+            .replace("{count}", tl(openingCount));
+          throw serviceError("INVALID", message, {
+            fields: [{ field: "note", message }],
+            details: { reason: "openingDifference", balance },
+          });
+        }
+        const session = treasury.openSession({
+          accountId,
           date: world.today(),
-          ...(openingCount === undefined
-            ? {}
-            : { openingCount: openingCount as never }),
-        }),
+          openingCount: (openingCount ?? balance) as never,
+        });
+        if (isDifferent)
+          world.engine.context.data.journal.event({
+            type: "service.billing.opening_difference",
+            table: "treasury_session",
+            rowId: session.id,
+            data: { balance, openingCount },
+            reason: note as string,
+          });
+        return session;
+      },
     }),
     "billing.cashSession.current": operation({
       input: z.object({ till: id.optional() }),

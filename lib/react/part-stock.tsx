@@ -1,10 +1,25 @@
-import { formatQuantity } from "@handijitcom/app-kit";
+import { formatQuantity, parseQuantity, messageOf } from "@handijitcom/app-kit";
 import type { RecordInvoke } from "@handijitcom/app-kit/records";
-import { Alert, Button, Select, UIVariant } from "@handijitcom/ui";
-import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import {
+  Alert,
+  Button,
+  EmptyState,
+  Field,
+  Input,
+  Modal,
+  Panel,
+  PanelForm,
+  TotalsList,
+  UIVariant,
+} from "@handijitcom/ui";
+import type { FormEvent, ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { valueOf } from "./bridge";
+import type { ServiceBridge } from "./bridge";
+import { FieldSelect } from "./field-select";
+import { operationInvoke, valueOf } from "./bridge";
+import { createRefLookups } from "./record-client";
+import { ServiceRecordScreen } from "./screens";
 
 /** What `parts.line.stockOptions` answers for a stocked part line. */
 type StockOptions = {
@@ -61,7 +76,7 @@ const PartStockPanel = ({
   useEffect(() => {
     valueOf<StockOptions>(
       invoke("parts.line.stockOptions", { line: line.id })
-    ).then(setOptions, (cause: Error) => setProblem(cause.message));
+    ).then(setOptions, (cause: unknown) => setProblem(messageOf(cause)));
   }, [invoke, line.id, line.version]);
 
   if (options === null)
@@ -94,7 +109,7 @@ const PartStockPanel = ({
       aria-label={`${line.description} stoğu`}
       data-testid="part-stock-panel"
     >
-      <Select
+      <FieldSelect
         label="Depo"
         placeholder="Depo seçin"
         options={options.warehouses.map((warehouse) => ({
@@ -106,7 +121,7 @@ const PartStockPanel = ({
       />
       {options.tracking === "serial" ? (
         <>
-          <Select
+          <FieldSelect
             label="Seri no"
             placeholder={
               options.serials.length === 0
@@ -162,5 +177,468 @@ const PartStockPanel = ({
   );
 };
 
+/** "Sipariş edilecek" as `parts.toOrder.list` answers it: the waiting lines by supplier. */
+type ToOrder = {
+  readonly supplier: string | null;
+  readonly lines: readonly {
+    readonly line: string;
+    readonly workOrderCode: string;
+    readonly description: string;
+    readonly quantity: number;
+  }[];
+}[];
+
+/**
+ * Sipariş taslağı (S07, `parts.purchaseOrder.draft`): the lines waiting for their parts, each
+ * with its supplier (the wait's or the card's, else chosen here), drafted as one purchase order
+ * per supplier; their waits become ordered.
+ */
+const OrderDraftDialog = ({
+  invoke,
+  onClose,
+  onDrafted,
+}: {
+  readonly invoke: RecordInvoke;
+  readonly onClose: () => void;
+  readonly onDrafted: (text: string) => void;
+}): ReactElement => {
+  const lookups = useMemo(() => createRefLookups(invoke), [invoke]);
+  const [groups, setGroups] = useState<ToOrder | null>(null);
+  const [suppliers, setSuppliers] = useState<
+    { value: string; label: string }[]
+  >([]);
+  const [chosen, setChosen] = useState<Record<string, string | null>>({});
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    void Promise.all([
+      valueOf<ToOrder>(invoke("parts.toOrder.list", {})),
+      lookups.options("account", ""),
+    ]).then(
+      ([found, accounts]) => {
+        setGroups(found);
+        setSuppliers(accounts);
+        setChosen(
+          Object.fromEntries(
+            found.flatMap((group) =>
+              group.lines.map((line) => [line.line, group.supplier])
+            )
+          )
+        );
+      },
+      (cause: unknown) => setProblem(messageOf(cause))
+    );
+  }, [invoke, lookups]);
+  const lines = (groups ?? []).flatMap((group) => group.lines);
+  const submit = (event: FormEvent): void => {
+    event.preventDefault();
+    const items = lines
+      .filter((line) => chosen[line.line] !== null)
+      .map((line) => ({
+        supplier: chosen[line.line] as string,
+        line: line.line,
+      }));
+    if (items.length === 0) {
+      setProblem("Sipariş için kalemlere tedarikçi seçin.");
+      return;
+    }
+    void valueOf<string[]>(invoke("parts.purchaseOrder.draft", { items })).then(
+      (drafts) =>
+        onDrafted(
+          `${String(drafts.length)} tedarikçi için sipariş taslağı hazırlandı; Tedarikçi siparişlerinden verin.`
+        ),
+      (cause: unknown) => setProblem(messageOf(cause))
+    );
+  };
+  return (
+    <Modal
+      isOpen
+      size="lg"
+      title="Sipariş taslağı"
+      closeLabel="Kapat"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant={UIVariant.SECONDARY} onClick={onClose}>
+            Vazgeç
+          </Button>
+          <Button
+            type="submit"
+            form="order-draft"
+            disabled={lines.length === 0}
+          >
+            Taslakları hazırla
+          </Button>
+        </>
+      }
+    >
+      {groups !== null && lines.length === 0 ? (
+        <EmptyState
+          title="Sipariş edilecek parça yok"
+          description="Stokta olmayan parça kalemleri burada tedarikçisiyle listelenir."
+        />
+      ) : (
+        <form
+          id="order-draft"
+          aria-label="Sipariş edilecekler"
+          onSubmit={submit}
+        >
+          <PanelForm>
+            {lines.map((line) => (
+              <FieldSelect
+                key={line.line}
+                label={`${line.workOrderCode} · ${line.description} · ${amount(line.quantity)}`}
+                placeholder="Tedarikçi seçin (siparişe girmez)"
+                options={suppliers}
+                value={chosen[line.line] ?? null}
+                onChange={(supplier) =>
+                  setChosen({ ...chosen, [line.line]: supplier })
+                }
+              />
+            ))}
+          </PanelForm>
+        </form>
+      )}
+      {problem === null ? null : <Alert tone="danger">{problem}</Alert>}
+    </Modal>
+  );
+};
+
+/**
+ * Parça bekleyenler (`parts-waiting`, section 6.1): the waits' records (opened by the lines
+ * themselves when a part has no stock) and the purchase order drafted from them.
+ */
+const PartsWaitingScreen = ({
+  invoke,
+}: {
+  readonly invoke: RecordInvoke;
+}): ReactElement => {
+  const [isDrafting, setDrafting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
+  return (
+    <>
+      <ServiceRecordScreen
+        key={round}
+        screen="parts-waiting"
+        invoke={invoke}
+        canCreate={false}
+        actions={
+          <>
+            {notice === null ? null : <Alert tone="success">{notice}</Alert>}
+            <Button onClick={() => setDrafting(true)}>
+              Sipariş taslağı hazırla
+            </Button>
+          </>
+        }
+      />
+      {isDrafting ? (
+        <OrderDraftDialog
+          invoke={invoke}
+          onClose={() => setDrafting(false)}
+          onDrafted={(text) => {
+            setDrafting(false);
+            setNotice(text);
+            setRound(round + 1);
+          }}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/** A purchase order's lines as `parts.purchaseOrder.lines` answers them. */
+type OrderLines = {
+  readonly id: string;
+  readonly version: number;
+  readonly number: string | null;
+  readonly status: string;
+  readonly lines: readonly {
+    readonly id: string;
+    readonly position: number;
+    readonly code: string | null;
+    readonly description: string;
+    readonly quantity: number;
+    readonly received: number;
+    readonly tracking: string;
+  }[];
+};
+
+/**
+ * A purchase order's flow (S07): a draft is issued (`parts.purchaseOrder.issue`), printed or
+ * saved as Excel; an issued one is received line by line (`parts.receive`: the quantity that
+ * came, a serial-tracked part's serials, a lot's number), the waiting lines reserving in their
+ * order and a work order whose last part came resuming.
+ */
+const PurchaseOrderPanel = ({
+  bridge,
+  id,
+  onChanged,
+}: {
+  readonly bridge: ServiceBridge;
+  readonly id: string;
+  /** A step was taken: its sentence, and the list reads the order's new state. */
+  readonly onChanged: (text: string) => void;
+}): ReactElement => {
+  const invoke = useMemo(() => operationInvoke(bridge), [bridge]);
+  const [order, setOrder] = useState<OrderLines | null>(null);
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [extra, setExtra] = useState<Record<string, string>>({});
+  const [supplierDocument, setSupplierDocument] = useState("");
+  const [notice, setNotice] = useState<{
+    tone: "success" | "danger";
+    text: string;
+  } | null>(null);
+  const load = useCallback(() => {
+    void valueOf<OrderLines>(
+      operationInvoke(bridge)("parts.purchaseOrder.lines", { id })
+    ).then(
+      (read) => {
+        setOrder(read);
+        setExtra(Object.fromEntries(read.lines.map((line) => [line.id, ""])));
+        setQuantities(
+          Object.fromEntries(
+            read.lines.map((line) => [
+              line.id,
+              formatQuantity(
+                Math.max(0, line.quantity - line.received) as never,
+                2
+              ),
+            ])
+          )
+        );
+      },
+      (cause: unknown) => setNotice({ tone: "danger", text: messageOf(cause) })
+    );
+  }, [bridge, id]);
+  useEffect(load, [load]);
+  if (order === null)
+    return notice === null ? <></> : <Alert tone="danger">{notice.text}</Alert>;
+  const tell = (work: Promise<string>): void => {
+    work.then(
+      (text) => onChanged(text),
+      (cause: unknown) => setNotice({ tone: "danger", text: messageOf(cause) })
+    );
+  };
+  const receive = (event: FormEvent): void => {
+    event.preventDefault();
+    const lines = order.lines.flatMap((line) => {
+      const quantity = parseQuantity(quantities[line.id] as string);
+      if (quantity === null || quantity <= 0) return [];
+      const more = (extra[line.id] as string).trim();
+      return [
+        {
+          line: line.id,
+          quantity,
+          ...(line.tracking === "serial"
+            ? {
+                serials: more.split(/[\s,]+/).filter((serial) => serial !== ""),
+              }
+            : {}),
+          ...(line.tracking === "lot" && more !== "" ? { lot: more } : {}),
+        },
+      ];
+    });
+    if (lines.length === 0) {
+      setNotice({ tone: "danger", text: "Gelen miktarı yazın." });
+      return;
+    }
+    tell(
+      valueOf<{ reserved: number; resumed: string[] }>(
+        invoke("parts.receive", {
+          order: order.id,
+          lines,
+          ...(supplierDocument.trim() === ""
+            ? {}
+            : { supplierDocument: supplierDocument.trim() }),
+        })
+      ).then(
+        (done) =>
+          `Mal kabul edildi: ${String(done.reserved)} bekleyen kalem parçasını aldı${
+            done.resumed.length === 0
+              ? ""
+              : `, ${String(done.resumed.length)} iş emri işleme döndü`
+          }.`
+      )
+    );
+  };
+  const output = (channel: "outputs:print" | "outputs:excel"): void =>
+    void bridge
+      .invoke(channel, { output: "purchase-order", record: order.id })
+      .then((done) => {
+        const result = done as {
+          printed?: boolean;
+          fileName?: string | null;
+          error?: string | null;
+        };
+        setNotice(
+          result.printed === true || typeof result.fileName === "string"
+            ? {
+                tone: "success",
+                text:
+                  result.printed === true
+                    ? "Yazıcıya gönderildi."
+                    : `${String(result.fileName)} kaydedildi.`,
+              }
+            : { tone: "danger", text: String(result.error) }
+        );
+      });
+  const isDraft = order.status === "draft";
+  const isOpen = order.lines.some((line) => line.received < line.quantity);
+  return (
+    <Panel
+      title={order.number ?? "Sipariş taslağı"}
+      testId="purchase-order-panel"
+      footer={
+        <>
+          {isDraft ? (
+            <Button
+              onClick={() =>
+                tell(
+                  valueOf<{ number: string }>(
+                    invoke("parts.purchaseOrder.issue", {
+                      id: order.id,
+                      version: order.version,
+                    })
+                  ).then((done) => `Sipariş verildi: ${done.number}.`)
+                )
+              }
+            >
+              Siparişi ver
+            </Button>
+          ) : isOpen ? (
+            <Button type="submit" form={`receive-${order.id}`}>
+              Mal kabul
+            </Button>
+          ) : null}
+          <Button
+            variant={UIVariant.SECONDARY}
+            onClick={() => output("outputs:print")}
+          >
+            Yazdır
+          </Button>
+          <Button
+            variant={UIVariant.SECONDARY}
+            onClick={() => output("outputs:excel")}
+          >
+            Excel
+          </Button>
+        </>
+      }
+    >
+      <TotalsList
+        items={order.lines.map((line) => ({
+          term: `${String(line.position)}. ${[line.code, line.description]
+            .filter((part) => part !== null && part !== "")
+            .join(" · ")}`,
+          description: `${amount(line.received)} / ${amount(line.quantity)} geldi`,
+        }))}
+      />
+      {!isDraft && isOpen ? (
+        <form
+          id={`receive-${order.id}`}
+          aria-label="Mal kabul"
+          onSubmit={receive}
+        >
+          <PanelForm columns={2}>
+            {order.lines
+              .filter((line) => line.received < line.quantity)
+              .map((line) => (
+                <Field key={line.id} label={`${line.description}: gelen`}>
+                  {(props) => (
+                    <Input
+                      {...props}
+                      inputMode="decimal"
+                      value={quantities[line.id]}
+                      onChange={(event) =>
+                        setQuantities({
+                          ...quantities,
+                          [line.id]: event.target.value,
+                        })
+                      }
+                    />
+                  )}
+                </Field>
+              ))}
+            {order.lines
+              .filter(
+                (line) =>
+                  line.received < line.quantity && line.tracking !== "none"
+              )
+              .map((line) => (
+                <Field
+                  key={`${line.id}:more`}
+                  label={`${line.description}: ${
+                    line.tracking === "serial" ? "seri numaraları" : "lot no"
+                  }`}
+                >
+                  {(props) => (
+                    <Input
+                      {...props}
+                      value={extra[line.id]}
+                      onChange={(event) =>
+                        setExtra({ ...extra, [line.id]: event.target.value })
+                      }
+                    />
+                  )}
+                </Field>
+              ))}
+            <Field label="Tedarikçi irsaliye no">
+              {(props) => (
+                <Input
+                  {...props}
+                  value={supplierDocument}
+                  onChange={(event) => setSupplierDocument(event.target.value)}
+                />
+              )}
+            </Field>
+          </PanelForm>
+        </form>
+      ) : null}
+      {notice === null ? null : (
+        <Alert tone={notice.tone} variant="inline">
+          {notice.text}
+        </Alert>
+      )}
+    </Panel>
+  );
+};
+
+/** Tedarikçi siparişleri (`purchase-orders`, section 6.1): the records and each one's flow. */
+const PurchaseOrdersScreen = ({
+  bridge,
+}: {
+  readonly bridge: ServiceBridge;
+}): ReactElement => {
+  const invoke = useMemo(() => operationInvoke(bridge), [bridge]);
+  const [round, setRound] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  return (
+    <ServiceRecordScreen
+      key={round}
+      screen="purchase-orders"
+      invoke={invoke}
+      actions={
+        notice === null ? undefined : <Alert tone="success">{notice}</Alert>
+      }
+      detailTabs={[
+        {
+          id: "flow",
+          label: "Sipariş ve mal kabul",
+          render: (row) => (
+            <PurchaseOrderPanel
+              bridge={bridge}
+              id={String(row.id)}
+              onChanged={(text) => {
+                setNotice(text);
+                setRound(round + 1);
+              }}
+            />
+          ),
+        },
+      ]}
+    />
+  );
+};
+
 export type { PartLine };
-export { PartStockPanel };
+export { PartStockPanel, PartsWaitingScreen, PurchaseOrdersScreen };

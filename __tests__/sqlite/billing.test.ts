@@ -74,6 +74,107 @@ const draftOf = (order: string): Row => {
   return rowOf(world.call("billing.invoice:get", draft as string));
 };
 
+describe("billing: the invoice names its work order, its object and its cards (E31)", () => {
+  it(
+    "writes the order's code and plate in the note and each card's code on its line",
+    () => {
+      const owner = save(world, "party.account", {
+        name: "Mert Kaya",
+        kind: "individual",
+      });
+      const car = save(world, "asset.type", { code: "arac", name: "Araç" });
+      const object = save(world, "asset.object", {
+        type: car.id,
+        code: "34 ABC 123",
+        name: "Fiat Doblo",
+        status: "active",
+        owner: owner.id,
+      });
+      const type = save(world, "workorder.type", {
+        code: "ONR",
+        name: "Onarım",
+        stage_set: "standart",
+      });
+      const order = save(world, "workorder.work-order", {
+        type: type.id,
+        account: owner.id,
+        object: object.id,
+      });
+      const card = save(world, "catalog.product", {
+        code: "YF-01",
+        name: "Yağ filtresi",
+        kind: "service",
+        unit: "adet",
+        sale_price: 6_000_000,
+        vat_rate: 2000,
+      });
+      valueOf(
+        world.call("workorder.line.add", {
+          workOrder: order.id,
+          kind: "service",
+          product: card.id,
+          quantity: 10_000,
+        })
+      );
+      valueOf(
+        world.call("workorder.line.add", {
+          workOrder: order.id,
+          kind: "labour",
+          description: "İşçilik",
+          quantity: 10_000,
+          unitPrice: 1_000_000,
+          vatRate: 2000,
+        })
+      );
+      for (const transition of ["start", "complete"])
+        valueOf(
+          world.call("workorder.transition", {
+            id: order.id,
+            version: rowOf(world.call("workorder.work-order:get", order.id))
+              .version,
+            transition,
+          })
+        );
+      const draft = draftOf(order.id);
+      expect(draft.note).toBe(
+        `İş emri ${String(order.code)} · Nesne: 34 ABC 123 (Fiat Doblo)`
+      );
+      expect(
+        world.read(
+          "SELECT item_code AS code FROM commercialdocument_line WHERE document_id = ? ORDER BY position",
+          draft.id
+        )
+      ).toEqual([{ code: "YF-01" }, { code: null }]);
+      // Its receipt names the invoice, the order and the object, and who signs (E30).
+      const [issued] = valueOf<{ id: string; number: string }[]>(
+        world.call("billing.invoice.issue", {
+          invoices: [{ id: draft.id, version: draft.version }],
+        })
+      );
+      const taken = valueOf<{ id: string }>(
+        world.call("billing.payment.collect", {
+          invoice: draft.id,
+          amount: 1_000,
+          method: "card",
+        })
+      );
+      const receipt = valueOf<{ html: string }>(
+        world.call("outputs.render", {
+          output: "receipt",
+          record: taken.id,
+          layout: "A5-landscape",
+        })
+      ).html;
+      expect(receipt).toContain(
+        `${String(issued?.number)} · İş emri ${String(order.code)} · 34 ABC 123`
+      );
+      expect(receipt).toContain("Ödeyen");
+      expect(receipt).toContain("Tahsil eden");
+    },
+    SLOW
+  );
+});
+
 describe("billing: invoice drafts and their issue", () => {
   it(
     "drafts a completed order once, keeps a draft's day and note, removes and brings it back",

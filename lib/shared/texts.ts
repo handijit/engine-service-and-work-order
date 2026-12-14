@@ -37,6 +37,12 @@ const SERVICE_TEXTS = Object.freeze({
   depositWorkOrder: "Kapora iptal edilmemiş bir iş emrine alınır.",
   notDeposit: "Bu hareket bir kapora değil.",
   tillUnknown: "Kasa bulunamadı; Ayarlar'daki kasalardan birini seçin.",
+  openingDifference:
+    "Kasada {balance} olmalı, sayım {count}. Farkın nedenini yazın.",
+  receiptPayer: "Ödeyen",
+  receiptCollector: "Tahsil eden",
+  posAccount: "POS",
+  bankAccount: "Banka",
   seriesTypeFixed: "Serinin belge türü kaydedildikten sonra değişmez.",
   waitFromLine:
     "Parça bekleme iş emri kaleminden açılır; Sipariş edilecekler listesini kullanın.",
@@ -52,6 +58,9 @@ const SERVICE_TEXTS = Object.freeze({
   serialNotInStock: "Bu seri no depoda bulunamadı.",
   returnReason: "Tedarikçiye dönüş nedenini yazın.",
   negativeStock: "{product} stoğu eksiye düştü: {quantity}.",
+  partsShort: "Stokta olmayan parça: {parts}",
+  awaitingParts:
+    "Stokta olmayan parça var ({parts}); iş emri parça bekliyor. Parça gelince işleme döner.",
   mergeMixed:
     "Tek dosyada yalnız aynı belge çıktısının aynı düzeni birleştirilir.",
   excelUnknown: "Bu belgenin Excel dosyası yok.",

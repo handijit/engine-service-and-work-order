@@ -48,7 +48,7 @@ const choose = async (label: string | RegExp, option: string) => {
   fireEvent.click(await screen.findByLabelText(label, {}, WAIT));
   fireEvent.click(await screen.findByRole("option", { name: option }, WAIT));
 };
-const notice = (text: string) => screen.findByText(text, {}, WAIT);
+const notice = (text: string | RegExp) => screen.findByText(text, {}, WAIT);
 
 /** Edits a line's cell in the grid: the cell, its editor, the text, Enter. */
 const editCell = async (row: string, column: number, text: string) => {
@@ -113,12 +113,18 @@ describe("S01-kısa through the screens", () => {
 
       // The day's till, opened with its count.
       const till = render(<CashClose bridge={bridge} />);
-      await notice("Kasa açık değil. Açılış sayımını yazıp kasayı açın.");
+      await notice(/Kasa açık değil/);
       fireEvent.change(screen.getByLabelText("Açılış sayımı"), {
         target: { value: "500" },
       });
       fireEvent.blur(screen.getByLabelText("Açılış sayımı"));
-      click("Kasayı aç");
+      fireEvent.click(screen.getByRole("button", { name: "Kasayı aç" }));
+      // A count other than what the till holds asks why (E18).
+      await notice(
+        "Kasada ₺0,00 olmalı, sayım ₺500,00. Farkın nedenini yazın."
+      );
+      type("Fark nedeni", "Gün başı bozuk para");
+      fireEvent.click(screen.getByRole("button", { name: "Kasayı aç" }));
       await notice("Kasa açıldı.");
       till.unmount();
 
@@ -154,35 +160,38 @@ describe("S01-kısa through the screens", () => {
       // The work order's editor: labour from its card, a part without one, a rejected service.
       render(<WorkOrderEditor bridge={bridge} id={id} />);
       await screen.findByText("İş emri IE000001", {}, WAIT);
-      expect(screen.getByText("Ahmet Demir")).toBeTruthy();
-      expect(screen.getByText("34 ABC 123")).toBeTruthy();
+      expect(screen.getByText(/^Ahmet Demir/)).toBeTruthy();
+      expect(screen.getByText(/^34 ABC 123/)).toBeTruthy();
+      expect(screen.getByText("120.000 km")).toBeTruthy();
       // The card's picker (a combobox under its label): its options are the catalog's.
       fireEvent.click(screen.getByTitle("Kartsız"));
       fireEvent.click(
         await screen.findByRole("option", { name: "İşçilik" }, WAIT)
       );
-      type("Kalem miktarı", "1,5");
-      click("Kalem ekle");
+      type("Miktar", "1,5");
+      fireEvent.submit(screen.getByRole("form", { name: "Kalem ekle" }));
       await notice("Kalem eklendi.");
-      expect(document.activeElement).toBe(
-        screen.getByLabelText("Kalem açıklaması")
-      );
+      expect(document.activeElement).toBe(screen.getByLabelText("Açıklama"));
       await choose("Kalem türü", "Parça");
-      type("Kalem açıklaması", "Fren balatası");
-      type("Kalem birim fiyatı", "120");
-      type("Kalem KDV oranı", "20");
-      click("Kalem ekle");
+      type("Açıklama", "Fren balatası");
+      type("Birim fiyat", "120");
+      type("KDV oranı", "20");
+      fireEvent.submit(screen.getByRole("form", { name: "Kalem ekle" }));
       await screen.findByText("Fren balatası", {}, WAIT);
       await choose("Kalem türü", "Hizmet");
-      type("Kalem açıklaması", "Klima gazı");
-      type("Kalem birim fiyatı", "90");
-      type("Kalem KDV oranı", "20");
+      type("Açıklama", "Klima gazı");
+      type("Birim fiyat", "90");
+      type("KDV oranı", "20");
       await choose("Onay durumu", "Reddedildi");
-      click("Kalem ekle");
+      fireEvent.submit(screen.getByRole("form", { name: "Kalem ekle" }));
       await screen.findByText("Klima gazı", {}, WAIT);
       // §3.4.1: the rejected line stays out of the total.
       const totals = screen.getByLabelText("Toplamlar");
       expect(within(totals).getByText(lira(104_400))).toBeTruthy();
+      // …and says so beside it, muted (E15).
+      expect(
+        within(totals).getByText("Reddedilen (toplama girmez)")
+      ).toBeTruthy();
 
       // An edit in place, then one over a version changed elsewhere: refused, never overwritten.
       await editCell("Fren balatası", 1, "Ön fren balatası");
@@ -222,9 +231,17 @@ describe("S01-kısa through the screens", () => {
         await screen.findByText(/başka biri|değiştirildi|güncel/i, {}, WAIT)
       ).toBeTruthy();
       click("İşe başla");
-      await notice("İşe başla: tamam.");
+      await notice("İşe başlandı.");
       click("Tamamla");
-      await notice("Tamamla: tamam.");
+      await notice("İş emri tamamlandı.");
+      // The order's lines lock, its flow goes on (E03).
+      await notice(
+        "İş emri tamamlandı; kalemleri değişmez. Değiştirmek için yeniden açın."
+      );
+      expect(
+        (screen.getByRole("button", { name: "Teslim et" }) as HTMLButtonElement)
+          .disabled
+      ).toBe(false);
       expect(
         within(screen.getByLabelText("Geçmiş")).getAllByText("Tamamlandı")
       ).toHaveLength(1);
@@ -235,10 +252,13 @@ describe("S01-kısa through the screens", () => {
 
       // The invoice: drafted from the completed work order, issued, collected, its receipt.
       fireEvent.click(await screen.findByText("Fatura hazırla", {}, WAIT));
-      await notice("Fatura taslağı hazırlandı.");
+      // A draft owes nothing yet (E26).
       fireEvent.click(await screen.findByText("Fatura kes", {}, WAIT));
+      expect(screen.queryByText("Kalan")).toBeNull();
       await notice("Fatura kesildi: SFT2026000000001.");
-      fireEvent.click(await screen.findByText("Tahsil et", {}, WAIT));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Tahsil et" }, WAIT)
+      );
       await notice("Tahsil edildi, makbuz TH-2026-000001.");
       fireEvent.click(screen.getByText("Makbuzu yazdır"));
       await vi.waitFor(() => expect(bridge.printed).toHaveLength(2), WAIT);
@@ -264,7 +284,7 @@ describe("S01-kısa through the screens", () => {
         target: { value: "1544" },
       });
       fireEvent.blur(screen.getByLabelText("Sayılan"));
-      click("Kasayı kapat");
+      fireEvent.click(screen.getByRole("button", { name: "Kasayı kapat" }));
       await notice("Kasa kapandı; tutanak kasa.pdf olarak kaydedildi.");
     },
     SLOW

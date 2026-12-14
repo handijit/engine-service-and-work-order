@@ -94,4 +94,28 @@ const objectCard = (
 };
 
 export type { ObjectCard };
-export { objectCard, shownCode };
+/**
+ * `service_object_code(object_id, code)` in the file's SQL: an object's code as `shownCode`
+ * shows it (a vehicle's plate spaced), for the reports, the dashboard's tiles and the lists that
+ * read objects in SQL. Null stays null (a work order without an object).
+ */
+const registerObjectCode = (world: ServiceWorld): void => {
+  (
+    world.engine.context.db as unknown as {
+      function: (
+        name: string,
+        options: { deterministic: boolean },
+        fn: (objectId: string | null, code: string | null) => string | null
+      ) => void;
+    }
+  ).function(
+    "service_object_code",
+    { deterministic: false },
+    (objectId, code) =>
+      objectId === null || code === null
+        ? code
+        : shownCode(world, objectId, code)
+  );
+};
+
+export { objectCard, registerObjectCode, shownCode };

@@ -2,7 +2,10 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createDataContext } from "@handijitcom/data/sqlite";
 import { createStockService } from "@handijitcom/domain-stock/sqlite";
 import {
+  operationInvoke,
   PartStockPanel,
+  PartsWaitingScreen,
+  PurchaseOrdersScreen,
   WorkOrderEditor,
 } from "@handijitcom/engine-service-and-work-order/react";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
@@ -23,7 +26,7 @@ import { save, SLOW, valueOf, writer } from "../support/world";
 const WAIT = { timeout: 20_000 };
 
 const notice = (text: string | RegExp) => screen.findByText(text, {}, WAIT);
-const choose = async (label: string, option: string | RegExp) => {
+const choose = async (label: string | RegExp, option: string | RegExp) => {
   fireEvent.click(await screen.findByLabelText(label, {}, WAIT));
   fireEvent.click(await screen.findByRole("option", { name: option }, WAIT));
 };
@@ -137,7 +140,9 @@ describe("a part line's warehouse, serial and lot in the work order (section 6.1
       const serialLine = partLine(world, id, String(serialCard.id), 10_000);
       partLine(world, id, String(lotCard.id), 30_000);
       partLine(world, id, String(plainCard.id), 10_000);
+      // Started short of parts, the order waits for them; taken back to work by hand.
       step(world, id, "start");
+      step(world, id, "resume");
 
       render(<WorkOrderEditor bridge={worldBridge(world)} id={id} />);
 
@@ -232,4 +237,87 @@ describe("the part stock panel's refusal", () => {
     await notice("Kalem bulunamadı.");
     expect(screen.queryByTestId("part-stock-panel")).toBeNull();
   });
+});
+
+describe("the parts waiting and the purchase orders (S07 through the screens, E04)", () => {
+  it(
+    "drafts the waiting part's order, issues it and receives it, the order resuming",
+    async () => {
+      const { type, account } = orderSetup(world);
+      // The supplier the draft's line is ordered from.
+      save(world, "party.account", {
+        name: "Yedek Parça A",
+        kind: "corporate",
+      });
+      const card = partCard(world, "POMPA");
+      const order = save(world, "workorder.work-order", {
+        type: type.id,
+        account: account.id,
+      });
+      const id = String(order.id);
+      partLine(world, id, String(card.id), 10_000);
+      step(world, id, "start");
+      const bridge = worldBridge(world);
+      const waiting = render(
+        <PartsWaitingScreen invoke={operationInvoke(bridge)} />
+      );
+      // The line's own wait, and no "Yeni" for one: a wait is opened by its line.
+      expect(
+        (await screen.findAllByText("Sipariş edilecek", {}, WAIT)).length
+      ).toBeGreaterThan(0);
+      expect(screen.queryByText(/^Yeni /)).toBeNull();
+      fireEvent.click(screen.getByText("Sipariş taslağı hazırla"));
+      const dialog = await screen.findByRole("dialog", {}, WAIT);
+      fireEvent.submit(
+        within(dialog).getByRole("form", { name: "Sipariş edilecekler" })
+      );
+      expect(
+        await within(dialog).findByText(
+          "Sipariş için kalemlere tedarikçi seçin.",
+          {},
+          WAIT
+        )
+      ).toBeTruthy();
+      await choose(/Parça POMPA/, "Yedek Parça A");
+      fireEvent.click(within(dialog).getByText("Taslakları hazırla"));
+      expect(
+        await notice(/1 tedarikçi için sipariş taslağı hazırlandı/)
+      ).toBeTruthy();
+      expect(world.read("SELECT status FROM service_part_wait")).toEqual([
+        { status: "ordered" },
+      ]);
+      waiting.unmount();
+
+      render(<PurchaseOrdersScreen bridge={bridge} />);
+      fireEvent.click(await screen.findByText("Yedek Parça A", {}, WAIT));
+      fireEvent.click(
+        await screen.findByRole("tab", { name: "Sipariş ve mal kabul" }, WAIT)
+      );
+      fireEvent.click(await screen.findByText("Siparişi ver", {}, WAIT));
+      expect(await notice(/Sipariş verildi: SAS/)).toBeTruthy();
+      fireEvent.click(await screen.findByText("Yedek Parça A", {}, WAIT));
+      fireEvent.click(
+        await screen.findByRole("tab", { name: "Sipariş ve mal kabul" }, WAIT)
+      );
+      fireEvent.click(await screen.findByText("Yazdır", {}, WAIT));
+      fireEvent.click(screen.getByText("Excel"));
+      fireEvent.change(
+        await screen.findByLabelText("Tedarikçi irsaliye no", {}, WAIT),
+        { target: { value: "IRS-1" } }
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Mal kabul" }));
+      expect(
+        await notice(
+          "Mal kabul edildi: 1 bekleyen kalem parçasını aldı, 1 iş emri işleme döndü."
+        )
+      ).toBeTruthy();
+      expect(
+        world.read<{ status: string }>(
+          "SELECT status FROM workorder_work_order WHERE id = ?",
+          id
+        )[0]?.status
+      ).toBe("in_progress");
+    },
+    SLOW
+  );
 });

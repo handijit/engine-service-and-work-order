@@ -375,6 +375,46 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     return (code) => labels.get(code);
   };
 
+  /**
+   * A statement line's source in words: its work order's code and object ("IE000041 · 34 ABC
+   * 123") and, for a labour line, its description.
+   */
+  const sourcesOf = () => {
+    const orders = db.prepare(
+      `SELECT w.code AS code, service_object_code(o.id, o.code) AS object FROM workorder_work_order w
+       LEFT JOIN asset_object o ON o.id = w.object_id WHERE w.id = ?`
+    );
+    const lines = db.prepare(
+      "SELECT work_order_id AS workOrder, description FROM workorder_line WHERE id = ?"
+    );
+    return (line: {
+      jobId: string | null;
+      sourceType: string | null;
+      sourceId: string | null;
+    }): { reference: string | null; note: string } => {
+      const labour =
+        line.sourceType === LINE_TYPE && line.sourceId !== null
+          ? (lines.get(line.sourceId) as
+              { workOrder: string; description: string } | undefined)
+          : undefined;
+      const orderId = line.jobId ?? labour?.workOrder ?? null;
+      const order =
+        orderId === null
+          ? undefined
+          : (orders.get(orderId) as
+              { code: string; object: string | null } | undefined);
+      return {
+        reference:
+          order === undefined
+            ? null
+            : [order.code, order.object]
+                .filter((part): part is string => part !== null)
+                .join(" · "),
+        note: labour?.description ?? "",
+      };
+    };
+  };
+
   const requiredPeriod = (periodId: string) =>
     commission.periods.get(periodId) ?? notFound(world, "id", "periodNotFound");
 
@@ -384,16 +424,39 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       module: "commission",
       // The package's template, installed under its own key.
       layouts: { A4: statementTemplate() },
-      data: (periodId, company, params) =>
-        statementDocumentData({
-          statement: commission.statement.get(
-            requiredPeriod(periodId).id,
-            ...(typeof params.employee === "string" ? [params.employee] : [])
-          ),
+      data: (periodId, company, params) => {
+        const statement = commission.statement.get(
+          requiredPeriod(periodId).id,
+          ...(typeof params.employee === "string" ? [params.employee] : [])
+        );
+        const data = statementDocumentData({
+          statement,
           company,
           printedOn: world.today(),
           stageLabel: stageLabelOf(),
-        }),
+        });
+        // The package names a line's source by its id: the statement names its work order.
+        const sources = sourcesOf();
+        return {
+          ...data,
+          entries: data.entries.map((entry, index) => ({
+            ...entry,
+            lines: entry.lines.map((line, at) => {
+              const source = (
+                statement.entries[index] as (typeof statement.entries)[number]
+              ).lines[
+                at
+              ] as (typeof statement.entries)[number]["lines"][number];
+              const named = sources(source);
+              return {
+                ...line,
+                reference: named.reference ?? line.reference,
+                note: line.note === "" ? named.note : line.note,
+              };
+            }),
+          })),
+        };
+      },
     });
   }
 

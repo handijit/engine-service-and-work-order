@@ -310,6 +310,11 @@ describe("S15: a prim period from the work orders", () => {
         );
         expect(printed.html).toContain("Usta B");
         expect(printed.html).not.toContain("Usta C");
+        // A line's source is its work order's code, never an id (E19).
+        expect(printed.html).toMatch(/IE\d{6}/);
+        expect(printed.html).not.toMatch(
+          /[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/
+        );
         expect(
           valueOf<{ html: string }>(
             world.call("outputs.render", {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import {
   Approvals,
   DayPlan,
@@ -148,34 +148,48 @@ const click = (text: string) => fireEvent.click(screen.getByText(text));
 describe("the workshop's screens", () => {
   it("takes the customer's answer in the approval queue", async () => {
     let answered = 0;
-    const request = (mode: string) => ({
-      id: mode,
-      mode,
+    let reissued = false;
+    const request = (id: string) => ({
+      id,
+      mode: id === "codeless" ? "codeless" : "code",
+      channel: "sms",
+      recipient: "+905321234567",
+      expiresAt: "2026-11-15T09:00:00.000Z",
+      status: id === "locked" ? "locked" : "pending",
+      attemptsLeft: id === "codeless" ? null : 5,
+      amount: 200_000,
       subject: { id: "w1" },
       lines: [
         { lineId: "l1", position: 1, label: "Balata", amount: 120_000 },
         { lineId: "l2", position: 2, label: "Disk", amount: 80_000 },
       ],
     });
+    const row = (
+      id: string,
+      code: string,
+      customer: string,
+      status: string
+    ) => ({
+      id,
+      workOrder: { id: "w1", code },
+      customer,
+      mode: id === "codeless" ? "codeless" : "code",
+      amount: 200_000,
+      waitingHours: 3,
+      status,
+    });
     const bridge = bridgeOf({
-      "approval.queue": () =>
+      "approval.queue": (input) =>
         ok({
-          rows: [
-            {
-              id: "code",
-              workOrder: { id: "w1", code: "IE000001" },
-              customer: "Ayşe",
-              amount: 200_000,
-              waitingHours: 3,
-            },
-            {
-              id: "codeless",
-              workOrder: { id: "w1", code: "IE000002" },
-              customer: "Ali",
-              amount: 1_000,
-              waitingHours: 1,
-            },
-          ],
+          rows:
+            input.status === "locked"
+              ? reissued
+                ? []
+                : [row("locked", "IE000003", "Veli", "locked")]
+              : [
+                  row("code", "IE000001", "Ayşe", "pending"),
+                  row("codeless", "IE000002", "Ali", "pending"),
+                ],
         }),
       "approval.get": (input) => ok(request(input.id as string)),
       "approval.answer": () => {
@@ -189,20 +203,26 @@ describe("the workshop's screens", () => {
             ? ok({ status: "recorded" })
             : no("Bu onay isteği yanıtlandı.");
       },
+      "approval.reissue": () => {
+        reissued = true;
+        return ok({ request: "new", code: "654321", expiresAt: null });
+      },
       "approval.remind": () => ok({ opened: 1 }),
     });
     render(<Approvals bridge={bridge} />);
-    fireEvent.click(await screen.findByText(/IE000001 · Ayşe/, {}, WAIT));
+    fireEvent.click(await screen.findByText("IE000001", {}, WAIT));
+    // Each line is named with its amount above its answer (E10).
+    expect(await screen.findByText("2. Disk (₺800,00)", {}, WAIT)).toBeTruthy();
     fireEvent.click(
       (await screen.findAllByText("Ertele", {}, WAIT))[1] as HTMLElement
     );
-    type("Ertelenen işlerin tarihi", "2027-01-15");
-    type("Onay kodu", "123456");
+    type("Ertelenen işin tarihi", "2027-01-15");
+    type("Müşterinin söylediği kod", "123456");
     click("Yanıtı kaydet");
     expect(
       await screen.findByText(/4 deneme hakkı kaldı/, {}, WAIT)
     ).toBeTruthy();
-    expect(bridge.invoke).toHaveBeenLastCalledWith("service:invoke", {
+    expect(bridge.invoke).toHaveBeenCalledWith("service:invoke", {
       channel: "approval.answer",
       input: {
         request: "code",
@@ -219,29 +239,178 @@ describe("the workshop's screens", () => {
         ],
       },
     });
-    click("Onay listesini kaydet");
-    expect(bridge.invoke).toHaveBeenCalledWith("outputs:pdf", {
-      output: "approval-list",
-      record: "code",
-      params: { workOrder: "w1" },
-    });
+    // The choices stand after a wrong code: only the code is typed again.
+    type("Müşterinin söylediği kod", "654321");
     click("Yanıtı kaydet");
-    expect(await screen.findByText("Yanıt kaydedildi.", {}, WAIT)).toBeTruthy();
-    fireEvent.click(await screen.findByText(/IE000002 · Ali/, {}, WAIT));
+    expect(
+      await screen.findByText("IE000001: Yanıt kaydedildi.", {}, WAIT)
+    ).toBeTruthy();
+    expect(bridge.invoke).toHaveBeenCalledWith(
+      "service:invoke",
+      expect.objectContaining({
+        input: expect.objectContaining({
+          code: "654321",
+          lines: expect.arrayContaining([
+            expect.objectContaining({ line: "l2", outcome: "deferred" }),
+          ]),
+        }),
+      })
+    );
+    fireEvent.click(await screen.findByText("IE000002", {}, WAIT));
     type(
       await screen
-        .findByLabelText("Yanıtlayan", {}, WAIT)
-        .then(() => "Yanıtlayan"),
+        .findByLabelText("Yanıtlayanın adı", {}, WAIT)
+        .then(() => "Yanıtlayanın adı"),
       "Ali"
     );
     click("Yanıtı kaydet");
     expect(
       await screen.findByText("Bu onay isteği yanıtlandı.", {}, WAIT)
     ).toBeTruthy();
+    click("Onay listesini yazdır");
+    expect(bridge.invoke).toHaveBeenCalledWith("outputs:print", {
+      output: "approval-list",
+      record: "codeless",
+      params: { workOrder: "w1" },
+    });
     click("Yanıtsızlara görev aç");
     expect(
       await screen.findByText("1 hatırlatma görevi açıldı.", {}, WAIT)
     ).toBeTruthy();
+    // A locked request is answered no more: a new one takes its place, its code shown once.
+    fireEvent.click(screen.getByRole("radio", { name: "Kilitlenen" }));
+    fireEvent.click(await screen.findByText("IE000003", {}, WAIT));
+    expect(
+      await screen.findByText(/beş yanlış kodla kilitlendi/, {}, WAIT)
+    ).toBeTruthy();
+    expect(screen.queryByText("Yanıtı kaydet")).toBeNull();
+    click("Yeni istek aç");
+    expect(await screen.findByText("654 321", {}, WAIT)).toBeTruthy();
+    expect(
+      await screen.findByText("Bu durumda onay isteği yok", {}, WAIT)
+    ).toBeTruthy();
+  }, 20_000);
+
+  it("says what the queue could not do, and opens a new request for an expired one", async () => {
+    let queue = 0;
+    let remind = 0;
+    const req = (id: string, status: string) => ({
+      id,
+      mode: "code",
+      channel: "sms",
+      recipient: null,
+      expiresAt: null,
+      status,
+      attemptsLeft: 5,
+      amount: 100,
+      subject: { id: "w1" },
+      lines: [{ lineId: "l1", position: 1, label: "Balata", amount: 100 }],
+    });
+    const listed = (id: string, status: string) => ({
+      id,
+      workOrder: { id: "w1", code: id.toUpperCase() },
+      customer: "Ayşe",
+      mode: "code",
+      amount: 100,
+      waitingHours: 80,
+      status,
+    });
+    const bridge = bridgeOf(
+      {
+        "approval.queue": (input) => {
+          queue += 1;
+          if (queue === 1) return no("Kuyruk okunamadı.");
+          return ok({
+            rows:
+              input.status === "expired"
+                ? [listed("bozuk", "expired"), listed("eski", "expired")]
+                : input.status === "answered"
+                  ? [listed("tamam", "answered")]
+                  : [listed("bekle", "pending")],
+          });
+        },
+        "approval.get": (input) =>
+          input.id === "bozuk"
+            ? no("İstek okunamadı.")
+            : ok(
+                req(
+                  input.id as string,
+                  input.id === "eski"
+                    ? "expired"
+                    : input.id === "tamam"
+                      ? "answered"
+                      : "pending"
+                )
+              ),
+        "approval.reissue": vi
+          .fn()
+          .mockReturnValueOnce(no("Yeni istek açılamadı."))
+          .mockReturnValue(
+            ok({
+              request: "yeni",
+              code: "112233",
+              expiresAt: "2026-11-15T09:00:00.000Z",
+            })
+          ),
+        "approval.remind": () => {
+          remind += 1;
+          return remind === 1 ? ok({ opened: 0 }) : no("Görev açılamadı.");
+        },
+      },
+      { "outputs:print": () => ({ printed: true, error: null }) }
+    );
+    render(<Approvals bridge={bridge} />);
+    expect(await screen.findByText(/Kuyruk okunamadı/, {}, WAIT)).toBeTruthy();
+    click("Yeniden dene");
+    // The urgency of a deferred line is chosen with its day.
+    fireEvent.click(await screen.findByText("BEKLE", {}, WAIT));
+    fireEvent.click(
+      (await screen.findAllByText("Ertele", {}, WAIT))[0] as HTMLElement
+    );
+    fireEvent.click(
+      await screen.findByLabelText("Ertelenen işin aciliyeti", {}, WAIT)
+    );
+    fireEvent.click(await screen.findByRole("option", { name: "Acil" }, WAIT));
+    click("Yanıtsızlara görev aç");
+    expect(
+      await screen.findByText("Görev açılacak yanıtsız istek yok.", {}, WAIT)
+    ).toBeTruthy();
+    click("Yanıtsızlara görev aç");
+    expect(await screen.findByText("Görev açılamadı.", {}, WAIT)).toBeTruthy();
+    // An answered request shows its lines and nothing to answer.
+    fireEvent.click(screen.getByRole("radio", { name: "Yanıtlanan" }));
+    fireEvent.click(await screen.findByText("TAMAM", {}, WAIT));
+    expect(await screen.findByText("İstenen işler", {}, WAIT)).toBeTruthy();
+    expect(screen.getAllByText("Yanıtlandı").length).toBeGreaterThan(1);
+    expect(screen.queryByText("Yanıtı kaydet")).toBeNull();
+    // An expired one: a new request, its code shown once and printed.
+    fireEvent.click(screen.getByRole("radio", { name: "Süresi geçen" }));
+    fireEvent.click(await screen.findByText("BOZUK", {}, WAIT));
+    expect(await screen.findByText(/İstek okunamadı/, {}, WAIT)).toBeTruthy();
+    fireEvent.click(await screen.findByText("ESKI", {}, WAIT));
+    expect(
+      await screen.findByText(/kodunun süresi geçti/, {}, WAIT)
+    ).toBeTruthy();
+    click("Yeni istek aç");
+    expect(
+      await screen.findByText(/Yeni istek açılamadı/, {}, WAIT)
+    ).toBeTruthy();
+    click("Yeni istek aç");
+    const dialog = await screen.findByRole("dialog", {}, WAIT);
+    expect(within(dialog).getByText("112 233")).toBeTruthy();
+    fireEvent.click(within(dialog).getByText("Onay listesini yazdır"));
+    expect(
+      await within(dialog).findByText(
+        "Onay listesi yazıcıya gönderildi.",
+        {},
+        WAIT
+      )
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Kapat" }));
+    await vi.waitFor(
+      () => expect(screen.queryByRole("dialog")).toBeNull(),
+      WAIT
+    );
   }, 20_000);
 
   it("plans on the day plan, moves cards on the board and re-plans an absence", async () => {
@@ -370,6 +539,8 @@ describe("the workshop's screens", () => {
       "reschedule",
       "safekeeping",
       "uncollected",
+      "parts-waiting",
+      "purchase-orders",
     ];
     const layout = {
       name: "Servis Host",
@@ -395,6 +566,8 @@ describe("the workshop's screens", () => {
       "safekeeping.occupancy": () =>
         ok({ bins: 0, occupied: 0, free: 0, cells: [] }),
       "safekeeping.uncollected.list": () => ok([]),
+      "parts.wait:list": () => ({ rows: [], total: 0 }),
+      "parts.purchase-order:list": () => ({ rows: [], total: 0 }),
     });
     const bridge: ServiceBridge = {
       invoke: async (channel, input) =>
@@ -403,7 +576,9 @@ describe("the workshop's screens", () => {
     render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
     expect(await screen.findByTestId("intake-screen", {}, WAIT)).toBeTruthy();
     fireEvent.keyDown(window, { key: "F8" });
-    expect(await screen.findByLabelText("Onay kuyruğu", {}, WAIT)).toBeTruthy();
+    expect(
+      await screen.findByLabelText("Onay istekleri", {}, WAIT)
+    ).toBeTruthy();
     fireEvent.keyDown(window, { key: "F4" });
     expect(await screen.findByLabelText("Gün planı", {}, WAIT)).toBeTruthy();
     // A key a screen took (a sheet's F2 edits its cell) does not change the screen.
@@ -426,6 +601,15 @@ describe("the workshop's screens", () => {
     expect(
       await screen.findByLabelText("Teslim alınmayanlar", {}, WAIT)
     ).toBeTruthy();
+    for (const [label, button] of [
+      ["ekran parts-waiting", "Sipariş taslağı hazırla"],
+      ["ekran purchase-orders", /Yeni/],
+    ] as const) {
+      fireEvent.click(screen.getAllByText(label)[0] as HTMLElement);
+      expect(
+        (await screen.findAllByText(button, {}, WAIT)).length
+      ).toBeGreaterThan(0);
+    }
   });
 
   it("ignores a function key whose screen the program does not have", async () => {

@@ -14,7 +14,7 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { notFound } from "../world";
+import { notFound, SYSTEM_ACTOR } from "../world";
 import type { ServiceWorld } from "../world";
 import { angleLabels, imagesOf } from "./intake-data";
 
@@ -56,7 +56,7 @@ const decision = z
  * printed list.
  */
 const approvalOperations = (world: ServiceWorld): ModuleOps => {
-  const { approvals, workOrders, attachments } = world.services;
+  const { approvals, workOrders, attachments, workflow } = world.services;
   const data = world.engine.context.data;
   const db = world.engine.context.db;
 
@@ -94,6 +94,47 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
         ...(until === undefined ? {} : { deferUntil: until }),
       });
     }
+    world.registry.parts.sync?.(orderId);
+  };
+  /**
+   * The work order follows its approval (the sector's stage "Onay bekliyor"): an order at work
+   * waits while a request is open, and goes back to work once no line waits any more.
+   */
+  const follow = (orderId: string, to: "await_approval" | "resume"): void => {
+    const order = requiredOrder(orderId);
+    const isWaiting = workOrders
+      .listLines({ workOrderId: orderId })
+      .some((line) => line.approvalStatus === "pending");
+    if (
+      to === "await_approval"
+        ? order.status !== "in_progress" || !isWaiting
+        : order.status !== "awaiting_approval" || isWaiting
+    )
+      return;
+    workflow.transition(world.actor() ?? SYSTEM_ACTOR, {
+      subjectType: WORK_ORDER_TYPE,
+      subjectId: orderId,
+      transition: to,
+      version: order.version,
+    });
+  };
+  /**
+   * Where a code goes when none is written (S27): the customer's mobile for a text or WhatsApp,
+   * the e-mail for an e-mail. Without the message add-on nothing is sent; the code is shown and
+   * printed, and the customer gives it back.
+   */
+  const recipientOf = (order: WorkOrder, channel: string): string | null => {
+    const contact = db
+      .prepare(
+        `SELECT NULLIF(c.phone_e164, '') AS phone, NULLIF(c.email, '') AS email
+         FROM party_account a JOIN party_contact c ON c.id = a.contact_id WHERE a.id = ?`
+      )
+      // The engine's orders have their customer (the record requires the account).
+      .get(order.customerAccountId) as {
+      phone: string | null;
+      email: string | null;
+    };
+    return channel === "email" ? contact.email : contact.phone;
   };
   /** A request as the queue shows it: its work order and its customer. */
   const queueRow = (request: {
@@ -225,6 +266,8 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
             autoApproved: true,
           };
         }
+        const to =
+          recipient ?? (mode === "code" ? recipientOf(order, channel) : null);
         const made = approvals.request({
           subject: { type: WORK_ORDER_TYPE, id: order.id },
           party: {
@@ -233,7 +276,7 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
           },
           mode,
           channel,
-          ...(recipient === undefined ? {} : { recipient }),
+          ...(to === null ? {} : { recipient: to }),
           ...(note === undefined ? {} : { note }),
           lines: lines.map((line) => ({
             lineType: LINE_TYPE,
@@ -246,10 +289,12 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
           order.id,
           lines.map((line) => ({ line: line.id, status: "pending" as const }))
         );
+        follow(order.id, "await_approval");
         return {
           request: made.request.id,
           code: made.code,
           expiresAt: made.request.expiresAt,
+          recipient: made.request.recipient,
           autoApproved: false,
         };
       },
@@ -310,6 +355,7 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
             until: line.until,
           }))
         );
+        follow(request.subject.id, "resume");
         return { status: "recorded" };
       },
     }),

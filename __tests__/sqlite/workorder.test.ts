@@ -499,6 +499,19 @@ describe("workorder: lines and the flow", () => {
         })
       );
       expect(linesOf(next.id).map((line) => line.id)).toEqual(moved);
+      // A line that is not there is said so, before anything moves or goes.
+      const gone = "01a26e49-0000-7000-8000-000000000000";
+      for (const answer of [
+        world.call("workorder.deferred.move", {
+          lines: [{ id: gone, version: 1 }],
+          to: next.id,
+        }),
+        world.call("workorder.line.remove", { id: gone, version: 1 }),
+      ])
+        expect(refusalOf(answer)).toMatchObject({
+          code: "NOT_FOUND",
+          reason: "lineNotFound",
+        });
       // R09: the disc moved to the next order is recovered; the wiper still waits.
       const deferredReport = reportPage(world, "R09");
       expect(
@@ -609,8 +622,17 @@ describe("workorder: lines and the flow", () => {
       });
       // R2: nothing to reserve, so the line is to be ordered.
       expect(linesOf(order.id)[0]?.stock).toMatchObject({ toOrder: true });
-      valueOf(move(order.id, "start"));
-      valueOf(move(order.id, "complete"));
+      // Started short of the part, the order waits for it; taken back to work by hand, it
+      // completes below zero and says so (K-6).
+      expect(valueOf<{ status: string }>(move(order.id, "start")).status).toBe(
+        "awaiting_parts"
+      );
+      valueOf(move(order.id, "resume"));
+      expect(
+        valueOf<{ warnings: { reason: string }[] }>(
+          move(order.id, "complete")
+        ).warnings.map((warning) => warning.reason)
+      ).toEqual(["negativeStock"]);
       expect(
         world.read(
           "SELECT direction, quantity FROM stock_movement WHERE source_id = ?",
@@ -632,6 +654,8 @@ describe("workorder: lines and the flow", () => {
       expect(timeline.history.map((row) => row.transition)).toEqual([
         null,
         "start",
+        "await_parts",
+        "resume",
         "complete",
       ]);
       // Reopening needs a reason; with users off anyone may.

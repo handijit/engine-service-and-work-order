@@ -38,6 +38,7 @@ import { WorkOrderEditor } from "./work-order";
 import { Approvals } from "./approvals";
 import { CashClose } from "./cash-close";
 import { Commission } from "./commission";
+import { PartsWaitingScreen, PurchaseOrdersScreen } from "./part-stock";
 import { Compare } from "./compare";
 import { Dashboard } from "./dashboard";
 import { Feedback } from "./feedback";
@@ -303,6 +304,8 @@ const Frame = ({
     <ReadOnlyProvider notice={readOnlyNoticeOf(state)}>
       <AppShell
         brand={brandOf(layout)}
+        // A screen opened outside the menu names itself in the bar (E14).
+        {...(view === "work-order" ? { title: term("workOrder") } : {})}
         groups={groups}
         onOpenCommands={palette.open}
         onOpenAddons={() => navigate({ view: "addons" })}
@@ -436,6 +439,10 @@ const Frame = ({
           <Feedback bridge={bridge} />
         ) : view === "commission" ? (
           <Commission bridge={bridge} />
+        ) : view === "parts-waiting" ? (
+          <PartsWaitingScreen invoke={invoke} />
+        ) : view === "purchase-orders" ? (
+          <PurchaseOrdersScreen bridge={bridge} />
         ) : view in SERVICE_RECORD_SCREENS ? (
           <ServiceRecordScreen
             key={view}
