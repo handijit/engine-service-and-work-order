@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import {
   Commission,
   Dashboard,
@@ -677,10 +683,16 @@ describe("the shell's follow-up screens and its tour", () => {
         <ServiceShell subscription={SUBSCRIBED} bridge={empty} />
       );
       await screen.findByTestId("dashboard", {}, WAIT);
-      expect(empty.invoke).toHaveBeenCalledWith("service:invoke", {
-        channel: "sample.status",
-        input: {},
-      });
+      // The shell reads the first-run state before the sample state; wait for the read rather
+      // than assume it already happened when the dashboard draws (slow runners).
+      await waitFor(
+        () =>
+          expect(empty.invoke).toHaveBeenCalledWith("service:invoke", {
+            channel: "sample.status",
+            input: {},
+          }),
+        WAIT
+      );
       expect(screen.queryByRole("dialog")).toBeNull();
       second.unmount();
 
