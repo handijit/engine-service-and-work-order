@@ -202,7 +202,10 @@ describe("a part line's warehouse, serial and lot in the work order (section 6.1
         { name: "Stoktan çıkacak yer" },
         WAIT
       );
-      expect(within(sources).getAllByRole("listitem")).toHaveLength(1);
+      // The list draws before its rows arrive (an async read); wait for the row (slow runners).
+      expect(
+        await within(sources).findAllByRole("listitem", {}, WAIT)
+      ).toHaveLength(1);
 
       // Completing with the lot short: domain-work-order's refusal (`BLOCKED`), nothing written.
       fireEvent.click(await screen.findByText("Tamamla", {}, WAIT));
