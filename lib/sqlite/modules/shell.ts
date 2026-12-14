@@ -5,6 +5,7 @@ import {
   writeCompanyLogo,
 } from "@handijitcom/data/sqlite";
 import type { CompanyRow } from "@handijitcom/data/sqlite";
+import { formatPhone } from "@handijitcom/tr";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
@@ -90,7 +91,9 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       kind: "account",
       id: row.id,
       title: String(row.name),
-      ...(row.phone ? { subtitle: String(row.phone) } : {}),
+      // The phone as people read it ("0532 987 65 43"), not as it is kept (a saved one is
+      // always a valid E.164 number).
+      ...(row.phone ? { subtitle: formatPhone(row.phone) as string } : {}),
     }));
   const workOrders = (text: string): ShellHit[] => {
     if (!WORK_ORDER_NO.test(text)) return [];

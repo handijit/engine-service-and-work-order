@@ -395,7 +395,7 @@ const CALL_LIST_TEMPLATE: TemplateDefinition = Object.freeze({
 <thead><tr><th>#</th><th>Müşteri</th><th>Telefon</th><th>Konu</th><th>Vade</th><th>İleti izni</th><th>Not</th></tr></thead>
 <tbody>
 {{#each rows as row}}
-<tr><td>{{row.position}}</td><td>{{row.account}}</td><td class="hd-mono">{{row.phone | default:"–"}}</td><td>{{row.title}}</td><td>{{row.dueOn | day}}</td><td>{{row.consent}}</td><td></td></tr>
+<tr><td>{{row.position}}</td><td>{{row.account}}</td><td class="hd-mono">{{row.phone | phone | default:"–"}}</td><td>{{row.title}}</td><td>{{row.dueOn | day}}</td><td>{{row.consent}}</td><td></td></tr>
 {{else}}
 <tr><td colspan="7" class="hd-muted">Aranacak satır yok.</td></tr>
 {{/each}}

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { suggestMapping } from "@handijitcom/data";
+import type { ImportField } from "@handijitcom/data";
 import { exportTables, readSpreadsheet } from "@handijitcom/data/sheet";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
@@ -65,10 +66,16 @@ describe("S12: data portability", () => {
             read.sheets[0] as { rows: unknown[][] }
           ).rows;
           const fields = (
-            valueOf<{ kind: string; fields: never[] }[]>(
+            valueOf<{ kind: string; fields: ImportField[] }[]>(
               other.call("transfer.import.kinds")
-            ).find((known) => known.kind === kind) as { fields: never[] }
+            ).find((known) => known.kind === kind) as {
+              fields: ImportField[];
+            }
           ).fields;
+          // Every field the import takes is a column, under the import's own header (E35).
+          expect(headers.map(String), kind).toEqual(
+            fields.map((field) => field.label)
+          );
           const preview = other.call<Preview>(`${kind}:import-preview`, {
             fileName: "aktarim.xlsx",
             mapping: suggestMapping(headers.map(String), fields),

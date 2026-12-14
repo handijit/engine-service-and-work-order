@@ -68,12 +68,11 @@ describe("transfer: the Excel export and the import's dry run", () => {
         expect(tables[2]?.rows).toContainEqual(
           expect.arrayContaining(["34 ABC 123", "Ayşe Yılmaz"])
         );
+        // Every field the import takes (E35): plate, VIN, make, model, year, colour, owner and
+        // the three due days; the gone owner's cell empty.
         expect(tables[2]?.rows).toContainEqual([
           "06 ZZ 100",
-          null,
-          null,
-          null,
-          null,
+          ...Array.from({ length: 9 }, () => null),
         ]);
         const [vehicles] = valueOf<Table[]>(
           world.call("transfer.export.tables", { kinds: ["vehicle.profile"] })

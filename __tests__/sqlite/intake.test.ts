@@ -552,6 +552,16 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
             })
           ).html
         ).toContain(loose.code as string);
+        // The label's day as people read it (`14.12.2026`), not as it is kept.
+        expect(
+          valueOf<{ html: string }>(
+            bare.call("outputs.render", {
+              output: "label",
+              record: loose.id,
+              params: { kind: "workOrder" },
+            })
+          ).html
+        ).toContain((loose.opened_on as string).split("-").reverse().join("."));
         // A form without a signature field keeps the image as the order's attachment only.
         form(bare, "KM", [
           { kind: "number", code: "km", label: "Km", unit: "km" },

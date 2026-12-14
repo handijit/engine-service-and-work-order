@@ -127,6 +127,21 @@ const ACCOUNT = defineRecord({
   // Section 4.2 Hesap: a row that would add an account names the live accounts with its phone
   // or its tax number (engine-kit's duplicate hint); its choice adds, updates or skips it.
   import: { duplicates: ["phone", "tax_number"] },
+  // The Excel export carries every field the import takes, under the import's headers, so the
+  // file a user exports reads back in the import (section 9 S12).
+  export: {
+    columns: [
+      "name",
+      "kind",
+      "tax_number",
+      "phone",
+      "email",
+      "parent_account",
+      "preferred_channel",
+      "source",
+      "tags",
+    ],
+  },
   print: false,
   permissions: modulePermissions("party"),
 });

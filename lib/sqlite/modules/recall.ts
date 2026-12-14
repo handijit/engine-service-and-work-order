@@ -303,7 +303,11 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       layouts: { A4: CALL_LIST_TEMPLATE },
       data: (_record, company, params) => ({
         company,
-        document: { title: "ARAMA LİSTESİ", subtitle: world.today() },
+        // The day as the printouts write it (`14.12.2026`).
+        document: {
+          title: "ARAMA LİSTESİ",
+          subtitle: world.today().split("-").reverse().join("."),
+        },
         rows: select(filter.parse(params)).map((raw, index) => ({
           position: index + 1,
           account: (

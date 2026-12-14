@@ -85,7 +85,11 @@ describe("S16: the recall list, without the message add-on and with it", () => {
           })
         );
         expect(printed.html.match(/34HT\d{3}/g)).toHaveLength(100);
-        expect(printed.html).toContain("+905321000000");
+        // The phone and the day as people read them (E23, E24).
+        expect(printed.html).toContain("0532 100 00 00");
+        expect(printed.html).not.toContain("+905321000000");
+        expect(printed.html).toMatch(/\d{2}\.\d{2}\.\d{4}/);
+        expect(printed.html).not.toMatch(/\d{4}-\d{2}-\d{2}/);
         save(world, "messaging.template", {
           code: "recall_invite",
           name: "Bakım daveti",

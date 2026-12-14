@@ -50,6 +50,22 @@ const VEHICLE = defineRecord({
     defaultSort: { field: "plate", direction: "asc" },
   },
   import: { key: "plate" },
+  // The Excel export carries every field the import takes, under the import's headers, so the
+  // file a user exports reads back in the import (section 9 S12).
+  export: {
+    columns: [
+      "plate",
+      "vin",
+      "make",
+      "model",
+      "model_year",
+      "color",
+      "owner",
+      "inspection_due_on",
+      "traffic_insurance_ends_on",
+      "casco_ends_on",
+    ],
+  },
   print: false,
   permissions: modulePermissions("vehicle"),
 });

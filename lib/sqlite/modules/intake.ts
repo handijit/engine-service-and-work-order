@@ -201,7 +201,8 @@ const intakeOperations = (
       return {
         title: data.object?.code ?? order.code,
         text: data.customer.name,
-        meta: order.openedOn,
+        // The opening day as the printouts write it (`14.12.2026`).
+        meta: order.openedOn.split("-").reverse().join("."),
         code: order.code,
       };
     });

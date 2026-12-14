@@ -118,6 +118,23 @@ const PRODUCT = defineRecord({
     filters: [{ id: "kind", label: "Tür", field: "kind", kind: "choice" }],
   },
   import: { key: "code" },
+  // The Excel export carries every field the import takes, under the import's headers, so the
+  // file a user exports reads back in the import (section 9 S12).
+  export: {
+    columns: [
+      "code",
+      "name",
+      "kind",
+      "unit",
+      "sale_price",
+      "purchase_price",
+      "vat_rate",
+      "brand",
+      "tracking",
+      "quality_class",
+      "support_days",
+    ],
+  },
   print: false,
   permissions: modulePermissions("catalog"),
 });
