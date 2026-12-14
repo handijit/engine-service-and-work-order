@@ -7,6 +7,37 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-15
+
+Oto servis screen audit fixes (program-docs `denetim/oto-servis-2026-12-14.md`, rows E02–E37 and
+P01). Additive; no schema change. Requires data ^2.3.0, domain-attachment ^1.1.1, app-kit ^1.5.0,
+ui ^3.23.0, report ^1.1.1.
+
+### Added
+
+- Work order: send for approval (coded or not, channel, recipient; the code shown once and printed
+  on the approval list); "Planla" with lift, technician and time; one add-line form with staff
+  picker; pending, rejected and deferred amounts under the totals.
+- Parts: order draft per supplier, issue, print and Excel, goods receipt; a line without stock
+  opens its wait and moves the order to "Parça bekliyor" with a warning.
+- Approval queue as list and detail with named lines; reissue of a locked or expired request.
+- Intake: the type's form, visible labels, quick vehicle and customer registration, 4-angle photo
+  grid; first-run choice (company name, sample data or empty); deferred work and import screens.
+- Tyre hotel: slot occupancy grid, slot suggestion, scan-to-place, label-checked hand-back.
+- Settings: backups with size and restore from the row.
+
+### Changed
+
+- Workshop board columns follow the sector's stage set; dashboard on the app-kit pattern.
+- Plates, phones and dates are formatted everywhere (screens, reports, PDFs, Excel); sector terms
+  in reports and documents; accusative terms for empty states, a missing term fails at start.
+- Cash: payments go to the till's open session (opened at its balance when closed), card to POS
+  and transfer to bank accounts; an opening count difference asks for a reason.
+- Commission statement, invoice and receipt carry work order number and plate.
+- Sample data spread over past days with invoices, stock and placed tyre sets; a sector may ship
+  its own sample script and the generic one no longer collides with sector types.
+- Errors shown to the user are Turkish and in the danger tone.
+
 ## [2.3.0] - 2026-12-14
 
 The D35 logo in the program, and one stylesheet for the whole program. Additive; no schema
