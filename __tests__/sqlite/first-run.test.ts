@@ -65,6 +65,10 @@ describe("the first start and the intake's form (audit E07, E21)", () => {
             version: template.version,
           })
         );
+        // A form about objects: found without naming the object's type (the intake's ask).
+        expect(match({ workOrderType: "BAKIM" })).toMatchObject({
+          template: template.id,
+        });
         expect(
           match({ workOrderType: "BAKIM", objectType: "vehicle" })
         ).toMatchObject({

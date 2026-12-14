@@ -27,7 +27,8 @@ const ServiceFirstRun = ({
   readonly onDone: () => void;
 }): ReactElement => {
   const invoke = operationInvoke(bridge);
-  const [name, setName] = useState(company?.name ?? "");
+  // Asked, not prefilled: the registry's name of a new file ("Firmam") must not reach documents.
+  const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [start, setStart] = useState<"sample" | "empty">("sample");
   const [nameError, setNameError] = useState<string | null>(null);
@@ -67,6 +68,7 @@ const ServiceFirstRun = ({
                 {(props) => (
                   <Input
                     {...props}
+                    placeholder="Ör. Usta Oto Servis"
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                   />

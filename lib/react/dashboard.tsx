@@ -45,11 +45,25 @@ const figureOf = (card: TileCard): string => {
     : String(values.count ?? 0);
 };
 
+/** A day or an instant as people read it ("22.08.2026", "14.12.2026 14:12"); else as it is. */
+const shownValue = (value: unknown): string => {
+  const text = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text))
+    return text.split("-").reverse().join(".");
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text))
+    return new Intl.DateTimeFormat("tr-TR", {
+      dateStyle: "short",
+      timeStyle: "short",
+      timeZone: "Europe/Istanbul",
+    }).format(Date.parse(text));
+  return text;
+};
+
 /** A list row in words: its values that say something, joined. */
 const lineOf = (values: Readonly<Record<string, unknown>>): string =>
   Object.values(values)
     .filter((value) => value !== null && value !== "")
-    .map(String)
+    .map(shownValue)
     .join(" · ");
 
 /** A list tile's rows in words, one a line. */

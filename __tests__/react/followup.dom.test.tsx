@@ -114,6 +114,13 @@ describe("the dashboard", () => {
                     key: "p1",
                     values: { time: "09:30", code: "IE000001", object: "" },
                   },
+                  {
+                    key: "p2",
+                    values: {
+                      due: "2026-08-22",
+                      at: "2026-12-14T11:12:24.981Z",
+                    },
+                  },
                 ],
               },
             },
@@ -134,6 +141,8 @@ describe("the dashboard", () => {
       expect(screen.getByText(/Okunamadı\.$/)).toBeTruthy();
       expect(screen.getByText("Teslim edilmemiş işler")).toBeTruthy();
       expect(screen.getByText("09:30 · IE000001")).toBeTruthy();
+      // Days and instants as people read them.
+      expect(screen.getByText("22.08.2026 · 14.12.2026 14:12")).toBeTruthy();
       expect(
         screen.queryByText("Şimdilik ilgilenilmesi gereken bir şey yok.")
       ).toBeNull();

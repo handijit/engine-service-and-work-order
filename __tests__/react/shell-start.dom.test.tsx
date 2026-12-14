@@ -71,7 +71,7 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
     );
     render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
     const name = await screen.findByLabelText(/^Firma adı/, {}, WAIT);
-    expect((name as HTMLInputElement).value).toBe("Firmam");
+    expect((name as HTMLInputElement).value).toBe("");
     fireEvent.change(name, { target: { value: " " } });
     fireEvent.click(screen.getByText("İleri"));
     expect(

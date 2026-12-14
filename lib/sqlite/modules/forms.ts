@@ -180,12 +180,12 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
       // The form a screen fills before its record exists (the intake's, audit E07): the first
       // template `forms.response.start` would take, with the fields of its revision in force.
       run: ({ kind, workOrderType, objectType }) => {
+        // The form is about the service object: a template made for objects matches too.
         const found = forms.templates.match({
           kind,
+          targetType: OBJECT_ENTITY,
           ...(workOrderType === undefined ? {} : { ownerKind: workOrderType }),
-          ...(objectType === undefined
-            ? {}
-            : { targetType: OBJECT_ENTITY, targetKind: objectType }),
+          ...(objectType === undefined ? {} : { targetKind: objectType }),
         })[0];
         const revision =
           found === undefined

@@ -1,3 +1,4 @@
+import { Page } from "@handijitcom/app-kit/react";
 import {
   Alert,
   Button,
@@ -170,8 +171,7 @@ const Compare = ({
   };
 
   return (
-    <section aria-label="Öncesi ve sonrası">
-      <SectionHeader title="Öncesi ve sonrası" as="h2" />
+    <Page title="Öncesi ve sonrası" layout="scroll" testId="compare">
       <div className="hd-service-row">
         <Field label={`${term("workOrder")} numarası`}>
           {(props) => (
@@ -221,7 +221,7 @@ const Compare = ({
           ))}
         </>
       )}
-    </section>
+    </Page>
   );
 };
 
