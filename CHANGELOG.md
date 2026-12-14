@@ -7,6 +7,15 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The `@handijitcom/*` ranges start at the versions with the audit's fixes, so a program gets them:
+  report 1.1.0 stayed in oto servis while the changelog required ^1.1.1 (audit N32). A test now
+  holds every range's floor to the version the engine's tests ran on (the lock), the peer and
+  development ranges alike, and to every "Requires" / "Needs" sentence of this changelog. Requires
+  ui ^3.24.0, app-kit ^1.7.0, report ^1.1.3, engine-kit ^1.8.0, data ^2.3.0 and domain-attachment
+  ^1.1.1.
+
 ## [2.4.0] - 2026-12-15
 
 Oto servis screen audit fixes (program-docs `denetim/oto-servis-2026-12-14.md`, rows E02–E37 and
