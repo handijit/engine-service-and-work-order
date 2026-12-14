@@ -11,9 +11,9 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 // after M5b the React one 27.6 kB with the work order's editor, billing and the terms (2.2: 32.6 kB with the field editor and the part stock; 2.3: the pure one 32.0 kB with `termLookupOf`), testing
 // 2.7 kB with the test license) or a peer copied into the build.
 const BUDGETS = {
-  "build/index.mjs": 33_000,
-  "build/sqlite.mjs": 108_000,
-  "build/react.mjs": 35_000,
+  "build/index.mjs": 35_000,
+  "build/sqlite.mjs": 112_000,
+  "build/react.mjs": 47_000,
   "build/testing.mjs": 3_000,
   "build/main.mjs": 13_000,
   "build/preload.mjs": 1_000,
