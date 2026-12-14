@@ -983,7 +983,12 @@ const PhotosTab = ({
   const list = photos.data ?? [];
   return (
     <>
-      <Button variant={UIVariant.SECONDARY} onClick={() => void add()}>
+      {/* Opens the system's file dialog (qa does not drive a native window). */}
+      <Button
+        variant={UIVariant.SECONDARY}
+        onClick={() => void add()}
+        data-qa-native=""
+      >
         Fotoğraf ekle
       </Button>
       {list.length === 0 ? (

@@ -513,6 +513,7 @@ const IntakeWizard = ({
                     <Button
                       variant={UIVariant.SECONDARY}
                       onClick={() => void addPhoto(angle)}
+                      data-qa-native=""
                     >
                       {angle.label}
                     </Button>
