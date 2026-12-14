@@ -35,6 +35,23 @@ All notable changes to this package are documented here. The format follows
   (E23); a vehicle's model year reads "2019" (N06); the work order list keeps its number,
   state and total at 1280 (AK4). Photos print whole in document-theme's photo block (requires document-theme ^1.3.0).
 
+- Oto servis audit, round 2 (area A): every wave 1 printout prints or saves as a PDF from its
+  record's screen (the invoice, the service report, the intake and delivery slips again, an
+  account's period statement with Excel; a test holds each output to a screen caller, N02); the
+  work order's "Teslim et" scans the label and asks who takes it through `intake.delivery.complete`
+  (N03); the order draft lists only suppliers, searchable, and a drafted wait stays "Sipariş
+  edilecek" until the order is issued (N04); the line form forgets the last technician (N10); the
+  approval list names its request by order, place and day, the cash report its shift by its day
+  (N11, requires domain-treasury ^1.0.1, which also prints the paid document on the 80 mm receipt,
+  E30); each line's answer is chosen, none preset (N12); a request locked by a wrong code moves to
+  the locked ones (N13); notices of the queue and the parts screens are the shell's (N14); the
+  reports on app-kit's list and detail, no inner codes, the way back secondary (N18); reopening an
+  invoiced order names its invoice (N19); a purchase order's Excel writes the unit as the printout
+  does (N20); today's plan leaves delivered, closed and cancelled work and says each one's state
+  (N22); reports name the object's identity and the object in the program's words (E25); the
+  commission screen's periods in a table and the stage staff in a titled panel (E28); the
+  purchase order panel reads itself again after a step, on its tab (app-kit's `revision`).
+
 ### Added
 
 - `intake.delivery.find`: a work order by its number with its customer, object, total and what is still owed for it

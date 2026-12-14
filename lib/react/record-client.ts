@@ -15,7 +15,8 @@ const createRefLookups = (
 ): {
   options: (
     record: string,
-    search: string
+    search: string,
+    filters?: Readonly<Record<string, readonly string[]>>
   ) => Promise<{ value: string; label: string }[]>;
   refLabels: (
     record: string,
@@ -32,9 +33,14 @@ const createRefLookups = (
     };
   };
   return {
-    options: async (record, search) => {
+    // A picker may list only some of the record (a supplier among the accounts, audit N04).
+    options: async (record, search, filters) => {
       const { client, title } = named(record);
-      const page = (await client.list({ search, limit: 20 })) as {
+      const page = (await client.list({
+        search,
+        limit: 20,
+        ...(filters === undefined ? {} : { filters }),
+      })) as {
         rows: readonly Row[];
       };
       return page.rows.map((row) => ({

@@ -1,3 +1,4 @@
+import { instantToZonedTime } from "@handijitcom/date";
 import { CHANNELS, MODES } from "@handijitcom/domain-customer-approval";
 import type { ApprovalRequest } from "@handijitcom/domain-customer-approval";
 import {
@@ -189,6 +190,26 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
       columns: [{ key: "count", label: "İş emri", kind: "integer" }],
       link: "approvals",
     });
+  /**
+   * A request as people name it (audit N11): its work order's number, its place among the
+   * order's requests and its day ("IE000041 · 2. istek · 14.12.2026"), never a piece of its id.
+   */
+  const requestName = (request: ApprovalRequest): string => {
+    const all = approvals.list({
+      subject: { type: WORK_ORDER_TYPE, id: request.subject.id },
+      order: "asc",
+      limit: 500,
+    }).rows;
+    const place = all.findIndex((row) => row.id === request.id) + 1;
+    const day = instantToZonedTime(Date.parse(request.createdAt), {
+      timeZone: world.timeZone,
+    }).date;
+    return [
+      requiredOrder(request.subject.id).code,
+      `${String(place)}. istek`,
+      day.split("-").reverse().join("."),
+    ].join(" · ");
+  };
   if (world.isModuleOn("approval"))
     world.registry.outputs.set("approval-list", {
       code: "approval-list",
@@ -202,7 +223,7 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
         return {
           ...order(request.subject.id),
           company,
-          document: { title: "ONAY LİSTESİ", subtitle: requestId.slice(-6) },
+          document: { title: "ONAY LİSTESİ", subtitle: requestName(request) },
           request: { amount: request.amount, expiresAt: request.expiresAt },
           lines: request.lines.map((line) => ({
             position: line.position,

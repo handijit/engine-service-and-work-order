@@ -492,10 +492,17 @@ describe("the prim periods", () => {
         { "outputs:print": () => ({ printed: true, error: null }) }
       );
       render(<Commission bridge={bridge} />);
-      expect(
-        await screen.findByText(/Aralık · Hesaplandı/, {}, WAIT)
-      ).toBeTruthy();
-      expect(screen.getByText(/Ekim · eski/)).toBeTruthy();
+      // The periods in a table of their own: name, state, total and their steps (audit E28).
+      const periods = await screen.findByRole(
+        "table",
+        { name: "Prim dönemleri" },
+        WAIT
+      );
+      const rowOf = (label: string) =>
+        within(periods).getByText(label).closest("tr") as HTMLElement;
+      expect(await within(periods).findByText("Aralık", {}, WAIT)).toBeTruthy();
+      expect(within(rowOf("Aralık")).getByText("Hesaplandı")).toBeTruthy();
+      expect(within(rowOf("Ekim")).getByText("eski")).toBeTruthy();
       fireEvent.change(screen.getByLabelText("İlk gün"), {
         target: { value: "2027-02-01" },
       });
@@ -526,7 +533,7 @@ describe("the prim periods", () => {
       expect(
         await screen.findByText("Dönem onaylı değil.", {}, WAIT)
       ).toBeTruthy();
-      fireEvent.click(screen.getAllByText("Dökümü bas")[2] as HTMLElement);
+      fireEvent.click(within(rowOf("Kasım")).getByText("Dökümü yazdır"));
       expect(bridge.invoke).toHaveBeenCalledWith("outputs:print", {
         output: "commission-statement",
         record: "p3",
@@ -586,7 +593,11 @@ describe("the stage staff", () => {
         }),
       });
       render(<Commission bridge={bridge} />);
-      const panel = screen.getByLabelText("Aşama çalışanları");
+      // A panel of its own, titled, its buttons in its foot (audit E28).
+      const panel = screen.getByTestId("stage-work");
+      expect(
+        within(panel).getByRole("heading", { name: "Aşama çalışanları" })
+      ).toBeTruthy();
       fireEvent.change(within(panel).getByLabelText("İş emri no"), {
         target: { value: "IE999999" },
       });

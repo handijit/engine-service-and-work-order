@@ -540,4 +540,50 @@ describe("staff and planning: people, resources, the day plan and the board", ()
     },
     SLOW
   );
+  it("keeps today's plan to the work still in the workshop (audit N22)", () => {
+    const lift = save(world, "planning.resource", {
+      name: "Lift Bugün",
+      kind: "lift",
+    }).id;
+    const done = order();
+    const going = order();
+    for (const [each, at] of [
+      [done, "2026-11-12T13:00"],
+      [going, "2026-11-12T14:00"],
+    ] as const)
+      valueOf(
+        world.call("planning.assign", {
+          workOrder: each.id,
+          resources: [lift],
+          startsAt: at,
+          durationMin: 30,
+        })
+      );
+    const today = () =>
+      valueOf<{
+        today: {
+          id: string;
+          result: { rows: { values: Record<string, unknown> }[] };
+        }[];
+      }>(world.call("dashboard.tiles"))
+        .today.find((card) => card.id === "planning.today")
+        ?.result.rows.map((row) => [row.values.code, row.values.status]);
+    expect(today()).toEqual(
+      expect.arrayContaining([
+        [done.code, "Planlandı"],
+        [going.code, "Planlandı"],
+      ])
+    );
+    valueOf(
+      world.call("workorder.transition", {
+        id: done.id,
+        version: rowOf(world.call("workorder.work-order:get", done.id)).version,
+        transition: "cancel",
+        reason: "Müşteri vazgeçti",
+      })
+    );
+    const left = today() ?? [];
+    expect(left.map(([code]) => code)).not.toContain(done.code);
+    expect(left).toContainEqual([going.code, "Planlandı"]);
+  });
 });

@@ -346,21 +346,29 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       restricted: "service.planning.read",
       kind: "list",
       source: (values) => ({
+        // The work that left the workshop (delivered, closed, cancelled) leaves the plan; the
+        // rest says where it stands (audit N22).
         sql: `SELECT p.id AS id, substr(p.starts_at, 12, 5) AS time, w.code AS code,
-                COALESCE(service_object_code(o.id, o.code), '') AS object, w.status AS status
+                COALESCE(service_object_code(o.id, o.code), '') AS object,
+                CASE w.status ${WORK_ORDER_STATUS_OPTIONS.map(
+                  ({ value, label }) =>
+                    `WHEN '${value}' THEN '${label.replace(/'/g, "''")}'`
+                ).join(" ")} ELSE w.status END AS status
               FROM scheduling_plan p
               JOIN workorder_work_order w ON w.id = p.owner_id AND p.owner_type = ?
               LEFT JOIN asset_object o ON o.id = w.object_id
              WHERE p.deleted_at IS NULL AND w.deleted_at IS NULL
+               AND w.status NOT IN (${OFF_BOARD.map(() => "?").join(", ")})
                AND substr(p.starts_at, 1, 10) = ?
              ORDER BY p.starts_at, w.code`,
-        params: [WORK_ORDER_TYPE, values.today as string],
+        params: [WORK_ORDER_TYPE, ...OFF_BOARD, values.today as string],
       }),
       rowKey: "id",
       columns: [
         { key: "time", label: "Saat", kind: "text" },
         { key: "code", label: world.term("workOrder"), kind: "code" },
         { key: "object", label: world.term("object"), kind: "code" },
+        { key: "status", label: "Durum", kind: "text" },
       ],
       limit: 20,
       link: "day-plan",

@@ -5,7 +5,7 @@ export { SERVICE_RECORD_SCREENS, ServiceRecordScreen } from "./react/screens";
 export type { ServiceBridge } from "./react/bridge";
 export { desktopBridge, operationInvoke } from "./react/bridge";
 export { Approvals } from "./react/approvals";
-export { InvoicePanel, WorkOrderInvoices } from "./react/billing";
+export { InvoicePanel, PeriodReport, WorkOrderInvoices } from "./react/billing";
 export { ObjectPlans } from "./react/plans";
 export type { Term } from "./react/terms";
 export { TermsProvider, useTerm } from "./react/terms";

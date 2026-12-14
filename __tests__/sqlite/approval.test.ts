@@ -1,4 +1,4 @@
-import { createDataContext } from "@handijitcom/data/sqlite";
+import { createDataContext, initCompany } from "@handijitcom/data/sqlite";
 import { createAttachmentStore } from "@handijitcom/domain-attachment/sqlite";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
@@ -209,6 +209,13 @@ describe("approval: requests, answers, the engine's rules and the list", () => {
             })
           ).code
         ).toBe("INVALID");
+        // A company's letterhead carries the list's title and its name.
+        const company = writer(world);
+        initCompany(createDataContext(company), {
+          id: "01a26e49-1111-7000-8000-000000000000",
+          name: "Örnek Oto Servis",
+        });
+        company.close();
         const list = valueOf<{ html: string }>(
           world.call("outputs.render", {
             output: "approval-list",
@@ -234,6 +241,9 @@ describe("approval: requests, answers, the engine's rules and the list", () => {
         );
         expect(list.html).toContain(coded.code);
         expect(list.html).toContain("Hidrolik");
+        // The request named as people name it, never a piece of its id (audit N11).
+        expect(list.html).toMatch(/IE\d+ · \d+\. istek · \d{2}\.\d{2}\.\d{4}/);
+        expect(list.html).not.toContain(String(coded.request).slice(-6));
         expect(
           valueOf<{ html: string }>(
             world.call("outputs.render", {

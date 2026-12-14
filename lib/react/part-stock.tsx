@@ -3,12 +3,14 @@ import type { RecordInvoke } from "@handijitcom/app-kit/records";
 import {
   Alert,
   Button,
+  Combobox,
   EmptyState,
   Field,
   Input,
   Modal,
   Panel,
   PanelForm,
+  toast,
   TotalsList,
   UIVariant,
 } from "@handijitcom/ui";
@@ -18,6 +20,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ServiceBridge } from "./bridge";
 import { FieldSelect } from "./field-select";
 import { operationInvoke, valueOf } from "./bridge";
+import { OutputActions } from "./output-actions";
 import { createRefLookups } from "./record-client";
 import { ServiceRecordScreen } from "./screens";
 
@@ -204,19 +207,36 @@ const OrderDraftDialog = ({
 }): ReactElement => {
   const lookups = useMemo(() => createRefLookups(invoke), [invoke]);
   const [groups, setGroups] = useState<ToOrder | null>(null);
+  // Only the accounts of the supplier kind, searched by name (audit N04).
   const [suppliers, setSuppliers] = useState<
     { value: string; label: string }[]
   >([]);
+  // The names of the suppliers chosen, kept while another search lists others.
+  const [named, setNamed] = useState<ReadonlyMap<string, string>>(new Map());
   const [chosen, setChosen] = useState<Record<string, string | null>>({});
   const [problem, setProblem] = useState<string | null>(null);
+  const searchSuppliers = useCallback(
+    (text: string) => {
+      void lookups
+        .options("account", text, { kind: ["supplier"] })
+        .then(setSuppliers, (cause: unknown) => setProblem(messageOf(cause)));
+    },
+    [lookups]
+  );
+  useEffect(() => searchSuppliers(""), [searchSuppliers]);
   useEffect(() => {
-    void Promise.all([
-      valueOf<ToOrder>(invoke("parts.toOrder.list", {})),
-      lookups.options("account", ""),
-    ]).then(
-      ([found, accounts]) => {
+    void valueOf<ToOrder>(invoke("parts.toOrder.list", {}))
+      .then(async (found) => {
+        const known = found.flatMap((group) =>
+          group.supplier === null ? [] : [group.supplier]
+        );
+        // A name that cannot be read leaves the choice without its label, not the dialog empty.
+        setNamed(
+          await lookups
+            .refLabels("account", known)
+            .catch(() => new Map<string, string>())
+        );
         setGroups(found);
-        setSuppliers(accounts);
         setChosen(
           Object.fromEntries(
             found.flatMap((group) =>
@@ -224,10 +244,15 @@ const OrderDraftDialog = ({
             )
           )
         );
-      },
-      (cause: unknown) => setProblem(messageOf(cause))
-    );
+      })
+      .catch((cause: unknown) => setProblem(messageOf(cause)));
   }, [invoke, lookups]);
+  const supplierOptions = [
+    ...suppliers,
+    ...[...named]
+      .filter(([value]) => !suppliers.some((option) => option.value === value))
+      .map(([value, label]) => ({ value, label })),
+  ];
   const lines = (groups ?? []).flatMap((group) => group.lines);
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -284,16 +309,39 @@ const OrderDraftDialog = ({
         >
           <PanelForm>
             {lines.map((line) => (
-              <FieldSelect
+              <Field
                 key={line.line}
                 label={`${line.workOrderCode} · ${line.description} · ${amount(line.quantity)}`}
-                placeholder="Tedarikçi seçin (siparişe girmez)"
-                options={suppliers}
-                value={chosen[line.line] ?? null}
-                onChange={(supplier) =>
-                  setChosen({ ...chosen, [line.line]: supplier })
-                }
-              />
+                hint="Tedarikçisi seçilmeyen kalem siparişe girmez."
+              >
+                {(props) => (
+                  <Combobox
+                    id={props.id}
+                    options={supplierOptions}
+                    value={chosen[line.line] ?? null}
+                    onChange={(supplier) => {
+                      setChosen({ ...chosen, [line.line]: supplier });
+                      // The listed suppliers' names stay known when the next search lists others.
+                      setNamed(
+                        new Map([
+                          ...named,
+                          ...supplierOptions.map(
+                            (each) => [each.value, each.label] as const
+                          ),
+                        ])
+                      );
+                    }}
+                    onSearch={searchSuppliers}
+                    isClearable
+                    labels={{
+                      placeholder: "Tedarikçi seçin",
+                      searchPlaceholder: "Tedarikçi ara",
+                      emptyMessage: "Bu adla tedarikçi yok.",
+                      clearLabel: "Tedarikçiyi kaldır",
+                    }}
+                  />
+                )}
+              </Field>
             ))}
           </PanelForm>
         </form>
@@ -313,22 +361,18 @@ const PartsWaitingScreen = ({
   readonly invoke: RecordInvoke;
 }): ReactElement => {
   const [isDrafting, setDrafting] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [round, setRound] = useState(0);
   return (
     <>
       <ServiceRecordScreen
-        key={round}
+        revision={round}
         screen="parts-waiting"
         invoke={invoke}
         canCreate={false}
         actions={
-          <>
-            {notice === null ? null : <Alert tone="success">{notice}</Alert>}
-            <Button onClick={() => setDrafting(true)}>
-              Sipariş taslağı hazırla
-            </Button>
-          </>
+          <Button onClick={() => setDrafting(true)}>
+            Sipariş taslağı hazırla
+          </Button>
         }
       />
       {isDrafting ? (
@@ -337,7 +381,8 @@ const PartsWaitingScreen = ({
           onClose={() => setDrafting(false)}
           onDrafted={(text) => {
             setDrafting(false);
-            setNotice(text);
+            // Said in a notice of the shell, never in the header (audit N14).
+            toast.success(text);
             setRound(round + 1);
           }}
         />
@@ -415,7 +460,11 @@ const PurchaseOrderPanel = ({
     return notice === null ? <></> : <Alert tone="danger">{notice.text}</Alert>;
   const tell = (work: Promise<string>): void => {
     work.then(
-      (text) => onChanged(text),
+      // The panel reads its order again (the screen keeps it open: `revision`).
+      (text) => {
+        load();
+        onChanged(text);
+      },
       (cause: unknown) => setNotice({ tone: "danger", text: messageOf(cause) })
     );
   };
@@ -461,27 +510,6 @@ const PurchaseOrderPanel = ({
       )
     );
   };
-  const output = (channel: "outputs:print" | "outputs:excel"): void =>
-    void bridge
-      .invoke(channel, { output: "purchase-order", record: order.id })
-      .then((done) => {
-        const result = done as {
-          printed?: boolean;
-          fileName?: string | null;
-          error?: string | null;
-        };
-        setNotice(
-          result.printed === true || typeof result.fileName === "string"
-            ? {
-                tone: "success",
-                text:
-                  result.printed === true
-                    ? "Yazıcıya gönderildi."
-                    : `${String(result.fileName)} kaydedildi.`,
-              }
-            : { tone: "danger", text: String(result.error) }
-        );
-      });
   const isDraft = order.status === "draft";
   const isOpen = order.lines.some((line) => line.received < line.quantity);
   return (
@@ -510,18 +538,13 @@ const PurchaseOrderPanel = ({
               Mal kabul
             </Button>
           ) : null}
-          <Button
-            variant={UIVariant.SECONDARY}
-            onClick={() => output("outputs:print")}
-          >
-            Yazdır
-          </Button>
-          <Button
-            variant={UIVariant.SECONDARY}
-            onClick={() => output("outputs:excel")}
-          >
-            Excel
-          </Button>
+          <OutputActions
+            bridge={bridge}
+            item={{ output: "purchase-order", record: order.id }}
+            label="Sipariş formu çıktısı"
+            hasExcel
+            onNotice={setNotice}
+          />
         </>
       }
     >
@@ -611,15 +634,11 @@ const PurchaseOrdersScreen = ({
 }): ReactElement => {
   const invoke = useMemo(() => operationInvoke(bridge), [bridge]);
   const [round, setRound] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
   return (
     <ServiceRecordScreen
-      key={round}
+      revision={round}
       screen="purchase-orders"
       invoke={invoke}
-      actions={
-        notice === null ? undefined : <Alert tone="success">{notice}</Alert>
-      }
       detailTabs={[
         {
           id: "flow",
@@ -629,7 +648,8 @@ const PurchaseOrdersScreen = ({
               bridge={bridge}
               id={String(row.id)}
               onChanged={(text) => {
-                setNotice(text);
+                // Said in a notice of the shell, never in the header (audit N14).
+                toast.success(text);
                 setRound(round + 1);
               }}
             />

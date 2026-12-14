@@ -63,6 +63,16 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
         expect(all.map((each) => each.code).sort()).toEqual(BUILT);
         // E25: the object's group in the sector's word (the engine's "Nesne" here).
         expect(catalogue[0]).toMatchObject({ module: "asset", label: "Nesne" });
+        // The object's identity and name in the program's words, never "Plaka / kimlik".
+        const r39 = all.find((each) => each.code === "R39") as { id: string };
+        const measured = valueOf<Opened>(
+          world.call("dashboard.report.get", { id: r39.id })
+        ).definition;
+        expect(JSON.stringify(measured)).not.toMatch(
+          /\{object|Plaka \/ kimlik/
+        );
+        expect(measured.description).toContain("nesne ve yıla göre");
+        expect(measured.columns[0]?.label).not.toBe("Plaka / kimlik");
         expect(
           valueOf<Catalogue>(
             world.call("dashboard.report.list", { query: "avans" })

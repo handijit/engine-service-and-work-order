@@ -4,11 +4,13 @@ import {
   ObjectPlans,
   operationInvoke,
   PartsWaitingScreen,
+  PeriodReport,
   PurchaseOrdersScreen,
   WorkOrderEditor,
   WorkOrderInvoices,
 } from "@handijitcom/engine-service-and-work-order/react";
 import type { ServiceBridge } from "@handijitcom/engine-service-and-work-order/react";
+import { ToastHub } from "@handijitcom/ui";
 import { describe, expect, it, vi } from "vitest";
 
 const WAIT = { timeout: 5_000 };
@@ -102,6 +104,14 @@ const editorReads = (patch: Record<string, Answer> = {}) => ({
   "workorder.timeline": () => ok({ history: [] }),
   ...patch,
 });
+
+/** The editor's own "Yazdır" (Mod+P), not a document's in its documents list. */
+const printAction = (): HTMLElement =>
+  screen
+    .getAllByRole("button", { name: /^Yazdır/ })
+    .find(
+      (button) => button.textContent?.includes("Ctrl+P") === true
+    ) as HTMLElement;
 
 /** Edits a line's cell in the grid: the cell, its editor, the text, Enter. */
 const editCell = (row: string, column: number, text: string) => {
@@ -212,7 +222,7 @@ describe("the work order editor", () => {
     expect(
       await screen.findByText("Miktarı, fiyatı ve KDV'yi sayı olarak yazın.")
     ).toBeTruthy();
-    fireEvent.click(screen.getByText("Yazdır"));
+    fireEvent.click(printAction());
     expect(await screen.findByText("Yazıcı yok.", {}, WAIT)).toBeTruthy();
   });
 
@@ -253,7 +263,8 @@ describe("the work order editor's flow (audit E02, E03, E05, E14, E15, E16, E26)
         "billing.invoice:list": () => ({ rows: [], total: 0 }),
       })
     );
-    render(<WorkOrderEditor bridge={bridge} id="w1" />);
+    // Without the intake module the delivery is the flow's own step.
+    render(<WorkOrderEditor bridge={bridge} id="w1" modules={["workorder"]} />);
     expect(
       await screen.findByText(
         "İş emri tamamlandı; kalemleri değişmez. Değiştirmek için yeniden açın.",
@@ -680,6 +691,14 @@ describe("the work order editor's edges", () => {
         ),
       WAIT
     );
+    // The next line starts without the last one's technician (audit N10).
+    await vi.waitFor(
+      () =>
+        expect(
+          screen.getByRole("combobox", { name: "Personel" }).textContent
+        ).toContain("Seçilmedi"),
+      WAIT
+    );
     // Enter under the last line comes to the add form.
     const last = document.querySelector<HTMLElement>(
       '[data-cell="0:1"]'
@@ -960,12 +979,32 @@ describe("the object's plans", () => {
 describe("the parts screens' refusals", () => {
   it("says what the order draft could not read or write, and an empty list", async () => {
     let lists = 0;
-    const bridge = bridgeOf({
-      "parts.wait:list": () => ({ rows: [], total: 0 }),
-      "party.account:list": () => ({
+    const accounts = vi
+      .fn()
+      .mockReturnValueOnce({
         rows: [{ id: "s1", name: "Yedek Parça A" }],
         total: 1,
-      }),
+      })
+      .mockImplementationOnce(() => {
+        throw new Error("Tedarikçiler okunamadı.");
+      })
+      .mockReturnValue({
+        rows: [{ id: "s2", name: "Yedek Parça B" }],
+        total: 1,
+      });
+    const bridge = bridgeOf({
+      "parts.wait:list": () => ({ rows: [], total: 0 }),
+      "party.account:list": accounts,
+      // The supplier a line already names, kept beside another search's suppliers.
+      "party.account:get": vi
+        .fn()
+        .mockReturnValueOnce({
+          ok: true,
+          row: { id: "s1", name: "Yedek Parça A" },
+        })
+        .mockImplementation(() => {
+          throw new Error("Hesap okunamadı.");
+        }),
       "parts.toOrder.list": () => {
         lists += 1;
         return lists === 1
@@ -1003,13 +1042,26 @@ describe("the parts screens' refusals", () => {
     expect(
       await within(dialog).findByText("Sipariş edilecek parça yok", {}, WAIT)
     ).toBeTruthy();
+    expect(
+      await within(dialog).findByText("Tedarikçiler okunamadı.", {}, WAIT)
+    ).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Kapat" }));
     dialog = await open();
     await within(dialog).findAllByText(/IE000001 · Pompa/, {}, WAIT);
+    // The picker lists the suppliers only (audit N04).
+    expect(accounts).toHaveBeenCalledWith(
+      expect.objectContaining({ filters: { kind: ["supplier"] } })
+    );
     fireEvent.click(within(dialog).getByText("Taslakları hazırla"));
     expect(
       await within(dialog).findByText("Tedarikçi pasif.", {}, WAIT)
     ).toBeTruthy();
+    // A supplier's name that cannot be read leaves its line listed, not the dialog empty.
+    fireEvent.click(within(dialog).getByText("Vazgeç"));
+    dialog = await open();
+    expect(
+      (await within(dialog).findAllByText(/IE000001 · Pompa/, {}, WAIT)).length
+    ).toBeGreaterThan(0);
   });
 
   it("issues, receives with serials and lots, and says what it could not", async () => {
@@ -1119,7 +1171,13 @@ describe("the parts screens' refusals", () => {
       await screen.findByText("Sipariş okunamadı.", {}, WAIT)
     ).toBeTruthy();
     first.unmount();
-    render(<PurchaseOrdersScreen bridge={bridge} />);
+    // A step's sentence is the shell's notice (audit N14).
+    render(
+      <>
+        <PurchaseOrdersScreen bridge={bridge} />
+        <ToastHub />
+      </>
+    );
     await flow();
     fireEvent.click(await screen.findByText("Siparişi ver", {}, WAIT));
     expect(await screen.findByText("Sürüm eski.", {}, WAIT)).toBeTruthy();
@@ -1175,5 +1233,300 @@ describe("the parts screens' refusals", () => {
     await flow();
     expect(await screen.findByText("3. BUJ · Buji", {}, WAIT)).toBeTruthy();
     expect(screen.queryByText("Mal kabul")).toBeNull();
+  });
+});
+
+describe("the work order's delivery, documents and reopening (audit N02, N03, N19)", () => {
+  const completed = (status: string) =>
+    editorReads({
+      "workorder.work-order:get": () => ({
+        ok: true,
+        row: { ...ORDER, status },
+      }),
+      "workorder.type:get": () => ({
+        ok: true,
+        row: { flow: "workshop", name: "Mekanik", default_duration_min: 60 },
+      }),
+      "billing.invoice:list": () => ({
+        rows: [
+          { id: "i1", number: "SFT2026000000001", status: "final" },
+          { id: "i2", number: null, status: "draft" },
+        ],
+        total: 2,
+      }),
+      "billing.invoice:get": () => ({
+        ok: true,
+        row: {
+          id: "i1",
+          version: 1,
+          number: "SFT2026000000001",
+          party_name: "Ahmet Demir",
+          status: "final",
+          payable: 120_000,
+          open_amount: 0,
+        },
+      }),
+    });
+
+  it("delivers through the label scan and the slip, never a bare transition", async () => {
+    const transition = vi.fn(() => ok({ warnings: [] }));
+    const complete = vi
+      .fn()
+      .mockReturnValueOnce(no("Okutulan etiket bu iş emrinin değil."))
+      .mockReturnValue(
+        ok({
+          status: "closed",
+          prints: [{ output: "delivery-receipt", record: "w1" }],
+        })
+      );
+    const print = vi.fn(() => ({ printed: true, error: null }));
+    const bridge = bridgeOf(
+      {
+        ...completed("completed"),
+        "workorder.transition": transition,
+        "intake.delivery.complete": complete,
+      },
+      { "outputs:print": print }
+    );
+    render(
+      <WorkOrderEditor
+        bridge={bridge}
+        id="w1"
+        modules={["workorder", "intake"]}
+      />
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Teslim et" }, WAIT)
+    );
+    const dialog = await screen.findByRole("dialog", {}, WAIT);
+    fireEvent.submit(within(dialog).getByRole("form", { name: "Teslim" }));
+    expect(
+      await within(dialog).findByText("Etiketi okutun ya da yazın.", {}, WAIT)
+    ).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText(/Okutulan etiket/), {
+      target: { value: "YANLIS" },
+    });
+    fireEvent.submit(within(dialog).getByRole("form", { name: "Teslim" }));
+    expect(
+      await within(dialog).findByText(
+        "Okutulan etiket bu iş emrinin değil.",
+        {},
+        WAIT
+      )
+    ).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText(/Okutulan etiket/), {
+      target: { value: "IE000009" },
+    });
+    fireEvent.change(within(dialog).getByLabelText("Teslim alan"), {
+      target: { value: "Ayşe Yılmaz" },
+    });
+    fireEvent.submit(within(dialog).getByRole("form", { name: "Teslim" }));
+    expect(
+      await screen.findByText(
+        "Teslim edildi, iş emri kapandı. Teslim fişi yazıcıya gönderildi.",
+        {},
+        WAIT
+      )
+    ).toBeTruthy();
+    expect(complete).toHaveBeenLastCalledWith({
+      workOrder: "w1",
+      version: 4,
+      scan: "IE000009",
+      handedTo: "Ayşe Yılmaz",
+    });
+    expect(print).toHaveBeenCalledWith({
+      output: "delivery-receipt",
+      record: "w1",
+    });
+    expect(transition).not.toHaveBeenCalled();
+  });
+
+  it("says a delivery's printer refusal and a slip left open by kept goods", async () => {
+    const bridge = bridgeOf(
+      {
+        ...completed("completed"),
+        "intake.delivery.complete": () =>
+          ok({
+            status: "delivered",
+            prints: [{ output: "delivery-receipt", record: "w1" }],
+          }),
+      },
+      { "outputs:print": () => ({ printed: false, error: "Yazıcı yok." }) }
+    );
+    render(<WorkOrderEditor bridge={bridge} id="w1" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Teslim et" }, WAIT)
+    );
+    const dialog = await screen.findByRole("dialog", {}, WAIT);
+    fireEvent.change(within(dialog).getByLabelText(/Okutulan etiket/), {
+      target: { value: "IE000009" },
+    });
+    fireEvent.submit(within(dialog).getByRole("form", { name: "Teslim" }));
+    expect(
+      await screen.findByText(
+        "Teslim edildi; teslim edilmeyen emanet var, iş emri açık. Yazıcı yok.",
+        {},
+        WAIT
+      )
+    ).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Teslim et" }));
+    fireEvent.click(
+      within(await screen.findByRole("dialog", {}, WAIT)).getByText("Vazgeç")
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("prints and saves the order's documents on its screen", async () => {
+    const print = vi.fn(() => ({ printed: true, error: null }));
+    const pdf = vi
+      .fn()
+      .mockReturnValueOnce({ fileName: null, error: null })
+      .mockReturnValueOnce({ fileName: "service-report.pdf", error: null })
+      .mockReturnValue({ fileName: null, error: "Belge okunamadı." });
+    const bridge = bridgeOf(completed("closed"), {
+      "outputs:print": print,
+      "outputs:pdf": pdf,
+    });
+    render(<WorkOrderEditor bridge={bridge} id="w1" />);
+    const documents = await screen.findByTestId(
+      "work-order-documents",
+      {},
+      WAIT
+    );
+    for (const name of [
+      "İş emri",
+      "Kabul fişi",
+      "Servis raporu",
+      "Teslim fişi",
+    ])
+      expect(within(documents).getByText(name)).toBeTruthy();
+    const report = within(documents).getByTestId(
+      "work-order-output-service-report"
+    );
+    fireEvent.click(within(report).getByText("Yazdır"));
+    expect(
+      await screen.findByText("Yazıcıya gönderildi.", {}, WAIT)
+    ).toBeTruthy();
+    expect(print).toHaveBeenCalledWith({
+      output: "service-report",
+      record: "w1",
+    });
+    // A save dialog closed says nothing; a saved file its name; a refusal its sentence.
+    fireEvent.click(within(report).getByText("PDF olarak kaydet"));
+    await vi.waitFor(() => expect(pdf).toHaveBeenCalledTimes(1), WAIT);
+    await vi.waitFor(
+      () =>
+        expect(
+          (
+            within(report)
+              .getByText("PDF olarak kaydet")
+              .closest("button") as HTMLButtonElement
+          ).getAttribute("aria-busy")
+        ).not.toBe("true"),
+      WAIT
+    );
+    fireEvent.click(within(report).getByText("PDF olarak kaydet"));
+    expect(
+      await screen.findByText("service-report.pdf kaydedildi.", {}, WAIT)
+    ).toBeTruthy();
+    const slip = within(documents).getByTestId(
+      "work-order-output-delivery-receipt"
+    );
+    fireEvent.click(within(slip).getByText("PDF olarak kaydet"));
+    expect(await screen.findByText("Belge okunamadı.", {}, WAIT)).toBeTruthy();
+    expect(pdf).toHaveBeenLastCalledWith({
+      output: "delivery-receipt",
+      record: "w1",
+    });
+  });
+
+  it("names an issued invoice before an invoiced order is reopened", async () => {
+    const transition = vi.fn(() => ok({ warnings: [] }));
+    const bridge = bridgeOf(
+      { ...completed("closed"), "workorder.transition": transition },
+      {}
+    );
+    render(<WorkOrderEditor bridge={bridge} id="w1" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Yeniden aç" }, WAIT)
+    );
+    const dialog = await screen.findByRole("dialog", {}, WAIT);
+    expect(
+      await within(dialog).findByText(
+        /kesilmiş fatura var \(SFT2026000000001\)/,
+        {},
+        WAIT
+      )
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(/iade ya da fark faturasıyla/)
+    ).toBeTruthy();
+  });
+
+  it("names no invoice when the billing module does not answer", async () => {
+    const bridge = bridgeOf({
+      ...completed("completed"),
+      "billing.invoice:list": () => {
+        throw new Error("Fatura modülü kapalı.");
+      },
+    });
+    render(<WorkOrderEditor bridge={bridge} id="w1" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Yeniden aç" }, WAIT)
+    );
+    const dialog = await screen.findByRole("dialog", {}, WAIT);
+    expect(within(dialog).queryByText(/kesilmiş fatura/)).toBeNull();
+  });
+});
+
+describe("an account's period statement (audit N02)", () => {
+  it("prints, saves and writes the period's statement, and refuses a period turned round", async () => {
+    const print = vi.fn(() => ({ printed: true, error: null }));
+    const excel = vi.fn(() => ({ fileName: "donem.xlsx", error: null }));
+    const bridge = bridgeOf(
+      {},
+      {
+        "outputs:print": print,
+        "outputs:excel": excel,
+        "outputs:pdf": () => {
+          throw new Error("Error invoking remote method");
+        },
+      }
+    );
+    render(
+      <PeriodReport
+        bridge={bridge}
+        account="a1"
+        today={new Date(2026, 11, 14)}
+      />
+    );
+    const from = screen.getByLabelText("İlk gün") as HTMLInputElement;
+    expect(from.value).toBe("2026-12-01");
+    expect((screen.getByLabelText("Son gün") as HTMLInputElement).value).toBe(
+      "2026-12-14"
+    );
+    fireEvent.click(screen.getByText("Yazdır"));
+    expect(
+      await screen.findByText("Yazıcıya gönderildi.", {}, WAIT)
+    ).toBeTruthy();
+    expect(print).toHaveBeenCalledWith({
+      output: "period-report",
+      record: "a1",
+      params: { from: "2026-12-01", to: "2026-12-14" },
+    });
+    fireEvent.click(screen.getByText("Excel"));
+    expect(
+      await screen.findByText("donem.xlsx kaydedildi.", {}, WAIT)
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("PDF olarak kaydet"));
+    expect(
+      await screen.findByTestId("period-report-notice", {}, WAIT)
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Son gün"), {
+      target: { value: "2026-12-31" },
+    });
+    fireEvent.change(from, { target: { value: "2027-01-02" } });
+    expect(screen.getByText("Son gün ilk günden önce olamaz.")).toBeTruthy();
+    expect(screen.queryByText("Yazdır")).toBeNull();
   });
 });

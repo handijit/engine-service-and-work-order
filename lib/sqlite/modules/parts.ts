@@ -1,6 +1,7 @@
 import { createStore } from "@handijitcom/data/sqlite";
 import type { DataTable } from "@handijitcom/data";
 import {
+  COMMERCIAL_DOCUMENT_TEXTS,
   commercialDocumentPrintData,
   commercialDocumentTemplates,
 } from "@handijitcom/domain-commercial-document";
@@ -311,6 +312,9 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       missing: ["order", "orderNotFound"],
     });
 
+  /** GİB's unit code as a printed page writes it (`C62` → "adet"); another code as it is. */
+  const unitName = (unitCode: string): string =>
+    COMMERCIAL_DOCUMENT_TEXTS.print.units[unitCode] ?? unitCode;
   /** The purchase order's data for its printout and its Excel file (without the company). */
   const orderLines = (order: CommercialDocument) =>
     order.lines.map((line) => [
@@ -318,7 +322,8 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       line.itemCode as string,
       line.description,
       line.quantity / 10_000,
-      line.unitCode as string,
+      // The unit as the printed order writes it ("adet", audit N20), a code of its own as it is.
+      unitName(line.unitCode as string),
       line.unitPrice / 10_000,
       line.vatRate / 100,
       line.baseAmount / 100,
@@ -353,11 +358,21 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       },
     });
 
+  /** Whether a wait still to order is on a live draft of a purchase order. */
+  const isDrafted = (wait: WaitRaw): boolean => {
+    if (wait.purchase_document_id === null) return false;
+    const order = documents.get(wait.purchase_document_id as never);
+    return order !== null && order.status === "draft";
+  };
+
   /**
    * The lines that wait for stock: counted part lines of orders not locked that hold none (of
    * one work order, or of all).
    */
-  const toOrderLines = (orderId: string | null = null): ToOrderLine[] => {
+  const toOrderLines = (
+    orderId: string | null = null,
+    { drafted = false }: { readonly drafted?: boolean } = {}
+  ): ToOrderLine[] => {
     const rows = db
       .prepare(
         `SELECT l.id AS id, w.code AS code FROM workorder_line l
@@ -376,7 +391,13 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       if (!lineStock.toOrder) return [];
       const line = stockedLine(lineId);
       const wait = waitOf(lineId);
-      if (wait !== undefined && wait.status !== "to_order") return [];
+      // A wait that went on, or (audit N04) one already on a purchase order's draft, is not
+      // offered again.
+      if (
+        wait !== undefined &&
+        (wait.status !== "to_order" || (!drafted && isDrafted(wait)))
+      )
+        return [];
       const policy = stock.policies.get(
         line.itemId as never,
         line.warehouseId as never
@@ -408,7 +429,9 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
    * figure and "Sipariş edilecek" count the same lines.
    */
   const syncWaits = (orderId: string): void => {
-    const waiting = new Set(toOrderLines(orderId).map((line) => line.line));
+    const waiting = new Set(
+      toOrderLines(orderId, { drafted: true }).map((line) => line.line)
+    );
     for (const lineId of waiting)
       if (waitOf(lineId) === undefined)
         changed(
@@ -608,8 +631,8 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
               item.line.id,
               waitOf(item.line.id)?.version,
               {
+                // Still to order until the order is issued (audit N04): only its draft is made.
                 supplier,
-                status: "ordered",
                 ...(deliveryDate === undefined
                   ? {}
                   : { expectedOn: deliveryDate }),
@@ -659,6 +682,12 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       run: ({ id: orderId, version: seen }) => {
         requiredOrder(orderId);
         const order = documents.finalize(orderId, seen);
+        // Its lines' waits are ordered now, no longer only drafted (audit N04).
+        for (const wait of waits.list({
+          where: "purchase_document_id = ? AND status = 'to_order'",
+          params: [order.id],
+        }))
+          changed(waits.update(wait.id, wait.version, { status: "ordered" }));
         return { id: order.id, number: order.number };
       },
     }),

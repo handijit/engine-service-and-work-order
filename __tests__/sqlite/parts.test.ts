@@ -81,6 +81,35 @@ describe("parts: waits, purchase orders and goods receipts", () => {
   );
 
   it(
+    "writes a unit of its own on the order's Excel as it is (audit N20)",
+    () => {
+      const card = partCard(world, "P7");
+      const line = valueOf<string>(
+        world.call("workorder.line.add", {
+          workOrder: order.id,
+          kind: "part",
+          product: card.id,
+          quantity: 10_000,
+          unitCode: "XPK",
+        })
+      );
+      const [draft] = valueOf<string[]>(
+        world.call("parts.purchaseOrder.draft", {
+          items: [{ supplier: supplier.id, line }],
+        })
+      );
+      const excel = valueOf<{ tables: { rows: unknown[][] }[] }>(
+        world.call("outputs.excel", {
+          output: "purchase-order",
+          record: draft as string,
+        })
+      );
+      expect(excel.tables[0]?.rows[0]?.[4]).toBe("XPK");
+    },
+    SLOW
+  );
+
+  it(
     "keeps a line's wait as a record and as an operation",
     () => {
       const card = partCard(world, "P1");
@@ -176,13 +205,24 @@ describe("parts: waits, purchase orders and goods receipts", () => {
           status: "to_order",
         })
       );
-      expect(
-        valueOf<string[]>(
-          world.call("parts.purchaseOrder.draft", {
-            items: [{ supplier: supplier.id, line }],
-          })
-        )
-      ).toHaveLength(1);
+      const [drafted] = valueOf<string[]>(
+        world.call("parts.purchaseOrder.draft", {
+          items: [{ supplier: supplier.id, line }],
+        })
+      );
+      // Drafted, the wait is still to order (audit N04); issued, it is ordered.
+      expect(rowOf(world.call("parts.wait:get", waitId)).status).toBe(
+        "to_order"
+      );
+      const draftRow = rowOf(
+        world.call("parts.purchase-order:get", drafted as string)
+      );
+      valueOf(
+        world.call("parts.purchaseOrder.issue", {
+          id: draftRow.id,
+          version: draftRow.version,
+        })
+      );
       const lineRow = lineOf(world, order.id, line);
       valueOf(
         world.call("workorder.line.remove", {
@@ -308,8 +348,8 @@ describe("parts: waits, purchase orders and goods receipts", () => {
       );
       expect(excel.fileName).toBe("siparis-2026-11-12.xlsx");
       expect(excel.tables[0]?.rows).toEqual([
-        [1, "P2", "Parça P2", 2, "C62", 300, 20, 600],
-        [2, "P2B", "Fiyatsız parça", 1, "C62", 0, 20, 0],
+        [1, "P2", "Parça P2", 2, "adet", 300, 20, 600],
+        [2, "P2B", "Fiyatsız parça", 1, "adet", 0, 20, 0],
       ]);
       // A sales invoice is no purchase order; a missing one is not found.
       expect(

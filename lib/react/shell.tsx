@@ -29,7 +29,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, valueOf } from "./bridge";
-import { InvoicePanel } from "./billing";
+import { InvoicePanel, PeriodReport } from "./billing";
 import { ObjectPlans } from "./plans";
 import { SERVICE_RECORD_SCREENS, ServiceRecordScreen } from "./screens";
 import { lower, TermsProvider, useTerm } from "./terms";
@@ -297,6 +297,16 @@ const Frame = ({
         render: (row) => <InvoicePanel bridge={bridge} id={String(row.id)} />,
       },
     ],
+    // A fleet's, an insurer's or a company's period statement (audit N02).
+    accounts: [
+      {
+        id: "period-report",
+        label: "Dönem dökümü",
+        render: (row) => (
+          <PeriodReport bridge={bridge} account={String(row.id)} />
+        ),
+      },
+    ],
     vehicles: plans((row) => String(row.object)),
     objects: plans((row) => String(row.id)),
   };
@@ -400,6 +410,7 @@ const Frame = ({
             key={navigation.route.id}
             bridge={bridge}
             id={String(navigation.route.id)}
+            modules={layout.modules}
           />
         ) : view === "compare" ? (
           <Compare bridge={bridge} workOrder={navigation.route.id} />

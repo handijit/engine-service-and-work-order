@@ -156,6 +156,11 @@ type ServiceRecordScreenProps = {
   readonly actions?: ScreenProps["actions"];
   /** False for records the program opens itself (a part's wait): no "Yeni". */
   readonly canCreate?: ScreenProps["canCreate"];
+  /**
+   * A new value reads the list and the open record again, keeping the selection and the tab
+   * (the screen's own action changed rows); never remount the screen with a `key` for that.
+   */
+  readonly revision?: ScreenProps["revision"];
 };
 
 /**

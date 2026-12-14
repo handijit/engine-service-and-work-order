@@ -245,6 +245,54 @@ const integer = (
     ...(aggregate === "sum" ? { total: "sum" as const } : { aggregate }),
   }) as const;
 
+/**
+ * The words a report takes from the sector and the program (audit E25): the object's identity
+ * ("Plaka") and its name ("Araç", "araç"), written in the definitions as these marks and put in
+ * by `localized` when a report is listed or opened.
+ */
+const OBJECT_CODE = "{object.code}";
+const OBJECT = "{object}";
+const OBJECT_LOWER = "{object.lower}";
+
+/** A definition with the marks of its words replaced (its SQL is left as it is). */
+const localized = <T>(value: T, words: Readonly<Record<string, string>>): T => {
+  if (typeof value === "string")
+    return Object.entries(words).reduce<string>(
+      (text, [mark, word]) => text.replaceAll(mark, word),
+      value
+    ) as T;
+  if (Array.isArray(value))
+    return value.map((item: unknown) => localized(item, words)) as T;
+  if (typeof value === "object" && value !== null)
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        key === "source" ? item : localized(item, words),
+      ])
+    ) as T;
+  return value;
+};
+
+/**
+ * The marks' words in a program: the object's identity as its types name it (one label for all,
+ * "Plaka"; else the general "Kimlik no") and the sector's word for the object.
+ */
+const reportWords = (world: ServiceWorld): Readonly<Record<string, string>> => {
+  const labels = [
+    ...new Set(
+      world.services.asset.objectTypes
+        .list()
+        .map((type) => type.identity.code.label)
+    ),
+  ];
+  const object = world.term("object");
+  return {
+    [OBJECT_CODE]: labels.length === 1 ? (labels[0] as string) : "Kimlik no",
+    [OBJECT_LOWER]: object.toLocaleLowerCase("tr"),
+    [OBJECT]: object,
+  };
+};
+
 /** The joins of a work order row: its type, customer and object. */
 const ORDER_JOINS = `JOIN workorder_type t ON t.id = w.type_id
   LEFT JOIN party_account a ON a.id = w.customer_account_id
@@ -255,7 +303,7 @@ const ORDER_COLUMNS = `w.code AS code, COALESCE(a.name, '') AS account,
 const ORDER_VIEW = [
   code("code", "İş emri"),
   text("account", "Hesap", 28),
-  code("object", "Plaka / kimlik"),
+  code("object", OBJECT_CODE),
   text("type_name", "İş türü"),
 ] as const;
 
@@ -452,7 +500,7 @@ const serviceReports = ({
       rowKey: "id",
       columns: [
         code("code", "İş emri"),
-        code("object", "Plaka / kimlik"),
+        code("object", OBJECT_CODE),
         text("part", "Parça", 32),
         text("supplier", "Tedarikçi", 24),
         text("status_label", "Durum"),
@@ -696,8 +744,8 @@ const serviceReports = ({
       }),
       rowKey: "id",
       columns: [
-        code("object", "Plaka / kimlik"),
-        text("object_name", "Nesne"),
+        code("object", OBJECT_CODE),
+        text("object_name", OBJECT),
         { key: "plan", label: "Periyodik iş", kind: "text", sort: "plan_sort" },
         text("kind", "Tür"),
         day("due_on", "Gün"),
@@ -745,7 +793,7 @@ const serviceReports = ({
         code("month", "Ay"),
         text("reason_label", "Neden"),
         text("account", "Hesap", 28),
-        code("object", "Plaka / kimlik"),
+        code("object", OBJECT_CODE),
         text("status_label", "Durum"),
         code("work_order", "İş emri"),
         integer("listed", "Listede", "sum"),
@@ -1237,8 +1285,7 @@ const serviceReports = ({
     }),
     report("forms", "R39", {
       title: "Ölçüm karşılaştırması",
-      description:
-        "Formların ölçüm alanları, nesne ve yıla göre; normal aralığın dışında kalanlar işaretli.",
+      description: `Formların ölçüm alanları, ${OBJECT_LOWER} ve yıla göre; normal aralığın dışında kalanlar işaretli.`,
       keywords: "ölçüm form sınır",
       source: `SELECT an.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object, COALESCE(o.name, '') AS object_name,
           an.field_code AS field, service_day(r.filled_at) AS day,
@@ -1255,7 +1302,7 @@ const serviceReports = ({
           AND an.value_number IS NOT NULL`,
       rowKey: "id",
       columns: [
-        code("object", "Plaka / kimlik"),
+        code("object", OBJECT_CODE),
         code("field", "Ölçüm"),
         code("year", "Yıl"),
         day("day", "Gün"),
@@ -1281,7 +1328,7 @@ const serviceReports = ({
       groupings: [
         {
           key: "year",
-          label: "Nesne, ölçüm ve yıla göre",
+          label: `${OBJECT}, ölçüm ve yıla göre`,
           columns: ["object", "field", "year"],
         },
       ],
@@ -1377,8 +1424,12 @@ const reportOperations = (
       ),
     lowScore: () => Number(world.setting("feedback.lowScore")),
   });
-  const on = () =>
-    definitions.filter((definition) => world.isModuleOn(definition.module));
+  const on = () => {
+    const known = reportWords(world);
+    return definitions
+      .filter((definition) => world.isModuleOn(definition.module))
+      .map((definition) => localized(definition, known));
+  };
   const definitionOf = (id: string) =>
     on().find((definition) => definition.id === id) ??
     notFound(world, "id", "reportNotFound");
@@ -1530,4 +1581,11 @@ const reportOperations = (
   };
 };
 
-export { reportOperations, serviceReports };
+export {
+  localized,
+  OBJECT,
+  OBJECT_CODE,
+  reportOperations,
+  reportWords,
+  serviceReports,
+};

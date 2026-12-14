@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Field,
+  Input,
   MoneyInput,
   Panel,
   PanelForm,
@@ -18,6 +19,8 @@ import type { ServiceBridge } from "./bridge";
 import { FieldSegmented } from "./field-select";
 import { operationInvoke, recordOf, rowsOf, valueOf } from "./bridge";
 import { money } from "./format";
+import { OutputActions, runOutput } from "./output-actions";
+import type { OutputNotice } from "./output-actions";
 import { useTerm } from "./terms";
 
 /** An invoice as its record answers it (`billing.invoice`). */
@@ -48,22 +51,11 @@ const STATUS: Readonly<Record<string, string>> = {
   cancelled: "İptal",
 };
 
-/** Prints a printout on the default printer: its sentence. */
-const printed = async (
-  bridge: ServiceBridge,
-  item: { output: string; record: string; layout?: string }
-): Promise<string> => {
-  const done = (await bridge.invoke("outputs:print", item)) as {
-    printed: boolean;
-    error: string | null;
-  };
-  return done.printed ? "Yazıcıya gönderildi." : (done.error ?? "");
-};
-
 /**
  * One invoice's billing (section 6.1 `invoices`, section 5.2 `billing`): a draft is issued
- * (`billing.invoice.issue`), an issued one collected into the till (`billing.payment.collect`:
- * the amount, cash, card or transfer) and its receipt printed on the 80 mm roll.
+ * (`billing.invoice.issue`), an issued one printed or saved as a PDF (`invoice`, audit N02) and
+ * collected into the till (`billing.payment.collect`: the amount, cash, card or transfer), its
+ * receipt printed on the 80 mm roll.
  */
 const InvoicePanel = ({
   bridge,
@@ -80,7 +72,9 @@ const InvoicePanel = ({
   const [receipt, setReceipt] = useState<{ id: string; number: string } | null>(
     null
   );
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<OutputNotice | null>(null);
+  const failed = (error: unknown): void =>
+    setNotice({ tone: "danger", text: messageOf(error) });
   const load = useCallback(() => {
     void recordOf<Invoice>(
       operationInvoke(bridge)("billing.invoice:get", id)
@@ -89,23 +83,24 @@ const InvoicePanel = ({
         setInvoice(row);
         setAmount(row.open_amount > 0 ? row.open_amount : null);
       },
-      (error: unknown) => setNotice(messageOf(error))
+      (error: unknown) => setNotice({ tone: "danger", text: messageOf(error) })
     );
   }, [bridge, id]);
   useEffect(load, [load]);
   const act = (work: () => Promise<string>): void => {
-    void work().then(
-      (text) => {
-        setNotice(text);
-        load();
-      },
-      (error: unknown) => setNotice(messageOf(error))
-    );
+    void work().then((text) => {
+      setNotice({ tone: "success", text });
+      load();
+    }, failed);
   };
   const notes =
     notice === null ? null : (
-      <Alert variant="inline" testId={`invoice-notice-${id}`}>
-        {notice}
+      <Alert
+        variant="inline"
+        tone={notice.tone}
+        testId={`invoice-notice-${id}`}
+      >
+        {notice.text}
       </Alert>
     );
   if (invoice === null) return <>{notes}</>;
@@ -147,7 +142,7 @@ const InvoicePanel = ({
             <Button
               variant={UIVariant.SECONDARY}
               onClick={() =>
-                void printed(bridge, {
+                void runOutput(bridge, "outputs:print", {
                   output: "receipt",
                   record: receipt.id,
                   layout: "receipt-80",
@@ -157,6 +152,15 @@ const InvoicePanel = ({
               Makbuzu yazdır
             </Button>
           )}
+          {isIssued ? (
+            <OutputActions
+              bridge={bridge}
+              item={{ output: "invoice", record: invoice.id }}
+              label={`${term("invoice")} çıktısı`}
+              onNotice={setNotice}
+              testId={`invoice-output-${id}`}
+            />
+          ) : null}
         </>
       }
     >
@@ -288,4 +292,96 @@ const WorkOrderInvoices = ({
   );
 };
 
-export { InvoicePanel, WorkOrderInvoices };
+/** A day as `YYYY-MM-DD` on this computer's calendar. */
+const isoDay = (date: Date): string =>
+  [
+    String(date.getFullYear()),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+
+/**
+ * Dönem servis dökümü (`period-report`, section 6.4, audit N02): an account's completed work
+ * orders of a period (as the customer or as the payer: a fleet, an insurer), one row a work order
+ * by its object, printed on A4, saved as a PDF or written to Excel. The period starts as this
+ * month up to today.
+ */
+const PeriodReport = ({
+  bridge,
+  account,
+  today = new Date(),
+}: {
+  readonly bridge: ServiceBridge;
+  readonly account: string;
+  /** The day the period ends by default (tests give theirs). */
+  readonly today?: Date;
+}): ReactElement => {
+  const [from, setFrom] = useState(() =>
+    isoDay(new Date(today.getFullYear(), today.getMonth(), 1))
+  );
+  const [to, setTo] = useState(() => isoDay(today));
+  const [notice, setNotice] = useState<OutputNotice | null>(null);
+  const isValid = from !== "" && to !== "" && from <= to;
+  return (
+    <Panel
+      title="Dönem servis dökümü"
+      testId="period-report"
+      footer={
+        isValid ? (
+          <OutputActions
+            bridge={bridge}
+            item={{
+              output: "period-report",
+              record: account,
+              params: { from, to },
+            }}
+            label="Dönem dökümü çıktısı"
+            hasExcel
+            onNotice={setNotice}
+          />
+        ) : undefined
+      }
+    >
+      <PanelForm columns={2}>
+        <Field label="İlk gün">
+          {(props) => (
+            <Input
+              {...props}
+              type="date"
+              value={from}
+              onChange={(event) => setFrom(event.target.value)}
+            />
+          )}
+        </Field>
+        <Field
+          label="Son gün"
+          error={
+            from !== "" && to !== "" && from > to
+              ? "Son gün ilk günden önce olamaz."
+              : undefined
+          }
+        >
+          {(props) => (
+            <Input
+              {...props}
+              type="date"
+              value={to}
+              onChange={(event) => setTo(event.target.value)}
+            />
+          )}
+        </Field>
+      </PanelForm>
+      {notice === null ? null : (
+        <Alert
+          variant="inline"
+          tone={notice.tone}
+          testId="period-report-notice"
+        >
+          {notice.text}
+        </Alert>
+      )}
+    </Panel>
+  );
+};
+
+export { InvoicePanel, PeriodReport, WorkOrderInvoices };

@@ -11,7 +11,9 @@ import {
   Panel,
   PanelForm,
   SegmentedControl,
+  Select,
   Stat,
+  toast,
   TotalsList,
   UIVariant,
 } from "@handijitcom/ui";
@@ -68,6 +70,13 @@ type Issued = {
 };
 
 type Outcome = "approved" | "rejected" | "deferred";
+
+/** A line's answer as the customer gives it. */
+const OUTCOMES: { value: Outcome; label: string }[] = [
+  { value: "approved", label: "Onay" },
+  { value: "rejected", label: "Ret" },
+  { value: "deferred", label: "Ertele" },
+];
 
 /** The request's channels in the user's words (domain-customer-approval's `CHANNELS`). */
 const CHANNELS = [
@@ -352,18 +361,25 @@ const RequestPanel = ({
   bridge,
   id,
   onAnswered,
+  onRefused,
   onIssued,
 }: {
   readonly bridge: ServiceBridge;
   readonly id: string;
   /** The answer was recorded: the request leaves the waiting ones. */
   readonly onAnswered: (text: string) => void;
+  /** A wrong code was counted: the list reads its state (a locked one moves to its view). */
+  readonly onRefused: (locked: boolean) => void;
   /** A new request took this one's place: its code is shown once. */
   readonly onIssued: (issued: Issued, workOrder: string) => void;
 }): ReactElement => {
   const invoke = useMemo(() => operationInvoke(bridge), [bridge]);
   const [request, setRequest] = useState<Request | null>(null);
+  // No line is answered before the customer's word is chosen (audit N12).
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  const [unanswered, setUnanswered] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   const [code, setCode] = useState("");
   const [responder, setResponder] = useState("");
   const [until, setUntil] = useState("");
@@ -375,18 +391,8 @@ const RequestPanel = ({
   } | null>(null);
   const load = useCallback(() => {
     void valueOf<Request>(operationInvoke(bridge)("approval.get", { id })).then(
-      (detail) => {
-        setRequest(detail);
-        // A line's answer is chosen once: reading the request again (a wrong code) keeps it.
-        setOutcomes((chosen) =>
-          Object.fromEntries(
-            detail.lines.map((line) => [
-              line.lineId,
-              chosen[line.lineId] ?? "approved",
-            ])
-          )
-        );
-      },
+      // A line's answer is chosen once: reading the request again (a wrong code) keeps it.
+      (detail) => setRequest(detail),
       (cause: unknown) => setNotice({ tone: "danger", text: messageOf(cause) })
     );
   }, [bridge, id]);
@@ -396,7 +402,20 @@ const RequestPanel = ({
   const isDeferring = Object.values(outcomes).includes("deferred");
   const answer = (event: FormEvent): void => {
     event.preventDefault();
-    void valueOf<{ status: string; message?: string }>(
+    const missing = new Set(
+      request.lines
+        .filter((line) => outcomes[line.lineId] === undefined)
+        .map((line) => line.lineId)
+    );
+    setUnanswered(missing);
+    if (missing.size > 0) {
+      setNotice({
+        tone: "danger",
+        text: "Her kalem için müşterinin yanıtını seçin.",
+      });
+      return;
+    }
+    void valueOf<{ status: string; message?: string; locked?: boolean }>(
       invoke("approval.answer", {
         request: request.id,
         replyChannel: request.mode === "code" ? request.channel : "phone",
@@ -419,6 +438,7 @@ const RequestPanel = ({
         setNotice(null);
         setCode("");
         load();
+        onRefused(done.locked === true);
       },
       (cause: unknown) => setNotice({ tone: "danger", text: messageOf(cause) })
     );
@@ -483,20 +503,24 @@ const RequestPanel = ({
                 <Field
                   key={line.lineId}
                   label={`${String(line.position)}. ${line.label} (${money(line.amount)})`}
+                  error={
+                    unanswered.has(line.lineId) ? "Yanıtı seçin." : undefined
+                  }
+                  isRequired
                 >
                   {(props) => (
-                    <SegmentedControl
+                    <Select<Outcome>
                       id={props.id}
                       label={`${String(line.position)}. ${line.label}`}
-                      value={outcomes[line.lineId] as Outcome}
-                      onChange={(outcome: Outcome) =>
-                        setOutcomes({ ...outcomes, [line.lineId]: outcome })
-                      }
-                      options={[
-                        { value: "approved", label: "Onay" },
-                        { value: "rejected", label: "Ret" },
-                        { value: "deferred", label: "Ertele" },
-                      ]}
+                      placeholder="Seçin"
+                      value={outcomes[line.lineId] ?? null}
+                      onChange={(outcome) => {
+                        setOutcomes({ ...outcomes, [line.lineId]: outcome });
+                        const rest = new Set(unanswered);
+                        rest.delete(line.lineId);
+                        setUnanswered(rest);
+                      }}
+                      options={OUTCOMES}
                     />
                   )}
                 </Field>
@@ -589,7 +613,6 @@ const Approvals = ({
   const [queue, setQueue] = useState<readonly Queued[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [issued, setIssued] = useState<{
     issued: Issued;
     workOrder: string;
@@ -624,28 +647,26 @@ const Approvals = ({
             options={VIEWS}
           />
         }
+        // What a step did is said in a notice of the shell, never in the header (audit N14).
         actions={
-          <>
-            {notice === null ? null : <Alert tone="info">{notice}</Alert>}
-            <Button
-              variant={UIVariant.SECONDARY}
-              onClick={() =>
-                void valueOf<{ opened: number }>(
-                  invoke("approval.remind", {})
-                ).then(
-                  (done) =>
-                    setNotice(
-                      done.opened === 0
-                        ? "Görev açılacak yanıtsız istek yok."
-                        : `${String(done.opened)} hatırlatma görevi açıldı.`
-                    ),
-                  (cause: unknown) => setNotice(messageOf(cause))
-                )
-              }
-            >
-              Yanıtsızlara görev aç
-            </Button>
-          </>
+          <Button
+            variant={UIVariant.SECONDARY}
+            onClick={() =>
+              void valueOf<{ opened: number }>(
+                invoke("approval.remind", {})
+              ).then(
+                (done) =>
+                  toast.info(
+                    done.opened === 0
+                      ? "Görev açılacak yanıtsız istek yok."
+                      : `${String(done.opened)} hatırlatma görevi açıldı.`
+                  ),
+                (cause: unknown) => toast.error(messageOf(cause))
+              )
+            }
+          >
+            Yanıtsızlara görev aç
+          </Button>
         }
         columns={[
           {
@@ -664,6 +685,8 @@ const Approvals = ({
             key: "mode",
             label: "Kip",
             width: "90px",
+            // At 1280 the mode and the wait give way before the state (audit AK4).
+            drop: 1,
             render: (row) => (row.mode === "code" ? "Kodlu" : "Kodsuz"),
           },
           {
@@ -677,6 +700,7 @@ const Approvals = ({
             key: "waiting",
             label: "Bekleme",
             width: "100px",
+            drop: 2,
             align: "end",
             render: (row) => `${String(row.waitingHours)} saat`,
           },
@@ -715,9 +739,14 @@ const Approvals = ({
             bridge={bridge}
             id={row.id}
             onAnswered={(text) => {
-              setNotice(`${row.workOrder.code}: ${text}`);
+              toast.success(`${row.workOrder.code}: ${text}`);
               setSelected(null);
               load();
+            }}
+            onRefused={(locked) => {
+              // A locked request leaves the waiting ones: it is shown among the locked (N13).
+              if (locked && view !== "locked") setView("locked");
+              else load();
             }}
             onIssued={(next, workOrder) => {
               setIssued({ issued: next, workOrder });

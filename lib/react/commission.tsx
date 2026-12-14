@@ -4,10 +4,13 @@ import {
   Alert,
   Button,
   ChipGroup,
+  DataTable,
   Field,
   Input,
   Panel,
   PanelForm,
+  UISize,
+  UIVariant,
 } from "@handijitcom/ui";
 import type { ChipOption } from "@handijitcom/ui";
 import type { ReactElement } from "react";
@@ -16,6 +19,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, rowsOf, valueOf } from "./bridge";
 import { money, teller } from "./format";
+import { runOutput } from "./output-actions";
+import type { OutputNotice } from "./output-actions";
 import { ServiceRecordScreen } from "./screens";
 
 type Period = {
@@ -88,20 +93,53 @@ const StageWorkPanel = ({
         return `${saved.workOrder.code} aşama çalışanları kaydedildi.`;
       })
     );
+  // A panel of its own with its title, the field labelled and the buttons in its foot (E28).
   return (
-    <div aria-label="Aşama çalışanları">
-      <Field label="İş emri no">
-        {(props) => (
-          <Input
-            {...props}
-            value={reference}
-            onChange={(event) => setReference(event.target.value)}
-          />
-        )}
-      </Field>
-      <Button onClick={open}>Aşamaları getir</Button>
+    <Panel
+      title="Aşama çalışanları"
+      testId="stage-work"
+      footer={
+        <>
+          <Button
+            variant={UIVariant.SECONDARY}
+            type="submit"
+            form="stage-work-order"
+          >
+            Aşamaları getir
+          </Button>
+          {work === null ? null : (
+            <Button onClick={() => save(work)}>
+              Aşama çalışanlarını kaydet
+            </Button>
+          )}
+        </>
+      }
+    >
+      <form
+        id="stage-work-order"
+        aria-label="Aşama çalışanları"
+        onSubmit={(event) => {
+          event.preventDefault();
+          open();
+        }}
+      >
+        <PanelForm columns={2}>
+          <Field
+            label="İş emri no"
+            hint="Aşama payı kuralı işçiliği aşamada çalışanlara böler."
+          >
+            {(props) => (
+              <Input
+                {...props}
+                value={reference}
+                onChange={(event) => setReference(event.target.value)}
+              />
+            )}
+          </Field>
+        </PanelForm>
+      </form>
       {work === null ? null : (
-        <div>
+        <PanelForm>
           {work.stages.map((row) => (
             <ChipGroup
               key={row.stage}
@@ -112,13 +150,62 @@ const StageWorkPanel = ({
               onChange={(employees) => pick(row.stage, employees)}
             />
           ))}
-          <Button onClick={() => save(work)}>Aşama çalışanlarını kaydet</Button>
-        </div>
+        </PanelForm>
       )}
-      {notice === null ? null : <Alert>{notice}</Alert>}
-    </div>
+      {notice === null ? null : (
+        <Alert variant="inline" testId="stage-work-notice">
+          {notice}
+        </Alert>
+      )}
+    </Panel>
   );
 };
+
+/** A period's steps in its state, small buttons in its row: the next step first. */
+const PeriodActions = ({
+  period,
+  onCompute,
+  onStep,
+  onPrint,
+}: {
+  readonly period: Period;
+  readonly onCompute: () => void;
+  readonly onStep: (channel: string, text: string) => void;
+  readonly onPrint: () => void;
+}): ReactElement => (
+  <div className="hd-service-actions">
+    {period.status === "open" || period.status === "computed" ? (
+      <Button
+        size={UISize.SMALL}
+        variant={UIVariant.SECONDARY}
+        onClick={onCompute}
+      >
+        Yeniden hesapla
+      </Button>
+    ) : null}
+    {period.status === "computed" ? (
+      <Button
+        size={UISize.SMALL}
+        onClick={() => onStep("commission.period.approve", "onaylandı")}
+      >
+        Onayla
+      </Button>
+    ) : null}
+    {period.status === "approved" ? (
+      <Button
+        size={UISize.SMALL}
+        onClick={() =>
+          onStep("commission.period.markPaid", "ödendi olarak işaretlendi")
+        }
+      >
+        Ödendi
+      </Button>
+    ) : null}
+    <Button size={UISize.SMALL} variant={UIVariant.SECONDARY} onClick={onPrint}>
+      Dökümü yazdır
+    </Button>
+  </div>
+);
 
 const statusOf = (status: string): string =>
   COMMISSION_PERIOD_STATUS_OPTIONS.find((option) => option.value === status)
@@ -221,62 +308,62 @@ const Commission = ({
           </Field>
         </PanelForm>
       </Panel>
-      <ul aria-label="Prim dönemleri">
-        {periods.map((period) => (
-          <li key={period.id}>
-            {period.label} · {statusOf(period.status)} ·{" "}
-            {money(period.totalAmount)}
-            {period.status === "open" || period.status === "computed" ? (
-              <Button
-                onClick={() =>
-                  computed(
-                    valueOf<Computed>(
-                      invoke("commission.period.compute", {
-                        id: period.id,
-                        version: period.version,
-                      })
+      <Panel title="Prim dönemleri" testId="commission-periods">
+        <DataTable<Period>
+          label="Prim dönemleri"
+          rows={periods}
+          getRowKey={(period) => period.id}
+          emptyMessage="Henüz hesaplanmış dönem yok. Yukarıda günleri seçip hesaplayın."
+          columns={[
+            {
+              key: "label",
+              label: "Dönem",
+              render: (period) => period.label,
+            },
+            {
+              key: "status",
+              label: "Durum",
+              render: (period) => statusOf(period.status),
+            },
+            {
+              key: "total",
+              label: "Toplam prim",
+              align: "end",
+              isNumeric: true,
+              render: (period) => money(period.totalAmount),
+            },
+            {
+              key: "actions",
+              srLabel: "İşlemler",
+              render: (period) => (
+                <PeriodActions
+                  period={period}
+                  onCompute={() =>
+                    computed(
+                      valueOf<Computed>(
+                        invoke("commission.period.compute", {
+                          id: period.id,
+                          version: period.version,
+                        })
+                      )
                     )
-                  )
-                }
-              >
-                Yeniden hesapla
-              </Button>
-            ) : null}
-            {period.status === "computed" ? (
-              <Button
-                onClick={() =>
-                  step("commission.period.approve", period, "onaylandı")
-                }
-              >
-                Onayla
-              </Button>
-            ) : null}
-            {period.status === "approved" ? (
-              <Button
-                onClick={() =>
-                  step(
-                    "commission.period.markPaid",
-                    period,
-                    "ödendi olarak işaretlendi"
-                  )
-                }
-              >
-                Ödendi
-              </Button>
-            ) : null}
-            <Button
-              onClick={() =>
-                void bridge.invoke("outputs:print", {
-                  output: "commission-statement",
-                  record: period.id,
-                })
-              }
-            >
-              Dökümü bas
-            </Button>
-          </li>
-        ))}
-      </ul>
+                  }
+                  onStep={(channel, text) => step(channel, period, text)}
+                  onPrint={() =>
+                    void runOutput(bridge, "outputs:print", {
+                      output: "commission-statement",
+                      record: period.id,
+                    }).then((said) =>
+                      // A printout always answers (only a save dialog may be closed).
+                      setNotice((said as OutputNotice).text)
+                    )
+                  }
+                />
+              ),
+            },
+          ]}
+        />
+      </Panel>
       {notice === null ? null : <Alert>{notice}</Alert>}
       <StageWorkPanel bridge={bridge} />
       <ServiceRecordScreen screen="commission-rules" invoke={invoke} />

@@ -10,6 +10,7 @@ import {
 } from "@handijitcom/engine-service-and-work-order/react";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import { ToastHub } from "@handijitcom/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -247,9 +248,13 @@ describe("the parts waiting and the purchase orders (S07 through the screens, E0
     "drafts the waiting part's order, issues it and receives it, the order resuming",
     async () => {
       const { type, account } = orderSetup(world);
-      // The supplier the draft's line is ordered from.
+      // The supplier the draft's line is ordered from; a customer is never offered (N04).
       save(world, "party.account", {
         name: "Yedek Parça A",
+        kind: "supplier",
+      });
+      save(world, "party.account", {
+        name: "Müşteri Firma",
         kind: "corporate",
       });
       const card = partCard(world, "POMPA");
@@ -262,7 +267,10 @@ describe("the parts waiting and the purchase orders (S07 through the screens, E0
       step(world, id, "start");
       const bridge = worldBridge(world);
       const waiting = render(
-        <PartsWaitingScreen invoke={operationInvoke(bridge)} />
+        <>
+          <PartsWaitingScreen invoke={operationInvoke(bridge)} />
+          <ToastHub />
+        </>
       );
       // The line's own wait, and no "Yeni" for one: a wait is opened by its line.
       expect(
@@ -281,27 +289,52 @@ describe("the parts waiting and the purchase orders (S07 through the screens, E0
           WAIT
         )
       ).toBeTruthy();
-      await choose(/Parça POMPA/, "Yedek Parça A");
+      fireEvent.click(within(dialog).getByTitle("Tedarikçi seçin"));
+      expect(
+        await screen.findByRole("option", { name: "Yedek Parça A" }, WAIT)
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("option", { name: "Müşteri Firma" })
+      ).toBeNull();
+      fireEvent.click(screen.getByRole("option", { name: "Yedek Parça A" }));
       fireEvent.click(within(dialog).getByText("Taslakları hazırla"));
       expect(
         await notice(/1 tedarikçi için sipariş taslağı hazırlandı/)
       ).toBeTruthy();
+      // Drafted, the part is still to order: the order is not given yet (N04).
       expect(world.read("SELECT status FROM service_part_wait")).toEqual([
-        { status: "ordered" },
+        { status: "to_order" },
       ]);
       waiting.unmount();
 
-      render(<PurchaseOrdersScreen bridge={bridge} />);
-      fireEvent.click(await screen.findByText("Yedek Parça A", {}, WAIT));
+      render(
+        <>
+          <PurchaseOrdersScreen bridge={bridge} />
+          <ToastHub />
+        </>
+      );
+      // The order's row (its supplier is also the panel's read-only "Ünvan").
+      fireEvent.click(
+        await within(await screen.findByRole("grid", {}, WAIT)).findByText(
+          "Yedek Parça A",
+          {},
+          WAIT
+        )
+      );
       fireEvent.click(
         await screen.findByRole("tab", { name: "Sipariş ve mal kabul" }, WAIT)
       );
       fireEvent.click(await screen.findByText("Siparişi ver", {}, WAIT));
       expect(await notice(/Sipariş verildi: SAS/)).toBeTruthy();
-      fireEvent.click(await screen.findByText("Yedek Parça A", {}, WAIT));
-      fireEvent.click(
-        await screen.findByRole("tab", { name: "Sipariş ve mal kabul" }, WAIT)
-      );
+      expect(world.read("SELECT status FROM service_part_wait")).toEqual([
+        { status: "ordered" },
+      ]);
+      // The order stays open on its tab (app-kit's `revision`, audit AK3), read again.
+      expect(
+        screen
+          .getByRole("tab", { name: "Sipariş ve mal kabul" })
+          .getAttribute("aria-selected")
+      ).toBe("true");
       fireEvent.click(await screen.findByText("Yazdır", {}, WAIT));
       fireEvent.click(screen.getByText("Excel"));
       fireEvent.change(

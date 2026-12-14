@@ -4,11 +4,12 @@ import type {
   ReportPage,
   ReportRequest,
 } from "@handijitcom/report";
+import { ListDetail, PatternState } from "@handijitcom/app-kit/react";
 import { ReportView } from "@handijitcom/report/react";
 import type { ReportViewState } from "@handijitcom/report/react";
-import { Alert, Button, SectionHeader } from "@handijitcom/ui";
+import { Button, Text, UIVariant } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, valueOf } from "./bridge";
@@ -78,14 +79,21 @@ const OpenReport = ({
       operationInvoke(bridge)("dashboard.report.get", { id })
     ).then(setOpened, (error: Error) => setNotice(error.message));
   }, [bridge, id]);
-  if (notice !== null)
+  // The way back is a secondary step beside the report's own (audit N18).
+  const back = (
+    <Button variant={UIVariant.SECONDARY} onClick={onBack}>
+      Raporlar
+    </Button>
+  );
+  if (opened === null)
     return (
       <section aria-label="Rapor">
-        <Alert>{notice}</Alert>
-        <Button onClick={onBack}>Raporlara dön</Button>
+        <PatternState isLoading={notice === null} error={notice}>
+          {null}
+        </PatternState>
+        {notice === null ? null : back}
       </section>
     );
-  if (opened === null) return <p>Rapor açılıyor…</p>;
   return (
     <ReportView
       definition={opened.definition}
@@ -109,14 +117,19 @@ const OpenReport = ({
       onPrint={(state) =>
         checked<Printed>(bridge.invoke("outputs:print", itemOf(id, state)))
       }
-      actions={<Button onClick={onBack}>Raporlar</Button>}
+      actions={back}
     />
   );
 };
 
+/** A report as the list shows it: its module's name beside it. */
+type Listed = Group["reports"][number] & { readonly group: string };
+
 /**
- * Raporlar (section 6.5): the reports of the modules that are on, grouped by module, each shown
- * only to a user with its module's read key; one opens in report's `ReportView` (filters,
+ * Raporlar (section 6.5): the reports of the modules that are on, each shown only to a user with
+ * its module's read key, listed with their module (app-kit's list and detail, audit N18: the
+ * page's title, the reports by name without their inner codes); the chosen one's
+ * description beside the list and "Raporu aç" open it in report's `ReportView` (filters,
  * grouping, columns, keyset pages, totals), printed on A4 and written to Excel or CSV by main.
  * `report` opens one straight away (a dashboard tile's link).
  */
@@ -127,37 +140,68 @@ const Reports = ({
   readonly bridge: ServiceBridge;
   readonly report?: string | undefined;
 }): ReactElement => {
-  const [groups, setGroups] = useState<readonly Group[] | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [rows, setRows] = useState<readonly Listed[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(report ?? null);
-  useEffect(() => {
+  const [selected, setSelected] = useState<string | null>(null);
+  const load = useCallback(() => {
     void valueOf<Group[]>(
       operationInvoke(bridge)("dashboard.report.list", {})
-    ).then(setGroups, (error: Error) => setNotice(error.message));
+    ).then(
+      (groups) => {
+        setRows(
+          groups.flatMap((group) =>
+            group.reports.map((each) => ({ ...each, group: group.label }))
+          )
+        );
+        setError(null);
+      },
+      (cause: Error) => setError(cause.message)
+    );
   }, [bridge]);
+  useEffect(load, [load]);
   if (open !== null)
     return (
       <OpenReport bridge={bridge} id={open} onBack={() => setOpen(null)} />
     );
-  if (notice !== null) return <Alert>{notice}</Alert>;
-  if (groups === null) return <p>Raporlar okunuyor…</p>;
   return (
-    <section aria-label="Raporlar">
-      {groups.length === 0 ? <p>Görebileceğiniz bir rapor yok.</p> : null}
-      {groups.map((group) => (
-        <div key={group.module} aria-label={group.label}>
-          <SectionHeader title={group.label} as="h2" size="sm" />
-          {group.reports.map((each) => (
-            <div key={each.id}>
-              <Button onClick={() => setOpen(each.id)}>
-                {each.code} · {each.title}
-              </Button>
-              {each.description === null ? null : <p>{each.description}</p>}
-            </div>
-          ))}
-        </div>
-      ))}
-    </section>
+    <ListDetail<Listed>
+      title="Raporlar"
+      subtitle="Bir rapor seçin; süzgeçleriyle açılır, yazdırılır ya da Excel'e aktarılır."
+      label="Raporlar"
+      testId="reports"
+      columns={[
+        {
+          key: "title",
+          label: "Rapor",
+          width: "minmax(220px, 2fr)",
+          render: (row) => row.title,
+        },
+        {
+          key: "group",
+          label: "Bölüm",
+          width: "minmax(140px, 1fr)",
+          render: (row) => row.group,
+        },
+      ]}
+      rows={rows ?? []}
+      rowKey={(row) => row.id}
+      isLoading={rows === null && error === null}
+      error={error}
+      onRetry={load}
+      empty={{ title: "Görebileceğiniz bir rapor yok" }}
+      selectedKey={selected}
+      onSelect={(row) => setSelected(row.id)}
+      detailTitle={(row) => row.title}
+      renderDetail={(row) => (
+        <>
+          {row.description === null ? null : <Text>{row.description}</Text>}
+          <div>
+            <Button onClick={() => setOpen(row.id)}>Raporu aç</Button>
+          </div>
+        </>
+      )}
+    />
   );
 };
 

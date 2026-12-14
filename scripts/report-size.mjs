@@ -18,7 +18,10 @@ const BUDGETS = {
   // Area B of the audit's second round (14 Dec 2026): the sample's moments, the delivery's
   // summary, the safekeeping sentences in the sector's word (sqlite, measured 116.9 kB).
   "build/sqlite.mjs": 119_000,
-  "build/react.mjs": 57_000,
+  // Area A of the second round (14 Dec 2026): the printouts on their screens (output actions,
+  // the work order's documents, the period statement), the delivery dialog, the reports' list
+  // and detail (react, measured 60.7 kB).
+  "build/react.mjs": 62_000,
   "build/testing.mjs": 3_000,
   "build/main.mjs": 13_000,
   "build/preload.mjs": 1_000,

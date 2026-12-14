@@ -67,6 +67,8 @@ const LAYOUT = {
     {
       id: "records",
       items: [
+        { id: "accounts", label: "Hesaplar" },
+        { id: "tags", label: "Etiketler" },
         { id: "vehicles", label: "Araçlar" },
         { id: "objects", label: "Araçlar (nesne)" },
       ],
@@ -208,6 +210,13 @@ describe("the screens in the sector's words", () => {
       expect(
         await screen.findByText(/^Fatura kesildi: SFT/, {}, WAIT)
       ).toBeTruthy();
+      // The insurer's period statement from its account's tab (audit N02).
+      await open("Hesaplar", "Güven Sigorta");
+      await tab("Dönem dökümü");
+      expect(await screen.findByTestId("period-report", {}, WAIT)).toBeTruthy();
+      // A record without tabs of its own is its plain screen.
+      fireEvent.click(screen.getAllByText("Etiketler")[0] as HTMLElement);
+      expect(await screen.findByTestId("service-tags", {}, WAIT)).toBeTruthy();
 
       // The vehicle's plans: the sector's suggestion, taken with one key.
       await open("Araçlar", /^34 ?ABC ?123$/);

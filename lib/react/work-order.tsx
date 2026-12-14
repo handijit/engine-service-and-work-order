@@ -34,7 +34,9 @@ import {
   Panel,
   PanelForm,
   PromptDialog,
+  SectionHeader,
   Timeline,
+  TotalsList,
   UIVariant,
 } from "@handijitcom/ui";
 import type { FormEvent, ReactElement } from "react";
@@ -44,8 +46,10 @@ import { ApprovalRequestDialog } from "./approvals";
 import { WorkOrderInvoices } from "./billing";
 import type { ServiceBridge } from "./bridge";
 import { FieldSelect } from "./field-select";
-import { operationInvoke, recordOf, valueOf } from "./bridge";
+import { operationInvoke, recordOf, rowsOf, valueOf } from "./bridge";
 import { money } from "./format";
+import { OutputActions, runOutput } from "./output-actions";
+import type { OutputNotice } from "./output-actions";
 import { PartStockPanel } from "./part-stock";
 import { createRefLookups } from "./record-client";
 import { lower, useTerm } from "./terms";
@@ -307,12 +311,6 @@ const columnsOf = (
   },
 ];
 
-/** The answer of a printout: its sentence. */
-const printedText = (done: unknown): string => {
-  const result = done as { printed: boolean; error: string | null };
-  return result.printed ? "Yazıcıya gönderildi." : String(result.error);
-};
-
 /** The head of the work order as the document's labelled grid. */
 const headOf = (
   term: (key: string) => string,
@@ -524,6 +522,176 @@ const PlanDialog = ({
 };
 
 /**
+ * Teslim et from the work order (section 5.2 `intake.delivery.complete`, audit N03): the same
+ * delivery as the Teslim screen's, never a bare transition. The label is scanned (a wrong one is
+ * refused and nothing is written), who takes it is written, and the slips it answers are printed;
+ * a work order with nothing kept any more is closed.
+ */
+const DeliveryDialog = ({
+  bridge,
+  order,
+  onClose,
+  onDelivered,
+}: {
+  readonly bridge: ServiceBridge;
+  readonly order: Order;
+  readonly onClose: () => void;
+  readonly onDelivered: (text: string) => void;
+}): ReactElement => {
+  const term = useTerm();
+  const invoke = useMemo(() => operationInvoke(bridge), [bridge]);
+  const [scan, setScan] = useState("");
+  const [handedTo, setHandedTo] = useState("");
+  const [scanError, setScanError] = useState<string | undefined>(undefined);
+  const [problem, setProblem] = useState<string | null>(null);
+  const submit = (event: FormEvent): void => {
+    event.preventDefault();
+    if (scan.trim() === "") {
+      setScanError("Etiketi okutun ya da yazın.");
+      return;
+    }
+    setScanError(undefined);
+    void valueOf<{
+      status: string;
+      prints: { output: string; record: string }[];
+    }>(
+      invoke("intake.delivery.complete", {
+        workOrder: order.id,
+        version: order.version,
+        scan: scan.trim(),
+        ...(handedTo.trim() === "" ? {} : { handedTo: handedTo.trim() }),
+      })
+    ).then(
+      async (done) => {
+        const printed = await Promise.all(
+          done.prints.map((print) => runOutput(bridge, "outputs:print", print))
+        );
+        const failed = printed.find((result) => result?.tone === "danger");
+        const said =
+          done.status === "closed"
+            ? `Teslim edildi, ${lower(term("workOrder"))} kapandı.`
+            : `Teslim edildi; teslim edilmeyen ${lower(term("custody"))} var, ${lower(term("workOrder"))} açık.`;
+        onDelivered(
+          failed === undefined
+            ? `${said} Teslim fişi yazıcıya gönderildi.`
+            : `${said} ${String(failed?.text)}`
+        );
+      },
+      (cause: unknown) => setProblem(messageOf(cause))
+    );
+  };
+  return (
+    <Modal
+      isOpen
+      title={`${term("workOrder")} ${order.code}: teslim et`}
+      closeLabel="Kapat"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant={UIVariant.SECONDARY} onClick={onClose}>
+            Vazgeç
+          </Button>
+          <Button type="submit" form="work-order-delivery">
+            Teslim et
+          </Button>
+        </>
+      }
+    >
+      {/* The missing label is said under its field in the program's words, not the browser's. */}
+      <form
+        id="work-order-delivery"
+        aria-label="Teslim"
+        noValidate
+        onSubmit={submit}
+      >
+        <PanelForm>
+          <Field
+            label="Okutulan etiket"
+            hint={`${term("workOrder")}, ${lower(term("object"))} ya da ${lower(term("custody"))} etiketi`}
+            error={scanError}
+            isRequired
+          >
+            {(props) => (
+              <Input
+                {...props}
+                autoFocus
+                autoComplete="off"
+                value={scan}
+                onChange={(event) => setScan(event.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Teslim alan">
+            {(props) => (
+              <Input
+                {...props}
+                value={handedTo}
+                onChange={(event) => setHandedTo(event.target.value)}
+              />
+            )}
+          </Field>
+        </PanelForm>
+      </form>
+      {problem === null ? null : (
+        <Alert tone="danger" testId="work-order-delivery-problem">
+          {problem}
+        </Alert>
+      )}
+    </Modal>
+  );
+};
+
+/** The states after the delivery: the delivery slip is printed again from the work order. */
+const DELIVERED = new Set(["delivered", "closed"]);
+
+/**
+ * The work order's documents on its own screen (section 6.4, audit N02): the work order, the
+ * intake slip, the service report once completed and the delivery slip once delivered, each
+ * printed again or saved as a PDF.
+ */
+const WorkOrderDocuments = ({
+  bridge,
+  order,
+  onNotice,
+}: {
+  readonly bridge: ServiceBridge;
+  readonly order: Order;
+  readonly onNotice: (notice: OutputNotice | null) => void;
+}): ReactElement => {
+  const term = useTerm();
+  const documents = [
+    { output: "work-order", name: term("workOrder") },
+    { output: "intake-receipt", name: "Kabul fişi" },
+    ...(INVOICED.has(order.status)
+      ? [{ output: "service-report", name: "Servis raporu" }]
+      : []),
+    ...(DELIVERED.has(order.status)
+      ? [{ output: "delivery-receipt", name: "Teslim fişi" }]
+      : []),
+  ];
+  return (
+    <section aria-label="Belgeler" data-testid="work-order-documents">
+      <SectionHeader title="Belgeler" as="h3" size="sm" />
+      <TotalsList
+        items={documents.map((document) => ({
+          term: document.name,
+          description: (
+            <OutputActions
+              bridge={bridge}
+              item={{ output: document.output, record: order.id }}
+              label={`${document.name} çıktısı`}
+              size="sm"
+              onNotice={onNotice}
+              testId={`work-order-output-${document.output}`}
+            />
+          ),
+        }))}
+      />
+    </section>
+  );
+};
+
+/**
  * İş emri (`work-order`, section 6.1, `belge-duzenleyici`): the work order's head as the
  * document's grid (the customer, the object with its vehicle and its last meter reading, the
  * type, the coverage, the complaint), its lines as a keyboard-filled sheet (labour, a part with
@@ -542,9 +710,12 @@ const PlanDialog = ({
 const WorkOrderEditor = ({
   bridge,
   id,
+  modules,
 }: {
   readonly bridge: ServiceBridge;
   readonly id: string;
+  /** The program's modules (`service:layout`): with `intake` a delivery scans its label. */
+  readonly modules?: readonly string[];
 }): ReactElement => {
   const term = useTerm();
   const invoke = useMemo(() => operationInvoke(bridge), [bridge]);
@@ -555,7 +726,10 @@ const WorkOrderEditor = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<readonly Warning[]>([]);
   const [asking, setAsking] = useState<WorkOrderTransitionButton | null>(null);
-  const [dialog, setDialog] = useState<"plan" | "approval" | null>(null);
+  const [dialog, setDialog] = useState<"plan" | "approval" | "delivery" | null>(
+    null
+  );
+  const [invoiced, setInvoiced] = useState<readonly string[]>([]);
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [cards, setCards] = useState<{ value: string; label: string }[]>([]);
   const [staff, setStaff] = useState<{ value: string; label: string }[]>([]);
@@ -586,6 +760,32 @@ const WorkOrderEditor = ({
       ),
     };
   }, [id, invoke]);
+
+  // The issued invoices of an invoiced order, named when it is reopened (audit N19).
+  const status = loaded?.order.status;
+  useEffect(() => {
+    // Only an invoiced order is reopened: another keeps what it read last.
+    if (status === undefined || !INVOICED.has(status)) return;
+    void rowsOf<{ number: string | null; status: string }>(
+      invoke("billing.invoice:list", {
+        filters: { "work-order": [id] },
+        limit: 20,
+      })
+    ).then(
+      (rows) =>
+        setInvoiced(
+          rows.flatMap((row) =>
+            row.status === "draft" ||
+            row.status === "cancelled" ||
+            row.number === null
+              ? []
+              : [row.number]
+          )
+        ),
+      // Without the billing module there is no invoice to name.
+      () => setInvoiced([])
+    );
+  }, [id, invoke, status]);
 
   const reload = useCallback(() => {
     void read().then(
@@ -709,12 +909,26 @@ const WorkOrderEditor = ({
           vatRate,
         })
       );
-      setDraft({ ...EMPTY_DRAFT, kind: draft.kind, employee: draft.employee });
+      // The next line starts empty but for its kind: a part is not done by the last one's
+      // technician (audit N10).
+      setDraft({ ...EMPTY_DRAFT, kind: draft.kind });
       (first.current as HTMLInputElement).focus();
       return "Kalem eklendi.";
     });
   };
 
+  const hasIntake = modules === undefined || modules.includes("intake");
+  // A printout's end: a success as the editor's notice, a refusal as its problem.
+  const tellOutput = (said: OutputNotice | null): void => {
+    if (said === null) return;
+    if (said.tone === "success") setNotice(said.text);
+    else setProblem(said.text);
+  };
+  // Reopening an invoiced work order says so first (audit N19): its lines may part from it.
+  const reopenNote =
+    asking?.key === "reopen" && invoiced.length > 0
+      ? `Bu ${lower(term("workOrder"))} için kesilmiş ${lower(term("invoice"))} var (${invoiced.join(", ")}). Yeniden açıp kalemleri değiştirirseniz ${lower(term("invoice"))} ile ayrışır; farkı iade ya da fark ${lower(term("invoice"))}sıyla kapatın.`
+      : undefined;
   const isCancelled = order.status === "cancelled";
   const lockedNote = LOCKED_NOTES[order.status];
   const isLocked = isCancelled || lockedNote !== undefined;
@@ -744,6 +958,8 @@ const WorkOrderEditor = ({
         isPrimary: transition.key === "complete",
         run: () => {
           if (transition.key === "plan") setDialog("plan");
+          else if (transition.key === "deliver" && hasIntake)
+            setDialog("delivery");
           else if (transition.needsReason) setAsking(transition);
           else transit(transition);
         },
@@ -764,9 +980,10 @@ const WorkOrderEditor = ({
       shortcut: "Mod+P",
       isWrite: false,
       run: () =>
-        void bridge
-          .invoke("outputs:print", { output: "work-order", record: id })
-          .then((done) => setNotice(printedText(done))),
+        void runOutput(bridge, "outputs:print", {
+          output: "work-order",
+          record: id,
+        }).then(tellOutput),
     },
   ];
   const totals: DocumentTotal[] = [
@@ -989,6 +1206,11 @@ const WorkOrderEditor = ({
             {INVOICED.has(order.status) ? (
               <WorkOrderInvoices bridge={bridge} workOrder={id} />
             ) : null}
+            <WorkOrderDocuments
+              bridge={bridge}
+              order={order}
+              onNotice={tellOutput}
+            />
           </>
         }
       />
@@ -1000,6 +1222,7 @@ const WorkOrderEditor = ({
         cancelLabel="Vazgeç"
         closeLabel="Kapat"
         requiredLabel="(zorunlu)"
+        description={reopenNote}
         isRequired
         inputMode="multiline"
         onClose={() => setAsking(null)}
@@ -1015,6 +1238,17 @@ const WorkOrderEditor = ({
           duration={loaded.type.duration}
           onClose={() => setDialog(null)}
           onPlanned={(text) => {
+            setDialog(null);
+            void write(() => Promise.resolve(text));
+          }}
+        />
+      ) : null}
+      {dialog === "delivery" ? (
+        <DeliveryDialog
+          bridge={bridge}
+          order={order}
+          onClose={() => setDialog(null)}
+          onDelivered={(text) => {
             setDialog(null);
             void write(() => Promise.resolve(text));
           }}

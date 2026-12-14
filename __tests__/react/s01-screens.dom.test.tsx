@@ -120,7 +120,7 @@ describe("S01-kısa through the screens", () => {
       fireEvent.click(screen.getByRole("button", { name: "Kasayı aç" }));
       // A count other than what the till holds asks why (E18).
       await notice(
-        "Kasada ₺0,00 olmalı, sayım ₺500,00. Farkın nedenini yazın."
+        "Kasada 0,00 TL olmalı, sayım 500,00 TL. Farkın nedenini yazın."
       );
       type("Fark nedeni", "Gün başı bozuk para");
       fireEvent.click(screen.getByRole("button", { name: "Kasayı aç" }));
@@ -244,7 +244,13 @@ describe("S01-kısa through the screens", () => {
       expect(
         within(screen.getByLabelText("Geçmiş")).getAllByText("Tamamlandı")
       ).toHaveLength(1);
-      fireEvent.click(screen.getByText("Yazdır"));
+      fireEvent.click(
+        screen
+          .getAllByRole("button", { name: /^Yazdır/ })
+          .find((button) =>
+            button.textContent?.includes("Ctrl+P")
+          ) as HTMLElement
+      );
       await notice("Yazıcıya gönderildi.");
       expect(bridge.printed[0]?.html).toContain("IE000001");
       expect(bridge.printed[0]?.html).not.toContain("Klima gazı");
@@ -266,6 +272,15 @@ describe("S01-kısa through the screens", () => {
         layout: "receipt-80",
       });
       expect(bridge.printed[1]?.html).toContain("TH-2026-000001");
+      // The issued invoice prints from its own panel (audit N02).
+      const invoiceOutput = screen.getByRole("group", {
+        name: "Fatura çıktısı",
+      });
+      fireEvent.click(within(invoiceOutput).getByText("Yazdır"));
+      await vi.waitFor(() => expect(bridge.printed).toHaveLength(3), WAIT);
+      expect(bridge.printed[2]).toMatchObject({ output: "invoice" });
+      expect(bridge.printed[2]?.html).toContain("Satış faturası");
+      expect(bridge.printed[2]?.html).toContain("İş emri IE000001");
       expect(
         world.call<{ rows: { open_amount: number }[] }>(
           "billing.invoice:list",

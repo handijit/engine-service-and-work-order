@@ -101,9 +101,20 @@ describe("Reports: the report catalogue and one report on screen", () => {
       { "outputs:excel": excel, "outputs:print": print }
     );
     render(<Reports bridge={bridge} />);
+    // The page's title, the reports by name with their module, no inner code (audit N18).
+    expect(
+      await screen.findByRole("heading", { name: "Raporlar" })
+    ).toBeTruthy();
+    expect((await screen.findAllByText("Açık işler")).length).toBeGreaterThan(
+      0
+    );
+    expect(screen.getAllByText("İş emri").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/R02/)).toBeNull();
+    fireEvent.doubleClick(screen.getAllByText("Açık işler")[0] as HTMLElement);
     expect(await screen.findByText("Bitmemiş iş emirleri.")).toBeTruthy();
-    expect(screen.getByLabelText("İş emri")).toBeTruthy();
-    fireEvent.click(screen.getByText("R02 · Açık işler"));
+    const open = screen.getByRole("button", { name: "Raporu aç" });
+    expect(open.className).toMatch(/primary/i);
+    fireEvent.click(open);
     expect(await screen.findByText("IE000001")).toBeTruthy();
     expect(pageOf).toHaveBeenCalledWith(
       expect.objectContaining({ id: "service.r02" })
@@ -124,8 +135,19 @@ describe("Reports: the report catalogue and one report on screen", () => {
       params: { request: { cursor: null } },
     });
 
-    fireEvent.click(screen.getByText("Raporlar"));
-    expect(await screen.findByText("R16 · İş emri kârlılığı")).toBeTruthy();
+    // The way back is a secondary button.
+    const back = screen.getByRole("button", { name: "Raporlar" });
+    expect(back.className).not.toMatch(/primary/i);
+    fireEvent.click(back);
+    expect(
+      (await screen.findAllByText("İş emri kârlılığı")).length
+    ).toBeGreaterThan(0);
+    fireEvent.doubleClick(
+      screen.getAllByText("İş emri kârlılığı")[0] as HTMLElement
+    );
+    expect(
+      await screen.findByRole("button", { name: "Raporu aç" })
+    ).toBeTruthy();
   });
 
   it("says why a report or the list could not be read; a main refusal is its sentence", async () => {
@@ -143,11 +165,11 @@ describe("Reports: the report catalogue and one report on screen", () => {
       <Reports bridge={failing} report="service.r16" />
     );
     expect(
-      await screen.findByText("Bu raporu görme yetkiniz yok.")
+      await screen.findByText(/Bu raporu görme yetkiniz yok\./)
     ).toBeTruthy();
-    fireEvent.click(screen.getByText("Raporlara dön"));
+    fireEvent.click(screen.getByRole("button", { name: "Raporlar" }));
     expect(
-      await screen.findByText("Görebileceğiniz bir rapor yok.")
+      await screen.findByText("Görebileceğiniz bir rapor yok")
     ).toBeTruthy();
     unmount();
 
@@ -155,7 +177,7 @@ describe("Reports: the report catalogue and one report on screen", () => {
       "dashboard.report.list": () => ({ ok: false, message: "Modül kapalı." }),
     });
     const second = render(<Reports bridge={refused} />);
-    expect(await screen.findByText("Modül kapalı.")).toBeTruthy();
+    expect(await screen.findByText(/Modül kapalı\./)).toBeTruthy();
     second.unmount();
 
     const excel = vi.fn(() => ({
@@ -242,6 +264,8 @@ describe("Reports: the report catalogue and one report on screen", () => {
     );
     // The sidebar's section opens the catalogue.
     fireEvent.click(screen.getAllByText("Raporlar")[0] as HTMLElement);
-    expect(await screen.findByText("R16 · İş emri kârlılığı")).toBeTruthy();
+    expect(
+      (await screen.findAllByText("İş emri kârlılığı")).length
+    ).toBeGreaterThan(0);
   });
 });

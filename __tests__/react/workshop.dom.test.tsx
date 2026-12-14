@@ -7,6 +7,7 @@ import {
   WorkshopBoard,
 } from "@handijitcom/engine-service-and-work-order/react";
 import type { ServiceBridge } from "@handijitcom/engine-service-and-work-order/react";
+import { ToastHub } from "@handijitcom/ui";
 import type * as AppKitReactModule from "@handijitcom/app-kit/react";
 import type * as UiModuleTypes from "@handijitcom/ui";
 import type { ReactElement } from "react";
@@ -144,6 +145,13 @@ const bridgeOf = (
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (text: string) => fireEvent.click(screen.getByText(text));
+/** Chooses a line's answer in the approval queue ("1. Balata" → "Onay"). */
+const answer = async (line: RegExp, outcome: string) => {
+  fireEvent.click(
+    (await screen.findAllByLabelText(line, {}, WAIT))[0] as HTMLElement
+  );
+  fireEvent.click(await screen.findByRole("option", { name: outcome }, WAIT));
+};
 
 describe("the workshop's screens", () => {
   it("takes the customer's answer in the approval queue", async () => {
@@ -209,15 +217,35 @@ describe("the workshop's screens", () => {
       },
       "approval.remind": () => ok({ opened: 1 }),
     });
-    render(<Approvals bridge={bridge} />);
+    render(
+      <>
+        <Approvals bridge={bridge} />
+        <ToastHub />
+      </>
+    );
     fireEvent.click(await screen.findByText("IE000001", {}, WAIT));
     // Each line is named with its amount above its answer (E10).
     expect(
-      await screen.findByText("2. Disk (800,00 TL)", {}, WAIT)
+      await screen.findByText(/2\. Disk \(800,00 TL\)/, {}, WAIT)
     ).toBeTruthy();
-    fireEvent.click(
-      (await screen.findAllByText("Ertele", {}, WAIT))[1] as HTMLElement
+    // No line is answered before its answer is chosen (audit N12).
+    type("Müşterinin söylediği kod", "123456");
+    click("Yanıtı kaydet");
+    expect(
+      await screen.findByText(
+        "Her kalem için müşterinin yanıtını seçin.",
+        {},
+        WAIT
+      )
+    ).toBeTruthy();
+    expect(screen.getAllByText("Yanıtı seçin.")).toHaveLength(2);
+    expect(bridge.invoke).not.toHaveBeenCalledWith(
+      "service:invoke",
+      expect.objectContaining({ channel: "approval.answer" })
     );
+    await answer(/^1\. Balata/, "Onay");
+    expect(screen.getAllByText("Yanıtı seçin.")).toHaveLength(1);
+    await answer(/^2\. Disk/, "Ertele");
     type("Ertelenen işin tarihi", "2027-01-15");
     type("Müşterinin söylediği kod", "123456");
     click("Yanıtı kaydet");
@@ -265,6 +293,8 @@ describe("the workshop's screens", () => {
         .then(() => "Yanıtlayanın adı"),
       "Ali"
     );
+    await answer(/^1\. Balata/, "Onay");
+    await answer(/^2\. Disk/, "Ret");
     click("Yanıtı kaydet");
     expect(
       await screen.findByText("Bu onay isteği yanıtlandı.", {}, WAIT)
@@ -292,6 +322,70 @@ describe("the workshop's screens", () => {
       await screen.findByText("Bu durumda onay isteği yok", {}, WAIT)
     ).toBeTruthy();
   }, 20_000);
+
+  it("moves a request locked by a wrong code to the locked ones (audit N13)", async () => {
+    let locked = false;
+    const queue = vi.fn((input: Record<string, unknown>) =>
+      ok({
+        rows:
+          (input.status === "locked") === locked
+            ? [
+                {
+                  id: "r1",
+                  workOrder: { id: "w1", code: "IE000005" },
+                  customer: "Ayşe",
+                  mode: "code",
+                  amount: 100,
+                  waitingHours: 1,
+                  status: locked ? "locked" : "pending",
+                },
+              ]
+            : [],
+      })
+    );
+    const bridge = bridgeOf({
+      "approval.queue": queue,
+      "approval.get": () =>
+        ok({
+          id: "r1",
+          mode: "code",
+          channel: "sms",
+          recipient: null,
+          expiresAt: null,
+          status: locked ? "locked" : "pending",
+          attemptsLeft: locked ? 0 : 1,
+          amount: 100,
+          subject: { id: "w1" },
+          lines: [{ lineId: "l1", position: 1, label: "Balata", amount: 100 }],
+        }),
+      "approval.answer": () => {
+        locked = true;
+        return ok({
+          status: "wrong-code",
+          locked: true,
+          message: "Onay kodu yanlış; istek kilitlendi.",
+        });
+      },
+    });
+    render(<Approvals bridge={bridge} />);
+    fireEvent.click(await screen.findByText("IE000005", {}, WAIT));
+    await answer(/^1\. Balata/, "Onay");
+    type("Müşterinin söylediği kod", "000000");
+    click("Yanıtı kaydet");
+    await vi.waitFor(
+      () =>
+        expect(
+          screen
+            .getByRole("radio", { name: "Kilitlenen" })
+            .getAttribute("aria-checked")
+        ).toBe("true"),
+      WAIT
+    );
+    expect(queue).toHaveBeenLastCalledWith({ status: "locked" });
+    expect(
+      await screen.findByText(/beş yanlış kodla kilitlendi/, {}, WAIT)
+    ).toBeTruthy();
+  });
 
   it("says what the queue could not do, and opens a new request for an expired one", async () => {
     let queue = 0;
@@ -361,14 +455,17 @@ describe("the workshop's screens", () => {
       },
       { "outputs:print": () => ({ printed: true, error: null }) }
     );
-    render(<Approvals bridge={bridge} />);
+    render(
+      <>
+        <Approvals bridge={bridge} />
+        <ToastHub />
+      </>
+    );
     expect(await screen.findByText(/Kuyruk okunamadı/, {}, WAIT)).toBeTruthy();
     click("Yeniden dene");
     // The urgency of a deferred line is chosen with its day.
     fireEvent.click(await screen.findByText("BEKLE", {}, WAIT));
-    fireEvent.click(
-      (await screen.findAllByText("Ertele", {}, WAIT))[0] as HTMLElement
-    );
+    await answer(/^1\. Balata/, "Ertele");
     fireEvent.click(
       await screen.findByLabelText("Ertelenen işin aciliyeti", {}, WAIT)
     );

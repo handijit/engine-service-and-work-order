@@ -1,3 +1,4 @@
+import { formatLira } from "@handijitcom/tr";
 import {
   commercialDocumentPrintData,
   commercialDocumentTemplates,
@@ -56,6 +57,7 @@ import { splitPayers } from "../payer-split";
 import type { DraftPlan, PlanLine } from "../payer-split";
 import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
+import { localized, OBJECT, OBJECT_CODE, reportWords } from "./reports";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
@@ -74,11 +76,9 @@ const INVOICED_STATES = ["completed", "delivered", "closed"] as const;
 /** The payment methods a collection takes (section 5.2: nakit, kart, havale). */
 const COLLECT_METHODS = ["cash", "card", "wire_transfer"] as const;
 
-/** An amount in kuruş as the screens write it ("1.388,00 ₺"). */
+/** An amount in kuruş as the screens and documents write it ("1.388,00 TL", audit N24). */
 const tl = (kurus: number): string =>
-  new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" }).format(
-    kurus / 100
-  );
+  `${formatLira(kurus as never, { symbol: false })} TL`;
 
 /** A day as the printouts write it (`12.11.2026`). */
 const dayText = (value: string): string => value.split("-").reverse().join(".");
@@ -113,8 +113,8 @@ const PERIOD_REPORT = defineReport({
   }),
   rowKey: "id",
   columns: [
-    { key: "object_code", label: "Plaka / kimlik", kind: "code", sort: true },
-    { key: "object_name", label: "Nesne", kind: "text" },
+    { key: "object_code", label: OBJECT_CODE, kind: "code", sort: true },
+    { key: "object_name", label: OBJECT, kind: "text" },
     { key: "code", label: "İş emri", kind: "code", sort: true },
     { key: "completed_on", label: "Tamamlanma", kind: "date", sort: true },
     { key: "type_name", label: "Tür", kind: "text" },
@@ -146,15 +146,9 @@ const PERIOD_REPORT = defineReport({
  */
 const billingOperations = (world: ServiceWorld): ModuleOps => {
   const { documents, treasury, workOrders, party } = world.services;
-  // The period report names the object in the sector's word ("Araç", "Cihaz").
-  const periodReport = {
-    ...PERIOD_REPORT,
-    columns: PERIOD_REPORT.columns.map((column) =>
-      column.key === "object_name"
-        ? { ...column, label: world.term("object") }
-        : column
-    ),
-  } as typeof PERIOD_REPORT;
+  // The period report names the object in the sector's words ("Plaka", "Araç"; audit E25).
+  const periodReportOf = (): typeof PERIOD_REPORT =>
+    localized(PERIOD_REPORT, reportWords(world));
   const db = world.engine.context.db;
 
   if (world.isModuleOn("billing"))
@@ -359,7 +353,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       values,
       reading: readReport(
         db,
-        periodReport,
+        PERIOD_REPORT,
         { filters: values },
         {
           timeZone: world.timeZone,
@@ -433,7 +427,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       data: (account, company, params) => {
         const { values, reading } = reportOf(account, params);
         return reportPrintData(
-          toReportDocument(periodReport, {
+          toReportDocument(periodReportOf(), {
             rows: [...reading.pages()].flat(),
             total: reading.total,
             totals: reading.totals,
@@ -447,7 +441,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         const { reading } = reportOf(account, params);
         return {
           fileName: `donem-dokumu-${String(params.from)}-${String(params.to)}.xlsx`,
-          tables: toReportTables(periodReport, reading, {
+          tables: toReportTables(periodReportOf(), reading, {
             format: "xlsx",
             timeZone: world.timeZone,
           }),

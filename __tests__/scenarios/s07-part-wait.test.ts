@@ -79,7 +79,8 @@ describe("S07: a part waits, is ordered and arrives", () => {
           groups.flatMap((group) => group.lines.map((line) => line.line))
         ).toEqual([pumpFirst, pumpSecond, filterSecond]);
 
-        // One draft per supplier; the lines' waits are ordered.
+        // One draft per supplier; the lines' waits stay to order until it is issued (audit N04),
+        // but no line is offered again.
         const drafts = valueOf<string[]>(
           world.call("parts.purchaseOrder.draft", {
             items: [
@@ -95,9 +96,9 @@ describe("S07: a part waits, is ordered and arrives", () => {
           "SELECT status, supplier_account_id AS supplier FROM service_part_wait ORDER BY created_at"
         );
         expect(waits.map((wait) => wait.status)).toEqual([
-          "ordered",
-          "ordered",
-          "ordered",
+          "to_order",
+          "to_order",
+          "to_order",
         ]);
         expect(valueOf<Group[]>(world.call("parts.toOrder.list"))).toEqual([]);
 
@@ -116,6 +117,14 @@ describe("S07: a part waits, is ordered and arrives", () => {
         };
         const [orderA, orderB] = drafts as [string, string];
         const linesA = issue(orderA);
+        // The issued order's waits are ordered; the other draft's still wait to be ordered.
+        expect(
+          world
+            .read<{ status: string }>(
+              "SELECT status FROM service_part_wait ORDER BY created_at"
+            )
+            .map((wait) => wait.status)
+        ).toEqual(["ordered", "ordered", "to_order"]);
         // The first line's goods: the first order's line reserves, its order resumes.
         const firstReceipt = valueOf<{
           reserved: number;
