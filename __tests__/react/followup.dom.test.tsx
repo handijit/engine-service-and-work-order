@@ -154,6 +154,15 @@ describe("the dashboard", () => {
         screen.getByText("Bugünün planı", { selector: "button" })
       );
       expect(onOpen.mock.calls).toEqual([["cash-close"], ["day-plan"]]);
+      // F5's button reads every box again.
+      fireEvent.click(screen.getByLabelText(/^Yenile/));
+      expect(
+        await screen.findByText(
+          "Bugünkü tahsilat",
+          { selector: "button" },
+          WAIT
+        )
+      ).toBeTruthy();
     }
   );
 

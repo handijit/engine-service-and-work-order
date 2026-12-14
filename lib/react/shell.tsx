@@ -70,7 +70,7 @@ type Layout = {
   /** The licence's add-ons the program opened with. */
   addons: string[];
   /** The program's modules (a screen asks which are on: the intake's plate with `vehicle`). */
-  modules?: string[];
+  modules: string[];
   /** The tour's stops (section 8 `tour`): the screen each opens and what it says there. */
   tour: { id: string; screen: string; title: string; text: string }[];
 };
@@ -384,7 +384,7 @@ const Frame = ({
         ) : view === "intake" ? (
           <Intake
             bridge={bridge}
-            modules={layout.modules ?? []}
+            modules={layout.modules}
             onOpenWorkOrder={(id) => navigate({ view: "work-order", id })}
           />
         ) : view === "work-order" ? (
@@ -492,7 +492,7 @@ const ServiceShell = ({
         if (
           channel === "service:invoke" &&
           writes.has((input as { channel: string }).channel) &&
-          (answer as { ok?: boolean } | null)?.ok !== false
+          (answer as { ok?: boolean }).ok !== false
         )
           setWritten((count) => count + 1);
         return answer;

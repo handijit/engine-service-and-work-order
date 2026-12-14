@@ -113,7 +113,7 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
     expect(calls(bridge, "sample.load")).toHaveLength(0);
   });
 
-  it("finishes empty without a company to name", async () => {
+  it("finishes empty without a company to name, or without a phone", async () => {
     const bridge = bridgeOf(layoutOf([{ id: "nowhere", label: "Yakında" }]), {
       "shell.firstRun": () => ok({ due: true, company: null }),
     });
@@ -131,8 +131,30 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
     expect(calls(bridge, "sample.load")).toHaveLength(0);
   });
 
+  it("names the company without a phone", async () => {
+    const bridge = bridgeOf(layoutOf([{ id: "nowhere", label: "Yakında" }]), {
+      "shell.firstRun": () =>
+        ok({ due: true, company: { version: 1, name: "Firmam" } }),
+      "shell.company.save": (input) => ok(input),
+    });
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
+    fireEvent.change(await screen.findByLabelText(/^Firma adı/, {}, WAIT), {
+      target: { value: "Usta Oto" },
+    });
+    fireEvent.click(screen.getByText("İleri"));
+    fireEvent.click(await screen.findByText("Boş başla", {}, WAIT));
+    fireEvent.click(screen.getByText(/^(Bitir|Başla)$/));
+    await vi.waitFor(() =>
+      expect(calls(bridge, "shell.company.save")[0]?.[1]).toEqual({
+        channel: "shell.company.save",
+        input: { version: 1, name: "Usta Oto" },
+      })
+    );
+  });
+
   it("reads the trial's counters again after every write that went through", async () => {
     let trials = 0;
+    let backs = 0;
     const bridge = bridgeOf(
       layoutOf([{ id: "deferred", label: "Ertelenen işler" }]),
       {
@@ -162,7 +184,7 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
                 deferredOutcome: "abandoned",
                 workOrderCode: "IE000004",
                 customerAccountId: null,
-                objectId: null,
+                objectId: "o-gone",
               },
             ],
             total: 2,
@@ -171,14 +193,17 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
           ok: true,
           row: { id: "a1", name: "Ayşe Kaya" },
         }),
-        "asset.object:get": () => ({
-          ok: true,
-          row: { id: "o1", code: "34 ORN 100" },
-        }),
-        "workorder.deferred.abandon": (input) =>
-          input.id === "l2"
+        "asset.object:get": (id) =>
+          (id as unknown) === "o1"
+            ? { ok: true, row: { id: "o1", code: "34 ORN 100" } }
+            : { ok: false, message: "Yok." },
+        "workorder.deferred.abandon": (input) => {
+          if (input.id !== "l2") return ok({});
+          backs += 1;
+          return backs === 1
             ? { ok: false, message: "Satır değişti; yeniden açın." }
-            : ok({}),
+            : ok({});
+        },
       },
       {
         "service:trial": () => {
@@ -207,6 +232,10 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
       await screen.findByText("Satır değişti; yeniden açın.", {}, WAIT)
     ).toBeTruthy();
     expect(trials).toBe(after);
+    fireEvent.click(within(table).getByText("Geri al"));
+    expect(
+      await screen.findByText("Silecek yeniden bekleyenlerde.", {}, WAIT)
+    ).toBeTruthy();
     fireEvent.click(screen.getByText("Vazgeçilen"));
     await vi.waitFor(() =>
       expect(
@@ -264,6 +293,10 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
     read = { fileName: "x.xlsx", error: "Dosya okunamadı.", sheets: [] };
     await pick();
     expect(await screen.findByText(/Dosya okunamadı\./, {}, WAIT)).toBeTruthy();
+    // A workbook without a sheet has no columns to match.
+    read = { fileName: "bos.xlsx", error: null, sheets: [] };
+    await pick();
+    expect(await screen.findByText(/bos\.xlsx/, {}, WAIT)).toBeTruthy();
     read = {
       fileName: "urunler.xlsx",
       error: null,
@@ -279,6 +312,29 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
     };
     await pick();
     expect(await screen.findByText(/urunler\.xlsx/, {}, WAIT)).toBeTruthy();
+  });
+
+  it("says why the kinds cannot be read, and starts a given-up import again", async () => {
+    let refuse = true;
+    const bridge = bridgeOf(
+      layoutOf([{ id: "import", label: "İçe aktarma" }]),
+      {
+        "transfer.import.kinds": () =>
+          refuse
+            ? { ok: false, message: "Yetkiniz yok." }
+            : ok([{ kind: "party.account", label: "Hesaplar", fields: [] }]),
+      }
+    );
+    const { unmount } = render(
+      <ServiceShell subscription={SUBSCRIBED} bridge={bridge} />
+    );
+    expect(await screen.findByText("Yetkiniz yok.", {}, WAIT)).toBeTruthy();
+    unmount();
+    refuse = false;
+    render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
+    fireEvent.click(await screen.findByText("Vazgeç", {}, WAIT));
+    expect(await screen.findByText("Vazgeç", {}, WAIT)).toBeTruthy();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
   });
 
   it("says the program has nothing to import", async () => {
@@ -315,7 +371,10 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
           },
           { fileName: "yedek-2.zip", kind: "odd", size: 900, createdAt: 0 },
         ],
-        "backup:restore": () => ({ restored: true, journalOk: true }),
+        "backup:restore": (input) => ({
+          restored: input.fileName === "yedek-1.zip",
+          journalOk: true,
+        }),
       }
     );
     render(<ServiceSettings bridge={bridge} initial="backup" />);
@@ -339,6 +398,15 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
     expect(bridge.invoke).toHaveBeenCalledWith("backup:restore", {
       fileName: "yedek-1.zip",
     });
+    fireEvent.click(screen.getAllByText("Geri yükle")[1] as HTMLElement);
+    fireEvent.click(
+      within(await screen.findByRole("dialog", {}, WAIT)).getByText(
+        "Geri yükle"
+      )
+    );
+    expect(
+      await screen.findByText("Geri yükleme yapılmadı.", {}, WAIT)
+    ).toBeTruthy();
   });
 
   it("shows no backups yet", async () => {

@@ -93,8 +93,7 @@ const Deferred = ({
       (error: unknown) => setNotice({ text: messageOf(error), tone: "danger" })
     );
   }, [read, round]);
-  const nameOf = (id: string | null): string =>
-    id === null ? "–" : (names.get(id) ?? "–");
+  const nameOf = (id: string | null): string => names.get(id ?? "") ?? "–";
   return (
     <Page
       title="Ertelenen işler"
@@ -145,7 +144,7 @@ const Deferred = ({
                   <td>
                     {row.deferUrgency === null
                       ? "–"
-                      : (URGENCIES[row.deferUrgency] ?? row.deferUrgency)}
+                      : URGENCIES[row.deferUrgency]}
                   </td>
                   <td>{dayOf(row.deferUntil)}</td>
                   <td>{nameOf(row.objectId)}</td>

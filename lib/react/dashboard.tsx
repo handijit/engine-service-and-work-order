@@ -69,7 +69,8 @@ const lineOf = (values: Readonly<Record<string, unknown>>): string =>
 /** A list tile's rows in words, one a line. */
 const TileRows = ({ card }: { card: TileCard }): ReactElement => (
   <ul className="hd-service-lines">
-    {(card.result?.status === "ok" ? card.result.rows : []).map((row) => (
+    {/* Drawn only once the box has its rows (its states come first). */}
+    {(card.result as Extract<TileResult, { status: "ok" }>).rows.map((row) => (
       <li key={row.key}>{lineOf(row.values)}</li>
     ))}
   </ul>

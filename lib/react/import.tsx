@@ -64,11 +64,12 @@ const Import = ({
     ).then(
       (answer) => {
         setKinds(answer);
-        setKind((current) => current ?? answer[0]?.kind ?? null);
+        setKind(answer[0]?.kind ?? null);
       },
       (error: Error) => setNotice({ text: error.message, tone: "danger" })
     );
   }, [invoke]);
+  const restart = (): void => setRound((count) => count + 1);
   const definition = SERVICE_RECORDS.find(
     (record) => record.channel === kind
   ) as RecordDefinition | undefined;
@@ -106,13 +107,9 @@ const Import = ({
           terms={recordTerms(definition, term)}
           client={createRecordClient(definition, invoke)}
           pickImport={pickImportOf(bridge)}
-          onDone={() =>
-            setNotice({
-              text: `${term(definition.terms.many) ?? definition.terms.many} aktarıldı.`,
-              tone: "info",
-            })
-          }
-          onCancel={() => setRound((count) => count + 1)}
+          // Written or given up: a fresh wizard (app-kit's notice says what was written).
+          onDone={restart}
+          onCancel={restart}
         />
       )}
     </Page>

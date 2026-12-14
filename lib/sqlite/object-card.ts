@@ -38,11 +38,9 @@ type ObjectCard = {
   readonly meter: CardReading | null;
 };
 
-/** The vehicle card of an object, null where the vehicle module is off or it has none. */
+/** The vehicle card of an object, null for one that has none (any object without `vehicle`). */
 const vehicleOf = (world: ServiceWorld, objectId: string) =>
-  world.isModuleOn("vehicle")
-    ? world.services.vehicles.byObject(objectId as ObjectId)
-    : null;
+  world.services.vehicles.byObject(objectId as ObjectId);
 
 /**
  * An object's identity as it is shown: a vehicle's plate as its card shows it, any other code as
@@ -89,7 +87,7 @@ const objectCard = (
         ? null
         : {
             value: reading.value,
-            ...(UNIT_WORDS[reading.unit] ?? { unit: "", label: "Sayaç" }),
+            ...(UNIT_WORDS[reading.unit] as { unit: string; label: string }),
             day: reading.day,
           },
   };
