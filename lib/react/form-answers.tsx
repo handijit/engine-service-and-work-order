@@ -9,6 +9,8 @@ type FormField = {
   readonly help: string;
   readonly required: boolean;
   readonly kind: string;
+  /** Its one normal answer, which the data process records when it is not answered. */
+  readonly normalAnswer?: unknown;
   readonly options?: readonly { code: string; label: string }[];
   readonly multiple?: boolean;
   readonly unit?: string;
@@ -147,7 +149,10 @@ const AnswerField = ({
 /**
  * A form's fields to fill (the intake's, audit E07): each under its visible label, grouped by
  * its section in the template's order. Only what was answered is sent; the data process fills
- * the rest with their normal answers (`forms.response.answer`).
+ * the rest with their normal answers (`forms.response.answer`), so a field not answered shows
+ * that normal answer (`forms.template.match` gives it, audit N01): the screen, the record
+ * and the printed receipt say the same. A field without a normal answer stays empty and prints
+ * "–".
  */
 const FormAnswers = ({
   form,
@@ -179,7 +184,7 @@ const FormAnswers = ({
                 <AnswerField
                   key={field.code}
                   field={field}
-                  value={answers[field.code]}
+                  value={answers[field.code] ?? field.normalAnswer}
                   onChange={answer(field)}
                 />
               ))}

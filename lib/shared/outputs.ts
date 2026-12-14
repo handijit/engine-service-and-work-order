@@ -190,11 +190,14 @@ const CUSTOMER_BOXES = `<div class="hd-boxes">
 </div>
 {{#if object}}${OBJECT_BOXES}{{/if}}`;
 
-/** The photos of a printout, two by two, each with its angle. */
+/**
+ * The photos of a printout, two by two, each whole in its own ratio with its angle under it
+ * (document-theme's photo block; the ID card's portrait box cropped a landscape shot, N16).
+ */
 const PHOTOS = `{{#if photos}}
-<div class="hd-boxes">
+<div class="hd-photos">
 {{#each photos as photo}}
-<div class="hd-card hd-keep"><img class="hd-card__photo" src="{{photo.image | image}}"><div class="hd-card__body"><div class="hd-card__name">{{photo.label}}</div></div></div>
+<figure class="hd-photo"><img class="hd-photo__image" src="{{photo.image | image}}"><figcaption class="hd-photo__caption">{{photo.label}}</figcaption></figure>
 {{/each}}
 </div>
 {{/if}}`;
@@ -260,8 +263,9 @@ ${signatures("Teslim alan", "Teslim eden", "Müşteri, ad soyad, imza")}
 );
 
 /**
- * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the order's work, the parts changed with their
- * support days, the totals, who took the object, and the customer's signature.
+ * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the order's work (its own words and its labour
+ * lines, audit N17), the parts changed with their support days, the totals in a block of their
+ * own (not read as the parts' sum), who took the object, and the customer's signature.
  */
 const DELIVERY_RECEIPT_TEMPLATES = onPapers(
   "service.delivery-receipt",
@@ -271,7 +275,17 @@ const DELIVERY_RECEIPT_TEMPLATES = onPapers(
   `{{> letterhead}}
 ${CUSTOMER_BOXES}
 <div class="hd-section">YAPILAN İŞLEM</div>
-<p class="hd-text">{{workOrder.workDone | default:"–"}}</p>
+{{#if workOrder.workDone}}<p class="hd-text">{{workOrder.workDone}}</p>{{/if}}
+<table class="hd-table">
+<thead><tr><th>İşçilik</th><th class="num">Miktar</th></tr></thead>
+<tbody>
+{{#each labour as line}}
+<tr><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td></tr>
+{{else}}
+<tr><td colspan="2" class="hd-muted">İşçilik yok.</td></tr>
+{{/each}}
+</tbody>
+</table>
 <div class="hd-section">DEĞİŞEN PARÇALAR</div>
 <table class="hd-table">
 <thead><tr><th>Parça</th><th class="num">Miktar</th><th class="num">Destek (gün)</th></tr></thead>
@@ -283,8 +297,11 @@ ${CUSTOMER_BOXES}
 {{/each}}
 </tbody>
 </table>
+<div class="hd-section">TUTAR</div>
 <table class="hd-totals">
-<tr><td>Genel toplam</td><td class="num">{{totals.gross | money}}</td></tr>
+<tr><td>Ara toplam</td><td class="num">{{totals.net | money}}</td></tr>
+<tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
+<tr><td>Genel toplam (işçilik ve parça, KDV dahil)</td><td class="num">{{totals.gross | money}}</td></tr>
 </table>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">Teslim tarihi</div><div class="hd-field__value">{{deliveredAt | datetime | default:"–"}}</div></div>
@@ -386,9 +403,9 @@ const COMPARISON_TEMPLATE: TemplateDefinition = Object.freeze({
 ${CUSTOMER_BOXES}
 <div class="hd-section">ÖNCESİ VE SONRASI</div>
 {{#each pairs as pair}}
-<div class="hd-boxes hd-keep">
-<div class="hd-card"><img class="hd-card__photo" src="{{pair.before | image}}"><div class="hd-card__body"><div class="hd-card__name">{{pair.label}} · öncesi</div></div></div>
-<div class="hd-card"><img class="hd-card__photo" src="{{pair.after | image}}"><div class="hd-card__body"><div class="hd-card__name">{{pair.label}} · sonrası</div></div></div>
+<div class="hd-photos hd-keep">
+<figure class="hd-photo"><img class="hd-photo__image" src="{{pair.before | image}}"><figcaption class="hd-photo__caption">{{pair.label}} · öncesi</figcaption></figure>
+<figure class="hd-photo"><img class="hd-photo__image" src="{{pair.after | image}}"><figcaption class="hd-photo__caption">{{pair.label}} · sonrası</figcaption></figure>
 </div>
 {{else}}
 <p class="hd-muted">Eşleşen fotoğraf yok.</p>

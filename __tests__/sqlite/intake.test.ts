@@ -137,9 +137,12 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
             deferred: { id: string; version: number }[];
             safekeeping: { label: string }[];
             openWorkOrders: unknown[];
+            ownerName: string | null;
           }[];
         }>(world.call("intake.start", { code: "34ABC123" }));
         const [entry] = found.objects as [(typeof found.objects)[number]];
+        // Whose it is, shown before the intake goes on (audit N28).
+        expect(entry.ownerName).toBe("Ahmet Demir");
         expect(entry.safekeeping.map((item) => item.label)).toEqual([
           old.label,
         ]);
@@ -153,6 +156,7 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
           { kind: "yes_no", code: "spare", label: "Stepne var", normal: true },
           { kind: "yes_no", code: "jack", label: "Kriko var", normal: true },
           { kind: "text", code: "note", label: "Not" },
+          { kind: "yes_no", code: "keys", label: "Yedek anahtar" },
           { kind: "scale", code: "clean", label: "Temizlik", min: 1, max: 5 },
           {
             kind: "choice",
@@ -304,6 +308,13 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
           "Hasar",
         ])
           expect(slip).toContain(text);
+        // Each photo whole in document-theme's photo block, never the ID card's box (N16).
+        expect(slip).toContain('class="hd-photo__image"');
+        expect(slip).not.toContain("hd-card__photo");
+        // A question left unanswered, with no normal answer, prints "–" (audit N01).
+        expect(slip).toMatch(
+          /Yedek anahtar<\/div><div class="hd-field__value">–</
+        );
         expect(render("intake-receipt")).toContain("Müşteri, ad soyad, imza");
         expect(render("comparison", { images })).toContain("Ön · sonrası");
         expect(render("comparison")).toContain("Eşleşen fotoğraf yok");
@@ -317,6 +328,16 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
           world.call("workorder.line.setApproval", {
             lines: moved,
             status: "approved",
+          })
+        );
+        valueOf(
+          world.call("workorder.line.add", {
+            workOrder: order,
+            kind: "labour",
+            description: "Fren ayarı",
+            quantity: 10_000,
+            unitPrice: 500_000,
+            vatRate: 2000,
           })
         );
         // The delivery: by the object's code, the goods handed back by their labels.
@@ -336,6 +357,32 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
             transition: "complete",
           })
         );
+        // The delivery's order by its number, whose it is and what is owed (audit N31).
+        const code = rowOf(world.call("workorder.work-order:get", order))
+          .code as string;
+        expect(
+          valueOf(
+            world.call("intake.delivery.find", { number: code.toLowerCase() })
+          )
+        ).toMatchObject({
+          workOrder: { id: order, code, status: "completed" },
+          customer: "Ahmet Demir",
+          object: { code: "34 ABC 123" },
+          total: expect.any(Number),
+          invoiced: false,
+        });
+        expect(
+          valueOf(world.call("intake.delivery.find", { number: "IE999999" }))
+        ).toBeNull();
+        const bare = save(world, "workorder.work-order", {
+          type: type.id,
+          account: owner.id,
+        });
+        expect(
+          valueOf(
+            world.call("intake.delivery.find", { number: bare.code as string })
+          )
+        ).toMatchObject({ object: null });
         const verify = (scan: string) =>
           valueOf<{ kind: string | null }>(
             world.call("intake.delivery.verify", { workOrder: order, scan })
@@ -362,6 +409,10 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
         expect(delivered).toMatchObject({ status: "closed", kept: [] });
         const receipt = render("delivery-receipt", { images });
         expect(receipt).toContain("Değişen parça yok");
+        // The work done is its labour, the total a block of its own (audit N17).
+        expect(receipt).toContain("<td>Fren ayarı</td>");
+        expect(receipt).toContain("TUTAR");
+        expect(receipt).toContain("Genel toplam (işçilik ve parça, KDV dahil)");
         expect(render("delivery-receipt")).toContain("–");
       } finally {
         world.close();

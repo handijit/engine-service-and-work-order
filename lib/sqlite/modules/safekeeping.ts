@@ -21,6 +21,7 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
+import { readablePhone } from "../company";
 import { allOf, inClause, readPage } from "../read";
 import { fieldOf, textOf } from "../values";
 import { notFound } from "../world";
@@ -435,7 +436,8 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
           .rows.map((row) => ({
             item: itemRow(row.item),
             owner: row.item.accountName,
-            phone: row.accountPhone,
+            // As people read it, none for an owner without one (audit N08).
+            phone: readablePhone(row.accountPhone),
             waitingDays: row.waitingDays,
             notices: row.noticeCount,
             lastNoticeAt: row.lastNoticeAt,

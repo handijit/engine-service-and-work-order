@@ -39,7 +39,7 @@ import { partyOperations } from "./modules/party";
 import { planningOperations } from "./modules/planning";
 import { recallOperations } from "./modules/recall";
 import { safekeepingOperations } from "./modules/safekeeping";
-import { createSampleDay, sampleOperations } from "./modules/sample";
+import { createSampleClock, sampleOperations } from "./modules/sample";
 import { SERVICE_SAMPLE_SCRIPT } from "./modules/sample-script";
 import type { SampleScript } from "./modules/sample-script";
 import { shellOperations } from "./modules/shell";
@@ -152,8 +152,8 @@ const createServiceDataHost = ({
     sector: { trialCounters: sector.trialCounters ?? [] },
   });
   const sentences = serviceTexts(texts, termOf(sector.terms));
-  // The company's day a sample load moves back while it writes a day of its past (section 10).
-  const sampleDay = createSampleDay();
+  // The company's moment a sample load moves back while it writes its past (section 10, N05).
+  const sampleClock = createSampleClock();
   return createEngineDataHost({
     engine: { name: "service", prefix: "service_" },
     modules: SERVICE_MIGRATION_CHAIN,
@@ -174,7 +174,7 @@ const createServiceDataHost = ({
         stylesheet: documentStylesheet,
         workOrderFlows: sector.workOrderFlows ?? {},
         settings: sector.settings ?? {},
-        dayShift: sampleDay.shift,
+        clockShift: sampleClock.offset,
       });
       registerObjectCode(world);
       const ops: Record<string, (input?: unknown) => unknown> = Object.assign(
@@ -200,7 +200,7 @@ const createServiceDataHost = ({
         transferOperations(world, ops),
         sampleOperations(world, ops, {
           script: sector.sample ?? SERVICE_SAMPLE_SCRIPT,
-          day: sampleDay,
+          clock: sampleClock,
           stageSet: stageSetsOf(sector.workOrderFlows ?? {})[0]?.key ?? "",
           registry: moduleTables([
             ...SERVICE_MIGRATION_CHAIN,

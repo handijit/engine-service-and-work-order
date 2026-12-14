@@ -15,7 +15,9 @@ const BUDGETS = {
   // Area A of the audit (14 Dec 2026): the wait sync, the payment accounts, the receipt's
   // reference (sqlite, measured 113.7 kB); the approval queue and request, the plan dialog, the
   // parts waiting and purchase order screens (react, measured 54.6 kB).
-  "build/sqlite.mjs": 116_000,
+  // Area B of the audit's second round (14 Dec 2026): the sample's moments, the delivery's
+  // summary, the safekeeping sentences in the sector's word (sqlite, measured 116.9 kB).
+  "build/sqlite.mjs": 119_000,
   "build/react.mjs": 57_000,
   "build/testing.mjs": 3_000,
   "build/main.mjs": 13_000,

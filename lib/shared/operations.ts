@@ -192,6 +192,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "intake.start": op("intake", "read"),
     "intake.signature.capture": op("intake", "write"),
     "intake.finish": op("intake", "write"),
+    "intake.delivery.find": op("intake", "read"),
     "intake.delivery.verify": op("intake", "read"),
     "intake.delivery.complete": op("intake", "write"),
     "intake.compare": op("intake", "read"),

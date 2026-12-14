@@ -308,33 +308,81 @@ describe("the recall list", () => {
 
 describe("satisfaction and complaints", () => {
   it(
-    "records a score, a low one with its complaint, and closes a complaint with its resolution",
+    "records a score in its dialog, a low one with its complaint, and closes a complaint in its detail (audit N07)",
     { timeout: 30_000 },
     async () => {
       let task: string | null = null;
+      const complaint = {
+        id: "c1",
+        version: 2,
+        account: null,
+        work_order: null,
+        source: "call",
+        description: "Araç kirli teslim edildi",
+        assignee: null,
+        opened_at: "2026-12-12T09:00:00.000Z",
+        closed_at: null,
+        resolution: null,
+        open: true,
+      };
+      const closed = {
+        ...complaint,
+        id: "c2",
+        description: "Randevu kaçtı",
+        resolution: "Özür dilendi",
+        open: false,
+      };
       const bridge = fakeBridge({
         "workorder.work-order:list": rows([{ id: "w1", code: "IE000001" }]),
-        "feedback.complaint:list": rows([
-          { id: "c1", version: 2, description: "Araç kirli teslim edildi" },
-        ]),
+        "feedback.complaint:list": rows([complaint, closed]),
+        "feedback.complaint:get": (id) => ({
+          ok: true,
+          row: id === "c1" ? complaint : closed,
+        }),
         "feedback.score.record": () => ({ ok: true, value: { id: "s", task } }),
         "feedback.complaint.close": ok(3),
       });
       render(<Feedback bridge={bridge} />);
-      fireEvent.click(await screen.findByLabelText("İş emri", {}, WAIT));
+      // The score: a dialog of labelled fields, saved only with an order and a score.
+      fireEvent.click(
+        await screen.findByRole(
+          "button",
+          { name: "Memnuniyet puanı gir" },
+          WAIT
+        )
+      );
+      const dialog = await screen.findByRole("dialog", {}, WAIT);
+      expect(
+        (
+          within(dialog)
+            .getByText("Puanı kaydet")
+            .closest("button") as HTMLButtonElement
+        ).disabled
+      ).toBe(true);
+      fireEvent.click(within(dialog).getAllByLabelText(/^İş emri/)[0]!);
       fireEvent.click(
         await screen.findByRole("option", { name: "IE000001" }, WAIT)
       );
-      fireEvent.click(screen.getByText("Puanı kaydet"));
+      fireEvent.click(within(dialog).getByLabelText(/^5 yıldız/));
+      fireEvent.click(within(dialog).getByText("Puanı kaydet"));
       expect(
         await screen.findByText("Puan kaydedildi.", {}, WAIT)
       ).toBeTruthy();
+      expect(screen.queryByRole("dialog")).toBeNull();
       task = "t1";
-      fireEvent.click(screen.getByText("2"));
-      fireEvent.change(screen.getByLabelText("Not"), {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Memnuniyet puanı gir" })
+      );
+      const again = await screen.findByRole("dialog", {}, WAIT);
+      fireEvent.click(within(again).getAllByLabelText(/^İş emri/)[0]!);
+      fireEvent.click(
+        await screen.findByRole("option", { name: "IE000001" }, WAIT)
+      );
+      fireEvent.click(within(again).getByLabelText(/^2 yıldız/));
+      fireEvent.change(within(again).getByLabelText("Not"), {
         target: { value: "Geç teslim" },
       });
-      fireEvent.click(screen.getByText("Puanı kaydet"));
+      fireEvent.click(within(again).getByText("Puanı kaydet"));
       expect(
         await screen.findByText(
           "Puan kaydedildi; düşük puan için şikâyet açıldı.",
@@ -351,19 +399,37 @@ describe("satisfaction and complaints", () => {
           channel: "phone",
         },
       });
+      fireEvent.click(within(again).getByText("Vazgeç"));
+
+      // A closed complaint shows its resolution; an open one closes with what was done.
       fireEvent.click(
-        within(screen.getByLabelText("Açık şikâyetler")).getByText(
-          "Araç kirli teslim edildi"
-        )
+        (await screen.findAllByText("Randevu kaçtı", {}, WAIT))[0]!
       );
-      fireEvent.change(screen.getByLabelText("Şikâyetin çözümü"), {
+      fireEvent.click(
+        (await screen.findAllByRole("tab", { name: "Çözüm" }, WAIT))[0]!
+      );
+      expect(
+        (await screen.findByTestId("complaint-resolution", {}, WAIT))
+          .textContent
+      ).toBe("Özür dilendi");
+      fireEvent.click(
+        (await screen.findAllByText("Araç kirli teslim edildi", {}, WAIT))[0]!
+      );
+      fireEvent.click(
+        (await screen.findAllByRole("tab", { name: "Çözüm" }, WAIT))[0]!
+      );
+      const closing = await screen.findByRole(
+        "form",
+        { name: "Şikâyeti kapat" },
+        WAIT
+      );
+      fireEvent.change(within(closing).getByLabelText(/^Çözüm/), {
         target: { value: "Ücretsiz yıkama yapıldı" },
       });
-      fireEvent.click(screen.getByText("Şikâyeti kapat"));
+      fireEvent.click(within(closing).getByText("Şikâyeti kapat"));
       expect(
         await screen.findByText("Şikâyet kapandı.", {}, WAIT)
       ).toBeTruthy();
-      expect(screen.queryByLabelText("Şikâyetin çözümü")).toBeNull();
       expect(bridge.invoke).toHaveBeenCalledWith("service:invoke", {
         channel: "feedback.complaint.close",
         input: { id: "c1", version: 2, resolution: "Ücretsiz yıkama yapıldı" },
@@ -441,13 +507,13 @@ describe("the prim periods", () => {
       });
       fireEvent.click(screen.getByText("Hesapla"));
       expect(
-        await screen.findByText(/^Şubat hesaplandı: ₺4\.000,00\.$/, {}, WAIT)
+        await screen.findByText(/^Şubat hesaplandı: 4\.000,00 TL\.$/, {}, WAIT)
       ).toBeTruthy();
       warnings = [{}];
       fireEvent.click(screen.getAllByText("Yeniden hesapla")[0] as HTMLElement);
       expect(
         await screen.findByText(
-          /^Yeniden hesaplandı: ₺4\.000,00 \(1 satır kurala uymadı\)\.$/,
+          /^Yeniden hesaplandı: 4\.000,00 TL \(1 satır kurala uymadı\)\.$/,
           {},
           WAIT
         )

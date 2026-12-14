@@ -64,8 +64,13 @@ describe("the shell's subscription", () => {
     ).toBeTruthy();
     fireEvent.click(screen.getAllByText("Eklentiler")[0] as HTMLElement);
     expect(
-      await screen.findByRole("heading", { name: "Eklentiler" }, WAIT)
-    ).toBeTruthy();
+      (await screen.findAllByRole("heading", { name: "Eklentiler" }, WAIT))
+        .length
+    ).toBeGreaterThan(0);
+    // The bar names the screen, not the program (audit N33).
+    expect(document.querySelector(".hd-app-shell__title")?.textContent).toBe(
+      "Eklentiler"
+    );
 
     // The trial is over: the strip says so; the counters are read again.
     act(() =>

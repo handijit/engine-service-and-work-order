@@ -1,148 +1,247 @@
+import { WriteButton } from "@handijitcom/app-kit/react";
+import type { RecordRow } from "@handijitcom/app-kit/records";
 import {
-  Alert,
   Button,
-  Input,
-  SegmentedControl,
+  Field,
+  Modal,
+  RatingInput,
   Select,
+  Text,
+  Textarea,
+  UISize,
+  UIVariant,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, rowsOf, valueOf } from "./bridge";
-import { teller } from "./format";
+import { NoticeAlert, reporter } from "./notice";
+import type { Notice } from "./notice";
+import { useRowsChanged } from "./refresh";
 import { ServiceRecordScreen } from "./screens";
+import { useTerm } from "./terms";
 
-type Complaint = { id: string; version: number; description: string };
-
-const SCORES = ["1", "2", "3", "4", "5"].map((value) => ({
-  value,
-  label: value,
-}));
+/** What each score means, read aloud and written under the stars. */
+const SCORE_LABELS = {
+  1: "Çok kötü",
+  2: "Kötü",
+  3: "Orta",
+  4: "İyi",
+  5: "Çok iyi",
+} as const;
 
 /**
- * Memnuniyet ve şikâyet (`feedback`, section 6.1): the satisfaction call's score for a delivered
- * work order (a low one opens a complaint), the open complaints closed with their resolution, and
- * the complaints' record screen.
+ * A complaint's resolution (the detail's tab): an open one closes with what was done, which
+ * also closes its task; a closed one shows how it was resolved.
+ */
+const CloseComplaint = ({
+  bridge,
+  row,
+  onClosed,
+  tell,
+}: {
+  readonly bridge: ServiceBridge;
+  readonly row: RecordRow;
+  readonly onClosed: () => void;
+  readonly tell: (work: Promise<string>) => void;
+}): ReactElement => {
+  const [resolution, setResolution] = useState("");
+  if (row.open !== true)
+    return (
+      <Text testId="complaint-resolution">
+        {/* A complaint closes only with its resolution. */}
+        {String(row.resolution)}
+      </Text>
+    );
+  return (
+    <form
+      className="hd-service-form"
+      aria-label="Şikâyeti kapat"
+      onSubmit={(event) => {
+        event.preventDefault();
+        tell(
+          valueOf(
+            operationInvoke(bridge)("feedback.complaint.close", {
+              id: row.id,
+              version: row.version,
+              resolution,
+            })
+          ).then(() => {
+            setResolution("");
+            onClosed();
+            return "Şikâyet kapandı.";
+          })
+        );
+      }}
+    >
+      <Field
+        label="Çözüm"
+        isRequired
+        requiredLabel="(zorunlu)"
+        hint="Yapılanı yazın; şikâyetin görevi de bu notla kapanır."
+      >
+        {(props) => (
+          <Textarea
+            {...props}
+            value={resolution}
+            onChange={(event) => setResolution(event.target.value)}
+          />
+        )}
+      </Field>
+      <div>
+        <WriteButton type="submit" variant={UIVariant.PRIMARY}>
+          Şikâyeti kapat
+        </WriteButton>
+      </div>
+    </form>
+  );
+};
+
+/**
+ * Memnuniyet ve şikâyet (`feedback`, section 6.1, audit N07): the complaints' list and detail
+ * (app-kit's record screen), an open one closed in its detail with its resolution; the header's
+ * "Memnuniyet puanı gir" records the satisfaction call's score of a delivered work order in a
+ * dialog of labelled fields (a low score opens a complaint of its own).
  */
 const Feedback = ({
   bridge,
 }: {
   readonly bridge: ServiceBridge;
 }): ReactElement => {
-  const invoke = operationInvoke(bridge);
+  const term = useTerm();
+  const invoke = useMemo(() => operationInvoke(bridge), [bridge]);
+  const rows = useRowsChanged();
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const tell = reporter(setNotice);
+  const [isScoring, setScoring] = useState(false);
   const [orders, setOrders] = useState<{ value: string; label: string }[]>([]);
   const [order, setOrder] = useState<string | null>(null);
-  const [score, setScore] = useState("5");
+  const [score, setScore] = useState<number | null>(null);
   const [note, setNote] = useState("");
-  const [open, setOpen] = useState<Complaint[]>([]);
-  const [closing, setClosing] = useState<Complaint | null>(null);
-  const [resolution, setResolution] = useState("");
-  const [round, setRound] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
-  const tell = teller(setNotice);
-  const load = useCallback(() => {
-    const read = operationInvoke(bridge);
+  useEffect(() => {
+    if (!isScoring) return;
     void rowsOf<{ id: string; code: string }>(
-      read("workorder.work-order:list", {
+      invoke("workorder.work-order:list", {
         filters: { status: ["delivered", "closed"] },
+        sort: { field: "code", direction: "desc" },
         limit: 200,
       })
-    ).then((rows) =>
-      setOrders(rows.map((row) => ({ value: row.id, label: row.code })))
+    ).then((found) =>
+      setOrders(found.map((row) => ({ value: row.id, label: row.code })))
     );
-    void rowsOf<Complaint>(
-      read("feedback.complaint:list", { filters: { open: true }, limit: 200 })
-    ).then(setOpen);
-  }, [bridge]);
-  useEffect(load, [load]);
-  const after = (text: string): string => {
-    setRound((value) => value + 1);
-    load();
-    return text;
+  }, [invoke, isScoring]);
+  const closeScoring = (): void => {
+    setScoring(false);
+    setOrder(null);
+    setScore(null);
+    setNote("");
   };
+  const record = () =>
+    tell(
+      valueOf<{ task: string | null }>(
+        invoke("feedback.score.record", {
+          workOrder: order,
+          score,
+          note,
+          channel: "phone",
+        })
+      ).then((done) => {
+        closeScoring();
+        rows.changed();
+        return done.task === null
+          ? "Puan kaydedildi."
+          : "Puan kaydedildi; düşük puan için şikâyet açıldı.";
+      })
+    );
   return (
-    <section aria-label="Memnuniyet ve şikâyet">
-      <div aria-label="Memnuniyet puanı">
-        <Select
-          label="İş emri"
-          options={orders}
-          value={order}
-          onChange={setOrder}
-        />
-        <SegmentedControl
-          label="Puan"
-          value={score}
-          onChange={setScore}
-          options={SCORES}
-        />
-        <Input
-          aria-label="Not"
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-        />
-        <Button
-          onClick={() =>
-            tell(
-              valueOf<{ task: string | null }>(
-                invoke("feedback.score.record", {
-                  workOrder: order,
-                  score: Number(score),
-                  note,
-                  channel: "phone",
-                })
-              ).then((done) =>
-                after(
-                  done.task === null
-                    ? "Puan kaydedildi."
-                    : "Puan kaydedildi; düşük puan için şikâyet açıldı."
-                )
-              )
-            )
+    <section aria-label="Memnuniyet ve şikâyet" className="hd-service-screen">
+      <NoticeAlert notice={notice} testId="feedback-notice" />
+      <div className="hd-service-screen__main">
+        <ServiceRecordScreen
+          screen="feedback"
+          invoke={invoke}
+          subscribe={rows.subscribe}
+          actions={
+            <WriteButton
+              variant={UIVariant.SECONDARY}
+              size={UISize.SMALL}
+              onClick={() => setScoring(true)}
+            >
+              Memnuniyet puanı gir
+            </WriteButton>
           }
-        >
-          Puanı kaydet
-        </Button>
+          detailTabs={[
+            {
+              id: "resolution",
+              label: "Çözüm",
+              render: (row) => (
+                <CloseComplaint
+                  key={`${String(row.id)}:${String(row.version)}`}
+                  bridge={bridge}
+                  row={row}
+                  onClosed={rows.changed}
+                  tell={tell}
+                />
+              ),
+            },
+          ]}
+        />
       </div>
-      <ul aria-label="Açık şikâyetler">
-        {open.map((complaint) => (
-          <li key={complaint.id}>
-            <Button onClick={() => setClosing(complaint)}>
-              {complaint.description}
+      <Modal
+        isOpen={isScoring}
+        onClose={closeScoring}
+        title="Memnuniyet puanı"
+        description={`Teslim edilen ${term("workOrder").toLocaleLowerCase("tr")} için müşterinin verdiği puan; düşük puan şikâyet açar.`}
+        closeLabel="Kapat"
+        footer={
+          <>
+            <Button variant={UIVariant.SECONDARY} onClick={closeScoring}>
+              Vazgeç
             </Button>
-          </li>
-        ))}
-      </ul>
-      {closing === null ? null : (
-        <div aria-label="Şikâyeti kapat">
-          <Input
-            aria-label="Şikâyetin çözümü"
-            value={resolution}
-            onChange={(event) => setResolution(event.target.value)}
+            <WriteButton
+              variant={UIVariant.PRIMARY}
+              disabled={order === null || score === null}
+              onClick={record}
+            >
+              Puanı kaydet
+            </WriteButton>
+          </>
+        }
+      >
+        <div className="hd-service-form">
+          <Field label={term("workOrder")} isRequired requiredLabel="(zorunlu)">
+            {(props) => (
+              <Select
+                id={props.id}
+                label={term("workOrder")}
+                placeholder="Seçin"
+                options={orders}
+                value={order}
+                onChange={setOrder}
+              />
+            )}
+          </Field>
+          {/* The stars are their own labelled group (ui's fieldset and legend). */}
+          <RatingInput
+            label="Puan"
+            required
+            value={score}
+            onChange={setScore}
+            ratingLabels={SCORE_LABELS}
+            formatStarCount={(star) => `${String(star)} yıldız`}
           />
-          <Button
-            onClick={() =>
-              tell(
-                valueOf(
-                  invoke("feedback.complaint.close", {
-                    id: closing.id,
-                    version: closing.version,
-                    resolution,
-                  })
-                ).then(() => {
-                  setClosing(null);
-                  setResolution("");
-                  return after("Şikâyet kapandı.");
-                })
-              )
-            }
-          >
-            Şikâyeti kapat
-          </Button>
+          <Field label="Not">
+            {(props) => (
+              <Textarea
+                {...props}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            )}
+          </Field>
         </div>
-      )}
-      {notice === null ? null : <Alert>{notice}</Alert>}
-      <ServiceRecordScreen key={round} screen="feedback" invoke={invoke} />
+      </Modal>
     </section>
   );
 };

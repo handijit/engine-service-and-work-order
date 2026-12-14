@@ -1,5 +1,5 @@
 import type { TableRegistry } from "@handijitcom/data";
-import { daysBetween } from "@handijitcom/date";
+import { zonedTimeToInstant } from "@handijitcom/date";
 import {
   countSamples,
   markSample,
@@ -28,29 +28,31 @@ const keyedTables = (
     .map((table) => ({ table: table.name, key: table.key[0] as string }));
 
 /**
- * The company's day of the open file as a sample load moves it (`ServiceWorld.today`): while
- * the script writes one day of its past, every date a service takes from the day (an opening,
- * a completion, an invoice, a payment, a goods receipt) is that day's. The instants (a row's
- * stamps, the journal) stay the clock's, which only goes forward.
+ * The company's moment of the open file as a sample load moves it (`ServiceWorld.today`, audit
+ * N05): while the script writes a moment of its past, every date a service takes from the day
+ * (an opening, a completion, an invoice, a payment, a goods receipt, a task's due day) is that
+ * moment's day, and the moments kept as business facts (a work order's transitions, a kept
+ * item's intake) are that moment, running on from it. A row's stamps and the journal stay the
+ * file's clock, which only goes forward.
  */
-type SampleDay = {
-  /** The days the company's day is moved by now (0 outside a sample load's day). */
-  readonly shift: () => number;
-  /** Runs `work` with the day moved by `days` (negative: back), then puts it back. */
-  readonly shifted: (days: number, work: () => void) => void;
+type SampleClock = {
+  /** The milliseconds the moment is moved by now (0 outside a sample load's moment). */
+  readonly offset: () => number;
+  /** Runs `work` with the moment moved by `by` milliseconds (negative: back), then puts it back. */
+  readonly shifted: (by: number, work: () => void) => void;
 };
 
-const createSampleDay = (): SampleDay => {
-  let days = 0;
+const createSampleClock = (): SampleClock => {
+  let moved = 0;
   return {
-    shift: () => days,
+    offset: () => moved,
     shifted: (by, work) => {
-      const previous = days;
-      days = by;
+      const previous = moved;
+      moved = by;
       try {
         work();
       } finally {
-        days = previous;
+        moved = previous;
       }
     },
   };
@@ -69,12 +71,12 @@ const sampleOperations = (
     script,
     registry,
     stageSet,
-    day,
+    clock,
   }: {
     script: SampleScript;
     registry: TableRegistry;
     stageSet: string;
-    day: SampleDay;
+    clock: SampleClock;
   }
 ): ModuleOps => {
   const context = world.engine.context.data;
@@ -127,7 +129,13 @@ const sampleOperations = (
         script(call, {
           today,
           stageSet,
-          on: (on, work) => day.shifted(daysBetween(today, on), work),
+          // The moment's local time in the company's time zone, from the file's clock.
+          on: (on, work, time = "09:00") =>
+            clock.shifted(
+              zonedTimeToInstant(on, time, { timeZone: world.timeZone }) -
+                Date.parse(world.engine.context.now()),
+              work
+            ),
           documentLines: (document) =>
             (world.services.documents.get(document)?.lines ?? []).map(
               (line) => ({ id: line.id, quantity: line.quantity })
@@ -167,5 +175,5 @@ const sampleOperations = (
   });
 };
 
-export type { SampleDay };
-export { createSampleDay, sampleOperations };
+export type { SampleClock };
+export { createSampleClock, sampleOperations };

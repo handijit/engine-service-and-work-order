@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { logoUrl } from "../company";
+import { logoUrl, readablePhone } from "../company";
 import type { ServiceWorld } from "../world";
 
 /** A record the global search found (app-kit's `SearchHit`). */
@@ -101,11 +101,18 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const workOrders = (text: string): ShellHit[] => {
     if (!WORK_ORDER_NO.test(text)) return [];
     const code = text.replace(/\s/g, "").toUpperCase();
+    // Each with its object and customer, as the counter names it (audit N23):
+    // "IE000041", "34 ORN 100 · Ayşe Yılmaz".
     return world.engine.db
-      .all<{ id: string; code: string; complaint: string | null }>(
-        `SELECT id, code, complaint FROM workorder_work_order
-          WHERE deleted_at IS NULL AND (code = ? OR code LIKE ?)
-          ORDER BY code DESC LIMIT ${PER_KIND}`,
+      .all<{ id: string; code: string; subtitle: string }>(
+        `SELECT w.id AS id, w.code AS code,
+                COALESCE(service_object_code(o.id, o.code) || ' · ', '') || c.name AS subtitle
+           FROM workorder_work_order w
+           JOIN party_account a ON a.id = w.customer_account_id
+           JOIN party_contact c ON c.id = a.contact_id
+           LEFT JOIN asset_object o ON o.id = w.object_id
+          WHERE w.deleted_at IS NULL AND (w.code = ? OR w.code LIKE ?)
+          ORDER BY w.code DESC LIMIT ${PER_KIND}`,
         code,
         `%${code.replace(/^[A-Z]+/, "").padStart(6, "0")}`
       )
@@ -113,7 +120,7 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         kind: "work-order",
         id: row.id,
         title: row.code,
-        ...(row.complaint ? { subtitle: row.complaint } : {}),
+        subtitle: row.subtitle,
       }));
   };
   const products = (text: string): ShellHit[] =>
@@ -145,8 +152,17 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         name: companyFields.name.optional(),
       }),
       undo: "Firma bilgileri değiştirildi",
+      // The phone kept as it is read (audit E23): Settings and every letterhead show it so.
       run: ({ version, ...patch }) =>
-        companyOf(updateCompany(data, version, patch)),
+        companyOf(
+          updateCompany(
+            data,
+            version,
+            patch.phone === undefined
+              ? patch
+              : { ...patch, phone: readablePhone(patch.phone) }
+          )
+        ),
     }),
     // The logo every printout heads with (D30): PNG, JPEG or WebP, at most 1 MB (data's rule),
     // crossing the processes as base64; answered as a `data:` URL, or null.

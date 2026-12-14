@@ -304,8 +304,12 @@ const Frame = ({
     <ReadOnlyProvider notice={readOnlyNoticeOf(state)}>
       <AppShell
         brand={brandOf(layout)}
-        // A screen opened outside the menu names itself in the bar (E14).
-        {...(view === "work-order" ? { title: term("workOrder") } : {})}
+        // A screen opened outside the menu names itself in the bar (E14, N33).
+        {...(view === "work-order"
+          ? { title: term("workOrder") }
+          : view === "addons"
+            ? { title: "Eklentiler" }
+            : {})}
         groups={groups}
         onOpenCommands={palette.open}
         onOpenAddons={() => navigate({ view: "addons" })}
@@ -533,6 +537,17 @@ const ServiceShell = ({
       <ServiceFirstRun
         bridge={watched}
         programName={layout.name}
+        {...(glyphOf(layout) === undefined
+          ? {}
+          : {
+              logo: (
+                <ProgramLogo
+                  glyph={glyphOf(layout) as GlyphName}
+                  size={40}
+                  label={`${layout.name} logosu`}
+                />
+              ),
+            })}
         company={opening.company}
         onDone={() => setOpening({ due: false, company: null })}
       />

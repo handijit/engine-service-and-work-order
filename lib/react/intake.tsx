@@ -15,6 +15,7 @@ import {
   SegmentedControl,
   Select,
   SignaturePad,
+  Text,
   Textarea,
   UISize,
   UIVariant,
@@ -26,6 +27,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, rowsOf, valueOf } from "./bridge";
 import { FormAnswers } from "./form-answers";
+import { money } from "./format";
 import type { Answers, MatchedForm } from "./form-answers";
 import { NoticeAlert, reporter } from "./notice";
 import type { Notice } from "./notice";
@@ -52,15 +54,24 @@ type FoundObject = {
     name: string | null;
     owner: string | null;
   };
+  /** The owner's name, none for an object without one (audit N28). */
+  ownerName: string | null;
   deferred: unknown[];
   openWorkOrders: unknown[];
 };
 type Found = { objects: FoundObject[] };
+
+/** An object as the counter reads it: "34 ORN 100 · Renault Clio · Ayşe Yılmaz" (audit N28). */
+const summaryOf = (found: FoundObject): string =>
+  [found.object.code, found.object.name, found.ownerName]
+    .filter((part): part is string => part !== null && part !== "")
+    .join(" · ");
 type Finished = { workOrder: { id: string; code: string }; prints: Print[] };
 type Angle = { code: string; label: string };
 type WorkType = { value: string; label: string; code: string };
-/** What became of an angle's photo: its thumbnail, or why it was not added. */
+/** What became of an angle's photo: its document and thumbnail, or why it was not added. */
 type Shot = {
+  readonly document: string | null;
   readonly thumbnail: string | null;
   readonly error: string | null;
 };
@@ -219,6 +230,8 @@ const IntakeWizard = ({
   const [signer, setSigner] = useState("");
   const [problems, setProblems] = useState<Problems>({});
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** The identity step stays where it is once: an unknown code opened its registration. */
+  const hold = useRef(false);
   useEffect(() => {
     const read = operationInvoke(bridge);
     void rowsOf<{ id: string; name: string; code: string }>(
@@ -337,9 +350,12 @@ const IntakeWizard = ({
       const answer = await answerOf<Found>(invoke("intake.start", { code }));
       const first = answer.objects[0];
       if (first === undefined) {
+        // Not an error (audit N15): the step stays, says so in its own information and opens
+        // the new object's fields under it.
         setFound(null);
         setUnknown(true);
-        return `Bu ${lower(codeLabel)} ile kayıtlı ${lower(term("object"))} yok; aşağıdan kaydedip devam edin.`;
+        hold.current = true;
+        return null;
       }
       setFound(first);
       return null;
@@ -413,15 +429,38 @@ const IntakeWizard = ({
       // Nothing chosen: the angle stays as it was.
       if (last === undefined) return;
       if (last.status === "rejected") {
-        shot({ thumbnail: null, error: last.message });
+        shot({ document: null, thumbnail: null, error: last.message });
+        return;
+      }
+      // The same file again (audit N16): it stays the angle it was added for, so this angle
+      // waits for a photo of its own.
+      if (last.status === "existing") {
+        const owner = angles.find(
+          (other) =>
+            other.code !== angle.code &&
+            shots[other.code]?.document === last.document.id
+        );
+        shot({
+          document: null,
+          thumbnail: null,
+          error:
+            owner === undefined
+              ? "Bu fotoğraf zaten eklendi; bu açı için başka bir fotoğraf seçin."
+              : `Bu fotoğraf ${owner.label} açısına eklendi; bu açı için başka bir fotoğraf seçin.`,
+        });
         return;
       }
       const preview = (await bridge.invoke("attachments:preview", {
         documentId: last.document.id,
       })) as { thumbnail: string | null; image: string | null };
-      shot({ thumbnail: preview.thumbnail ?? preview.image, error: null });
+      shot({
+        document: last.document.id,
+        thumbnail: preview.thumbnail ?? preview.image,
+        error: null,
+      });
     } catch (error) {
       shot({
+        document: null,
         thumbnail: null,
         error: `Fotoğraf eklenemedi. ${messageOf(error)}`,
       });
@@ -475,7 +514,13 @@ const IntakeWizard = ({
       <Wizard
         title={`${term("object")} kabulü`}
         stepIndex={step}
-        onStepChange={setStep}
+        onStepChange={(next) => {
+          if (hold.current) {
+            hold.current = false;
+            return;
+          }
+          setStep(next);
+        }}
         testId="intake-wizard"
         onFinish={restart}
         steps={[
@@ -510,8 +555,10 @@ const IntakeWizard = ({
                         as="h3"
                       />
                       <p>
-                        {found.object.name ?? term("object")} ·{" "}
-                        {found.deferred.length} ertelenen iş ·{" "}
+                        {[found.object.name, found.ownerName]
+                          .filter((part) => part !== null && part !== "")
+                          .join(" · ") || term("object")}{" "}
+                        · {found.deferred.length} ertelenen iş ·{" "}
                         {found.openWorkOrders.length} açık{" "}
                         {lower(term("workOrder"))}
                       </p>
@@ -520,6 +567,9 @@ const IntakeWizard = ({
                 )}
                 {!unknown ? null : (
                   <div className="hd-service-form" data-testid="intake-new">
+                    <Alert tone="info" testId="intake-unknown">
+                      {`Bu ${lower(codeLabel)} ile kayıtlı ${lower(term("object"))} yok. Aşağıdaki alanlarla kaydedin; "İleri" kaydedip kabule geçer.`}
+                    </Alert>
                     <SectionHeader
                       title={`Yeni ${lower(term("object"))} ve müşteri`}
                       size="sm"
@@ -627,6 +677,13 @@ const IntakeWizard = ({
             label: "Kabul",
             render: () => (
               <div className="hd-service-form">
+                {/* The identity step goes on only with the object found. */}
+                <SectionHeader
+                  title={summaryOf(found as FoundObject)}
+                  size="sm"
+                  as="h3"
+                  testId="intake-object"
+                />
                 <div className="hd-service-fields">
                   <Labelled
                     label={term("workOrderType")}
@@ -814,6 +871,29 @@ const PAYMENT_METHODS = [
  * it, and the delivery slip printed. Every field is labelled and a refusal is said as a danger in
  * Turkish (audit E09, E17).
  */
+/** No order: what a summary read that failed shows. */
+const none = (): null => null;
+
+/** The delivery's work order as `intake.delivery.find` gives it (audit N31). */
+type DeliveryOrder = {
+  readonly workOrder: {
+    readonly id: string;
+    readonly version: number;
+    readonly code: string;
+    readonly status: string;
+  };
+  readonly customer: string;
+  readonly object: {
+    readonly code: string;
+    readonly name: string | null;
+  } | null;
+  readonly total: number;
+  /** Whether a sales invoice of it is issued. */
+  readonly invoiced: boolean;
+  /** What is still owed for it: its invoices' open amounts, the total before any. */
+  readonly due: number;
+};
+
 const Delivery = ({
   bridge,
 }: {
@@ -822,12 +902,29 @@ const Delivery = ({
   const term = useTerm();
   const invoke = operationInvoke(bridge);
   const [number, setNumber] = useState("");
+  const [order, setOrder] = useState<DeliveryOrder | null>(null);
   const [scan, setScan] = useState("");
   const [amount, setAmount] = useState<number | null>(null);
   const [method, setMethod] = useState("cash");
   const [handedTo, setHandedTo] = useState("");
   const [problems, setProblems] = useState<Problems>({});
   const [notice, setNotice] = useState<Notice | null>(null);
+  /** The order of a number: its customer, object, total and balance shown before the handover. */
+  const find = async (typed: string): Promise<DeliveryOrder | null> =>
+    typed.trim() === ""
+      ? null
+      : answerOf<DeliveryOrder | null>(
+          invoke("intake.delivery.find", { number: typed })
+        );
+  // The summary follows the number as it is typed or scanned (audit N31).
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void find(number).catch(none).then(setOrder);
+    }, 250);
+    return () => clearTimeout(timer);
+    // `find` reads only `invoke`, which follows `bridge`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridge, number]);
   const deliver = async (): Promise<string> => {
     const missing: Record<string, string> = {};
     if (number.trim() === "")
@@ -836,10 +933,8 @@ const Delivery = ({
     setProblems(missing);
     if (Object.keys(missing).length > 0)
       throw new Error("İşaretli alanları doldurun.");
-    const [order] = await rowsOf<{ id: string; version: number }>(
-      invoke("workorder.work-order:list", { search: number, limit: 1 })
-    );
-    if (order === undefined) {
+    const target = await find(number);
+    if (target === null) {
       const text = `Bu numarada ${lower(term("workOrder"))} yok.`;
       setProblems({ number: text });
       throw new Error(text);
@@ -848,8 +943,8 @@ const Delivery = ({
     try {
       done = await answerOf(
         invoke("intake.delivery.complete", {
-          workOrder: order.id,
-          version: order.version,
+          workOrder: target.workOrder.id,
+          version: target.workOrder.version,
           scan,
           ...(amount === null ? {} : { payment: { amount, method } }),
           ...(handedTo === "" ? {} : { handedTo }),
@@ -865,6 +960,7 @@ const Delivery = ({
         { cause: error }
       );
     }
+    setOrder(await find(number).catch(none));
     const printed = await Promise.all(
       done.prints.map((print) =>
         printOf(
@@ -874,12 +970,12 @@ const Delivery = ({
         )
       )
     );
-    const failed = printed.find((result) => result.tone === "danger");
     const said =
       done.status === "closed"
         ? `Teslim edildi, ${lower(term("workOrder"))} kapandı.`
         : `Teslim edildi; teslim edilmeyen ${lower(term("custody"))} var, ${lower(term("workOrder"))} açık.`;
-    return failed === undefined ? said : `${said} ${failed.text}`;
+    // What went to the printer is said too, a failure with its reason (audit N31).
+    return [said, ...printed.map((result) => result.text)].join(" ");
   };
   return (
     <Card>
@@ -913,6 +1009,32 @@ const Delivery = ({
                 />
               )}
             </Labelled>
+          </div>
+          {order === null ? null : (
+            <Card testId="delivery-order">
+              <CardBody>
+                <SectionHeader
+                  title={[
+                    order.workOrder.code,
+                    order.object?.code,
+                    order.object?.name,
+                    order.customer,
+                  ]
+                    .filter(
+                      (part): part is string =>
+                        part !== undefined && part !== null && part !== ""
+                    )
+                    .join(" · ")}
+                  size="sm"
+                  as="h3"
+                />
+                <Text>
+                  {`Tutar ${money(order.total)} · Kalan ${money(order.due)}${order.invoiced ? "" : " (fatura kesilmedi)"}`}
+                </Text>
+              </CardBody>
+            </Card>
+          )}
+          <div className="hd-service-fields">
             <Labelled label="Tahsilat" error={problems.amount}>
               {(props) => (
                 <MoneyInput

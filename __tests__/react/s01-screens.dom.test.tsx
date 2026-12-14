@@ -36,10 +36,9 @@ vi.mock("@handijitcom/ui", async (importOriginal) => {
 /** A real world's answers take a while on a shared runner. */
 const WAIT = { timeout: 20_000 };
 
+/** An amount as the screens write it ("1.044,00 TL", audit N24). */
 const lira = (kurus: number): string =>
-  new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" }).format(
-    kurus / 100
-  );
+  `${new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2 }).format(kurus / 100)} TL`;
 
 const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });

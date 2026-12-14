@@ -18,8 +18,16 @@ describe("S11: safekeeping, the bin and the label check", () => {
   it(
     "refuses a wrong label writing nothing, frees the bin on the right one, holds the close meanwhile",
     () => {
+      // Oto servis' word for a kept item (audit N30).
       const world = createTestWorld({
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),
+        sector: {
+          terms: {
+            custody: "Lastik takımı",
+            "custody.plural": "Lastik oteli",
+            "custody.acc": "lastik takımını",
+          },
+        },
       });
       try {
         const owner = save(world, "party.account", {
@@ -141,6 +149,23 @@ describe("S11: safekeeping, the bin and the label check", () => {
             })
           )
         ).toMatchObject({ code: "BLOCKED", reason: "labelMismatch" });
+        const said = (
+          world.call("safekeeping.release", {
+            workOrder: order.id,
+            labelScan: otherSet.label,
+          }) as { message: string }
+        ).message;
+        expect(said).toContain("bu işe ait değil");
+        expect(said).not.toMatch(/emanet/i);
+        // One set handed over by its own screen with the other's label: the sector's word.
+        const wrong = (
+          world.call("safekeeping.release", {
+            item: set.id,
+            labelScan: otherSet.label,
+          }) as { message: string }
+        ).message;
+        expect(wrong).toMatch(/^Yanlış lastik takımı: okutulan /);
+        expect(wrong).not.toMatch(/emanet/i);
         expect(ledger()).toBe(before);
 
         // Its own label: handed back, the bin is free again, the order closes.

@@ -66,6 +66,7 @@ const COMPLAINT = defineRecord({
   title: "description",
   list: {
     columns: [
+      { field: "description" },
       { field: "account" },
       { field: "work_order" },
       { field: "source" },

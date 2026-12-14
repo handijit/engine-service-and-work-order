@@ -1,9 +1,11 @@
-import { messageOf } from "@handijitcom/app-kit";
-/** An amount in kuruş as Turkish lira ("1.234,56 ₺"). */
-const money = (kurus: number): string =>
-  new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" }).format(
-    kurus / 100
-  );
+import { formatMoney, messageOf } from "@handijitcom/app-kit";
+import type { Kurus } from "@handijitcom/decimal";
+
+/**
+ * An amount in kuruş as the screens write it, one way everywhere (app-kit's `formatMoney`, the
+ * printed documents' "1.234,56 TL"; audit N24).
+ */
+const money = (kurus: number): string => formatMoney(kurus as Kurus);
 
 /** A screen's notice: what the work tells, or a refusal's sentence. */
 const teller =

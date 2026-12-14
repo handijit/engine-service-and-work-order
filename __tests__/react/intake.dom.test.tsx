@@ -89,6 +89,15 @@ const FORM = {
       kind: "yes_no",
     },
     {
+      code: "damage",
+      label: "Kaportada hasar var",
+      section: "Ön kontrol",
+      help: "",
+      required: false,
+      kind: "yes_no",
+      normalAnswer: false,
+    },
+    {
       code: "tread",
       label: "Diş derinliği",
       section: "Ön kontrol",
@@ -145,6 +154,7 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
   it("registers an unknown plate, fills the type's form, adds the photos, signs and prints", async () => {
     let known = false;
     const finishes: Record<string, unknown>[] = [];
+    const picks: unknown[][] = [];
     const bridge = bridgeOf(
       {
         "workorder.type:list": () => ({
@@ -175,6 +185,7 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
                       name: "Fiat Egea",
                       owner: "a1",
                     },
+                    ownerName: "Ahmet Demir",
                     deferred: [{}],
                     openWorkOrders: [],
                   },
@@ -232,7 +243,8 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
                   ],
                 }
               : input.angle === "left"
-                ? { outcomes: [] }
+                ? // Nothing chosen first; then the front's file again, then a file kept before.
+                  { outcomes: picks.shift() ?? [] }
                 : Promise.reject(
                     new Error(
                       "Error invoking remote method 'attachments:add': Error: An object could not be cloned."
@@ -264,6 +276,11 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
       }
     );
     const opened = vi.fn();
+    picks.push(
+      [],
+      [{ status: "existing", document: { id: "d1" } }],
+      [{ status: "existing", document: { id: "d0" } }]
+    );
     render(
       <Intake bridge={bridge} modules={["vehicle"]} onOpenWorkOrder={opened} />
     );
@@ -274,9 +291,13 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
     ).toBeGreaterThan(0);
     type("Plaka", "34 abc 123");
     next();
-    expect(
-      await screen.findByText(/kayıtlı nesne yok; aşağıdan kaydedip/, {}, WAIT)
-    ).toBeTruthy();
+    // Not an error (audit N15): the step stays and says so above the new fields.
+    const unknownNote = await screen.findByTestId("intake-unknown", {}, WAIT);
+    expect(unknownNote.textContent).toMatch(
+      /kayıtlı nesne yok\. Aşağıdaki alanlarla kaydedin/
+    );
+    expect(unknownNote.className).toMatch(/info/);
+    expect(screen.queryByLabelText(/^Şikâyet/)).toBeNull();
     const fresh = screen.getByTestId("intake-new");
     expect(within(fresh).getByText("Yeni nesne ve müşteri")).toBeTruthy();
     next();
@@ -298,8 +319,11 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
     ).toBeGreaterThan(1);
     type("Müşterinin telefonu", "0532 111 22 33");
     next();
-    // Registered on the phone's account, then found: back on the identity, it shows.
+    // Registered on the phone's account, then found: the intake step names whose it is (N28).
     await screen.findByLabelText(/^Şikâyet/, {}, WAIT);
+    expect(screen.getByTestId("intake-object").textContent).toContain(
+      "34 ABC 123 · Fiat Egea · Ahmet Demir"
+    );
     expect(bridge.invoke).toHaveBeenCalledWith("service:invoke", {
       channel: "vehicle.profile:save",
       input: { plate: "34 abc 123", make: "Fiat", model: "Egea", owner: "a1" },
@@ -326,6 +350,10 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
     expect(within(form).getByText("Ön kontrol")).toBeTruthy();
     expect(within(form).queryByText("Fotoğraf")).toBeNull();
     expect(within(form).getByText("Gösterge paneline bakın.")).toBeTruthy();
+    // A question not answered shows its normal answer, the one the data process records and the
+    // receipt prints (audit N01); one without a normal answer waits for a pick.
+    expect(field("Kaportada hasar var").textContent).toContain("Hayır");
+    expect(field("Uyarı lambası yanıyor").textContent).toContain("Seçin");
     await choose("Yakıt seviyesi", "1/2");
     await choose("Uyarı lambası yanıyor", "Evet");
     await choose("Uyarı lambası yanıyor", "Hayır");
@@ -396,6 +424,24 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
       await within(card("right")).findByText(/^Fotoğraf eklenemedi\./, {}, WAIT)
     ).toBeTruthy();
     expect(screen.queryByText(/Error invoking/)).toBeNull();
+    // The same file for another angle stays the first angle's (audit N16).
+    fireEvent.click(within(card("left")).getByText("Fotoğraf ekle"));
+    expect(
+      await within(card("left")).findByText(
+        "Bu fotoğraf Ön açısına eklendi; bu açı için başka bir fotoğraf seçin.",
+        {},
+        WAIT
+      )
+    ).toBeTruthy();
+    expect(within(card("left")).getByText("Eksik")).toBeTruthy();
+    fireEvent.click(within(card("left")).getByText("Fotoğraf ekle"));
+    expect(
+      await within(card("left")).findByText(
+        "Bu fotoğraf zaten eklendi; bu açı için başka bir fotoğraf seçin.",
+        {},
+        WAIT
+      )
+    ).toBeTruthy();
 
     // Back and on: the order is made once.
     click("Geri");
@@ -596,19 +642,17 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
     expect(screen.queryByText(/ aç$/)).toBeNull();
   });
 
-  it("delivers by the number and the scanned label, says each problem where it is", async () => {
-    let rows: unknown[] = [];
+  it("delivers by the number and the scanned label, shows whose it is, says each problem where it is", async () => {
+    let order: unknown = null;
     let status = "closed";
-    let listRefused = true;
+    let findRefused = true;
     const bridge = bridgeOf(
       {
         "workorder.type:list": () => ({ rows: [], total: 0 }),
         "core.settings.get": () => ok({ "intake.angles": { value: [] } }),
         "forms.template.match": () => ok(null),
-        "workorder.work-order:list": () =>
-          rows.length === 0 && listRefused
-            ? no("Liste okunamadı.")
-            : { rows, total: rows.length },
+        "intake.delivery.find": () =>
+          order === null && findRefused ? no("Liste okunamadı.") : ok(order),
         "intake.delivery.complete": (input) =>
           input.scan === "YANLIS"
             ? no("Okutulan etiket bu iş emrinin değil.", [
@@ -643,12 +687,31 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
     type("Okutulan etiket", "YANLIS");
     click("Teslim et");
     expect(await screen.findByText("Liste okunamadı.", {}, WAIT)).toBeTruthy();
-    listRefused = false;
+    // The summary's own read refused too: no summary.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(screen.queryByTestId("delivery-order")).toBeNull();
+    findRefused = false;
     click("Teslim et");
     expect(
       (await screen.findAllByText("Bu numarada iş emri yok.", {}, WAIT)).length
     ).toBe(2);
-    rows = [{ id: "w1", version: 3 }];
+    order = {
+      workOrder: { id: "w1", version: 3, code: "IE000001", status: "done" },
+      customer: "Ayşe Yılmaz",
+      object: { code: "34 ORN 100", name: "Renault Clio" },
+      total: 342_000,
+      invoiced: false,
+      due: 342_000,
+    };
+    // The number typed again: whose it is and what is owed, before the handover (audit N31).
+    type("İş emri no", "IE000001 ");
+    const summary = await screen.findByTestId("delivery-order", {}, WAIT);
+    expect(summary.textContent).toContain(
+      "IE000001 · 34 ORN 100 · Renault Clio · Ayşe Yılmaz"
+    );
+    expect(summary.textContent).toMatch(
+      /Tutar 3\.420,00 TL · Kalan 3\.420,00 TL \(fatura kesilmedi\)/
+    );
     click("Teslim et");
     expect(await screen.findByText("Yanlış etiket.", {}, WAIT)).toBeTruthy();
     expect(
@@ -663,7 +726,7 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
     click("Teslim et");
     expect(
       await screen.findByText(
-        "Teslim edildi, iş emri kapandı. Makbuz basılamadı: Yazıcı kapalı.",
+        "Teslim edildi, iş emri kapandı. Teslim fişi: yazıcıya gönderildi. Makbuz basılamadı: Yazıcı kapalı.",
         {},
         WAIT
       )
@@ -685,11 +748,24 @@ describe("the intake and the delivery (audit E07, E08, E09, E17, E29)", () => {
     click("Teslim et");
     expect(
       await screen.findByText(
-        "Teslim edildi; teslim edilmeyen emanet var, iş emri açık.",
+        /^Teslim edildi; teslim edilmeyen emanet var, iş emri açık\. Teslim fişi: yazıcıya gönderildi\./,
         {},
         WAIT
       )
     ).toBeTruthy();
+    // Once invoiced, what is left of its invoice.
+    order = { ...(order as object), invoiced: true, due: 0 };
+    type("İş emri no", "IE000001");
+    await vi.waitFor(() =>
+      expect(screen.getByTestId("delivery-order").textContent).toMatch(
+        /Kalan 0,00 TL$/
+      )
+    );
+    // A number cleared shows no order.
+    type("İş emri no", "");
+    await vi.waitFor(() =>
+      expect(screen.queryByTestId("delivery-order")).toBeNull()
+    );
     fireEvent.click(screen.getByText("Kabul"));
     expect(await screen.findByTestId("intake-wizard", {}, WAIT)).toBeTruthy();
   });

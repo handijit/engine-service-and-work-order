@@ -212,7 +212,9 @@ describe("the workshop's screens", () => {
     render(<Approvals bridge={bridge} />);
     fireEvent.click(await screen.findByText("IE000001", {}, WAIT));
     // Each line is named with its amount above its answer (E10).
-    expect(await screen.findByText("2. Disk (₺800,00)", {}, WAIT)).toBeTruthy();
+    expect(
+      await screen.findByText("2. Disk (800,00 TL)", {}, WAIT)
+    ).toBeTruthy();
     fireEvent.click(
       (await screen.findAllByText("Ertele", {}, WAIT))[1] as HTMLElement
     );
@@ -504,11 +506,17 @@ describe("the workshop's screens", () => {
   });
 
   it("lists the uncollected and logs a call", async () => {
-    let rows: unknown[] = [];
+    let rows: unknown[] | null = null;
     const bridge = bridgeOf({
-      "safekeeping.uncollected.list": () => ok(rows),
+      "safekeeping.uncollected.list": () =>
+        rows === null ? no("Liste okunamadı.") : ok(rows),
       "safekeeping.notice.record": () => ok(["n1"]),
     });
+    // A list that cannot be read says so (audit N08).
+    const failed = render(<Uncollected bridge={bridge} />);
+    expect(await screen.findByText("Liste okunamadı.", {}, WAIT)).toBeTruthy();
+    failed.unmount();
+    rows = [];
     const { unmount } = render(<Uncollected bridge={bridge} />);
     expect(
       await screen.findByText("Teslim alınmayan emanet yok.", {}, WAIT)
@@ -518,15 +526,37 @@ describe("the workshop's screens", () => {
       {
         item: { id: "i1", label: "E000001" },
         owner: "Zeynep",
-        phone: "+905331112233",
+        phone: "0533 111 22 33",
         waitingDays: 40,
         notices: 1,
       },
+      {
+        item: { id: "i2", label: "E000002" },
+        owner: "Can",
+        phone: null,
+        waitingDays: 35,
+        notices: 0,
+      },
     ];
     render(<Uncollected bridge={bridge} />);
-    fireEvent.click(await screen.findByText("Arandı", {}, WAIT));
+    // A page with its title and a table (audit N08); the phone as people read it.
     expect(
-      await screen.findByText(/bildirim defterine yazıldı/, {}, WAIT)
+      await screen.findByRole("heading", { name: "Teslim alınmayanlar" }, WAIT)
+    ).toBeTruthy();
+    const table = await screen.findByRole(
+      "table",
+      { name: "Teslim alınmayanlar" },
+      WAIT
+    );
+    expect(within(table).getByText("0533 111 22 33")).toBeTruthy();
+    expect(within(table).getByText("–")).toBeTruthy();
+    fireEvent.click(within(table).getAllByText("Arandı")[0]!);
+    expect(
+      await screen.findByText(
+        "E000001: arama bildirim defterine yazıldı.",
+        {},
+        WAIT
+      )
     ).toBeTruthy();
   });
 
@@ -598,9 +628,7 @@ describe("the workshop's screens", () => {
       expect(await screen.findByTestId(testId, {}, WAIT)).toBeTruthy();
     }
     fireEvent.click(screen.getAllByText("ekran uncollected")[0] as HTMLElement);
-    expect(
-      await screen.findByLabelText("Teslim alınmayanlar", {}, WAIT)
-    ).toBeTruthy();
+    expect(await screen.findByTestId("uncollected", {}, WAIT)).toBeTruthy();
     for (const [label, button] of [
       ["ekran parts-waiting", "Sipariş taslağı hazırla"],
       ["ekran purchase-orders", /Yeni/],
@@ -629,10 +657,8 @@ describe("the workshop's screens", () => {
         channel === "service:layout" ? layout : fake.invoke(channel, input),
     };
     render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
-    expect(
-      await screen.findByLabelText("Teslim alınmayanlar", {}, WAIT)
-    ).toBeTruthy();
+    expect(await screen.findByTestId("uncollected", {}, WAIT)).toBeTruthy();
     fireEvent.keyDown(window, { key: "F2" });
-    expect(screen.getByLabelText("Teslim alınmayanlar")).toBeTruthy();
+    expect(screen.getByTestId("uncollected")).toBeTruthy();
   });
 });

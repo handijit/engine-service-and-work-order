@@ -90,7 +90,44 @@ describe("sample: the frame of a program's sample data", () => {
           placedSets: 8,
           appointments: 3,
           complaints: 1,
-          recalls: 25,
+          recalls: 4,
+        });
+        // Audit N05: the past's moments are the past's too. The history, the tyre sets' intake,
+        // the satisfaction calls (made) and the reminders (a few due, not every plan overdue)
+        // follow the moment each was written at; the six deferred jobs are each their own.
+        expect({
+          historyToday: count(
+            `workflow_transition WHERE occurred_at >= '${today}'`
+          ),
+          deliveredDays: world.read<{ n: number }>(
+            "SELECT COUNT(DISTINCT substr(occurred_at, 1, 10)) AS n FROM workflow_transition WHERE transition_key = 'deliver'"
+          )[0]?.n,
+          startedLater: count(
+            `workflow_transition t JOIN workorder_work_order w ON w.id = t.subject_id
+              WHERE t.transition_key = 'start' AND substr(t.occurred_at, 1, 10) <> w.opened_on`
+          ),
+          keptToday: count(
+            `safekeeping_position WHERE received_at >= '${today}'`
+          ),
+          complaintsToday: count(
+            `service_complaint WHERE opened_at >= '${today}'`
+          ),
+          openCalls: count(
+            "reminder_task WHERE kind = 'feedback.call' AND status = 'open'"
+          ),
+          overdueRecalls: count(`service_recall WHERE due_on < '${today}'`),
+          deferredJobs: world.read<{ n: number }>(
+            "SELECT COUNT(DISTINCT description) AS n FROM workorder_line WHERE deferred_outcome = 'open'"
+          )[0]?.n,
+        }).toEqual({
+          historyToday: 0,
+          deliveredDays: 34,
+          startedLater: 0,
+          keptToday: 0,
+          complaintsToday: 0,
+          openCalls: 0,
+          overdueRecalls: 1,
+          deferredJobs: 6,
         });
         // The sample rows count toward no trial counter (section 10).
         expect(valueOf(world.call("core.trial.usage", {}))).toMatchObject({
@@ -224,7 +261,7 @@ describe("shell: the global search and the company's identity", () => {
           phone: "0532 987 65 43",
         });
         save(world, "party.account", { name: "Ayşe Kaya", kind: "individual" });
-        save(world, "vehicle.profile", {
+        const car = save(world, "vehicle.profile", {
           plate: "34 abc 123",
           owner: owner.id,
         });
@@ -242,6 +279,7 @@ describe("shell: the global search and the company's identity", () => {
         const order = save(world, "workorder.work-order", {
           type: type.id,
           account: owner.id,
+          object: car.object,
           complaint: "Ses var",
         });
         save(world, "workorder.work-order", {
@@ -255,10 +293,13 @@ describe("shell: the global search and the company's identity", () => {
             kind: "work-order",
             id: order.id,
             title: "IE000001",
-            subtitle: "Ses var",
+            // Its object and customer (audit N23); one without an object, its customer.
+            subtitle: "34 ABC 123 · Ayşe Yılmaz",
           },
         ]);
-        expect(search("ie 2").map((hit) => hit.title)).toEqual(["IE000002"]);
+        expect(search("ie 2")).toMatchObject([
+          { title: "IE000002", subtitle: "Ayşe Yılmaz" },
+        ]);
         expect(search("34ABC123")).toMatchObject([
           { kind: "object", title: "34 ABC 123" },
         ]);
@@ -327,15 +368,33 @@ describe("shell: the global search and the company's identity", () => {
           valueOf(
             world.call("shell.company.save", {
               version: made.version,
-              phone: "0212 000 00 00",
+              phone: "02124445566",
               tax_number: "1234567890",
             })
           )
         ).toMatchObject({
           name: "Usta Oto",
-          phone: "0212 000 00 00",
+          // Kept as it is read (audit E23); one that is not a Turkish number as typed, none.
+          phone: "0212 444 55 66",
           version: 2,
         });
+        const odd = valueOf<{ version: number; phone: string | null }>(
+          world.call("shell.company.save", { version: 2, phone: " 444 1 234 " })
+        );
+        expect(odd.phone).toBe("444 1 234");
+        // A save without the phone keeps it.
+        const named = valueOf<{ version: number; phone: string | null }>(
+          world.call("shell.company.save", { version: 3, name: "Usta Oto 2" })
+        );
+        expect(named.phone).toBe("444 1 234");
+        expect(
+          valueOf<{ phone: string | null }>(
+            world.call("shell.company.save", {
+              version: named.version,
+              phone: "",
+            })
+          ).phone
+        ).toBeNull();
         expect(
           refusalOf(
             world.call("shell.company.save", { version: 1, tax_number: "12" })

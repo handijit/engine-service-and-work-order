@@ -17,11 +17,12 @@ type SampleContext = {
   /** The first stage set of the sector's work order flows, which a work order type names. */
   readonly stageSet: string;
   /**
-   * Runs `work` on another day of the company: every stamp and date a service takes from the
-   * day (an opening, a movement, an invoice, a payment) is that day's (section 10: the sample's
-   * dates follow the day it is loaded on).
+   * Runs `work` at a moment of the company's past, `day` at `time` (local, "HH:MM", default
+   * "09:00"): every date and instant a service takes from the clock (an opening, a transition in
+   * the work order's history, a movement, an invoice, a payment, a tyre set's intake, a task's
+   * due day) is that moment's (section 10: the sample's dates follow the day it is loaded on).
    */
-  readonly on: (day: string, work: () => void) => void;
+  readonly on: (day: string, work: () => void, time?: string) => void;
   /** A commercial document's lines (a purchase order's, for its goods receipt). */
   readonly documentLines: (
     document: string
@@ -77,7 +78,19 @@ type WorkshopSampleData = {
   readonly platePrefix: string;
   /** A tyre set's size and brand, the eight sets take in turn. */
   readonly tyres: readonly { readonly size: string; readonly brand: string }[];
+  /** The six jobs the customers deferred, one each (default: a general workshop's). */
+  readonly deferred?: readonly string[];
 };
+
+/** A general workshop's deferred jobs (section 10: six, each its own). */
+const DEFERRED_JOBS: readonly string[] = Object.freeze([
+  "Ön fren balatası değişimi",
+  "Arka amortisör değişimi",
+  "Triger seti değişimi",
+  "Klima gazı dolumu",
+  "Ön rot ayarı",
+  "Silecek süpürgesi değişimi",
+]);
 
 type Saved = { row: { id: string; version: number; object?: string } };
 type Row = { id: string; version: number; code?: string; payable?: number };
@@ -231,16 +244,6 @@ const workshopSampleScript =
         });
         const object = car.object as string;
         vehicles.push({ owner, object, plate });
-        save("asset.plan", {
-          object,
-          name: "Periyodik bakım",
-          interval_unit: "month",
-          interval_every: 12,
-          meter_every: 10_000,
-          start_on: addDays(today, -340 + index * 7),
-          start_meter: 10_000 * (index % 5),
-          reminder_days: 15,
-        });
       }
     });
 
@@ -261,113 +264,165 @@ const workshopSampleScript =
     );
 
     // 40 work orders, one every three days over the last four months, on the five kinds of job,
-    // each with its labour and a part from the stock; six keep a job the customer deferred. The
-    // first 34 are done, invoiced, paid and delivered the next day; of the last six two are
-    // open, two in work and two done, waiting to be delivered.
+    // each with its labour and a part from the stock; six keep a job the customer deferred, each
+    // its own. Each is opened in the morning, started before noon and done in the afternoon of
+    // its day (its history, its board times are those moments, audit N05). The first 34 are
+    // invoiced, paid and delivered the next morning and their satisfaction call made three days
+    // on; of the last six two are open, two in work and two done, waiting to be delivered.
+    const deferredJobs = data.deferred ?? DEFERRED_JOBS;
     const move = (orderId: string, transition: string): void => {
       const { version } = get("workorder.work-order", orderId);
       call("workorder.transition", { id: orderId, version, transition });
     };
+    /** Each vehicle's last meter reading, the base of its maintenance plan. */
+    const meters = new Map<string, number>();
     for (let index = 0; index < 40; index += 1) {
       const vehicle = vehicles[
         index % vehicles.length
       ] as (typeof vehicles)[number];
       const job = index % data.jobs.length;
       const opened = addDays(today, -(118 - index * 3));
+      const meter = 20_000 + (index % vehicles.length) * 3_000 + index * 400;
+      meters.set(vehicle.object, meter);
       let order = "";
-      on(opened, () => {
-        order = save("workorder.work-order", {
-          type: types[job],
-          account: vehicle.owner,
-          object: vehicle.object,
-          complaint: (data.jobs[job] as SampleJob).complaint,
-        }).id;
-        call("asset.meter.post", {
-          object: vehicle.object,
-          value: 20_000 + (index % vehicles.length) * 3_000 + index * 400,
-          at: `${opened}T07:00:00.000Z`,
-          source: { type: WORK_ORDER_TYPE, id: order },
-        });
-        call("workorder.line.add", {
-          workOrder: order,
-          kind: "labour",
-          product: labour,
-          quantity: PIECE + (index % 3) * 5_000,
-          employee: technicians[index % technicians.length],
-        });
-        call("workorder.line.add", {
-          workOrder: order,
-          kind: "part",
-          product: cards[(index * 7) % cards.length],
-          quantity: PIECE,
-        });
-        if (index % 7 === 3)
+      on(
+        opened,
+        () => {
+          order = save("workorder.work-order", {
+            type: types[job],
+            account: vehicle.owner,
+            object: vehicle.object,
+            complaint: (data.jobs[job] as SampleJob).complaint,
+          }).id;
+          call("asset.meter.post", {
+            object: vehicle.object,
+            value: meter,
+            at: `${opened}T06:00:00.000Z`,
+            source: { type: WORK_ORDER_TYPE, id: order },
+          });
+          call("workorder.line.add", {
+            workOrder: order,
+            kind: "labour",
+            product: labour,
+            quantity: PIECE + (index % 3) * 5_000,
+            employee: technicians[index % technicians.length],
+          });
           call("workorder.line.add", {
             workOrder: order,
             kind: "part",
-            description: "Ön fren balatası değişimi (ertelendi, örnek)",
+            product: cards[(index * 7) % cards.length],
             quantity: PIECE,
-            unitPrice: 1_200_000,
-            vatRate: 2000,
-            approvalStatus: "deferred",
-            deferUrgency: index % 2 === 0 ? "soon" : "watch",
-            deferUntil: addDays(today, 10 + index),
           });
-        if (index < 34 || index >= 36) move(order, "start");
-        if (index < 34 || index >= 38) move(order, "complete");
-      });
+          if (index % 7 === 3)
+            call("workorder.line.add", {
+              workOrder: order,
+              kind: "part",
+              description: `${deferredJobs[Math.floor(index / 7) % deferredJobs.length] as string} (ertelendi, örnek)`,
+              quantity: PIECE,
+              unitPrice: 600_000 + (index % 5) * 300_000,
+              vatRate: 2000,
+              approvalStatus: "deferred",
+              deferUrgency: index % 2 === 0 ? "soon" : "watch",
+              deferUntil: addDays(today, 10 + index),
+            });
+        },
+        `${two(8 + (index % 2))}:${two((index * 7) % 60)}`
+      );
+      if (index < 34 || index >= 36)
+        on(opened, () => move(order, "start"), "10:30");
+      if (index < 34 || index >= 38)
+        on(opened, () => move(order, "complete"), "16:15");
       if (index >= 34) continue;
-      on(addDays(opened, 1), () => {
-        for (const draft of call<string[]>("billing.invoice.fromWorkOrder", {
-          workOrder: order,
-        })) {
-          call("billing.invoice.issue", {
-            invoices: [
-              { id: draft, version: get("billing.invoice", draft).version },
-            ],
-          });
-          call("billing.payment.collect", {
-            invoice: draft,
-            amount: get("billing.invoice", draft).payable,
-            method: METHODS[index % METHODS.length],
-          });
-        }
-        move(order, "deliver");
-      });
+      on(
+        addDays(opened, 1),
+        () => {
+          for (const draft of call<string[]>("billing.invoice.fromWorkOrder", {
+            workOrder: order,
+          })) {
+            call("billing.invoice.issue", {
+              invoices: [
+                { id: draft, version: get("billing.invoice", draft).version },
+              ],
+            });
+            call("billing.payment.collect", {
+              invoice: draft,
+              amount: get("billing.invoice", draft).payable,
+              method: METHODS[index % METHODS.length],
+            });
+          }
+          move(order, "deliver");
+        },
+        "10:00"
+      );
+      on(
+        addDays(opened, 4),
+        () =>
+          call("feedback.score.record", {
+            workOrder: order,
+            score: index % 4 === 1 ? 4 : 5,
+            channel: "phone",
+          }),
+        "11:00"
+      );
     }
 
-    // Eight tyre sets of four, each on its bin of the tyre hotel's two racks.
-    on(addDays(today, -60), () => {
-      const bins = Array.from({ length: 12 }, (_, index) => {
+    // Each vehicle's maintenance plan (yearly or every 10 000 km from its last service): a few
+    // are due in the coming weeks, the rest later in the year (section 10: the reminder list
+    // holds what is due, not every plan overdue).
+    on(addDays(today, -1), () => {
+      vehicles.forEach(({ object }, index) => {
+        save("asset.plan", {
+          object,
+          name: "Periyodik bakım",
+          interval_unit: "month",
+          interval_every: 12,
+          meter_every: 10_000,
+          start_on: addDays(today, -372 + index * 9),
+          start_meter: meters.get(object) as number,
+          reminder_days: 15,
+        });
+      });
+    });
+
+    // Eight tyre sets of four, each on its bin of the tyre hotel's two racks, taken in on days
+    // of their own over the last two months.
+    let bins: string[] = [];
+    on(addDays(today, -62), () => {
+      bins = Array.from({ length: 12 }, (_, index) => {
         const rack = index < 6 ? "A" : "B";
         const code = `${rack}-${two((index % 6) + 1)}`;
         call("safekeeping.bin.save", { code, zone: rack, pickOrder: index });
         return code;
       });
-      for (let index = 0; index < 8; index += 1) {
-        const vehicle = vehicles[index] as (typeof vehicles)[number];
-        const tyre = data.tyres[index % data.tyres.length] as {
-          size: string;
-          brand: string;
-        };
-        const kept = call<{ label: string }>("safekeeping.item.receive", {
-          account: vehicle.owner,
-          object: vehicle.object,
-          type: "tire_set",
-          pieces: 4,
-          tire: {
-            size: tyre.size,
-            brand: tyre.brand,
-            season: index % 2 === 0 ? "summer" : "winter",
-          },
-        });
-        // Placed as the hotel places a set: the bin's label scanned, then the set's (K-12).
-        call("safekeeping.place", {
-          binScan: bins[index],
-          labelScan: kept.label,
-        });
-      }
     });
+    for (let index = 0; index < 8; index += 1)
+      on(
+        addDays(today, -60 + index * 6),
+        () => {
+          const vehicle = vehicles[index] as (typeof vehicles)[number];
+          const tyre = data.tyres[index % data.tyres.length] as {
+            size: string;
+            brand: string;
+          };
+          const kept = call<{ label: string }>("safekeeping.item.receive", {
+            account: vehicle.owner,
+            object: vehicle.object,
+            type: "tire_set",
+            pieces: 4,
+            tire: {
+              size: tyre.size,
+              brand: tyre.brand,
+              season: index % 2 === 0 ? "summer" : "winter",
+            },
+          });
+          // Placed as the hotel places a set: the bin's label scanned, then the set's (K-12).
+          call("safekeeping.place", {
+            binScan: bins[index],
+            labelScan: kept.label,
+          });
+        },
+        `${two(11 + (index % 5))}:20`
+      );
 
     // An order still on its way, a customer's complaint and the coming days' appointments.
     on(addDays(today, -2), () => {
@@ -511,4 +566,9 @@ export type {
   SampleVehicle,
   WorkshopSampleData,
 };
-export { SERVICE_SAMPLE_DATA, SERVICE_SAMPLE_SCRIPT, workshopSampleScript };
+export {
+  DEFERRED_JOBS,
+  SERVICE_SAMPLE_DATA,
+  SERVICE_SAMPLE_SCRIPT,
+  workshopSampleScript,
+};

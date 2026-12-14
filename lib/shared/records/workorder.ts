@@ -243,11 +243,13 @@ const WORK_ORDER = defineRecord({
   title: "code",
   list: {
     columns: [
+      // Beside the record's panel the number, the state and the total stay; the type, the
+      // account, the day and the vehicle give way in that order (the panel shows them).
       { field: "code" },
-      { field: "opened_on" },
-      { field: "account" },
-      { field: "object" },
-      { field: "type" },
+      { field: "opened_on", priority: 2 },
+      { field: "account", priority: 3 },
+      { field: "object", priority: 1 },
+      { field: "type", priority: 4 },
       { field: "status" },
       { field: "total", sortable: false },
     ],

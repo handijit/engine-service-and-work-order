@@ -43,6 +43,9 @@ describe("outputs: printouts and their templates", () => {
         expect(sheet.missing).toEqual([]);
         expect(sheet.html).toContain("Örnek Oto Servis");
         expect(sheet.html).toContain("Kalem yok.");
+        // The company's phone as people read it, not as it was typed (audit E23).
+        expect(sheet.html).toContain("0216 123 45 67");
+        expect(sheet.html).not.toContain("02161234567");
         expect(
           refusalOf(
             world.call("outputs.render", { output: "teklif", record: order.id })

@@ -54,7 +54,15 @@ describe("the first start and the intake's form (audit E07, E21)", () => {
             code: "ARAC-KABUL",
             name: "Araç kabul formu",
             kind: "intake",
-            fields: [{ code: "fuel", label: "Yakıt seviyesi", kind: "text" }],
+            fields: [
+              { code: "fuel", label: "Yakıt seviyesi", kind: "text" },
+              {
+                code: "spare",
+                label: "Yedek lastik yerinde",
+                kind: "yes_no",
+                normal: true,
+              },
+            ],
           })
         );
         // A draft is not in force yet.
@@ -74,7 +82,11 @@ describe("the first start and the intake's form (audit E07, E21)", () => {
         ).toMatchObject({
           template: template.id,
           name: "Araç kabul formu",
-          fields: [{ code: "fuel" }],
+          // Each field with its normal answer, the one recorded when not answered (N01).
+          fields: [
+            { code: "fuel", normalAnswer: null },
+            { code: "spare", normalAnswer: true },
+          ],
         });
         // Published from a later day, it is not in force today.
         const later = valueOf<{ id: string; version: number }>(

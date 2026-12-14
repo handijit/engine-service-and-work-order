@@ -169,4 +169,11 @@ describe("the engine's one stylesheet", () => {
         expect(imported.indexOf(`${name}/styles.css`)).toBeLessThan(index);
     }
   });
+
+  it("starts each field of a fields row at the row's top (audit N09)", () => {
+    const sheet = readFileSync(join(ROOT, "lib/styles.css"), "utf8");
+    const rule = /\.hd-service-fields\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
+    // A field with a hint or an error grows downwards; its neighbours stay in line.
+    expect(rule).toMatch(/align-items:\s*start;/);
+  });
 });

@@ -114,10 +114,16 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
   });
 
   it("finishes empty without a company to name, or without a phone", async () => {
-    const bridge = bridgeOf(layoutOf([{ id: "nowhere", label: "Yakında" }]), {
-      "shell.firstRun": () => ok({ due: true, company: null }),
-    });
+    const bridge = bridgeOf(
+      { ...layoutOf([{ id: "nowhere", label: "Yakında" }]), glyph: "wrench" },
+      { "shell.firstRun": () => ok({ due: true, company: null }) }
+    );
     render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
+    // The program's logo beside the welcome (audit N33).
+    expect(
+      (await screen.findByText(/kurulumu$/, {}, WAIT)).previousElementSibling
+        ?.className
+    ).toBe("hd-first-run__logo");
     fireEvent.change(await screen.findByLabelText(/^Firma adı/, {}, WAIT), {
       target: { value: "Usta Oto" },
     });
@@ -426,5 +432,9 @@ describe("the first start, the trial's corner and the menu's new screens (audit 
     );
     render(<ServiceSettings bridge={bridge} initial="backup" />);
     expect(await screen.findByText("Henüz yedek yok.", {}, WAIT)).toBeTruthy();
+    // Settings is a page with its title (audit E33).
+    expect(
+      screen.getByRole("heading", { name: "Ayarlar", level: 2 })
+    ).toBeTruthy();
   });
 });

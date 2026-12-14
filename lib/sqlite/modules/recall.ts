@@ -422,7 +422,7 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
           dailyCap,
         });
         const campaign = communication.startCampaign(draft.id, draft.version);
-        const now = world.engine.context.now();
+        const now = world.moment();
         for (const raw of chosen)
           rows.update(raw.id, raw.version, {
             status: "invited",
@@ -448,7 +448,7 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
         if (raw.status !== "listed") wrongStatus();
         return rows.update(rowId, stored, {
           status: "invited",
-          invited_at: world.engine.context.now(),
+          invited_at: world.moment(),
         }).version;
       },
     }),

@@ -1,0 +1,47 @@
+import type { SafekeepingServiceOptions } from "@handijitcom/domain-safekeeping/sqlite";
+
+/**
+ * domain-safekeeping's sentences the counter reads (placing, the delivery's label check, a job
+ * closing) in the sector's word for a kept item (`custody`: "Emanet", oto servis "Lastik
+ * takımı", audit N30). Each is said with the word as it stands or its accusative, so a sector
+ * that renames the word gives no other form; the rest stay the package's.
+ */
+const safekeepingTexts = (
+  term: (key: string) => string
+): NonNullable<SafekeepingServiceOptions["texts"]> => {
+  const word = term("custody");
+  const lower = word.toLocaleLowerCase("tr");
+  const acc = term("custody.acc");
+  return {
+    items: {
+      notFound: `${word} bulunamadı; silinmiş olabilir. Listeyi yenileyip yeniden seçin.`,
+      closed: `Bu ${lower} {status}; değiştirilemez.`,
+    },
+    labels: {
+      empty: "Etiketi okutun ya da yazın.",
+      taken: "{code} etiketi başka bir kayıtta kullanılıyor.",
+      unknown: `{code} etiketli ${lower} bulunamadı.`,
+      otherWarehouse: `{code} etiketli ${lower} bu depoda değil.`,
+      mismatch:
+        "Yanlış etiket: okutulan {scanned}, beklenen {expected}. Teslim tamamlanmadı.",
+      mismatchOther: `Yanlış ${lower}: okutulan {scanned} başka bir kaydın etiketi; beklenen {expected}. Teslim tamamlanmadı.`,
+      mismatchEmpty: "Teslim için etiketi okutun.",
+      mismatchJob:
+        "Yanlış etiket: okutulan {scanned} bu işe ait değil (bu işin etiketleri: {expected}). Teslim tamamlanmadı.",
+    },
+    bins: {
+      occupied: `{code} gözünde başka bir ${lower} var ({occupant}).`,
+      same: `${word} zaten {code} gözünde.`,
+    },
+    custody: {
+      notStored: `${word} bir gözde değil; önce ${acc} rafa yerleştirin.`,
+      alreadyClosed: `Bu ${lower} {status}.`,
+      jobNothingOpen: `Bu işte teslim edilecek ${lower} yok.`,
+    },
+    jobs: {
+      open: `Bu işte teslim edilmemiş {count} ${lower} var ({labels}); önce teslim edin.`,
+    },
+  };
+};
+
+export { safekeepingTexts };

@@ -1,7 +1,7 @@
 import { mergePermissions } from "@handijitcom/access";
 import { createAccessStore } from "@handijitcom/access/sqlite";
 import type { AccessStore } from "@handijitcom/access/sqlite";
-import { addDays, instantToZonedTime } from "@handijitcom/date";
+import { instantToZonedTime } from "@handijitcom/date";
 import { createDocTemplateStore } from "@handijitcom/doc-template/sqlite";
 import type { DocTemplateStore } from "@handijitcom/doc-template/sqlite";
 import type { DataTable, JsonValue } from "@handijitcom/data";
@@ -74,6 +74,7 @@ import type { WorkflowEngine } from "@handijitcom/workflow";
 import { createWorkflowService } from "@handijitcom/workflow/sqlite";
 
 import type { OperationWorld } from "./operation";
+import { safekeepingTexts } from "./safekeeping-texts";
 
 /** The domain services of one open file, each over the engine context's data context. */
 type ServiceServices = {
@@ -305,6 +306,11 @@ type ServiceWorld = OperationWorld & {
   readonly timeZone: string;
   /** The company's day now (ORTAK section 5). */
   readonly today: () => string;
+  /**
+   * The company's moment now (ISO 8601 UTC): the file's clock, moved while a sample load writes
+   * its past. A moment kept as a business fact (a complaint opened, a recall invited) is this.
+   */
+  readonly moment: () => string;
   /** The signed-in user, or null for the system. */
   readonly actor: () => string | null;
   /** A setting's value (`service_setting`), else the sector's default, else the engine's. */
@@ -336,10 +342,12 @@ type ServiceWorldOptions = {
   /** The sector's defaults of the settings. */
   readonly settings?: Readonly<Record<string, JsonValue>>;
   /**
-   * Days the company's day is moved by (a sample load writing a day of its past, section 10;
-   * 0 otherwise). The instants (a row's stamps, the journal) stay the clock's.
+   * Milliseconds the company's moment is moved by (a sample load writing a moment of its past,
+   * section 10; 0 otherwise). The company's day and the moments the services keep as business
+   * facts (a work order's transitions, a kept item's intake) follow it, audit N05; a row's
+   * stamps and the journal stay the file's clock, which only goes forward.
    */
-  readonly dayShift: () => number;
+  readonly clockShift: () => number;
 };
 
 /** The stage sets of the sector's work order flows, in the order the sector gives them. */
@@ -377,7 +385,7 @@ const createServiceWorld = (
     stylesheet,
     workOrderFlows,
     settings = {},
-    dayShift,
+    clockShift,
   }: ServiceWorldOptions
 ): ServiceWorld => {
   const { context, undo } = engine;
@@ -403,11 +411,18 @@ const createServiceWorld = (
     consent: { of: null },
     recipient: { of: null },
   };
+  /** The company's moment now: the file's clock, moved while a sample load writes its past. */
+  const moment = (): string => {
+    const shift = clockShift();
+    return shift === 0
+      ? context.now()
+      : new Date(Date.parse(context.now()) + shift).toISOString();
+  };
   const today = (): string =>
-    addDays(
-      instantToZonedTime(Date.parse(context.now()), { timeZone }).date,
-      dayShift()
-    );
+    instantToZonedTime(Date.parse(moment()), { timeZone }).date;
+  // The services whose moments are business facts (the work order's history, a kept item's
+  // intake) read the company's moment as their clock.
+  const facts = { ...data, now: moment };
 
   const asset = createAssetService(data, { timeZone });
   // The goods kept (domain-safekeeping) guard a contact, a bin and a warehouse they stand on.
@@ -435,7 +450,10 @@ const createServiceWorld = (
     isContactInUse: (contactId) => safekeeping().contactInUse(contactId),
   });
   link.ledger = party.ledger;
-  kept.service = createSafekeepingService(data, { timeZone });
+  kept.service = createSafekeepingService(facts, {
+    timeZone,
+    texts: safekeepingTexts(term),
+  });
   const permissionRegistry = mergePermissions(
     SERVICE_PERMISSIONS,
     WORKFLOW_PERMISSIONS,
@@ -492,7 +510,7 @@ const createServiceWorld = (
       });
     },
   });
-  const workflow = createWorkflowService(data, {
+  const workflow = createWorkflowService(facts, {
     workflows: compileWorkOrderWorkflows(workOrderFlows, { hostRequirements }),
     permissions: {
       // Main's guard checks a channel's key; a flow's own key (a reopening's `workorder.reopen`)
@@ -627,6 +645,7 @@ const createServiceWorld = (
     emit,
     transaction: (work) => context.transaction(work),
     today,
+    moment,
     actor: () => context.actor(),
     setting: (key) => {
       const row = context.db

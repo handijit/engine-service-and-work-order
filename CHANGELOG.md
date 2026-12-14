@@ -16,6 +16,30 @@ All notable changes to this package are documented here. The format follows
   ui ^3.24.0, app-kit ^1.7.0, report ^1.1.3, engine-kit ^1.8.0, data ^2.3.0 and domain-attachment
   ^1.1.1.
 
+### Changed
+
+- Oto servis audit, round 2 (area B): the intake shows each question's normal answer, the one
+  the form records, and a receipt prints "–" for a question left unanswered (N01); the sample's
+  past keeps its moments (a work order's history, a tyre set's intake, a complaint, the
+  satisfaction calls made, a few reminders due, six different deferred jobs; N05); a score
+  closes the satisfaction call's task. Satisfaction and complaints on the record screen with a
+  score dialog and a resolution tab (N07); uncollected goods on a page with a table (N08); a
+  field's hint no longer pushes its neighbours (N09); an unknown plate is an information, not an
+  error (N15); the same photo for another angle is said (N16); the delivery receipt lists the
+  labour and its totals apart (N17); the search
+  names a work order's object and customer (N23); one money format on the screens, "1.234,56 TL"
+  (N24); the intake names the object and its owner (N28); domain-safekeeping's sentences in the
+  sector's word (N30); the delivery shows the order, the object, the customer, the total and what
+  is still owed before the handover, and what was printed (N31); the bar names the add-ons screen
+  (N33); Settings has its page title (E33); the company's phone is kept and printed as read
+  (E23); a vehicle's model year reads "2019" (N06); the work order list keeps its number,
+  state and total at 1280 (AK4). Photos print whole in document-theme's photo block (requires document-theme ^1.3.0).
+
+### Added
+
+- `intake.delivery.find`: a work order by its number with its customer, object, total and what is still owed for it
+  (its invoices' open amounts, the total before one is issued).
+
 ## [2.4.0] - 2026-12-15
 
 Oto servis screen audit fixes (program-docs `denetim/oto-servis-2026-12-14.md`, rows E02–E37 and

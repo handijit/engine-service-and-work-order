@@ -126,6 +126,35 @@ const intakeOperations = (
       : { match: true, kind: "item", item: item.id };
   };
 
+  /**
+   * What is still owed for a work order: the open amounts of its issued sales invoices (their
+   * ledger postings), or its total while none is issued.
+   */
+  const dueOf = (
+    orderId: string,
+    total: number
+  ): { invoiced: boolean; due: number } => {
+    const row = world.engine.context.db
+      .prepare(
+        `SELECT COUNT(*) AS invoices,
+                (SELECT COALESCE(SUM(oi.open_amount), 0)
+                   FROM party_open_item oi JOIN party_movement m ON m.id = oi.movement_id
+                  WHERE m.source_id IN (SELECT d.id FROM commercialdocument_document d
+                    WHERE d.deleted_at IS NULL AND d.origin_type = ? AND d.origin_id = ?
+                      AND d.type = 'sales_invoice' AND d.status = 'final')) AS open
+           FROM commercialdocument_document d
+          WHERE d.deleted_at IS NULL AND d.origin_type = ? AND d.origin_id = ?
+            AND d.type = 'sales_invoice' AND d.status = 'final'`
+      )
+      .get(WORK_ORDER_TYPE, orderId, WORK_ORDER_TYPE, orderId) as {
+      invoices: number;
+      open: number;
+    };
+    return row.invoices === 0
+      ? { invoiced: false, due: total }
+      : { invoiced: true, due: row.open };
+  };
+
   if (world.isModuleOn("intake")) {
     world.registry.outputs.set("intake-receipt", {
       code: "intake-receipt",
@@ -150,6 +179,16 @@ const intakeOperations = (
       layouts: DELIVERY_RECEIPT_TEMPLATES,
       data: (orderId, company, params) => {
         const order = requiredOrder(orderId);
+        /** The order's lines of a kind that were done: approved, or not needing approval. */
+        const done = (kind: string) =>
+          workOrders
+            .listLines({ workOrderId: order.id })
+            .filter(
+              (line) =>
+                line.kind === kind &&
+                (line.approvalStatus === "approved" ||
+                  line.approvalStatus === "not_required")
+            );
         const delivered = workflow
           .history(world.actor() ?? SYSTEM_ACTOR, {
             subjectType: WORK_ORDER_TYPE,
@@ -164,14 +203,12 @@ const intakeOperations = (
             ...(orderData(orderId).workOrder as object),
             workDone: order.workDone,
           },
-          parts: workOrders
-            .listLines({ workOrderId: order.id })
-            .filter(
-              (line) =>
-                line.kind === "part" &&
-                (line.approvalStatus === "approved" ||
-                  line.approvalStatus === "not_required")
-            )
+          // The work done (audit N17): the order's own words, and its labour lines.
+          labour: done("labour").map((line) => ({
+            description: line.description,
+            quantity: line.quantity,
+          })),
+          parts: done("part")
             // The card's support period ("destek süresi gün", section 4.2), none for a part
             // without a card or a card without one.
             .map((line) => ({
@@ -225,11 +262,27 @@ const intakeOperations = (
     "intake.start": operation({
       input: z.object({ code: z.string().trim().min(1) }),
       run: ({ code }) => {
-        const objects = call<{ id: string }[]>("asset.object.lookup", { code });
+        const objects = call<{ id: string; owner: string | null }[]>(
+          "asset.object.lookup",
+          { code }
+        );
+        // The owner's name (none for an object without one), so the counter sees whose it is
+        // before going on (audit N28).
+        const ownerName = world.engine.context.db.prepare(
+          `SELECT (SELECT c.name FROM party_account a JOIN party_contact c ON c.id = a.contact_id
+                    WHERE a.id = ?) AS name`
+        );
         return {
           code,
           objects: objects.map((object) => ({
-            object,
+            // Named as every screen names it: a vehicle by its make and model (audit N28).
+            object: {
+              ...object,
+              name: (objectCard(world, object.id) as { name: string | null })
+                .name,
+            },
+            ownerName: (ownerName.get(object.owner) as { name: string | null })
+              .name,
             deferred: call<{ rows: unknown[] }>("workorder.deferred.list", {
               object: object.id,
               outcome: "open",
@@ -415,7 +468,7 @@ const intakeOperations = (
               [signed.field.code]: {
                 ref: document,
                 signer,
-                signedAt: signedAt ?? world.engine.context.now(),
+                signedAt: signedAt ?? world.moment(),
               },
             },
           });
@@ -425,6 +478,42 @@ const intakeOperations = (
     "intake.delivery.verify": operation({
       input: z.object({ workOrder: id, scan: z.string() }),
       run: ({ workOrder, scan }) => verify(requiredOrder(workOrder), scan),
+    }),
+    // The delivery's work order by its number, with what the counter checks before handing
+    // over (audit N31): the customer, the object, the order's total and what is still owed for
+    // it (its issued invoices' open amounts; the total while none is issued). Null when no order
+    // has it.
+    "intake.delivery.find": operation({
+      input: z.object({ number: z.string().trim().min(1) }),
+      run: ({ number }) => {
+        const found = world.engine.context.db
+          .prepare(
+            `SELECT id FROM workorder_work_order
+              WHERE deleted_at IS NULL AND upper(code) = upper(?)`
+          )
+          .get(number) as { id: string } | undefined;
+        if (found === undefined) return null;
+        const order = requiredOrder(found.id);
+        const data = orderData(order.id) as {
+          customer: { name: string };
+          totals: { gross: number };
+        };
+        // The object as every screen names it (a vehicle's plate spaced, its make and model).
+        const card =
+          order.objectId === null ? null : objectCard(world, order.objectId);
+        return {
+          workOrder: {
+            id: order.id,
+            version: order.version,
+            code: order.code,
+            status: order.status,
+          },
+          customer: data.customer.name,
+          object: card === null ? null : { code: card.code, name: card.name },
+          total: data.totals.gross,
+          ...dueOf(order.id, data.totals.gross),
+        };
+      },
     }),
     "intake.delivery.complete": operation({
       input: z.object({

@@ -1,6 +1,6 @@
 import { FirstRun } from "@handijitcom/app-kit/react";
 import { Field, Input, SegmentedControl, Text } from "@handijitcom/ui";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
@@ -18,11 +18,14 @@ type Company = { readonly version: number; readonly name: string } | null;
 const ServiceFirstRun = ({
   bridge,
   programName,
+  logo,
   company,
   onDone,
 }: {
   readonly bridge: ServiceBridge;
   readonly programName: string;
+  /** The program's logo (its D35 tile) beside the welcome (audit N33). */
+  readonly logo?: ReactNode;
   readonly company: Company;
   readonly onDone: () => void;
 }): ReactElement => {
@@ -39,6 +42,7 @@ const ServiceFirstRun = ({
   return (
     <FirstRun
       programName={programName}
+      {...(logo === undefined ? {} : { logo })}
       onSkip={() => void done().catch(onDone)}
       onFinish={async () => {
         if (company !== null)

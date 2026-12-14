@@ -106,7 +106,7 @@ const feedbackOperations = (world: ServiceWorld): ModuleOps => {
       source: input.source,
       description: input.description,
       assignee_user_id: input.assignee ?? null,
-      opened_at: world.engine.context.now(),
+      opened_at: world.moment(),
     });
     const taskId = tasks.add({
       title: world.texts.complaintTask.replace("{account}", account.name),
@@ -345,6 +345,18 @@ const feedbackOperations = (world: ServiceWorld): ModuleOps => {
           note: note === undefined || note.trim() === "" ? null : note.trim(),
           channel,
         });
+        // The satisfaction call is made: its task closes with the score (audit N05; the
+        // dashboard's overdue calls are the ones nobody has made yet).
+        const call = db
+          .prepare(
+            `SELECT id FROM reminder_task
+              WHERE target_type = ? AND target_id = ? AND kind = ? AND status = 'open'
+                AND deleted_at IS NULL`
+          )
+          .get(WORK_ORDER_TYPE, workOrder, CALL_KIND) as
+          { id: string } | undefined;
+        if (call !== undefined)
+          tasks.complete(call.id, `Puan: ${String(score)}`);
         return { id: recorded.id, task: recorded.taskId };
       },
     }),
@@ -382,7 +394,7 @@ const feedbackOperations = (world: ServiceWorld): ModuleOps => {
             details: { reason: "resolutionRequired" },
           });
         const closed = complaints.update(complaintId, stored, {
-          closed_at: world.engine.context.now(),
+          closed_at: world.moment(),
           resolution: resolution.trim(),
         });
         tasks.complete(raw.task_id as string, resolution.trim());

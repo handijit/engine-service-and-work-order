@@ -1,15 +1,18 @@
 import type { RecordInvoke, RecordRow } from "@handijitcom/app-kit/records";
 import { Page, PatternState, WriteButton } from "@handijitcom/app-kit/react";
+import { messageOf } from "@handijitcom/app-kit";
 import {
   Alert,
   Badge,
   Button,
   Card,
   CardBody,
+  EmptyState,
   Field,
   Input,
   PageSection,
   StatStrip,
+  Table,
   Text,
   UISize,
   UIVariant,
@@ -19,7 +22,6 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { ServiceBridge } from "./bridge";
 import { operationInvoke, valueOf } from "./bridge";
-import { teller } from "./format";
 import { NoticeAlert, reporter } from "./notice";
 import type { Notice } from "./notice";
 import { useRowsChanged } from "./refresh";
@@ -36,7 +38,8 @@ type Grid = { bins: number; occupied: number; free: number; cells: Cell[] };
 type Waiting = {
   item: { id: string; label: string };
   owner: string;
-  phone: string;
+  /** As people read it ("0533 111 22 33"), null for none. */
+  phone: string | null;
   waitingDays: number;
   notices: number;
 };
@@ -443,8 +446,9 @@ const Safekeeping = ({
 };
 
 /**
- * Teslim alınmayanlar (`uncollected`, section 6.1): the goods ready and not taken, the longest
- * waiting first, with their notices; a call to the owner is kept in the notice log.
+ * Teslim alınmayanlar (`uncollected`, section 6.1, audit N08): the goods ready and not taken, the
+ * longest waiting first, with their owner, phone and notices, on app-kit's page; a call to the
+ * owner is kept in the notice log.
  */
 const Uncollected = ({
   bridge,
@@ -453,49 +457,78 @@ const Uncollected = ({
 }): ReactElement => {
   const term = useTerm();
   const invoke = operationInvoke(bridge);
-  const [rows, setRows] = useState<Waiting[]>([]);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [rows, setRows] = useState<Waiting[] | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const load = useCallback(() => {
     void valueOf<Waiting[]>(
       operationInvoke(bridge)("safekeeping.uncollected.list", {})
-    ).then(setRows);
+    ).then(setRows, (error: unknown) =>
+      setNotice({ text: messageOf(error), tone: "danger" })
+    );
   }, [bridge]);
   useEffect(load, [load]);
   return (
-    <section aria-label="Teslim alınmayanlar">
-      {rows.length === 0 ? (
-        <p>Teslim alınmayan {lower(term("custody"))} yok.</p>
-      ) : null}
-      <ul>
-        {rows.map((row) => (
-          <li key={row.item.id}>
-            {row.item.label} · {row.owner} · {row.phone} · {row.waitingDays} gün
-            · {row.notices} bildirim
-            <Button
-              onClick={() =>
-                teller(setNotice)(
-                  valueOf(
-                    invoke("safekeeping.notice.record", {
-                      items: [row.item.id],
-                      channel: "phone",
-                      body: "Teslim alınmadı araması yapıldı.",
-                    })
-                  ).then(() => {
-                    load();
-                    return "Arama bildirim defterine yazıldı.";
-                  })
-                )
-              }
-            >
-              Arandı
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {notice === null ? null : (
-        <Alert data-testid="uncollected-notice">{notice}</Alert>
+    <Page title="Teslim alınmayanlar" testId="uncollected">
+      <NoticeAlert notice={notice} testId="uncollected-notice" />
+      {rows === null ? null : rows.length === 0 ? (
+        <EmptyState
+          title={`Teslim alınmayan ${lower(term("custody"))} yok.`}
+          description="Hazır olup süresi geçen ve sahibi gelmeyenler burada en uzun bekleyen önde listelenir."
+        />
+      ) : (
+        <Table density="compact" aria-label="Teslim alınmayanlar">
+          <thead>
+            <tr>
+              <th scope="col">Etiket</th>
+              <th scope="col">{term("account")}</th>
+              <th scope="col">Telefon</th>
+              <th scope="col" className="num">
+                Bekleme (gün)
+              </th>
+              <th scope="col" className="num">
+                Bildirim
+              </th>
+              <th scope="col">
+                <span className="ui-visually-hidden">Eylem</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.item.id}>
+                <td className="hd-mono">{row.item.label}</td>
+                <td>{row.owner}</td>
+                <td>{row.phone ?? "–"}</td>
+                <td className="num">{row.waitingDays}</td>
+                <td className="num">{row.notices}</td>
+                <td>
+                  <WriteButton
+                    size={UISize.SMALL}
+                    variant={UIVariant.SECONDARY}
+                    onClick={() =>
+                      reporter(setNotice)(
+                        valueOf(
+                          invoke("safekeeping.notice.record", {
+                            items: [row.item.id],
+                            channel: "phone",
+                            body: "Teslim alınmadı araması yapıldı.",
+                          })
+                        ).then(() => {
+                          load();
+                          return `${row.item.label}: arama bildirim defterine yazıldı.`;
+                        })
+                      )
+                    }
+                  >
+                    Arandı
+                  </WriteButton>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
       )}
-    </section>
+    </Page>
   );
 };
 

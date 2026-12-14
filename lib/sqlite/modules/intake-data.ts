@@ -38,8 +38,9 @@ const qtyText = (value: number): string =>
   String(value / 10_000).replace(".", ",");
 
 /**
- * What a record's forms recorded, as a printout lists it: each answered field's label and its
- * value in words (a yes or no, the options chosen, a number with its unit, a text); photos and
+ * What a record's forms recorded, as a printout lists it: each field's label and its value in
+ * words (a yes or no, the options chosen, a number with its unit, a text), "–" for a field left
+ * unanswered (audit N01: a question nobody asked is never printed as answered); photos and
  * signatures print as images, not here.
  */
 const formAnswers = (
@@ -51,8 +52,9 @@ const formAnswers = (
       ReturnType<typeof forms.responses.get>
     >;
     return response.revision.fields.flatMap((field) => {
+      if (field.kind === "photo" || field.kind === "signature") return [];
       const answer = response.answers[field.code];
-      if (answer === undefined) return [];
+      if (answer === undefined) return [{ label: field.label, value: "–" }];
       const value = answer.value;
       const text =
         field.kind === "yes_no"
@@ -74,10 +76,8 @@ const formAnswers = (
               ? `${qtyText(value as number)}${field.unit === "" ? "" : ` ${field.unit}`}`
               : field.kind === "scale"
                 ? String(value)
-                : field.kind === "text"
-                  ? (value as string)
-                  : null;
-      return text === null ? [] : [{ label: field.label, value: text }];
+                : (value as string);
+      return [{ label: field.label, value: text }];
     });
   });
 

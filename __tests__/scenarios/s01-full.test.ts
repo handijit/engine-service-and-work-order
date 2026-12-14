@@ -348,6 +348,17 @@ describe("S01: the workshop end to end", () => {
             invoices: [{ id: invoice.id, version: invoice.version }],
           })
         );
+        // At the counter, what is owed for the order: its invoice's open amount (audit N31).
+        expect(
+          valueOf(
+            world.call("intake.delivery.find", {
+              number: intake.workOrder.code,
+            })
+          )
+        ).toMatchObject({
+          invoiced: true,
+          due: rowOf(world.call("billing.invoice:get", invoice.id)).payable,
+        });
         const version = rowOf(
           world.call("workorder.work-order:get", order)
         ).version;

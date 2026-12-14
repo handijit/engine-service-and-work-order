@@ -103,6 +103,10 @@ describe("feedback: the satisfaction call, the score and the complaints", () => 
           })
         );
         expect(high.task).toBeNull();
+        // The call is made: its task closes with the score (audit N05).
+        expect(
+          tasks(world).find((task) => task.kind === "feedback.call")
+        ).toMatchObject({ status: "done" });
         expect(
           refusalOf(
             world.call("feedback.score.record", {

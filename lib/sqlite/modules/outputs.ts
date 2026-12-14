@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { logoUrl } from "../company";
+import { readablePhone, logoUrl } from "../company";
 import { objectCard } from "../object-card";
 import type { OutputProvider, ServiceWorld } from "../world";
 
@@ -69,7 +69,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           address: text(company.address),
           taxOffice: text(company.tax_office),
           taxNumber: text(company.tax_number),
-          phone: text(company.phone),
+          phone: readablePhone(company.phone),
           email: text(company.email),
           logo: logoUrl(world),
         };

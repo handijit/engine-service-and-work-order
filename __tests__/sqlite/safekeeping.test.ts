@@ -163,6 +163,10 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
         );
         expect(waiting.map((row) => row.item.id)).toEqual([set.id]);
         expect(waiting[0]?.waitingDays).toBe(40);
+        // The owner's phone as people read it (audit N08).
+        expect((waiting[0] as unknown as { phone: string }).phone).toBe(
+          "0533 111 22 33"
+        );
         expect(rowOf(world.call("safekeeping.item:get", set.id))).toMatchObject(
           { waiting_days: 40, kept_days: 40 }
         );

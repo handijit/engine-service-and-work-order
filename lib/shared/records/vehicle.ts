@@ -22,7 +22,12 @@ const VEHICLE = defineRecord({
     vin: { kind: "text", label: "Şasi no", maxLength: 17, search: true },
     make: { kind: "text", label: "Marka", search: true },
     model: { kind: "text", label: "Model", search: true },
-    model_year: { kind: "integer", label: "Model yılı", min: 1900 },
+    model_year: {
+      kind: "integer",
+      label: "Model yılı",
+      min: 1900,
+      grouping: false,
+    },
     color: { kind: "text", label: "Renk" },
     owner: {
       kind: "ref",

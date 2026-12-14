@@ -66,11 +66,15 @@
   list-style: none;
 }
 
-/* A form's fields side by side, as many as the width takes (the intake, the delivery). */
+/*
+ * A form's fields side by side, as many as the width takes (the intake, the delivery). Each field
+ * starts at its row's top, so a field's hint or error grows downwards and never pushes its
+ * neighbours' labels and controls out of line (audit N09).
+ */
 .hd-service-fields {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-  align-items: end;
+  align-items: start;
   gap: var(--hd-space-3);
 }
 

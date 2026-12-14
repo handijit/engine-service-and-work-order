@@ -1,4 +1,5 @@
 import {
+  Page,
   SettingsGroup,
   SettingsLayout,
   SettingsRow,
@@ -495,17 +496,20 @@ const ServiceSettings = ({
   initial?: SectionId;
 }): ReactElement => {
   const [section, setSection] = useState<SectionId>(initial);
+  // On app-kit's page with its title, as every screen (audit E33).
   return (
-    <SettingsLayout
-      sections={SETTINGS_SECTIONS}
-      current={section}
-      onSelect={setSection}
-    >
-      {section === "company" ? <CompanySection bridge={bridge} /> : null}
-      {section === "backup" ? <BackupSection bridge={bridge} /> : null}
-      {section === "transfer" ? <TransferSection bridge={bridge} /> : null}
-      {section === "lists" ? <ListsSection bridge={bridge} /> : null}
-    </SettingsLayout>
+    <Page title="Ayarlar" testId="service-settings">
+      <SettingsLayout
+        sections={SETTINGS_SECTIONS}
+        current={section}
+        onSelect={setSection}
+      >
+        {section === "company" ? <CompanySection bridge={bridge} /> : null}
+        {section === "backup" ? <BackupSection bridge={bridge} /> : null}
+        {section === "transfer" ? <TransferSection bridge={bridge} /> : null}
+        {section === "lists" ? <ListsSection bridge={bridge} /> : null}
+      </SettingsLayout>
+    </Page>
   );
 };
 

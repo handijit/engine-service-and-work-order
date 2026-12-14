@@ -1,4 +1,5 @@
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
+import { normalValue } from "@handijitcom/domain-dynamic-form";
 import type {
   TemplateDetail,
   TemplateRow,
@@ -193,7 +194,16 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
             : forms.templates.revisionInForce(found.id, world.today());
         return found === undefined || revision === null
           ? null
-          : { template: found.id, name: found.name, fields: revision.fields };
+          : {
+              template: found.id,
+              name: found.name,
+              // Each field with its one normal answer (none: null), which the screen shows for
+              // a field not answered: `forms.response.answer` records that one (audit N01).
+              fields: revision.fields.map((field) => ({
+                ...field,
+                normalAnswer: normalValue(field) ?? null,
+              })),
+            };
       },
     }),
     "forms.response.start": operation({

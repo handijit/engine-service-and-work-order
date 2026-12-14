@@ -357,7 +357,7 @@ describe("the work order editor's flow (audit E02, E03, E05, E14, E15, E16, E26)
       .getByText("Disk")
       .closest('[role="row"]') as HTMLElement;
     expect(disk.getAttribute("data-muted")).toBe("true");
-    expect(within(disk).getByText("(₺400,00)")).toBeTruthy();
+    expect(within(disk).getByText("(400,00 TL)")).toBeTruthy();
     expect(
       screen.getByText("Onay bekleyen (KDV hariç, toplama girmez)")
     ).toBeTruthy();
@@ -550,7 +550,7 @@ describe("the work order editor's flow (audit E02, E03, E05, E14, E15, E16, E26)
     const dialog = await screen.findByRole("dialog", {}, WAIT);
     // Only the lines not answered yet are offered.
     expect(
-      within(dialog).getByText("Fren ayarı · ₺1.000,00 + KDV")
+      within(dialog).getByText("Fren ayarı · 1.000,00 TL + KDV")
     ).toBeTruthy();
     expect(within(dialog).queryByText(/Disk/)).toBeNull();
     fireEvent.submit(within(dialog).getByRole("form", { name: "Onay isteği" }));
