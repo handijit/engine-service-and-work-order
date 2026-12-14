@@ -97,7 +97,7 @@ describe("an object as people read it (audit E22, E30)", () => {
           expect(text).toContain("Kilometre 48.250 km");
         }
         expect(textOf(render("work-order", order).html)).toContain(
-          "02 · NESNE"
+          "02 · CİHAZ"
         );
         // The delivery names who takes it once, under the customer's signature.
         const delivery = textOf(render("delivery-receipt", order).html);
@@ -156,7 +156,7 @@ describe("an object as people read it (audit E22, E30)", () => {
           "UPDATE asset_object SET deleted_at = '2026-12-14T10:00:00.000Z' WHERE id = ?"
         ).run(object);
         db.close();
-        expect(textOf(render("work-order", order).html)).not.toContain("NESNE");
+        expect(textOf(render("work-order", order).html)).not.toContain("CİHAZ");
         expect(
           textOf(render("label", order, { kind: "workOrder" }).html)
         ).toContain(
@@ -265,7 +265,7 @@ describe("an object as people read it (audit E22, E30)", () => {
               })
             ).html
           )
-        ).not.toContain("NESNE");
+        ).not.toContain("CİHAZ");
       } finally {
         world.close();
       }

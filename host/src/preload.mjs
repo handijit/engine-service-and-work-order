@@ -1,3 +1,5 @@
-import { exposeServiceBridge } from "../../build/preload.mjs";
+import { exposeProgramBridge } from "@handijitcom/app-kit/preload";
 
-exposeServiceBridge();
+import { SERVICE_BRIDGE_EXTRA } from "../../build/index.mjs";
+
+exposeProgramBridge(SERVICE_BRIDGE_EXTRA);

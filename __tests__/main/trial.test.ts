@@ -1,11 +1,5 @@
-import {
-  serviceWriteChannels,
-  SERVICE_TRIAL_COUNTERS,
-} from "@handijitcom/engine-service-and-work-order";
-import {
-  createServiceGuard,
-  serviceTrialRules,
-} from "@handijitcom/engine-service-and-work-order/main";
+import { serviceWriteChannels } from "@handijitcom/engine-service-and-work-order";
+import { serviceTrialRules } from "@handijitcom/engine-service-and-work-order/main";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
@@ -69,45 +63,6 @@ describe("main's trial guard", () => {
           )
         );
         expect(await run("asset.object:save", { type: type.id })).toBe("arac");
-      } finally {
-        world.close();
-      }
-    },
-    SLOW
-  );
-
-  it(
-    "limits an import only by a counter the license limits",
-    async () => {
-      const world = createTestWorld();
-      try {
-        let limits: Record<string, number> = { arac: 5 };
-        const guard = createServiceGuard({
-          data: world.data,
-          license: {
-            isEntitled: () => true,
-            check: () => ({ isAllowed: true }),
-            getState: () => ({ limits }),
-          },
-          counters: SERVICE_TRIAL_COUNTERS,
-          writes: serviceWriteChannels(),
-        });
-        const input = { fileName: "a.xlsx" };
-        expect(
-          await guard.limitImport("party.account:import-commit", input)
-        ).toBe(input);
-        expect(await guard.limitImport("vehicle.profile:save", input)).toBe(
-          input
-        );
-        expect(
-          await guard.limitImport("vehicle.profile:import-commit", input)
-        ).toEqual({ ...input, maxCreates: 5 });
-        expect(await guard.check("party.account:save", {})).toBeNull();
-        limits = {};
-        expect(
-          await guard.limitImport("vehicle.profile:import-commit", input)
-        ).toBe(input);
-        expect(await guard.usage()).toEqual([]);
       } finally {
         world.close();
       }

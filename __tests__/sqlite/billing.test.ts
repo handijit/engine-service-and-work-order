@@ -137,7 +137,7 @@ describe("billing: the invoice names its work order, its object and its cards (E
         );
       const draft = draftOf(order.id);
       expect(draft.note).toBe(
-        `İş emri ${String(order.code)} · Nesne: 34 ABC 123 (Fiat Doblo)`
+        `İş emri ${String(order.code)} · Cihaz: 34 ABC 123 (Fiat Doblo)`
       );
       expect(
         world.read(

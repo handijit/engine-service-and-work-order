@@ -1,0 +1,226 @@
+import { z } from "zod";
+
+import { operation, operationTable } from "../operation";
+import type { ModuleOps } from "../operation";
+import { allOf, inClause, readPage, searchClause } from "../read";
+import type { Clause } from "../read";
+import type { ServiceWorld } from "../world";
+
+/**
+ * The screens' views (engine 3.0): the lists the pages draw, each row with the names people read
+ * (the customer and the phone, the plate or the code and the make, the type) read in one query,
+ * searched in one box ("Plaka, müşteri ya da telefon") and counted per state for the tabs.
+ */
+
+const id = z.uuid();
+const page = {
+  search: z.string().max(100).optional(),
+  limit: z.number().int().min(1).max(500).default(100),
+  offset: z.number().int().min(0).default(0),
+};
+
+/** A work order as a list and the home page show it. */
+type WorkOrderView = {
+  readonly id: string;
+  readonly version: number;
+  readonly code: string;
+  readonly status: string;
+  readonly stage: string | null;
+  readonly openedOn: string;
+  readonly plannedStart: string | null;
+  readonly total: number;
+  readonly customerId: string | null;
+  readonly customer: string;
+  readonly phone: string;
+  readonly objectId: string | null;
+  readonly objectCode: string;
+  readonly objectName: string;
+  readonly typeName: string;
+  readonly complaint: string;
+};
+
+/** An object (a vehicle, a device) as a list shows it, with its owner. */
+type ObjectView = {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly ownerId: string | null;
+  readonly owner: string;
+  readonly phone: string;
+  readonly lastVisit: string | null;
+};
+
+/** The search over a customer's name, phone and an object's code (each word starts a word). */
+const searchAny = (columns: readonly string[], search: string): Clause => {
+  const text = search.trim();
+  if (text === "") return { sql: "", params: [] };
+  const digits = text.replace(/\D/g, "");
+  const clauses = columns.map((column) => searchClause(column, text));
+  // A plate or a code as typed, with or without its spaces ("34 abc 123", "34ABC123").
+  const compact = text.replace(/\s+/g, "").toLocaleUpperCase("tr-TR");
+  const byCode =
+    compact.length >= 3
+      ? [
+          {
+            sql: "REPLACE(UPPER(COALESCE(service_object_code(o.id, o.code), '')), ' ', '') LIKE ?",
+            params: [`%${compact}%`],
+          },
+        ]
+      : [];
+  const byPhone =
+    digits.length >= 4
+      ? [
+          {
+            sql: "REPLACE(c.phone_e164, '+', '') LIKE ?",
+            params: [`%${digits}%`],
+          },
+        ]
+      : [];
+  const parts = [...clauses, ...byCode, ...byPhone].filter(
+    (clause) => clause.sql !== ""
+  );
+  return {
+    sql: parts.map((clause) => `(${clause.sql})`).join(" OR "),
+    params: parts.flatMap((clause) => clause.params),
+  };
+};
+
+const viewsOperations = (world: ServiceWorld): ModuleOps => {
+  const db = world.engine.context.db;
+  // Every file has the vehicle's table (the migration chain makes the domain packages' tables
+  // whatever the module set); a file without vehicles has no row in it.
+  const vehicleJoin = (): {
+    join: string;
+    name: string;
+    search: readonly string[];
+  } => ({
+    join: "LEFT JOIN vehicle_profile v ON v.object_id = o.id AND v.deleted_at IS NULL",
+    name: "TRIM(COALESCE(NULLIF(TRIM(v.make || ' ' || v.model), ''), o.name))",
+    search: ["v.search"],
+  });
+
+  return operationTable(world, "workorder", {
+    "workorder.view.list": operation({
+      input: z.object({
+        statuses: z.array(z.string()).optional(),
+        account: id.optional(),
+        object: id.optional(),
+        ...page,
+      }),
+      run: ({ statuses, account, object, search, limit, offset }) => {
+        const vehicle = vehicleJoin();
+        return readPage<WorkOrderView>(db, {
+          select: `w.id AS id, w.version AS version, w.code AS code, w.status AS status,
+            w.stage AS stage, w.opened_on AS openedOn, w.planned_start AS plannedStart,
+            COALESCE(tt.gross, 0) AS total,
+            w.customer_account_id AS customerId, COALESCE(a.name, '') AS customer,
+            COALESCE(c.phone, '') AS phone, w.object_id AS objectId,
+            COALESCE(service_object_code(o.id, o.code), '') AS objectCode,
+            COALESCE(${vehicle.name}, '') AS objectName, t.name AS typeName,
+            w.complaint AS complaint`,
+          from: `workorder_work_order w JOIN workorder_type t ON t.id = w.type_id
+            LEFT JOIN workorder_total tt ON tt.work_order_id = w.id
+            LEFT JOIN party_account a ON a.id = w.customer_account_id
+            LEFT JOIN party_contact c ON c.id = a.contact_id
+            LEFT JOIN asset_object o ON o.id = w.object_id ${vehicle.join}`,
+          where: allOf([
+            { sql: "w.deleted_at IS NULL", params: [] },
+            inClause("w.status", statuses),
+            account === undefined
+              ? { sql: "", params: [] }
+              : { sql: "w.customer_account_id = ?", params: [account] },
+            object === undefined
+              ? { sql: "", params: [] }
+              : { sql: "w.object_id = ?", params: [object] },
+            searchAny(
+              ["w.search", "a.search", "o.search", ...vehicle.search],
+              search ?? ""
+            ),
+          ]),
+          orderBy: "w.opened_on DESC, w.code DESC",
+          offset,
+          limit,
+        });
+      },
+    }),
+    "workorder.view.counts": operation({
+      input: z.object({}).optional(),
+      run: () => {
+        const rows = db
+          .prepare(
+            `SELECT status, COUNT(*) AS count FROM workorder_work_order
+              WHERE deleted_at IS NULL GROUP BY status`
+          )
+          .all() as { status: string; count: number }[];
+        const counts: Record<string, number> = Object.fromEntries(
+          rows.map((row) => [row.status, row.count])
+        );
+        counts.all = rows.reduce((sum, row) => sum + row.count, 0);
+        return counts;
+      },
+    }),
+    "workorder.view.objects": operation({
+      input: z.object({ owner: id.optional(), ...page }),
+      run: ({ owner, search, limit, offset }) => {
+        const vehicle = vehicleJoin();
+        const ownerOf = `(SELECT s.party_id FROM asset_ownership s WHERE s.object_id = o.id
+          AND s.role = 'owner' AND s.to_date IS NULL AND s.deleted_at IS NULL
+          ORDER BY s.from_date DESC LIMIT 1)`;
+        return readPage<ObjectView>(db, {
+          select: `o.id AS id, COALESCE(service_object_code(o.id, o.code), o.code) AS code,
+            COALESCE(${vehicle.name}, '') AS name, a.id AS ownerId,
+            COALESCE(a.name, '') AS owner, COALESCE(c.phone, '') AS phone,
+            (SELECT MAX(w.opened_on) FROM workorder_work_order w
+              WHERE w.object_id = o.id AND w.deleted_at IS NULL) AS lastVisit`,
+          from: `asset_object o ${vehicle.join}
+            LEFT JOIN party_account a ON a.id = ${ownerOf}
+            LEFT JOIN party_contact c ON c.id = a.contact_id`,
+          where: allOf([
+            { sql: "o.deleted_at IS NULL", params: [] },
+            owner === undefined
+              ? { sql: "", params: [] }
+              : { sql: `${ownerOf} = ?`, params: [owner] },
+            searchAny(
+              ["o.search", "a.search", ...vehicle.search],
+              search ?? ""
+            ),
+          ]),
+          orderBy: "lastVisit IS NULL, lastVisit DESC, o.code",
+          offset,
+          limit,
+        });
+      },
+    }),
+    "workorder.view.collections": operation({
+      input: z.object({ ...page }),
+      run: ({ search, limit, offset }) =>
+        readPage<{
+          id: string;
+          date: string;
+          amount: number;
+          method: string | null;
+          customer: string;
+          description: string | null;
+        }>(db, {
+          select: `m.id AS id, m.date AS date, m.amount AS amount, m.method AS method,
+                COALESCE(a.name, m.party_name, '') AS customer, m.description AS description`,
+          from: "treasury_movement m LEFT JOIN party_account a ON a.id = m.party_account_id",
+          where: allOf([
+            {
+              sql: "m.deleted_at IS NULL AND m.kind = 'collection' AND m.reversed_by IS NULL",
+              params: [],
+            },
+            search === undefined || search.trim() === ""
+              ? { sql: "", params: [] }
+              : searchClause("a.search", search),
+          ]),
+          orderBy: "m.date DESC, m.created_at DESC",
+          offset,
+          limit,
+        }),
+    }),
+  });
+};
+
+export type { ObjectView, WorkOrderView };
+export { viewsOperations };

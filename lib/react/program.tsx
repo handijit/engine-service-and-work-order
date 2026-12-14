@@ -1,0 +1,553 @@
+import { createProgramClient } from "@handijitcom/app-kit";
+import type { ProgramBridge } from "@handijitcom/app-kit";
+import {
+  AppKitProvider,
+  FirstRun,
+  ProgramFrame,
+} from "@handijitcom/app-kit/react";
+import type { HelpArticle } from "@handijitcom/app-kit/react";
+import { termOf } from "@handijitcom/engine-service-and-work-order";
+import type {
+  ServiceMenuId,
+  ServiceProgramProfile,
+} from "@handijitcom/engine-service-and-work-order";
+import type { GlyphName } from "@handijitcom/program-identity";
+import { ProgramLogo } from "@handijitcom/program-identity/react";
+import {
+  Field,
+  FormGrid,
+  FormGridItem,
+  Input,
+  RadioCard,
+} from "@handijitcom/ui";
+import type { ReactElement, ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  BarChart,
+  BoxSeam,
+  CalendarWeek,
+  CashStack,
+  ClipboardCheck,
+  Gear,
+  House,
+  People,
+  PlusSquare,
+  Telephone,
+  Tools,
+  Truck,
+  Archive,
+} from "react-bootstrap-icons";
+
+import { ServiceProvider } from "./kit";
+import { BillingPage, InvoicePage } from "./pages/billing";
+import { CustomerPage, CustomersPage, ObjectPage } from "./pages/customers";
+import { IntakeWizard } from "./pages/intake";
+import { PartsPage } from "./pages/parts";
+import { ReportScreen, ReportsPage } from "./pages/reports";
+import { ServiceSettingsPage } from "./pages/settings";
+import { TodayPage } from "./pages/today";
+import { WorkOrderPage } from "./pages/work-order";
+import { WorkOrdersPage } from "./pages/work-orders";
+import { WorkshopPage } from "./pages/workshop";
+import type { ServiceRoute } from "./routes";
+
+/** One screen per route. */
+const screenOf = (route: ServiceRoute): ReactNode => {
+  switch (route.view) {
+    case "today":
+      return <TodayPage />;
+    case "intake":
+      return (
+        <IntakeWizard
+          key={route.code ?? "new"}
+          {...(route.code === undefined ? {} : { code: route.code })}
+        />
+      );
+    case "work-orders":
+      return (
+        <WorkOrdersPage
+          key={route.tab ?? "open"}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "work-order":
+      return (
+        <WorkOrderPage
+          key={route.id}
+          id={route.id}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "workshop":
+    case "day-plan":
+      return (
+        <WorkshopPage
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "customers":
+      return (
+        <CustomersPage
+          key={route.tab ?? "customers"}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "customer":
+      return <CustomerPage key={route.id} id={route.id} />;
+    case "object":
+      return (
+        <ObjectPage
+          key={route.id}
+          id={route.id}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "parts":
+      return (
+        <PartsPage
+          key={route.tab ?? "products"}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "billing":
+      return (
+        <BillingPage
+          key={route.tab ?? "invoices"}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "invoice":
+      return <InvoicePage key={route.id} id={route.id} />;
+    case "reports":
+      return <ReportsPage />;
+    case "report":
+      return <ReportScreen key={route.id} id={route.id} />;
+    case "settings":
+      return (
+        <ServiceSettingsPage
+          key={route.section ?? "company"}
+          {...(route.section === undefined ? {} : { section: route.section })}
+        />
+      );
+    default:
+      return <TodayPage />;
+  }
+};
+
+/** A menu item's route, the screens it holds and its icon. */
+const MENU: Readonly<
+  Record<
+    ServiceMenuId,
+    {
+      route: ServiceRoute;
+      matches: readonly ServiceRoute["view"][];
+      icon: ReactElement;
+    }
+  >
+> = {
+  today: { route: { view: "today" }, matches: [], icon: <House /> },
+  intake: { route: { view: "intake" }, matches: [], icon: <PlusSquare /> },
+  calls: { route: { view: "calls" }, matches: [], icon: <Telephone /> },
+  "work-orders": {
+    route: { view: "work-orders" },
+    matches: ["work-order"],
+    icon: <ClipboardCheck />,
+  },
+  workshop: { route: { view: "workshop" }, matches: [], icon: <Tools /> },
+  "day-plan": {
+    route: { view: "day-plan" },
+    matches: [],
+    icon: <CalendarWeek />,
+  },
+  storage: { route: { view: "storage" }, matches: [], icon: <Archive /> },
+  customers: {
+    route: { view: "customers" },
+    matches: ["customer", "object"],
+    icon: <People />,
+  },
+  parts: { route: { view: "parts" }, matches: [], icon: <BoxSeam /> },
+  shipments: { route: { view: "shipments" }, matches: [], icon: <Truck /> },
+  billing: {
+    route: { view: "billing" },
+    matches: ["invoice"],
+    icon: <CashStack />,
+  },
+  reports: {
+    route: { view: "reports" },
+    matches: ["report"],
+    icon: <BarChart />,
+  },
+};
+
+/** A menu item's name: the program's own, else the engine's in the sector's words. */
+const labelOf = (
+  id: ServiceMenuId,
+  profile: ServiceProgramProfile,
+  term: (key: string) => string
+): string => {
+  const own = profile.labels?.[id];
+  if (own !== undefined) return own;
+  switch (id) {
+    case "today":
+      return "Bugün";
+    case "intake":
+      return profile.intake.title;
+    case "calls":
+      return term("request.plural");
+    case "work-orders":
+      return term("workOrder.plural");
+    case "workshop":
+      return "Atölye";
+    case "day-plan":
+      return "Gün planı";
+    case "storage":
+      return term("custody.plural");
+    case "customers":
+      return `Müşteriler ve ${term("object.plural").toLocaleLowerCase("tr-TR")}`;
+    case "parts":
+      return "Parça ve stok";
+    case "shipments":
+      return "Gönderimler";
+    case "billing":
+      return "Kasa ve faturalar";
+    case "reports":
+      return "Raporlar";
+  }
+};
+
+/** The help topic of a screen: its menu item's. */
+const helpScreenOf = (route: ServiceRoute): string => {
+  switch (route.view) {
+    case "work-order":
+      return "work-orders";
+    case "customer":
+    case "object":
+      return "customers";
+    case "invoice":
+      return "billing";
+    case "report":
+      return "reports";
+    default:
+      return route.view;
+  }
+};
+
+/** The engine's help articles in the sector's words; a program adds its own. */
+const serviceHelp = (
+  profile: ServiceProgramProfile,
+  term: (key: string) => string
+): HelpArticle<ServiceRoute>[] => {
+  const order = term("workOrder").toLocaleLowerCase("tr-TR");
+  const object = term("object").toLocaleLowerCase("tr-TR");
+  return [
+    {
+      id: "intake",
+      title: `${profile.intake.title} ve ${order} açmak`,
+      summary: `${profile.intake.codeLabel}, şikâyet, fotoğraf, özet: dört adım.`,
+      body: (
+        <p>
+          Bugün sayfasındaki {profile.intake.title} düğmesine basın.{" "}
+          {profile.intake.codeLabel} yazın; kayıtlı değilse sahibinin adı ve
+          telefonuyla orada kaydedilir. İş türünü ve şikâyeti yazın, istenirse
+          fotoğraf ve imza alın; son adımda {order} açılır, kabul fişi ve etiket
+          yazıcıya gider.
+        </p>
+      ),
+      keywords: ["kabul", object, "plaka", "yeni"],
+      screens: ["today", "intake", "work-orders"],
+      route: { view: "intake" },
+    },
+    {
+      id: "next-step",
+      title: `${term("workOrder")} ilerletmek`,
+      summary: "Sağ üstteki mavi düğme sıradaki adımı yapar.",
+      body: (
+        <p>
+          {term("workOrder")} sayfasında sağ üstteki düğme sıradaki adımı
+          söyler: Kalem ekle, Onaya gönder, Onayı kaydet, Tamamla, Fatura kes,
+          Tahsil et, Teslim et. Planlama, parça bekleme, yazdırma ve iptal ⋯
+          menüsündedir.
+        </p>
+      ),
+      keywords: ["onay", "tamamla", "fatura", "tahsil", "teslim"],
+      screens: ["work-orders"],
+      route: { view: "work-orders" },
+    },
+    {
+      id: "parts",
+      title: "Parça sipariş etmek ve mal kabul",
+      summary:
+        "Parça ve stok > Sipariş edilecekler > Sipariş ver; gelince Mal kabul.",
+      body: (
+        <p>
+          Stokta olmayan parça {order}e yazılınca Sipariş edilecekler sekmesinde
+          görünür. Sipariş ver ile tedarikçisine sipariş verilir. Parça gelince
+          Mal kabul sekmesinde siparişi açıp Teslim al&apos;a basın; parça
+          bekleyen işe ayrılır.
+        </p>
+      ),
+      keywords: ["parça", "sipariş", "tedarikçi", "stok"],
+      screens: ["parts"],
+      route: { view: "parts", tab: "to-order" },
+    },
+    {
+      id: "cash",
+      title: "Gün sonu kasa kapanışı",
+      summary: "Kasa ve faturalar > Gün sonu kasa kapanışı.",
+      body: (
+        <p>
+          Kasadaki parayı sayıp tutarı yazın; fark varsa nedenini yazın. Kapanış
+          tutanağı PDF olarak kaydedilir.
+        </p>
+      ),
+      keywords: ["kasa", "kapanış", "sayım"],
+      screens: ["billing"],
+      route: { view: "billing", tab: "cash" },
+    },
+    {
+      id: "backup",
+      title: "Yedek almak ve geri yüklemek",
+      summary: "Ayarlar > Yedekleme.",
+      body: (
+        <p>
+          Program her gün bir kez ve kapanırken yedek alır. Ayarlar &gt;
+          Yedekleme&apos;den hemen yedek alabilir, ikinci bir klasör seçebilir
+          ve eski bir yedeği geri yükleyebilirsiniz.
+        </p>
+      ),
+      keywords: ["yedek", "geri yükle"],
+      screens: ["settings"],
+      route: { view: "settings", section: "backup" },
+    },
+  ];
+};
+
+const Frame = ({
+  bridge,
+  profile,
+  name,
+  glyph,
+  help,
+}: {
+  readonly bridge: ProgramBridge;
+  readonly profile: ServiceProgramProfile;
+  readonly name: string;
+  readonly glyph: GlyphName;
+  readonly help?: readonly HelpArticle<ServiceRoute>[];
+}): ReactElement => {
+  const term = termOf(profile.terms);
+  return (
+    <ProgramFrame<ServiceRoute>
+      name={name}
+      glyph={glyph}
+      bridge={bridge}
+      initial={{ view: "today" }}
+      items={
+        profile.menu.map((id) => {
+          const item = MENU[id];
+          const feature = profile.featureOf?.[id];
+          return {
+            id,
+            label: labelOf(id, profile, term),
+            route: item.route,
+            icon: item.icon,
+            ...(item.matches.length === 0
+              ? {}
+              : { matches: [...item.matches] }),
+            ...(feature === undefined ? {} : { feature }),
+          };
+          // `defineServiceProgram` keeps the menu at eight items at most (the shell's tuple).
+        }) as never
+      }
+      settings={{ id: "settings", route: { view: "settings" }, icon: <Gear /> }}
+      defaultFeatures={profile.features
+        .filter((each) => each.isDefaultOn)
+        .map((each) => each.id)}
+      subscribeRoute={{ view: "settings", section: "company" }}
+      help={[...serviceHelp(profile, term), ...(help ?? [])]}
+      helpScreenOf={helpScreenOf}
+    >
+      {(route) => (
+        <ServiceProvider bridge={bridge} profile={profile}>
+          {screenOf(route)}
+        </ServiceProvider>
+      )}
+    </ProgramFrame>
+  );
+};
+
+/** The first start: the company's name and whether to start with the sample. */
+const FirstStart = ({
+  call,
+  objects,
+  name,
+  glyph,
+  onDone,
+}: {
+  readonly call: <T>(channel: string, input?: unknown) => Promise<T>;
+  /** The objects' word in a sentence ("araçlar"). */
+  readonly objects: string;
+  readonly name: string;
+  readonly glyph: GlyphName;
+  readonly onDone: () => void;
+}): ReactElement => {
+  const [company, setCompany] = useState("");
+  const [isSample, setSample] = useState(true);
+  return (
+    <FirstRun
+      programName={name}
+      logo={<ProgramLogo glyph={glyph} size={40} label={`${name} logosu`} />}
+      onSkip={() => {
+        void (async () => {
+          await call("shell.company.save", { name: "Firmam" }).catch(
+            () => undefined
+          );
+          await call("shell.firstRun.done", {}).catch(() => undefined);
+          onDone();
+        })();
+      }}
+      onFinish={async () => {
+        await call("shell.company.save", { name: company.trim() || "Firmam" });
+        if (isSample) await call("sample.load", {});
+        await call("shell.firstRun.done", {});
+        onDone();
+      }}
+      steps={[
+        {
+          id: "company",
+          label: "Firma",
+          description:
+            "Fişlerde ve faturalarda firmanızın adı yazar. Sonra Ayarlar > Firma'dan değiştirebilirsiniz.",
+          render: () => (
+            <FormGrid>
+              <FormGridItem span={12}>
+                <Field label="Firma adı">
+                  {(props) => (
+                    <Input
+                      {...props}
+                      value={company}
+                      placeholder="Firmam"
+                      onChange={(event) => setCompany(event.target.value)}
+                    />
+                  )}
+                </Field>
+              </FormGridItem>
+            </FormGrid>
+          ),
+        },
+        {
+          id: "sample",
+          label: "Örnek veri",
+          description:
+            "Programı örnek kayıtlarla tanıyabilirsiniz; örnekler deneme sınırına sayılmaz ve tek adımda silinir.",
+          render: () => (
+            <FormGrid>
+              <FormGridItem span={6}>
+                <RadioCard
+                  name="sample"
+                  value="sample"
+                  isSelected={isSample}
+                  onChange={() => setSample(true)}
+                >
+                  <strong>Örnek veriyle başla</strong>
+                  <br />
+                  Örnek müşteriler, {objects} ve işler eklenir.
+                </RadioCard>
+              </FormGridItem>
+              <FormGridItem span={6}>
+                <RadioCard
+                  name="sample"
+                  value="empty"
+                  isSelected={!isSample}
+                  onChange={() => setSample(false)}
+                >
+                  <strong>Boş başla</strong>
+                  <br />
+                  Kendi kayıtlarınızı girersiniz.
+                </RadioCard>
+              </FormGridItem>
+            </FormGrid>
+          ),
+        },
+      ]}
+    />
+  );
+};
+
+const Start = ({
+  bridge,
+  profile,
+  name,
+  glyph,
+  help,
+}: {
+  readonly bridge: ProgramBridge;
+  readonly profile: ServiceProgramProfile;
+  readonly name: string;
+  readonly glyph: GlyphName;
+  readonly help?: readonly HelpArticle<ServiceRoute>[];
+}): ReactElement | null => {
+  const client = useMemo(() => createProgramClient(bridge), [bridge]);
+  const [isFirstRun, setFirstRun] = useState<boolean | null>(null);
+  useEffect(() => {
+    client.run<{ due: boolean }>("shell.firstRun", {}).then(
+      (answer) => setFirstRun(answer.due),
+      () => setFirstRun(false)
+    );
+  }, [client]);
+  if (isFirstRun === null) return null;
+  if (isFirstRun)
+    return (
+      <AppKitProvider>
+        <FirstStart
+          call={(channel, input) => client.run(channel, input)}
+          objects={termOf(profile.terms)("object.plural").toLocaleLowerCase(
+            "tr-TR"
+          )}
+          name={name}
+          glyph={glyph}
+          onDone={() => setFirstRun(false)}
+        />
+      </AppKitProvider>
+    );
+  return (
+    <Frame
+      bridge={bridge}
+      profile={profile}
+      name={name}
+      glyph={glyph}
+      {...(help === undefined ? {} : { help })}
+    />
+  );
+};
+
+/**
+ * A service program's page (engine 3.0): the first start until it is done, then app-kit's
+ * `ProgramFrame` with the profile's menu (at most eight work items, Ayarlar and Yardım) and the
+ * engine's screens on app-kit's page templates. A program mounts it with its bridge, its name,
+ * its logo's pictogram and its profile; it draws nothing of its own.
+ */
+const ServiceProgram = ({
+  bridge,
+  profile,
+  name,
+  glyph,
+  help,
+}: {
+  readonly bridge: ProgramBridge;
+  readonly profile: ServiceProgramProfile;
+  readonly name: string;
+  readonly glyph: GlyphName;
+  /** The program's own help articles beside the engine's. */
+  readonly help?: readonly HelpArticle<ServiceRoute>[];
+}): ReactElement => (
+  <Start
+    bridge={bridge}
+    profile={profile}
+    name={name}
+    glyph={glyph}
+    {...(help === undefined ? {} : { help })}
+  />
+);
+
+export { ServiceProgram };

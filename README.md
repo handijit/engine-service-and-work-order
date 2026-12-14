@@ -13,43 +13,66 @@ and FAZ4; this README says what the package has.
 > `recall`, `feedback`, `commission` (with the stage share), `dashboard` (with the Reports
 > screen: section 6.5's wave 1 reports), `intake`, `outputs`, `transfer` (backup and restore,
 > Excel export, the records' imports), `sample` (the frame and the workshop's set) and the tour,
-> `shell` (menu, Ctrl+K, Ctrl+Shift+P, F2, F4, F8, Settings, the subscription gate, the
-> read-only mode, the trial's counters, the Add-ons screen), the scheduler's jobs, the `/main`
-> and `/preload` entries and the `host/` shell.
+> `shell` (the company, the first start, the search), the scheduler's jobs, the `/main` entry
+> and the `host/` shell.
+>
+> 3.0: the screens are app-kit's page templates under `ProgramFrame` and main is app-kit's
+> `startProgram` (STANDART_PLANI S5): the program mounts `ServiceProgram` with its profile
+> (`defineServiceProgram`: the menu of at most eight items, the intake's words, the optional
+> features), spreads `serviceProgramOptions` into its `startProgram` call and exposes
+> `exposeServiceProgramBridge()` in its preload. `startServiceProgram` and the hand-made screens
+> are gone.
 
 ## Entries
 
-| Entry                                        | Runs in          | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------------------------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@handijitcom/engine-service-and-work-order` | every process    | Module catalog (`SERVICE_MODULES`, `assertModuleSet`), records (`ACCOUNT`, `WORK_ORDER`, `INVOICE`, …), outputs (`SERVICE_OUTPUTS`), operation names and channel rules, permissions, terms, texts, trial counters, refusals (`serviceError`)                                                                                                                                                                                                                           |
-| `…/sqlite`                                   | the data process | `serveServiceDataProcess` (a program's data entry), `createServiceDataHost` (with the licence's `addons`, the `documentStylesheet` and the sector's `sample` script), `workshopSampleScript` (a sector's sample from its lists; `SERVICE_SAMPLE_SCRIPT` is the engine's own), `SERVICE_SCHEMA_SQL`, `SERVICE_MIGRATION_CHAIN`                                                                                                                                          |
-| `…/react`                                    | the renderer     | `ServiceShell`, `ServiceSettings`, `ServiceRecordScreen`, the hand-made screens (`Dashboard`, `Intake`, `WorkOrderEditor`, `PartStockPanel`, `FormFieldEditor`, `InvoicePanel`, `WorkOrderInvoices`, `ObjectPlans`, `Approvals`, `DayPlan`, `WorkshopBoard`, `Reschedule`, `Safekeeping`, `Uncollected`, `CashClose`, `Recalls`, `Feedback`, `Commission`, `Compare`, `Reports`), the sector's words (`TermsProvider`, `useTerm`), `desktopBridge`, `createRefLookups` |
-| `…/main`                                     | Electron main    | `startServiceProgram({ product, identity, modules, sector, paths, auth, setup })`: company registry, the sector's install before the window (`setup`, `operationCall`), data process, backup (`createServiceBackup`, `transfer.backup.auto`, at close; on this computer only, D33), scheduler and its jobs (`serviceJobs`), trial guard (`createServiceGuard`), tray, subscription and add-ons, updater hook; `SERVICE_CONTRACT`                                       |
-| `…/preload`                                  | Electron preload | `exposeServiceBridge()`: `window.desktop` with the engine's, the session's, the updater's and the subscription's channels                                                                                                                                                                                                                                                                                                                                              |
-| `…/testing`                                  | tests            | `createTestWorld` (with `restart`), `createFakeMessageAddon`, `createHookProbe`, `testLicense` (a trial license signed by a test key: the host, a local build), `HOST_MODULES`, `SAMPLE_WORK_ORDER_FLOWS`                                                                                                                                                                                                                                                              |
-| `…/styles.css`                               | the renderer     | The program's one stylesheet: ui's tokens, fonts, page baseline (`document.css`) and components, then app-kit, report, subscription and electron (the update gate), in cascade order. The program imports it and no other stylesheet; `__tests__/styles.test.ts` derives the set from the dependencies, so one that adds a stylesheet fails until it is listed                                                                                                         |
+| Entry                                        | Runs in          | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@handijitcom/engine-service-and-work-order` | every process    | Module catalog (`SERVICE_MODULES`, `assertModuleSet`), records (`ACCOUNT`, `WORK_ORDER`, `INVOICE`, …), outputs (`SERVICE_OUTPUTS`), operation names and channel rules, permissions, terms, texts, trial counters, refusals (`serviceError`)                                                                                                                                                                                                                                                                               |
+| `…/sqlite`                                   | the data process | `serveServiceDataProcess` (a program's data entry), `createServiceDataHost` (with the licence's `addons`, the `documentStylesheet` and the sector's `sample` script), `workshopSampleScript` (a sector's sample from its lists; `SERVICE_SAMPLE_SCRIPT` is the engine's own), `SERVICE_SCHEMA_SQL`, `SERVICE_MIGRATION_CHAIN`                                                                                                                                                                                              |
+| `…/react`                                    | the renderer     | `ServiceProgram({ bridge, profile, name, glyph, help })`: the first start, then app-kit's `ProgramFrame` with the profile's menu and the screens on app-kit's templates (Bugün `HomePage`; the intake `Wizard`; work orders, workshop, customers and objects, parts, invoices as `ListPage`; a work order, a customer, an object, an invoice as `RecordPage` with its `NextStepBar`; the cash close `Wizard`; `ReportsList`; `SettingsPage` with Özellikler and `BackupSettings`); `useService` for a program's own screen |
+| `…/main`                                     | Electron main    | `serviceProgramOptions({ modules, sector, setup })`: the engine's part of app-kit's `startProgram` (the page's channels and those that write, the trial's counters and rules, the modules' jobs, the attachments in the backup, the `extension` of printing, attachments and files, the sector's install); `createServiceExtensionHandlers`, `SERVICE_CONTRACT`                                                                                                                                                            |
+| `…/preload`                                  | Electron preload | `exposeServiceProgramBridge()`: app-kit's `exposeProgramBridge` with the engine's main-side channels (`SERVICE_BRIDGE_EXTRA`)                                                                                                                                                                                                                                                                                                                                                                                              |
+| `…/testing`                                  | tests            | `createTestWorld` (with `restart`), `createFakeMessageAddon`, `createHookProbe`, `testLicense` (a trial license signed by a test key: the host, a local build), `HOST_MODULES`, `SAMPLE_WORK_ORDER_FLOWS`                                                                                                                                                                                                                                                                                                                  |
+| `…/styles.css`                               | the renderer     | The program's one stylesheet: ui's tokens, fonts, page baseline (`document.css`) and components, then app-kit, report, subscription and electron (the update gate), in cascade order. The program imports it and no other stylesheet; `__tests__/styles.test.ts` derives the set from the dependencies, so one that adds a stylesheet fails until it is listed                                                                                                                                                             |
 
 ## Quick start
 
 ```ts
-import { serveDataProcess } from "@handijitcom/data/node";
-import { createServiceDataHost } from "@handijitcom/engine-service-and-work-order/sqlite";
+// main
+import { startProgram } from "@handijitcom/app-kit/program";
+import { serviceProgramOptions } from "@handijitcom/engine-service-and-work-order/main";
 
-// The data process (Electron's utility process).
-serveDataProcess(
-  process.parentPort,
-  createServiceDataHost({ modules: PROGRAM_MODULES, sector: SECTOR_DATA })
-);
+startProgram({
+  product: "oto-servis",
+  name: "Han Dijit Oto Servis",
+  paths: { renderer, preload, dataProcess },
+  ...serviceProgramOptions({ modules: OTOSERVIS_MODULES, sector, setup }),
+  auth,
+  subscription,
+});
+
+// preload
+import { exposeServiceProgramBridge } from "@handijitcom/engine-service-and-work-order/preload";
+exposeServiceProgramBridge();
+
+// data process
+import { serveServiceDataProcess } from "@handijitcom/engine-service-and-work-order/sqlite";
+serveServiceDataProcess(process.parentPort, {
+  modules: OTOSERVIS_MODULES,
+  sector: SECTOR_DATA,
+});
 ```
 
 ```tsx
-import { ServiceRecordScreen } from "@handijitcom/engine-service-and-work-order/react";
+// page
+import "@handijitcom/engine-service-and-work-order/styles.css";
+import { ServiceProgram } from "@handijitcom/engine-service-and-work-order/react";
 
-<ServiceRecordScreen
-  screen="accounts"
-  invoke={window.desktop.invoke}
-  term={term}
-  can={can}
+<ServiceProgram
+  bridge={bridge}
+  profile={OTOSERVIS_PROFILE}
+  name={PRODUCT_NAME}
+  glyph="car"
 />;
 ```
 
@@ -72,23 +95,21 @@ A program's sector gives the work order's flow layers (`sector.workOrderFlows`: 
 which a work order type names); the printouts are HTML documents in
 `@handijitcom/document-theme`'s look, which main prints or turns into a PDF.
 
-The trial and the licence (ORTAK §11) are main's: `createServiceGuard` stands in front of every
-page call. While no licence is in force (the trial or the subscription is over) every write is
+The trial and the licence (ORTAK §11) are main's: app-kit's program guard, with the engine's
+counters and rules (`serviceProgramOptions`), stands in front of every page call. While no licence is in force (the trial or the subscription is over) every write is
 refused `NOT_ENTITLED` (`details.reason: readOnly`); reading, reports, backups and exports stay
 open. During the trial a new work order, vehicle, kept item or part card is refused
 `LIMIT_REACHED` (`details.reason: trialLimit`) once the licence's limit (`is_emri`, `arac`, …) is
-reached, and an import commit adds at most what is left. `service:trial` gives the counters to
-the trial's corner. The add-ons attach once at start (`composeSector({ isAddonEnabled })`); a
-licence that opens a new one shows a restart notice (`service:restart`). The scheduler runs
+reached, and an import commit adds at most what is left. The trial's corner is `ProgramFrame`'s. The scheduler runs
 `recall.scan`, `safekeeping.uncollected.scan`, `feedback.scheduleCall` (nightly and at start),
 `approval.remind` (hourly) and `transfer.backup.auto`, outside the trial's guard.
 
-Every screen speaks the sector's words: the shell reads `core.terms.get` once and gives it to its
-screens (`TermsProvider`); a record screen's names, a menu entry named by a term and the
-hand-made screens' sentences take the sector's term ("Yeni araç", not "Yeni vehicle"). A
+Every screen speaks the sector's words: the profile's `terms` over the engine's (a record's
+names, a menu entry, every sentence: "İçerideki araçlar", "Yeni araç"); the engine's own words
+are the general ones (Müşteri, Cihaz, Usta, Çağrı). A
 sector's install (its work order types, its form templates through `forms.template:save`,
 `forms.template.fields.save` and `forms.template.publish`, its presets) runs in
-`startServiceProgram({ setup })`, once the file is open and before the window. Its plan
+`serviceProgramOptions({ setup })`, once the file is open and before the window. Its plan
 suggestions are the setting `asset.planDefaults` (section 8 `planDefaults`), offered on a
 vehicle's or an object's card (`asset.plan.suggest`, marked "öneri").
 

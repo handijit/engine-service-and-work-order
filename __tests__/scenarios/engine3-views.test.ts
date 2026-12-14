@@ -1,0 +1,348 @@
+import {
+  appointmentStatus,
+  approvalStatus,
+  defineServiceProgram,
+  invoiceStatus,
+  lineApprovalStatus,
+  partWaitStatus,
+  purchaseOrderStatus,
+  recallStatus,
+  safekeepingStatus,
+  SERVICE_BRIDGE_EXTRA,
+  SERVICE_EXTENSION_CHANNELS,
+  serviceShell,
+  workOrderStatus,
+  workOrderTransitions,
+} from "@handijitcom/engine-service-and-work-order";
+import { SERVICE_SAMPLE_SCRIPT } from "@handijitcom/engine-service-and-work-order/sqlite";
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import { describe, expect, it } from "vitest";
+
+import { orderSetup, partCard, partLine } from "../support/parts";
+import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+
+type Page<T> = { rows: T[]; total: number };
+
+const PROFILE = {
+  sector: "test",
+  terms: {},
+  menu: ["today", "work-orders", "reports"] as const,
+  intake: {
+    title: "Cihaz kabul",
+    codeLabel: "Seri no",
+    codePlaceholder: "SN1",
+    isVehicle: false,
+    finishLabel: "Servis fişini aç",
+  },
+  customerTabs: ["customers"] as const,
+  features: [],
+};
+
+// Engine 3.0's pure surface: the profile's checks and the status colours by meaning.
+describe("engine 3.0: the program's profile and the status colours", () => {
+  it("keeps the menu at eight, Bugün first and Raporlar last, no item twice", () => {
+    expect(
+      defineServiceProgram({ ...PROFILE, menu: [...PROFILE.menu] }).menu
+    ).toEqual(PROFILE.menu);
+    const nine = [
+      "today",
+      "intake",
+      "calls",
+      "work-orders",
+      "workshop",
+      "storage",
+      "customers",
+      "parts",
+      "reports",
+    ];
+    expect(() =>
+      defineServiceProgram({ ...PROFILE, menu: nine as never })
+    ).toThrow(/at most 8/);
+    expect(() =>
+      defineServiceProgram({ ...PROFILE, menu: ["reports", "today"] })
+    ).toThrow(/first menu item/);
+    expect(() =>
+      defineServiceProgram({ ...PROFILE, menu: ["today", "parts"] })
+    ).toThrow(/last menu item/);
+    expect(() =>
+      defineServiceProgram({
+        ...PROFILE,
+        menu: ["today", "parts", "parts", "reports"],
+      })
+    ).toThrow(/twice/);
+  });
+
+  it("colours every status by its meaning and says an unknown one as it is", () => {
+    expect(workOrderStatus("awaiting_parts")).toEqual({
+      label: "Parça bekliyor",
+      tone: "warning",
+    });
+    expect(workOrderStatus("completed").tone).toBe("success");
+    expect(workOrderStatus(null)).toEqual({ label: "–", tone: "neutral" });
+    expect(workOrderStatus("other")).toEqual({
+      label: "other",
+      tone: "neutral",
+    });
+    expect(approvalStatus("locked").tone).toBe("danger");
+    expect(lineApprovalStatus("pending").tone).toBe("warning");
+    expect(partWaitStatus("to_order").tone).toBe("warning");
+    expect(safekeepingStatus("stored").tone).toBe("info");
+    expect(invoiceStatus("final").label).toBe("Kesildi");
+    expect(purchaseOrderStatus("closed").tone).toBe("success");
+    expect(appointmentStatus("no_show").tone).toBe("danger");
+    expect(recallStatus("listed").label).toBe("Aranacak");
+  });
+
+  it("names the extension's channels for the preload and keeps the engine's flows and menu", () => {
+    expect(Object.keys(SERVICE_BRIDGE_EXTRA.invoke)).toEqual([
+      ...SERVICE_EXTENSION_CHANNELS,
+    ]);
+    expect(workOrderTransitions("field").map((step) => step.key)).toContain(
+      "set_out"
+    );
+    const shell = serviceShell(["shell", "core"]);
+    expect(
+      shell.sectorItem?.({ id: "x", label: "X", items: [] } as never)
+    ).toEqual({
+      id: "sector:x",
+      label: "X",
+      module: "shell",
+    });
+  });
+});
+
+describe("engine 3.0: the screens' views", () => {
+  it(
+    "lists work orders with their names, searched by number, plate, customer or phone, counted by state",
+    () => {
+      const world = createTestWorld({
+        sector: { sample: SERVICE_SAMPLE_SCRIPT } as never,
+        now: () => Date.parse("2026-12-15T09:00:00.000Z"),
+      });
+      try {
+        valueOf(world.call("sample.load", {}));
+        const all = valueOf<
+          Page<{
+            id: string;
+            code: string;
+            customerId: string;
+            objectId: string;
+            customer: string;
+            objectCode: string;
+            objectName: string;
+          }>
+        >(world.call("workorder.view.list", { limit: 500 }));
+        expect(all.total).toBeGreaterThan(10);
+        const first = all.rows[0] as (typeof all.rows)[number];
+        expect(first.customer).not.toBe("");
+        expect(first.objectName).not.toBe("");
+        const counts = valueOf<Record<string, number>>(
+          world.call("workorder.view.counts", {})
+        );
+        expect(counts.all).toBe(all.total);
+        const open = valueOf<Page<unknown>>(
+          world.call("workorder.view.list", { statuses: ["open"], limit: 500 })
+        );
+        expect(open.total).toBe(counts.open ?? 0);
+        expect(
+          valueOf<Page<{ code: string }>>(
+            world.call("workorder.view.list", { search: first.code })
+          ).rows[0]?.code
+        ).toBe(first.code);
+        expect(
+          valueOf<Page<unknown>>(
+            world.call("workorder.view.list", { search: first.objectCode })
+          ).total
+        ).toBeGreaterThan(0);
+        expect(
+          valueOf<Page<unknown>>(
+            world.call("workorder.view.list", { search: "905329000003" })
+          ).total
+        ).toBeGreaterThan(0);
+        expect(
+          valueOf<Page<unknown>>(
+            world.call("workorder.view.list", { account: first.customerId })
+          ).total
+        ).toBeGreaterThan(0);
+        expect(
+          valueOf<Page<unknown>>(
+            world.call("workorder.view.list", { object: first.objectId })
+          ).total
+        ).toBeGreaterThan(0);
+
+        const objects = valueOf<
+          Page<{
+            id: string;
+            owner: string;
+            ownerId: string;
+            lastVisit: string | null;
+          }>
+        >(world.call("workorder.view.objects", { limit: 500 }));
+        expect(objects.total).toBeGreaterThan(0);
+        const owned = objects.rows.find(
+          (row) => row.ownerId !== null
+        ) as (typeof objects.rows)[number];
+        expect(
+          valueOf<Page<{ id: string }>>(
+            world.call("workorder.view.objects", { owner: owned.ownerId })
+          ).rows.map((row) => row.id)
+        ).toContain(owned.id);
+        expect(
+          valueOf<Page<unknown>>(
+            world.call("workorder.view.objects", {
+              search: owned.owner.split(" ")[0],
+            })
+          ).total
+        ).toBeGreaterThan(0);
+
+        // A collection made from an invoice of the sample is listed with its customer.
+        const invoices = world.call("billing.invoice:list", { limit: 50 }) as {
+          rows: { id: string; open_amount: number; status: string }[];
+        };
+        const unpaid = invoices.rows.find(
+          (row) => row.open_amount > 0 && row.status !== "draft"
+        );
+        if (unpaid !== undefined)
+          valueOf(
+            world.call("billing.payment.collect", {
+              invoice: unpaid.id,
+              amount: unpaid.open_amount,
+              method: "cash",
+            })
+          );
+        const collections = valueOf<Page<{ customer: string }>>(
+          world.call("workorder.view.collections", { limit: 50 })
+        );
+        expect(collections.total).toBeGreaterThan(0);
+        expect(
+          valueOf<Page<unknown>>(
+            world.call("workorder.view.collections", { search: "zzzz" })
+          ).total
+        ).toBe(0);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it("answers a work order's invoices, a short search and a refused request", async () => {
+    const world = createTestWorld({
+      sector: { sample: SERVICE_SAMPLE_SCRIPT } as never,
+      now: () => Date.parse("2026-12-15T09:00:00.000Z"),
+    });
+    try {
+      valueOf(world.call("sample.load", {}));
+      const invoices = world.call("billing.invoice:list", { limit: 5 }) as {
+        rows: { work_order: string }[];
+      };
+      const order = invoices.rows[0]?.work_order as string;
+      const own = world.call("billing.invoice:list", {
+        filters: { "work-order": [order] },
+      }) as { rows: { work_order: string }[] };
+      expect(own.rows.every((row) => row.work_order === order)).toBe(true);
+      expect(
+        valueOf<Page<unknown>>(
+          world.call("workorder.view.list", { search: "Al" })
+        ).total
+      ).toBeGreaterThanOrEqual(0);
+      await expect(
+        world.data.request({
+          type: "copy-to",
+          path: "/nonexistent/x/y.sqlite",
+        } as never)
+      ).rejects.toThrow();
+    } finally {
+      world.close();
+    }
+  });
+
+  it("answers empty views where the vehicle and billing modules are off", () => {
+    const world = createTestWorld({
+      modules: [
+        "core",
+        "party",
+        "attachments",
+        "messaging",
+        "catalog",
+        "staff",
+        "asset",
+        "forms",
+        "workorder",
+      ],
+    });
+    try {
+      expect(
+        valueOf<Page<unknown>>(world.call("workorder.view.objects", {})).total
+      ).toBe(0);
+      expect(
+        valueOf<Page<unknown>>(world.call("workorder.view.collections", {}))
+      ).toEqual({ rows: [], total: 0 });
+    } finally {
+      world.close();
+    }
+  });
+
+  it(
+    "reads a work order's head, a form's fields and a part line's stock; makes the company of a new file",
+    () => {
+      const world = createTestWorld();
+      try {
+        const company = valueOf<{ name: string; version: number }>(
+          world.call("shell.company.save", { phone: "0532 000 00 00" })
+        );
+        expect(company.name).toBe("Firmam");
+        valueOf(world.call("shell.company.save", { name: "Yeni Servis" }));
+        expect(
+          valueOf<{ name: string }>(
+            world.call("shell.company.save", { phone: "0532 111 22 33" })
+          ).name
+        ).toBe("Yeni Servis");
+
+        const { type, account } = orderSetup(world);
+        const order = save(world, "workorder.work-order", {
+          type: type.id,
+          account: account.id,
+        });
+        expect(
+          valueOf<{ customer: { name: string } }>(
+            world.call("workorder.head", { id: order.id })
+          ).customer.name
+        ).toBe("Ayşe Yılmaz");
+        const card = partCard(world, "P1");
+        const line = partLine(world, order.id, card.id, 10_000);
+        const options = valueOf<{ tracking: string; missing: number }>(
+          world.call("parts.line.stockOptions", { line })
+        );
+        expect(options.tracking).toBe("none");
+
+        const made = valueOf<{ id: string }>(
+          world.call("forms.template.fields.save", {
+            code: "K1",
+            name: "Kabul",
+            kind: "intake",
+            fields: [{ code: "f", label: "Soru", section: "", kind: "yes_no" }],
+          })
+        );
+        expect(
+          valueOf<{ fields: unknown[] }>(
+            world.call("forms.template.fields.get", { id: made.id })
+          ).fields
+        ).toHaveLength(1);
+        expect(
+          refusalOf(
+            world.call("forms.template.fields.get", {
+              id: "01a276b0-0000-7000-8000-000000000000",
+            })
+          ).code
+        ).toBe("NOT_FOUND");
+        expect(rowOf(world.call("workorder.work-order:get", order.id)).id).toBe(
+          order.id
+        );
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+});

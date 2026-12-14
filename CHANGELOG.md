@@ -7,6 +7,42 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-15
+
+### Changed (breaking)
+
+- The screens are app-kit's page templates (STANDART_PLANI S5): `ServiceProgram` mounts
+  app-kit's `ProgramFrame` with the program's profile (`defineServiceProgram`: at most eight
+  work items, Bugün first and Raporlar last, the intake's words, the optional features of
+  Ayarlar > Özellikler) and the screens on `HomePage`, `ListPage`, `RecordPage` with its one next
+  step, `Wizard` (the intake, the cash close), `ReportsList`, `SettingsPage` and `BackupSettings`.
+  Forms are `FormDialog` (480 / 640) and app-kit's `RecordFormDialog`. Every hand-made screen
+  (`ServiceShell`, `WorkOrderEditor`, `Intake`, `Approvals`, …) is removed.
+- Main is app-kit's `startProgram`: `serviceProgramOptions` gives the engine's part (channels,
+  trial, jobs, the attachments in the backup, the `extension` of printing, attachments and
+  files, the sector's install). `startServiceProgram`, `createServiceHandlers`,
+  `createServiceGuard` and `createServiceBackup` are removed; the `/preload` entry's
+  `exposeServiceProgramBridge()` is app-kit's bridge with the engine's channels.
+- The engine's own words are the general ones a user knows: Müşteri (not Hesap), Cihaz (not
+  Nesne), Usta (not Kaynak), Adres (not Lokasyon), Çağrı (not Talep), Rafta bekleyen (not
+  Emanet); the coverage is "Ödeme şekli" (Ücretli, Sigortalı, Filo, Garantili, Sözleşmeli). A
+  report names no code ("R10 ·") and takes the sector's words for the staff and the shelf.
+- A labour line is counted in hours: its unit is GİB's `HUR` (the owner's decision, 15 Dec
+  2026). Requires tr-codes ^1.1.0.
+
+### Added
+
+- `workorder.view.list`, `workorder.view.counts`, `workorder.view.objects`,
+  `workorder.view.collections`: the lists the pages draw, each row with the names people read
+  and one search over the number, the plate or code, the customer and the phone.
+- `shell.company.save` makes the company in a new file (a program started by `startProgram`).
+- The kept items list filters by object (an object's tyre sets).
+
+### Fixed
+
+- The oto servis QA pilot's 113 findings: the menu of 26 items is eight; one primary per view; a
+  board card opens its work order; money as "1.234,56 TL"; no technical code on screen.
+
 ### Fixed
 
 - The `@handijitcom/*` ranges start at the versions with the audit's fixes, so a program gets them:

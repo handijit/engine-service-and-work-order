@@ -9,7 +9,9 @@ const lib = fileURLToPath(new URL("./lib/", import.meta.url));
 const DOM_SETUP = "./vitest.setup.dom.ts";
 
 // Node (node:sqlite in memory) and jsdom projects, 100 % coverage. The logic-free entry barrels
-// and the type-only files are measured by the surface tests.
+// and the type-only files are measured by the surface tests. The screens (engine 3.0: app-kit's
+// templates) and the Electron glue of `startProgram` are measured where they run: in a built
+// program, by its QA gates and task tests (desktop-app-template, `tests/e2e/qa.e2e.ts`).
 const preset = library({
   barrels: [
     "lib/index.ts",
@@ -17,6 +19,8 @@ const preset = library({
     "lib/react.ts",
     "lib/testing.ts",
     "lib/types/**",
+    "lib/react/**",
+    "lib/main/service-program.ts",
   ],
 });
 
@@ -37,7 +41,7 @@ export default mergeConfig(
     test: {
       // The house packages that import Electron go through Vite, so the alias above reaches them.
       server: {
-        deps: { inline: [/@handijitcom\/(electron|subscription)/] },
+        deps: { inline: [/@handijitcom\/(electron|subscription|app-kit)/] },
       },
     },
     resolve: {

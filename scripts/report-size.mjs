@@ -11,19 +11,24 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 // after M5b the React one 27.6 kB with the work order's editor, billing and the terms (2.2: 32.6 kB with the field editor and the part stock; 2.3: the pure one 32.0 kB with `termLookupOf`), testing
 // 2.7 kB with the test license) or a peer copied into the build.
 const BUDGETS = {
-  "build/index.mjs": 35_000,
+  "build/index.mjs": 37_000,
   // Area A of the audit (14 Dec 2026): the wait sync, the payment accounts, the receipt's
   // reference (sqlite, measured 113.7 kB); the approval queue and request, the plan dialog, the
   // parts waiting and purchase order screens (react, measured 54.6 kB).
   // Area B of the audit's second round (14 Dec 2026): the sample's moments, the delivery's
   // summary, the safekeeping sentences in the sector's word (sqlite, measured 116.9 kB).
-  "build/sqlite.mjs": 119_000,
+  // Engine 3.0 (15 Dec 2026): the screens' views (work orders, objects, collections with the
+  // names people read), the profile and the status colours (sqlite measured 117.0 kB, index
+  // 34.9 kB).
+  "build/sqlite.mjs": 122_000,
   // Area A of the second round (14 Dec 2026): the printouts on their screens (output actions,
   // the work order's documents, the period statement), the delivery dialog, the reports' list
   // and detail (react, measured 60.7 kB).
-  "build/react.mjs": 62_000,
+  // Engine 3.0 (15 Dec 2026): the screens on app-kit's templates (react measured 40.0 kB).
+  "build/react.mjs": 44_000,
   "build/testing.mjs": 3_000,
-  "build/main.mjs": 13_000,
+  // Engine 3.0: the engine's part of startProgram only (measured 6.8 kB).
+  "build/main.mjs": 8_000,
   "build/preload.mjs": 1_000,
 };
 const ENTRIES = ["index", "sqlite", "react", "testing", "main", "preload"];

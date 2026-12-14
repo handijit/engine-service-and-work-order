@@ -93,7 +93,7 @@ describe("the pure surface", () => {
     const term = termOf({ object: "Araç" });
     expect([term("object"), term("account"), term("lift")]).toEqual([
       "Araç",
-      "Hesap",
+      "Müşteri",
       "lift",
     ]);
     expect(termOf()("object")).toBe(SERVICE_TERMS.object);

@@ -20,7 +20,7 @@ npm install --ignore-scripts --no-audit --no-fund --loglevel=error "$TARBALL" $P
 
 cat > esm.mjs <<'JS'
 import { assertModuleSet, SERVICE_RECORDS } from "@handijitcom/engine-service-and-work-order";
-import { createRefLookups } from "@handijitcom/engine-service-and-work-order/react";
+import { ServiceProgram } from "@handijitcom/engine-service-and-work-order/react";
 import { SERVICE_MIGRATION_CHAIN } from "@handijitcom/engine-service-and-work-order/sqlite";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 
@@ -30,16 +30,11 @@ try {
   const owner = world.call("party.account:save", { name: "Ayşe Yılmaz", kind: "individual" }).row;
   world.call("vehicle.profile:save", { plate: "34 abc 123", owner: owner.id });
   const [found] = world.call("asset.object.lookup", { code: "34ABC123" }).value;
-  const sent = [];
-  await createRefLookups(async (channel) => {
-    sent.push(channel);
-    return { rows: [], nextCursor: null, total: 0 };
-  }).options("vehicle", "");
   if (
     found.owner !== owner.id ||
     SERVICE_MIGRATION_CHAIN.at(-1).name !== "service" ||
     SERVICE_RECORDS.length !== 30 ||
-    sent[0] !== "vehicle.profile:list"
+    typeof ServiceProgram !== "function"
   )
     throw new Error("ESM: the entries are broken");
 } finally {
@@ -54,13 +49,13 @@ JS
 
 cat > cjs.cjs <<'JS'
 const { moduleSetGaps } = require("@handijitcom/engine-service-and-work-order");
-const { createRefLookups } = require("@handijitcom/engine-service-and-work-order/react");
+const { ServiceProgram } = require("@handijitcom/engine-service-and-work-order/react");
 const { SERVICE_SCHEMA_SQL } = require("@handijitcom/engine-service-and-work-order/sqlite");
 const { createTestWorld } = require("@handijitcom/engine-service-and-work-order/testing");
 
 if (moduleSetGaps(["core", "vehicle"]).length !== 1 || !SERVICE_SCHEMA_SQL.includes("service_brand"))
   throw new Error("CJS: the pure or sqlite entry is broken");
-if (typeof createRefLookups !== "function") throw new Error("CJS: the react entry is broken");
+if (typeof ServiceProgram !== "function") throw new Error("CJS: the react entry is broken");
 const world = createTestWorld({ modules: ["core", "party", "attachments"] });
 try {
   if (world.call("party.account:list", {}).total !== 0) throw new Error("CJS: the testing entry is broken");

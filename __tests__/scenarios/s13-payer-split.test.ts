@@ -122,12 +122,9 @@ describe("S13: the payer split", () => {
             .map((row) => [row.coverage_label, row.count, row.net, row.gross])
             .sort()
         ).toEqual(
-          ["Filo", "Güvence", "Sigorta", "Sözleşme", "Ücretli"].map((label) => [
-            label,
-            1,
-            1_150_000,
-            1_380_000,
-          ])
+          ["Filo", "Garantili", "Sigortalı", "Sözleşmeli", "Ücretli"].map(
+            (label) => [label, 1, 1_150_000, 1_380_000]
+          )
         );
         expect(reportPage(world, "R20", { coverage: "insurance" }).total).toBe(
           1

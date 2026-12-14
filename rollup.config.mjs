@@ -3,8 +3,8 @@ import { dts } from "rollup-plugin-dts";
 
 // One build per entry and no chunks shared between them (section 21). The sqlite, react and
 // testing entries import the pure one by the package's own name, so a program that loads several
-// entries holds one copy of the engine's records, texts and catalog. `main` and `preload` are a
-// program's Electron processes (FAZ4 section 1); the program bundles the preload into one file.
+// entries holds one copy of the engine's records, texts and catalog. `main` is a
+// program's main process (FAZ4 section 1).
 const ENTRIES = [
   { name: "index", isClient: false },
   { name: "sqlite", isClient: false },
@@ -18,7 +18,7 @@ const ENTRIES = [
 // The peers, Node's own modules and the package's own entry names are never bundled.
 const external = [
   /^node:/,
-  /^react($|\/)/,
+  /^react($|\/|-bootstrap-icons$)/,
   /^zod($|\/)/,
   /^electron$/,
   /^@handijitcom\//,

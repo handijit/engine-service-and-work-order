@@ -93,7 +93,7 @@ export default [
           },
         ],
       },
-      // A program's preload: Electron's bridge and channel names only.
+      // A program's preload: app-kit's bridge and channel names only.
       preload: {
         environment: "preload",
         restrict: [otherEntries("preload")],

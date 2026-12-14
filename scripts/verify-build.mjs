@@ -90,7 +90,9 @@ const ALLOWED = {
     "@handijitcom/subscription/react",
     "react",
     "react/jsx-runtime",
+    "react-bootstrap-icons",
   ],
+  preload: ["@handijitcom/app-kit/preload"],
   main: [
     "node:fs/promises",
     "node:path",
@@ -112,7 +114,7 @@ const ALLOWED = {
     "@handijitcom/print/electron",
     "@handijitcom/subscription/main",
   ],
-  preload: ["@handijitcom/electron/preload", "@handijitcom/subscription"],
+
   testing: [
     "node:crypto",
     "node:fs",

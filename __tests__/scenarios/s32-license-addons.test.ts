@@ -7,10 +7,7 @@ import {
   serviceShell,
   serviceWriteChannels,
 } from "@handijitcom/engine-service-and-work-order";
-import {
-  createServiceGuard,
-  MAIN_WRITE_CHANNELS,
-} from "@handijitcom/engine-service-and-work-order/main";
+import { MAIN_WRITE_CHANNELS } from "@handijitcom/engine-service-and-work-order/main";
 import {
   createFakeMessageAddon,
   createTestWorld,
@@ -23,6 +20,7 @@ import {
 } from "@handijitcom/subscription/main";
 import { describe, expect, it } from "vitest";
 
+import { createServiceGuard } from "../support/guard";
 import {
   refusalOf,
   reportPage,
@@ -269,7 +267,7 @@ describe("S32: the trial, the read-only mode and the add-ons", () => {
         ).toMatchObject({ total: expect.any(Number) });
         valueOf(await invoke("transfer.export.tables", {}));
         expect(await guard.check("backup:create")).toBeNull();
-        world.call("recall.scan");
+        world.call("recall.scan", {});
         expect(await guard.usage()).toEqual([]);
 
         // Subscribed: no limits, no add-ons; the engine's way without them.

@@ -79,7 +79,7 @@ const ACCOUNT = defineRecord({
       label: "Tercih kanalı",
       options: PREFERRED_CHANNELS,
     },
-    source: { kind: "text", label: "Kaynak", maxLength: 100 },
+    source: { kind: "text", label: "Nereden geldi", maxLength: 100 },
     // The card's tags (domain-party `tagIds`), section 4.2's "etiket" filter over them.
     tags: {
       kind: "ref-list",

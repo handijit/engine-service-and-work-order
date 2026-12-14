@@ -46,6 +46,9 @@ import { notFound, SYSTEM_ACTOR } from "../world";
 import type { ServiceWorld } from "../world";
 
 /** A list of choices as a `CASE` that writes each value's label (an unknown value as it is). */
+/** The marks of the sector's words a report names (put in by `localized`). */
+const RESOURCE_TERM = "{resource}";
+const CUSTODY_PLURAL = "{custody.plural}";
 const labelSql = (
   column: string,
   options: readonly { value: string; label: string }[]
@@ -147,7 +150,7 @@ const TYPE: ReportFilter = {
 };
 const ACCOUNT: ReportFilter = {
   key: "account",
-  label: "Hesap",
+  label: "Müşteri",
   type: "search",
   column: "account_search",
 };
@@ -160,7 +163,7 @@ const TYPE_SOURCE: ReportFilter = {
 /** A work order's resource (lift, technician): its plan holds it; the source reads the filter. */
 const RESOURCE: ReportFilter = {
   key: "resource",
-  label: "Kaynak",
+  label: RESOURCE_TERM,
   type: "choice",
 };
 /** The day a report counts days to (waiting, days left): today unless another is chosen. */
@@ -290,6 +293,8 @@ const reportWords = (world: ServiceWorld): Readonly<Record<string, string>> => {
     [OBJECT_CODE]: labels.length === 1 ? (labels[0] as string) : "Kimlik no",
     [OBJECT_LOWER]: object.toLocaleLowerCase("tr"),
     [OBJECT]: object,
+    [RESOURCE_TERM]: world.term("resource"),
+    [CUSTODY_PLURAL]: world.term("custody.plural"),
   };
 };
 
@@ -302,7 +307,7 @@ const ORDER_COLUMNS = `w.code AS code, COALESCE(a.name, '') AS account,
   w.type_id AS type_id`;
 const ORDER_VIEW = [
   code("code", "İş emri"),
-  text("account", "Hesap", 28),
+  text("account", "Müşteri", 28),
   code("object", OBJECT_CODE),
   text("type_name", "İş türü"),
 ] as const;
@@ -538,7 +543,7 @@ const serviceReports = ({
       sort: { key: "waited_days", direction: "desc" },
     }),
     report("planning", "R05", {
-      title: "Kaynak iş yükü ve tamamlanan iş",
+      title: `${RESOURCE_TERM} iş yükü ve tamamlanan iş`,
       description:
         "Lift ve ustaların dönemdeki planlı süresi, çalışma saatlerine (yoksa günlük kapasiteye) göre doluluğu ve tamamlanan iş emirleri.",
       keywords: "doluluk lift usta",
@@ -597,7 +602,7 @@ const serviceReports = ({
       columns: [
         {
           key: "name",
-          label: "Kaynak",
+          label: RESOURCE_TERM,
           kind: "text",
           sort: "name_sort",
           width: 24,
@@ -609,7 +614,7 @@ const serviceReports = ({
       ],
       filters: [
         period("", "Dönem", "required"),
-        { key: "resource", label: "Kaynak", type: "choice", column: "id" },
+        { key: "resource", label: RESOURCE_TERM, type: "choice", column: "id" },
         TYPE_SOURCE,
       ],
       sort: { key: "name", direction: "asc" },
@@ -752,7 +757,7 @@ const serviceReports = ({
         day("forecast_on", "Sayaçtan tahmin"),
         integer("days_left", "Kalan gün", "min"),
         { key: "overdue", label: "Süresi geçti", kind: "boolean" },
-        text("account", "Hesap", 28),
+        text("account", "Müşteri", 28),
         COUNT,
       ],
       filters: [
@@ -792,7 +797,7 @@ const serviceReports = ({
         day("due_on", "Gün"),
         code("month", "Ay"),
         text("reason_label", "Neden"),
-        text("account", "Hesap", 28),
+        text("account", "Müşteri", 28),
         code("object", OBJECT_CODE),
         text("status_label", "Durum"),
         code("work_order", "İş emri"),
@@ -890,7 +895,7 @@ const serviceReports = ({
         text("kind_label", "Tür"),
         day("day", "Gün"),
         code("code", "İş emri"),
-        text("account", "Hesap", 28),
+        text("account", "Müşteri", 28),
         integer("score", "Puan", "min"),
         integer("low_score", "Düşük puan", "sum"),
         integer("closing_hours", "Kapanış (saat)", "max"),
@@ -907,7 +912,7 @@ const serviceReports = ({
       sort: { key: "day", direction: "desc" },
     }),
     report("billing", "R20", {
-      title: "Kapsam tipine göre iş dağılımı",
+      title: "Ödeme şekline göre iş dağılımı",
       description:
         "Tamamlanan iş emirlerinin ücretli, filo, sigorta, güvence ve sözleşme kapsamına dağılımı.",
       keywords: "kapsam ödeyen sigorta filo",
@@ -952,9 +957,9 @@ const serviceReports = ({
       sort: { key: "completed_on", direction: "desc" },
     }),
     report("safekeeping", "R22", {
-      title: "Emanet doluluğu, teslim alınmayanlar ve bildirimler",
+      title: `${CUSTODY_PLURAL}: doluluk, teslim alınmayanlar ve bildirimler`,
       description:
-        "Emanetteki takımlar ve raf gözleri, teslim alınmayanların bekleme günü ve yapılan bildirimler.",
+        "Raftakiler ve raf gözleri, teslim alınmayanların bekleme günü ve yapılan bildirimler.",
       keywords: "lastik oteli raf göz bildirim",
       source: (values) => ({
         sql: `SELECT i.id AS id, i.label_code AS label, a.name AS account,
@@ -981,7 +986,7 @@ const serviceReports = ({
       rowKey: "id",
       columns: [
         code("label", "Etiket"),
-        text("account", "Hesap", 28),
+        text("account", "Müşteri", 28),
         text("type_label", "Tür"),
         text("status_label", "Durum"),
         code("bin", "Göz"),
@@ -989,7 +994,7 @@ const serviceReports = ({
         integer("waiting_days", "Bekleme (gün)", "max"),
         integer("notices", "Bildirim", "sum"),
         day("last_notice", "Son bildirim"),
-        integer("kept", "Emanette", "sum"),
+        integer("kept", "Rafta", "sum"),
         integer("uncollected", "Teslim alınmayan", "sum"),
       ],
       filters: [
@@ -1151,7 +1156,7 @@ const serviceReports = ({
         text("method_label", "Ödeme türü"),
         text("kind_label", "Tür"),
         text("till", "Kasa / banka"),
-        text("account", "Hesap", 28),
+        text("account", "Müşteri", 28),
         money("amount", "Tutar"),
         COUNT,
       ],
@@ -1201,7 +1206,7 @@ const serviceReports = ({
       columns: [
         day("day", "Gün"),
         code("number", "Fatura"),
-        text("account", "Hesap", 28),
+        text("account", "Müşteri", 28),
         code("item_code", "Kod"),
         text("description", "Hizmet / ürün", 32),
         text("kind_label", "Tür"),

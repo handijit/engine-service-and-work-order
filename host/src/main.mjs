@@ -2,7 +2,9 @@ import { fileURLToPath } from "node:url";
 
 import { app, dialog } from "electron";
 
-import { startServiceProgram } from "../../build/main.mjs";
+import { startProgram } from "@handijitcom/app-kit/program";
+
+import { serviceProgramOptions } from "../../build/main.mjs";
 import { HOST_MODULES, testLicense } from "../../build/testing.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -24,7 +26,7 @@ const smoke = async (program) => {
     `new Promise((resolve) => {
        const look = () => {
          const text = document.body.innerText;
-         if (text.includes("Servis motoru host")) resolve({ bridge: typeof window.desktop?.invoke?.["service:layout"], tokens: getComputedStyle(document.documentElement).getPropertyValue("--hd-cobalt-500").trim() !== "", text: text.slice(0, 200) });
+         if (text.includes("Servis motoru host")) resolve({ bridge: typeof window.desktop?.invoke?.["program:invoke"], tokens: getComputedStyle(document.documentElement).getPropertyValue("--hd-cobalt-500").trim() !== "", text: text.slice(0, 200) });
          else setTimeout(look, 100);
        };
        look();
@@ -45,16 +47,15 @@ const smoke = async (program) => {
       company: company.value?.name,
       sample: sample.value,
       subscription: program.subscription.getState().status,
-      layout: program.layout().groups.map((group) => group.id),
     })}`
   );
   app.quit();
 };
 
-startServiceProgram({
+startProgram({
   product: PRODUCT,
-  identity: { name: "Servis motoru host", glyph: "wrench" },
-  modules: HOST_MODULES,
+  name: "Servis motoru host",
+  ...serviceProgramOptions({ modules: HOST_MODULES }),
   paths: {
     renderer: here("../out/renderer"),
     preload: here("../out/preload/preload.cjs"),

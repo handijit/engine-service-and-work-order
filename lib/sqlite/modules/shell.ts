@@ -5,6 +5,7 @@ import {
   writeCompanyLogo,
 } from "@handijitcom/data/sqlite";
 import type { CompanyRow } from "@handijitcom/data/sqlite";
+import { newId } from "@handijitcom/data";
 import { formatPhone } from "@handijitcom/tr";
 import { z } from "zod";
 
@@ -147,22 +148,32 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     }),
     "shell.company.save": operation({
       input: z.object({
-        version: z.number().int().min(1),
+        version: z.number().int().min(1).optional(),
         ...companyFields,
         name: companyFields.name.optional(),
       }),
       undo: "Firma bilgileri değiştirildi",
-      // The phone kept as it is read (audit E23): Settings and every letterhead show it so.
-      run: ({ version, ...patch }) =>
-        companyOf(
-          updateCompany(
-            data,
-            version,
-            patch.phone === undefined
-              ? patch
-              : { ...patch, phone: readablePhone(patch.phone) }
-          )
-        ),
+      // The phone kept as it is read (audit E23): Settings and every letterhead show it so. A
+      // file with no company yet (a program started by app-kit's `startProgram`) gets it here,
+      // at the first start or the first save of Ayarlar > Firma.
+      run: ({ version, ...given }) => {
+        const patch =
+          given.phone === undefined
+            ? given
+            : { ...given, phone: readablePhone(given.phone) };
+        const company = readCompany(data);
+        if (company === null)
+          return companyOf(
+            initCompany(data, {
+              id: newId(),
+              ...patch,
+              name: patch.name ?? "Firmam",
+            } as never)
+          );
+        return companyOf(
+          updateCompany(data, version ?? company.version, patch)
+        );
+      },
     }),
     // The logo every printout heads with (D30): PNG, JPEG or WebP, at most 1 MB (data's rule),
     // crossing the processes as base64; answered as a `data:` URL, or null.

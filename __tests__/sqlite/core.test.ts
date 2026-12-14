@@ -92,7 +92,7 @@ describe("core: settings, terms and the trial", () => {
         const terms = valueOf<Record<string, string>>(
           world.call("core.terms.get")
         );
-        expect([terms.object, terms.account]).toEqual(["Araç", "Hesap"]);
+        expect([terms.object, terms.account]).toEqual(["Araç", "Müşteri"]);
 
         const owner = save(world, "party.account", {
           name: "Sahip",

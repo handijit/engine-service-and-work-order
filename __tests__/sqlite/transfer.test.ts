@@ -59,7 +59,7 @@ describe("transfer: the Excel export and the import's dry run", () => {
           });
         const tables = valueOf<Table[]>(world.call("transfer.export.tables"));
         expect(tables.map((table) => table.name)).toEqual([
-          "Hesaplar",
+          "Müşteriler",
           "Ürünler ve hizmetler",
           "Araçlar",
           "İş emirleri",
@@ -199,7 +199,7 @@ describe("transfer: the Excel export and the import's dry run", () => {
           valueOf<Table[]>(world.call("transfer.export.tables")).map(
             (table) => table.name
           )
-        ).toEqual(["Hesaplar", "Ürünler ve hizmetler", "İş emirleri"]);
+        ).toEqual(["Müşteriler", "Ürünler ve hizmetler", "İş emirleri"]);
         expect(
           rowOf(
             world.call("party.account:save", { name: "A", kind: "individual" })

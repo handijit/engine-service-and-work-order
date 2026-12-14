@@ -157,6 +157,7 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
                 params: [...words, ...words],
               },
           inClause("p.status", filters.status),
+          inClause("i.asset_id", filters.object),
         ]),
         orderBy: "p.received_at DESC, i.id",
         offset,

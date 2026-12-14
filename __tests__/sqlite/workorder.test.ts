@@ -262,7 +262,8 @@ describe("workorder: lines and the flow", () => {
         unitPrice: 5_000_000,
         vatRate: 1000,
         itemType: "product.variant",
-        unitCode: "C62",
+        // A labour line is counted in hours: GİB's HUR (the owner's decision, 15 Dec 2026).
+        unitCode: "HUR",
       });
       expect(
         refusalOf(

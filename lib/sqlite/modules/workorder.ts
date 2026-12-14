@@ -34,6 +34,7 @@ import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import { formAnswers } from "./intake-data";
+import { viewsOperations } from "./views";
 import type {
   ServiceWorld,
   WorkOrderSummary,
@@ -679,7 +680,9 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           workOrderId: workOrder,
           kind,
           quantity,
-          unitCode: input.unitCode ?? "C62",
+          // Labour is counted in hours: GİB's code of "saat" is HUR (the owner's decision, 15 Dec
+          // 2026); everything else is a piece (C62) unless the line names its unit.
+          unitCode: input.unitCode ?? (kind === "labour" ? "HUR" : "C62"),
         } as never).id;
         syncParts(workOrder);
         return added;
@@ -876,7 +879,12 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     }),
   });
 
-  return { ...typeOps, ...orderOps, ...handwritten };
+  return {
+    ...typeOps,
+    ...orderOps,
+    ...handwritten,
+    ...viewsOperations(world),
+  };
 };
 
 export { workorderOperations };

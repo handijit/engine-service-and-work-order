@@ -1,9 +1,14 @@
 import {
-  createServiceHandlers,
+  createServiceExtensionHandlers,
   SERVICE_CONTRACT,
 } from "@handijitcom/engine-service-and-work-order/main";
-import type { ServiceGuard } from "@handijitcom/engine-service-and-work-order/main";
-import { SERVICE_PRELOAD_CHANNELS } from "@handijitcom/engine-service-and-work-order/preload";
+import type { ServiceHandlersOptions } from "@handijitcom/engine-service-and-work-order/main";
+import { SERVICE_EXTENSION_CHANNELS } from "@handijitcom/engine-service-and-work-order";
+import {
+  exposeServiceProgramBridge,
+  SERVICE_PRELOAD_CHANNELS,
+} from "@handijitcom/engine-service-and-work-order/preload";
+import { contextBridge } from "electron";
 import { attachmentError } from "@handijitcom/domain-attachment";
 import { describe, expect, it, vi } from "vitest";
 
@@ -33,13 +38,11 @@ const ENTRY = {
 };
 
 /** A guard that lets everything through (the trial's own tests are trial.test.ts). */
-const OPEN_GUARD = {
-  check: async () => null,
-  limitImport: async (_channel: string, input: unknown) => input,
-  usage: async () => [],
-};
+const OPEN_GUARD = { check: async () => null };
 
-const setup = (guard: ServiceGuard = OPEN_GUARD) => {
+type Guard = ServiceHandlersOptions<unknown>["guard"];
+
+const setup = (guard: Guard = OPEN_GUARD) => {
   const restart = vi.fn();
   const request = vi.fn(async (message: { type: string; channel?: string }) => {
     if (message.channel === "transfer.integrity")
@@ -97,19 +100,8 @@ const setup = (guard: ServiceGuard = OPEN_GUARD) => {
     })),
   };
   const store = settings();
-  const handlers = createServiceHandlers({
+  const handlers = createServiceExtensionHandlers({
     data: { request } as never,
-    backup: () => backup as never,
-    settings: () => store as never,
-    layout: () => ({
-      name: "Host",
-      mark: "SM",
-      modules: [],
-      groups: [],
-      addons: [],
-      tour: [],
-    }),
-    channels: new Set(["party.account:list"]),
     dialog,
     window: () => "window",
     writeFile,
@@ -117,7 +109,6 @@ const setup = (guard: ServiceGuard = OPEN_GUARD) => {
     print,
     attachments,
     guard,
-    restart,
   });
   const call = (channel: string, input?: unknown) =>
     (handlers as Record<string, (input: unknown, event: unknown) => unknown>)[
@@ -137,114 +128,6 @@ const setup = (guard: ServiceGuard = OPEN_GUARD) => {
 };
 
 describe("main's handlers of a service program", () => {
-  it("passes only a page's channel on to the data process", async () => {
-    const { call, request } = setup();
-    expect(
-      await call("service:invoke", { channel: "party.account:list", input: {} })
-    ).toEqual({
-      ok: true,
-      value: {
-        type: "op",
-        channel: "party.account:list",
-        input: {},
-        actorId: null,
-      },
-    });
-    expect(
-      await call("service:invoke", {
-        channel: "attachment-records",
-        input: {},
-      })
-    ).toMatchObject({
-      ok: false,
-      code: "FORBIDDEN",
-      details: { reason: "channelUnknown" },
-    });
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(await call("service:layout")).toMatchObject({ name: "Host" });
-  });
-
-  it("lists, takes and restores backups with their paths kept in main", async () => {
-    const { call, backup, dialog } = setup();
-    expect(await call("backup:list")).toEqual([
-      { fileName: "a.zip", kind: "manual", size: 10, createdAt: 1 },
-    ]);
-    expect(await call("backup:create")).toMatchObject({ fileName: "a.zip" });
-    expect(await call("backup:restore", { fileName: "../../a.zip" })).toEqual({
-      restored: true,
-      journalOk: true,
-    });
-    expect(backup.restore).toHaveBeenLastCalledWith("/y/a.zip");
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: true,
-      filePaths: [],
-    });
-    expect(await call("backup:restore", {})).toEqual({
-      restored: false,
-      journalOk: null,
-    });
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePaths: [],
-    });
-    expect(await call("backup:restore", {})).toEqual({
-      restored: false,
-      journalOk: null,
-    });
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePaths: ["/u/b.zip"],
-    });
-    expect(await call("backup:restore", {})).toMatchObject({ restored: true });
-    expect(backup.restore).toHaveBeenLastCalledWith("/u/b.zip");
-  });
-
-  it("answers a restore whose journal cannot be read with no verdict", async () => {
-    const { call, request } = setup();
-    request.mockImplementation(async () => ({ ok: false }) as never);
-    expect(await call("backup:restore", { fileName: "a.zip" })).toEqual({
-      restored: true,
-      journalOk: null,
-    });
-    request.mockImplementation(async () => ({ ok: true }) as never);
-    expect(await call("backup:restore", { fileName: "a.zip" })).toEqual({
-      restored: true,
-      journalOk: null,
-    });
-  });
-
-  it("keeps the backup settings and the second folder", async () => {
-    const { call, dialog, store } = setup();
-    expect(await call("backup:settings")).toMatchObject({ autoEnabled: true });
-    expect(
-      await call("backup:save-settings", { autoEnabled: false })
-    ).toMatchObject({
-      autoEnabled: false,
-    });
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: true,
-      filePaths: [],
-    });
-    expect(await call("backup:choose-folder")).toMatchObject({
-      extraFolder: null,
-    });
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePaths: [],
-    });
-    expect(await call("backup:choose-folder")).toMatchObject({
-      extraFolder: null,
-    });
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePaths: ["/usb"],
-    });
-    expect(await call("backup:choose-folder")).toMatchObject({
-      extraFolder: "/usb",
-    });
-    expect(store.set).toHaveBeenCalledTimes(2);
-  });
-
   it("writes the Excel file where the user says and reads a spreadsheet for the dry run", async () => {
     const { call, dialog, writeFile, request } = setup();
     dialog.showSaveDialog.mockResolvedValueOnce({
@@ -307,6 +190,16 @@ describe("main's handlers of a service program", () => {
       fileName: "y.xlsx",
       sheets: [],
       error: "Dosya bozuk.",
+    });
+    // A dialog closed without a file is nothing chosen.
+    dialog.showOpenDialog.mockResolvedValueOnce({
+      canceled: false,
+      filePaths: [],
+    });
+    expect(await call("transfer:read-sheet")).toEqual({
+      fileName: null,
+      sheets: [],
+      error: null,
     });
   });
 
@@ -617,49 +510,36 @@ describe("main's handlers of a service program", () => {
     ).toBe(false);
   });
 
-  it("names in the preload exactly the contract's channels", () => {
-    expect(Object.keys(SERVICE_PRELOAD_CHANNELS.invoke).sort()).toEqual(
+  it("names in the bridge exactly the contract's channels", () => {
+    expect([...SERVICE_EXTENSION_CHANNELS].sort()).toEqual(
       Object.keys(SERVICE_CONTRACT.invoke).sort()
     );
-    expect(Object.keys(SERVICE_PRELOAD_CHANNELS.events)).toEqual(
-      Object.keys(SERVICE_CONTRACT.events)
+    expect(Object.keys(SERVICE_PRELOAD_CHANNELS.invoke)).toEqual([
+      ...SERVICE_EXTENSION_CHANNELS,
+    ]);
+    exposeServiceProgramBridge();
+    const [key, api] = (
+      contextBridge.exposeInMainWorld as unknown as {
+        mock: { calls: [string, { invoke: Record<string, unknown> }][] };
+      }
+    ).mock.calls.at(-1) as [string, { invoke: Record<string, unknown> }];
+    expect(key).toBe("desktop");
+    expect(Object.keys(api.invoke)).toEqual(
+      expect.arrayContaining([
+        "program:invoke",
+        "outputs:print",
+        "attachments:add",
+      ])
     );
   });
 
-  it("refuses a write past the trial's guard, its use and the restart", async () => {
-    const refusal = {
-      ok: false as const,
-      code: "NOT_ENTITLED" as const,
+  it("refuses main's writes past the trial's guard", async () => {
+    const refused = {
+      code: "NOT_ENTITLED",
       message: "Abonelik gerekiyor.",
-      fields: [],
-      details: { counter: null, max: null, reason: "readOnly" },
+      details: { reason: "readOnly" },
     };
-    const line = { key: "is_emri", label: "iş emri", used: 3, max: 20 };
-    const { call, request, attachments, restart } = setup({
-      check: async (channel, input) =>
-        channel === "party.account:list" &&
-        (input as { refuse?: boolean }).refuse !== true
-          ? null
-          : refusal,
-      limitImport: async (_channel, input) => ({
-        ...(input as object),
-        maxCreates: 2,
-      }),
-      usage: async () => [line],
-    });
-    expect(
-      await call("service:invoke", { channel: "party.account:list", input: {} })
-    ).toEqual({
-      ok: true,
-      value: expect.objectContaining({ input: { maxCreates: 2 } }),
-    });
-    const before = request.mock.calls.length;
-    expect(
-      await call("service:invoke", {
-        channel: "party.account:list",
-        input: { refuse: true },
-      })
-    ).toEqual(refusal);
+    const { call, attachments } = setup({ check: async () => refused });
     await expect(
       call("attachments:add", { entity: { type: "x", id: "1" } })
     ).resolves.toEqual({
@@ -683,9 +563,5 @@ describe("main's handlers of a service program", () => {
     ).resolves.toEqual({ document: null, error: "Abonelik gerekiyor." });
     expect(attachments.attachFiles).not.toHaveBeenCalled();
     expect(attachments.attachBytes).not.toHaveBeenCalled();
-    expect(request.mock.calls.length).toBe(before);
-    expect(await call("service:trial")).toEqual([line]);
-    expect(await call("service:restart")).toBe(true);
-    expect(restart).toHaveBeenCalledOnce();
   });
 });

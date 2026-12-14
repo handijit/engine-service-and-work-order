@@ -1,0 +1,22 @@
+/** Every screen of a service program; a record's page carries its id, a page its tab. */
+type ServiceRoute =
+  | { readonly view: "today" }
+  | { readonly view: "intake"; readonly code?: string }
+  | { readonly view: "calls"; readonly tab?: string }
+  | { readonly view: "work-orders"; readonly tab?: string }
+  | { readonly view: "work-order"; readonly id: string; readonly tab?: string }
+  | { readonly view: "workshop"; readonly tab?: string }
+  | { readonly view: "day-plan"; readonly tab?: string }
+  | { readonly view: "storage"; readonly tab?: string }
+  | { readonly view: "customers"; readonly tab?: string }
+  | { readonly view: "customer"; readonly id: string }
+  | { readonly view: "object"; readonly id: string; readonly tab?: string }
+  | { readonly view: "parts"; readonly tab?: string }
+  | { readonly view: "shipments"; readonly tab?: string }
+  | { readonly view: "billing"; readonly tab?: string }
+  | { readonly view: "invoice"; readonly id: string }
+  | { readonly view: "reports" }
+  | { readonly view: "report"; readonly id: string }
+  | { readonly view: "settings"; readonly section?: string };
+
+export type { ServiceRoute };

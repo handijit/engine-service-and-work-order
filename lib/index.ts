@@ -143,3 +143,27 @@ export {
 export type { ServiceTexts } from "./shared/texts";
 export { SERVICE_TEXTS, serviceTexts } from "./shared/texts";
 export { SERVICE_TRIAL_COUNTERS } from "./shared/trial";
+export type {
+  CustomerTabId,
+  ServiceFeature,
+  ServiceIntake,
+  ServiceMenuId,
+  ServiceProgramProfile,
+  Status as ServiceStatus,
+  StatusTone as ServiceStatusTone,
+} from "./shared/program";
+export {
+  appointmentStatus,
+  approvalStatus,
+  defineServiceProgram,
+  invoiceStatus,
+  lineApprovalStatus,
+  MENU_LIMIT,
+  partWaitStatus,
+  purchaseOrderStatus,
+  recallStatus,
+  safekeepingStatus,
+  SERVICE_BRIDGE_EXTRA,
+  SERVICE_EXTENSION_CHANNELS,
+  workOrderStatus,
+} from "./shared/program";

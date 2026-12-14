@@ -42,10 +42,10 @@ const COVERAGE_TYPE_LABELS: Readonly<
   Record<(typeof COVERAGE_TYPES)[number], string>
 > = Object.freeze({
   paid: "Ücretli",
-  insurance: "Sigorta",
+  insurance: "Sigortalı",
   fleet: "Filo",
-  warranty: "Güvence",
-  contract: "Sözleşme",
+  warranty: "Garantili",
+  contract: "Sözleşmeli",
   free_revisit: "Ücretsiz tekrar",
 });
 
@@ -133,7 +133,7 @@ const WORK_ORDER_TYPE_RECORD = defineRecord({
     },
     coverage_required: {
       kind: "boolean",
-      label: "Kapsam tipi zorunlu",
+      label: "Ödeme şekli zorunlu",
       default: false,
     },
   },
@@ -207,7 +207,7 @@ const WORK_ORDER = defineRecord({
     planned_end: { kind: "wall-time", label: "Plan bitişi" },
     coverage_type: {
       kind: "choice",
-      label: "Kapsam tipi",
+      label: "Ödeme şekli",
       required: true,
       default: "paid",
       options: COVERAGE_TYPE_OPTIONS,

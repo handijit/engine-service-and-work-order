@@ -1,0 +1,649 @@
+import { formatQuantity, parseQuantity } from "@handijitcom/app-kit";
+import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
+import { purchaseOrderStatus } from "@handijitcom/engine-service-and-work-order";
+import {
+  Button,
+  DataTable,
+  Field,
+  FormDialog,
+  FormGrid,
+  FormGridItem,
+  formatDate,
+  formatMoney,
+  Input,
+  Select,
+  StatusBadge,
+  toast,
+  UIVariant,
+} from "@handijitcom/ui";
+import type { ReactElement } from "react";
+import { useEffect, useState } from "react";
+
+import { sayError, useLoad, useService } from "../kit";
+import type { Page } from "../kit";
+import { ServiceRecordDialog } from "../record-dialog";
+import type { ServiceRoute } from "../routes";
+
+type Product = {
+  readonly id: string;
+  readonly version: number;
+  readonly code: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly unit: string;
+  readonly sale_price: number | null;
+  readonly brand: string | null;
+};
+
+type ToOrder = readonly {
+  readonly supplier: string | null;
+  readonly lines: readonly {
+    readonly line: string;
+    readonly workOrderCode: string;
+    readonly description: string;
+    readonly quantity: number;
+  }[];
+}[];
+
+type PurchaseOrder = {
+  readonly id: string;
+  readonly version: number;
+  readonly number: string | null;
+  readonly date: string;
+  readonly delivery_date: string | null;
+  readonly party_name: string;
+  readonly status: string;
+  readonly payable: number;
+};
+
+type OrderLines = {
+  readonly id: string;
+  readonly number: string | null;
+  readonly lines: readonly {
+    readonly id: string;
+    readonly description: string;
+    readonly quantity: number;
+    readonly received: number;
+    readonly tracking: string;
+  }[];
+};
+
+const PRODUCT_FIELDS = [
+  "code",
+  "name",
+  "kind",
+  "unit",
+  "sale_price",
+  "vat_rate",
+  "brand",
+] as const;
+
+const TABS = [
+  { id: "products", label: "Parçalar" },
+  { id: "to-order", label: "Sipariş edilecekler" },
+  { id: "orders", label: "Tedarikçi siparişleri" },
+  { id: "receive", label: "Mal kabul" },
+] as const;
+
+/** A price kept in `Price4` (kuruş × 100) as an amount. */
+const moneyOfPrice = (price: number | null): string =>
+  price === null ? "–" : formatMoney(Math.round(price / 100));
+
+/**
+ * Parça ve stok (ListPage): the parts and services, the parts the work orders wait for (ordered
+ * from their suppliers in one step), the suppliers' orders and the goods to receive.
+ */
+const PartsPage = ({
+  tab: initial,
+}: {
+  readonly tab?: string;
+}): ReactElement => {
+  const { call, term } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const [tab, setTab] = useState(initial ?? "products");
+  const [search, setSearch] = useState("");
+  const [dialog, setDialog] = useState<
+    | { kind: "product"; row?: Product }
+    | { kind: "order" }
+    | { kind: "receive"; order: PurchaseOrder }
+    | null
+  >(null);
+  const [round, setRound] = useState(0);
+  const reload = (): void => {
+    setDialog(null);
+    setRound((value) => value + 1);
+  };
+  const products = useLoad(
+    () =>
+      call<Page<Product>>("catalog.product:list", {
+        ...(search === "" ? {} : { search }),
+        limit: 300,
+      }),
+    [search, round]
+  );
+  const toOrder = useLoad(
+    () => call<ToOrder>("parts.toOrder.list", {}).catch(() => [] as ToOrder),
+    [round]
+  );
+  const orders = useLoad(
+    () =>
+      call<Page<PurchaseOrder>>("parts.purchase-order:list", {
+        ...(search === "" ? {} : { search }),
+        limit: 200,
+      }),
+    [search, round]
+  );
+  const toOrderLines = (toOrder.data ?? []).flatMap((group) => group.lines);
+  const toReceive = (orders.data?.rows ?? []).filter(
+    (row) => row.status === "final" || row.status === "approved"
+  );
+  const counts: Readonly<Record<string, number>> = {
+    products: products.data?.total ?? 0,
+    "to-order": toOrderLines.length,
+    orders: orders.data?.total ?? 0,
+    receive: toReceive.length,
+  };
+  const current =
+    tab === "products" ? products : tab === "to-order" ? toOrder : orders;
+  const isEmpty =
+    tab === "products"
+      ? (products.data?.rows.length ?? 0) === 0
+      : tab === "to-order"
+        ? toOrderLines.length === 0
+        : tab === "orders"
+          ? (orders.data?.rows.length ?? 0) === 0
+          : toReceive.length === 0;
+  const primary =
+    tab === "to-order"
+      ? {
+          label: "Sipariş ver",
+          onClick: () => setDialog({ kind: "order" }),
+        }
+      : {
+          label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
+          onClick: () => setDialog({ kind: "product" }),
+        };
+  const orderColumns = [
+    {
+      key: "number",
+      label: "No",
+      isAlwaysVisible: true,
+      render: (row: PurchaseOrder) => row.number ?? "Taslak",
+    },
+    {
+      key: "supplier",
+      label: "Tedarikçi",
+      render: (row: PurchaseOrder) => row.party_name,
+    },
+    {
+      key: "date",
+      label: "Tarih",
+      render: (row: PurchaseOrder) => formatDate(row.date),
+    },
+    {
+      key: "delivery",
+      label: "Teslim günü",
+      render: (row: PurchaseOrder) =>
+        row.delivery_date === null ? "–" : formatDate(row.delivery_date),
+    },
+    {
+      key: "status",
+      label: "Durum",
+      render: (row: PurchaseOrder) => {
+        const status = purchaseOrderStatus(row.status);
+        return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
+      },
+    },
+    {
+      key: "payable",
+      label: "Tutar",
+      isMoney: true,
+      render: (row: PurchaseOrder) => formatMoney(row.payable),
+    },
+  ];
+  return (
+    <>
+      <ListPage
+        title={
+          term("part.plural") === "Parçalar"
+            ? "Parça ve stok"
+            : `${term("part.plural")} ve stok`
+        }
+        primaryAction={
+          tab === "to-order" && toOrderLines.length === 0
+            ? {
+                label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
+                onClick: () => setDialog({ kind: "product" }),
+              }
+            : primary
+        }
+        tabs={{
+          items: TABS.map((each) => ({
+            id: each.id,
+            label: each.label,
+            count: counts[each.id] ?? 0,
+          })),
+          activeId: tab,
+          onChange: (id) => {
+            setTab(id);
+            navigation.replace({ view: "parts", tab: id });
+          },
+        }}
+        search={{
+          value: search,
+          onChange: setSearch,
+          placeholder: "Ad, kod ya da tedarikçi",
+        }}
+        isLoading={current.isLoading && current.data === null}
+        error={current.error}
+        onRetry={current.reload}
+        isEmpty={isEmpty}
+        isFiltered={search !== ""}
+        onClearFilter={() => setSearch("")}
+        empty={
+          tab === "to-order"
+            ? {
+                title: "Sipariş edilecek parça yok.",
+                description: `Stokta olmayan parça ${term("workOrder").toLocaleLowerCase("tr-TR")}e yazılınca burada listelenir.`,
+              }
+            : tab === "receive"
+              ? {
+                  title: "Gelmesi beklenen sipariş yok.",
+                  description:
+                    "Verilen siparişler gelince burada teslim alınır.",
+                }
+              : tab === "orders"
+                ? {
+                    title: "Tedarikçi siparişi yok.",
+                    description:
+                      "Sipariş edilecekler sekmesinden sipariş verin.",
+                  }
+                : {
+                    title: "Henüz parça yok.",
+                    description:
+                      "Sattığınız parça ve hizmetleri ekleyin; kalem eklerken listeden seçilir.",
+                    action: {
+                      label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
+                      onClick: () => setDialog({ kind: "product" }),
+                    },
+                  }
+        }
+        testId="parts"
+      >
+        {tab === "products" ? (
+          <DataTable<Product>
+            label="Parçalar"
+            rows={products.data?.rows ?? []}
+            getRowKey={(row) => row.id}
+            onRowActivate={(row) => setDialog({ kind: "product", row })}
+            columns={[
+              { key: "code", label: "Kod", render: (row) => row.code },
+              {
+                key: "name",
+                label: "Ad",
+                isAlwaysVisible: true,
+                render: (row) => row.name,
+              },
+              {
+                key: "brand",
+                label: "Marka",
+                render: (row) => row.brand ?? "–",
+              },
+              {
+                key: "kind",
+                label: "Tür",
+                render: (row) => (row.kind === "service" ? "Hizmet" : "Parça"),
+              },
+              {
+                key: "price",
+                label: "Satış fiyatı",
+                isMoney: true,
+                render: (row) => moneyOfPrice(row.sale_price),
+              },
+            ]}
+          />
+        ) : tab === "to-order" ? (
+          <DataTable
+            label="Sipariş edilecekler"
+            rows={toOrderLines}
+            getRowKey={(row) => row.line}
+            onRowActivate={() => setDialog({ kind: "order" })}
+            columns={[
+              {
+                key: "order",
+                label: term("workOrder"),
+                render: (row) => row.workOrderCode,
+              },
+              {
+                key: "description",
+                label: "Parça",
+                isAlwaysVisible: true,
+                render: (row) => row.description,
+              },
+              {
+                key: "quantity",
+                label: "Miktar",
+                isNumeric: true,
+                render: (row) => formatQuantity(row.quantity as never, 2),
+              },
+            ]}
+          />
+        ) : (
+          <DataTable<PurchaseOrder>
+            label={tab === "receive" ? "Mal kabul" : "Tedarikçi siparişleri"}
+            rows={tab === "receive" ? toReceive : (orders.data?.rows ?? [])}
+            getRowKey={(row) => row.id}
+            onRowActivate={(row) => {
+              if (row.status === "final" || row.status === "approved")
+                setDialog({ kind: "receive", order: row });
+            }}
+            columns={orderColumns}
+          />
+        )}
+      </ListPage>
+      {dialog?.kind === "product" ? (
+        <ServiceRecordDialog
+          record="product"
+          fields={PRODUCT_FIELDS}
+          {...(dialog.row === undefined ? {} : { row: dialog.row })}
+          title={
+            dialog.row === undefined
+              ? `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`
+              : dialog.row.name
+          }
+          onClose={() => setDialog(null)}
+          onSaved={reload}
+        />
+      ) : null}
+      {dialog?.kind === "order" ? (
+        <OrderDialog
+          groups={toOrder.data ?? []}
+          onClose={() => setDialog(null)}
+          onOrdered={() => {
+            setTab("receive");
+            reload();
+          }}
+        />
+      ) : null}
+      {dialog?.kind === "receive" ? (
+        <ReceiveDialog
+          order={dialog.order}
+          onClose={() => setDialog(null)}
+          onReceived={reload}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/**
+ * Sipariş ver (FormDialog 640): each waiting part with its supplier (the card's, else chosen);
+ * one order per supplier is drafted and sent at once.
+ */
+const OrderDialog = ({
+  groups,
+  onClose,
+  onOrdered,
+}: {
+  readonly groups: ToOrder;
+  readonly onClose: () => void;
+  readonly onOrdered: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const [suppliers, setSuppliers] = useState<
+    readonly { value: string; label: string }[]
+  >([]);
+  const [chosen, setChosen] = useState<Readonly<Record<string, string | null>>>(
+    () =>
+      Object.fromEntries(
+        groups.flatMap((group) =>
+          group.lines.map((line) => [line.line, group.supplier])
+        )
+      )
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  useEffect(() => {
+    void call<Page<{ id: string; name: string }>>("party.account:list", {
+      limit: 200,
+    }).then(
+      (page) =>
+        setSuppliers(
+          page.rows.map((row) => ({ value: row.id, label: row.name }))
+        ),
+      () => setSuppliers([])
+    );
+  }, [call]);
+  const lines = groups.flatMap((group) => group.lines);
+  const submit = async (): Promise<void> => {
+    const items = lines.flatMap((line) => {
+      const supplier = chosen[line.line];
+      return supplier === null || supplier === undefined
+        ? []
+        : [{ supplier, line: line.line }];
+    });
+    if (items.length === 0) {
+      setError("Parçalara tedarikçi seçin.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const drafts = await call<string[]>("parts.purchaseOrder.draft", {
+        items,
+      });
+      for (const draft of drafts) {
+        const row = await call<PurchaseOrder>(
+          "parts.purchase-order:get",
+          draft
+        );
+        await call("parts.purchaseOrder.issue", {
+          id: row.id,
+          version: row.version,
+        });
+      }
+      toast.success(`${String(drafts.length)} tedarikçiye sipariş verildi.`);
+      onOrdered();
+    } catch (cause) {
+      setError(sayError(cause));
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title="Sipariş ver"
+      submitLabel="Sipariş ver"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      error={error}
+      size="standard"
+      testId="order-dialog"
+    >
+      <FormGrid>
+        {lines.map((line) => (
+          <FormGridItem span={12} key={line.line}>
+            <Field
+              label={`${line.workOrderCode} · ${line.description} · ${formatQuantity(line.quantity as never, 2)}`}
+            >
+              {(props) => (
+                <Select<string>
+                  id={props.id}
+                  label="Tedarikçi"
+                  placeholder="Tedarikçi seçin"
+                  options={[...suppliers]}
+                  value={chosen[line.line] ?? null}
+                  onChange={(value) =>
+                    setChosen({ ...chosen, [line.line]: value })
+                  }
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        ))}
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+/** Mal kabul (FormDialog 640): the quantities that came (all by default), and serials if tracked. */
+const ReceiveDialog = ({
+  order,
+  onClose,
+  onReceived,
+}: {
+  readonly order: PurchaseOrder;
+  readonly onClose: () => void;
+  readonly onReceived: () => void;
+}): ReactElement => {
+  const { call, print, excel } = useService();
+  const [lines, setLines] = useState<OrderLines["lines"] | null>(null);
+  const [quantities, setQuantities] = useState<
+    Readonly<Record<string, string>>
+  >({});
+  const [serials, setSerials] = useState<Readonly<Record<string, string>>>({});
+  const [document, setDocument] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  useEffect(() => {
+    void call<OrderLines>("parts.purchaseOrder.lines", { id: order.id }).then(
+      (found) => {
+        setLines(found.lines);
+        setQuantities(
+          Object.fromEntries(
+            found.lines.map((line) => [
+              line.id,
+              formatQuantity(
+                Math.max(0, line.quantity - line.received) as never,
+                2
+              ),
+            ])
+          )
+        );
+      },
+      (cause: unknown) => setError(sayError(cause))
+    );
+  }, [call, order.id]);
+  const submit = async (): Promise<void> => {
+    const items = (lines ?? []).flatMap((line) => {
+      const quantity = parseQuantity(quantities[line.id] ?? "");
+      if (quantity === null || quantity <= 0) return [];
+      const extra = (serials[line.id] ?? "").trim();
+      return [
+        {
+          line: line.id,
+          quantity,
+          ...(line.tracking === "serial"
+            ? { serials: extra.split(/[\s,]+/).filter(Boolean) }
+            : {}),
+          ...(line.tracking === "lot" && extra !== "" ? { lot: extra } : {}),
+        },
+      ];
+    });
+    if (items.length === 0) {
+      setError("Gelen miktarı yazın.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await call("parts.receive", {
+        order: order.id,
+        lines: items,
+        ...(document.trim() === ""
+          ? {}
+          : { supplierDocument: document.trim() }),
+      });
+      toast.success("Mal kabul yapıldı; bekleyen işlere ayrıldı.");
+      onReceived();
+    } catch (cause) {
+      setError(sayError(cause));
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title={`Mal kabul · ${order.number ?? ""}`}
+      description={order.party_name}
+      submitLabel="Teslim al"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      isSubmitDisabled={lines === null}
+      submitDisabledReason="Sipariş kalemleri okunuyor."
+      error={error}
+      size="standard"
+      testId="receive-dialog"
+    >
+      <FormGrid>
+        {(lines ?? []).map((line) => (
+          <FormGridItem span={12} key={line.id}>
+            <Field label={`${line.description} (gelen miktar)`}>
+              {(props) => (
+                <Input
+                  {...props}
+                  inputMode="decimal"
+                  value={quantities[line.id] ?? ""}
+                  onChange={(event) =>
+                    setQuantities({
+                      ...quantities,
+                      [line.id]: event.target.value,
+                    })
+                  }
+                />
+              )}
+            </Field>
+            {line.tracking === "none" ? null : (
+              <Field
+                label={
+                  line.tracking === "serial" ? "Seri numaraları" : "Parti no"
+                }
+              >
+                {(props) => (
+                  <Input
+                    {...props}
+                    value={serials[line.id] ?? ""}
+                    onChange={(event) =>
+                      setSerials({ ...serials, [line.id]: event.target.value })
+                    }
+                  />
+                )}
+              </Field>
+            )}
+          </FormGridItem>
+        ))}
+        <FormGridItem span={12}>
+          <Button
+            variant={UIVariant.SECONDARY}
+            onClick={() =>
+              void print({ output: "purchase-order", record: order.id })
+            }
+          >
+            Siparişi yazdır
+          </Button>{" "}
+          <Button
+            variant={UIVariant.SECONDARY}
+            onClick={() =>
+              void excel({ output: "purchase-order", record: order.id })
+            }
+          >
+            Excel'e aktar
+          </Button>
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <Field label="Tedarikçinin irsaliye ya da fatura no">
+            {(props) => (
+              <Input
+                {...props}
+                value={document}
+                onChange={(event) => setDocument(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+export { PartsPage };

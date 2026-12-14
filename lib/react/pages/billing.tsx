@@ -1,0 +1,558 @@
+import { parsePrice } from "@handijitcom/app-kit";
+import {
+  ListPage,
+  RecordPage,
+  useNavigation,
+  Wizard,
+} from "@handijitcom/app-kit/react";
+import { invoiceStatus } from "@handijitcom/engine-service-and-work-order";
+import {
+  DataTable,
+  Field,
+  FormGrid,
+  FormGridItem,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  Input,
+  ReadOnlyValue,
+  StatusBadge,
+  toast,
+  TotalsList,
+} from "@handijitcom/ui";
+import type { ReactElement } from "react";
+import { useState } from "react";
+
+import { sayError, useLoad, useService } from "../kit";
+import type { Page } from "../kit";
+import type { ServiceRoute } from "../routes";
+import { PaymentDialog } from "./work-order-dialogs";
+
+type Invoice = {
+  readonly id: string;
+  readonly version: number;
+  readonly number: string | null;
+  readonly date: string;
+  readonly party_name: string;
+  readonly status: string;
+  readonly payable: number;
+  readonly open_amount: number;
+  readonly note: string | null;
+  readonly work_order: string | null;
+  readonly subtotal?: number;
+  readonly vat_total?: number;
+};
+
+type Collection = {
+  readonly id: string;
+  readonly date: string;
+  readonly amount: number;
+  readonly method: string | null;
+  readonly customer: string;
+  readonly description: string | null;
+};
+
+type Session = {
+  readonly session: {
+    readonly id: string;
+    readonly openedAt: string;
+    readonly openingCount: number;
+  };
+  readonly account: { readonly name: string };
+  readonly expected: number;
+  readonly totalIn: number;
+  readonly totalOut: number;
+};
+
+const METHODS: Readonly<Record<string, string>> = {
+  cash: "Nakit",
+  card: "Kredi kartı",
+  wire_transfer: "Havale",
+  eft: "EFT",
+  cheque: "Çek",
+  promissory_note: "Senet",
+  other: "Diğer",
+};
+
+/** An invoice's state as its money says it: paid, partly paid, open. */
+const invoiceBadge = (row: Invoice) => {
+  if (row.status === "draft" || row.status === "cancelled")
+    return invoiceStatus(row.status);
+  if (row.open_amount === 0)
+    return { label: "Ödendi", tone: "success" as const };
+  if (row.open_amount < row.payable)
+    return { label: "Kısmen ödendi", tone: "warning" as const };
+  return { label: "Kesildi", tone: "info" as const };
+};
+
+const TABS = [
+  { id: "invoices", label: "Faturalar" },
+  { id: "unpaid", label: "Ödenmemiş" },
+  { id: "collections", label: "Tahsilatlar" },
+] as const;
+
+/**
+ * Kasa ve faturalar (ListPage): the invoices (all, unpaid), the collections; the page's action
+ * is the day's cash close (a wizard).
+ */
+const BillingPage = ({
+  tab: initial,
+}: {
+  readonly tab?: string;
+}): ReactElement => {
+  const { call, print } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const [tab, setTab] = useState(
+    initial === "cash" ? "invoices" : (initial ?? "invoices")
+  );
+  const [isClosing, setClosing] = useState(initial === "cash");
+  const [search, setSearch] = useState("");
+  const [round, setRound] = useState(0);
+  const invoices = useLoad(
+    () =>
+      call<Page<Invoice>>("billing.invoice:list", {
+        ...(search === "" ? {} : { search }),
+        limit: 300,
+      }),
+    [search, round]
+  );
+  const collections = useLoad(
+    () =>
+      call<Page<Collection>>("workorder.view.collections", {
+        ...(search === "" ? {} : { search }),
+        limit: 300,
+      }),
+    [search, round]
+  );
+  if (isClosing)
+    return (
+      <CashCloseWizard
+        onDone={() => {
+          setClosing(false);
+          setRound((value) => value + 1);
+        }}
+      />
+    );
+  const issued = (invoices.data?.rows ?? []).filter(
+    (row) => row.status !== "draft" && row.status !== "cancelled"
+  );
+  const unpaid = issued.filter((row) => row.open_amount > 0);
+  const rows = tab === "unpaid" ? unpaid : (invoices.data?.rows ?? []);
+  const counts: Readonly<Record<string, number>> = {
+    invoices: invoices.data?.total ?? 0,
+    unpaid: unpaid.length,
+    collections: collections.data?.total ?? 0,
+  };
+  const current = tab === "collections" ? collections : invoices;
+  return (
+    <ListPage
+      title="Kasa ve faturalar"
+      primaryAction={{
+        label: "Gün sonu kasa kapanışı",
+        onClick: () => setClosing(true),
+      }}
+      tabs={{
+        items: TABS.map((each) => ({
+          id: each.id,
+          label: each.label,
+          count: counts[each.id] ?? 0,
+        })),
+        activeId: tab,
+        onChange: (id) => {
+          setTab(id);
+          navigation.replace({ view: "billing", tab: id });
+        },
+      }}
+      search={{
+        value: search,
+        onChange: setSearch,
+        placeholder: "Fatura no ya da müşteri",
+      }}
+      isLoading={current.isLoading && current.data === null}
+      error={current.error}
+      onRetry={current.reload}
+      isEmpty={
+        tab === "collections"
+          ? (collections.data?.rows.length ?? 0) === 0
+          : rows.length === 0
+      }
+      isFiltered={search !== ""}
+      onClearFilter={() => setSearch("")}
+      empty={
+        tab === "collections"
+          ? {
+              title: "Tahsilat yok.",
+              description:
+                "Faturadan tahsil edilen ödemeler burada listelenir.",
+            }
+          : tab === "unpaid"
+            ? {
+                title: "Ödenmemiş fatura yok.",
+                description: "Bütün faturalar tahsil edildi.",
+              }
+            : {
+                title: "Henüz fatura yok.",
+                description:
+                  "İş tamamlanınca iş emrinden Fatura kes ile kesilir.",
+              }
+      }
+      testId="billing"
+    >
+      {tab === "collections" ? (
+        <DataTable<Collection>
+          label="Tahsilatlar"
+          rows={collections.data?.rows ?? []}
+          getRowKey={(row) => row.id}
+          onRowActivate={(row) =>
+            void print({ output: "receipt", record: row.id })
+          }
+          columns={[
+            {
+              key: "date",
+              label: "Tarih",
+              render: (row) => formatDate(row.date),
+            },
+            {
+              key: "customer",
+              label: "Müşteri",
+              isAlwaysVisible: true,
+              render: (row) => row.customer || "–",
+            },
+            {
+              key: "method",
+              label: "Ödeme yolu",
+              render: (row) => METHODS[row.method ?? ""] ?? "–",
+            },
+            {
+              key: "amount",
+              label: "Tutar",
+              isMoney: true,
+              isAlwaysVisible: true,
+              render: (row) => formatMoney(row.amount),
+            },
+          ]}
+        />
+      ) : (
+        <DataTable<Invoice>
+          label="Faturalar"
+          rows={rows}
+          getRowKey={(row) => row.id}
+          onRowActivate={(row) =>
+            navigation.navigate({ view: "invoice", id: row.id })
+          }
+          columns={[
+            {
+              key: "number",
+              label: "Fatura no",
+              isAlwaysVisible: true,
+              render: (row) => row.number ?? "Taslak",
+            },
+            {
+              key: "date",
+              label: "Tarih",
+              render: (row) => formatDate(row.date),
+            },
+            {
+              key: "customer",
+              label: "Müşteri",
+              render: (row) => row.party_name,
+            },
+            {
+              key: "status",
+              label: "Durum",
+              render: (row) => {
+                const status = invoiceBadge(row);
+                return (
+                  <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+                );
+              },
+            },
+            {
+              key: "payable",
+              label: "Tutar",
+              isMoney: true,
+              render: (row) => formatMoney(row.payable),
+            },
+            {
+              key: "open",
+              label: "Kalan",
+              isMoney: true,
+              isAlwaysVisible: true,
+              render: (row) => formatMoney(row.open_amount),
+            },
+          ]}
+        />
+      )}
+    </ListPage>
+  );
+};
+
+/** An invoice (RecordPage): its amounts, what is left, the collection and the printout. */
+const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
+  const { call, term, print } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const [isPaying, setPaying] = useState(false);
+  const [round, setRound] = useState(0);
+  const load = useLoad(
+    () => call<Invoice>("billing.invoice:get", id),
+    [id, round]
+  );
+  const invoice = load.data;
+  const isOpen =
+    invoice !== null &&
+    invoice.open_amount > 0 &&
+    invoice.status !== "draft" &&
+    invoice.status !== "cancelled";
+  return (
+    <>
+      <RecordPage
+        title={
+          invoice === null
+            ? "Fatura"
+            : `${invoice.number ?? "Taslak"} · ${invoice.party_name}`
+        }
+        {...(invoice === null
+          ? {}
+          : {
+              status: invoiceBadge(invoice),
+              meta: `${formatDate(invoice.date)} · ${formatMoney(invoice.payable)}`,
+            })}
+        back={{ label: "Faturalar", onClick: () => navigation.back() }}
+        {...(isOpen
+          ? { nextStep: { label: "Tahsil et", onClick: () => setPaying(true) } }
+          : {})}
+        actions={[
+          {
+            id: "print",
+            label: "Yazdır",
+            onSelect: () => void print({ output: "invoice", record: id }),
+          },
+          ...(invoice?.work_order === null || invoice?.work_order === undefined
+            ? []
+            : [
+                {
+                  id: "order",
+                  label: `${term("workOrder")} aç`,
+                  onSelect: () =>
+                    navigation.navigate({
+                      view: "work-order",
+                      id: invoice.work_order as string,
+                    }),
+                },
+              ]),
+        ]}
+        isLoading={load.isLoading && invoice === null}
+        error={load.error}
+        onRetry={load.reload}
+        testId="invoice"
+        tabs={[
+          {
+            id: "summary",
+            label: "Özet",
+            content:
+              invoice === null ? null : (
+                <FormGrid>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue label="Müşteri" value={invoice.party_name} />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Tarih"
+                      value={formatDate(invoice.date)}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue label="Not" value={invoice.note ?? "–"} />
+                  </FormGridItem>
+                  <FormGridItem span={6}>
+                    <TotalsList
+                      items={[
+                        {
+                          term: "Ara toplam",
+                          description: formatMoney(invoice.subtotal ?? 0),
+                        },
+                        {
+                          term: "KDV",
+                          description: formatMoney(invoice.vat_total ?? 0),
+                        },
+                        {
+                          term: "Toplam",
+                          description: formatMoney(invoice.payable),
+                        },
+                        {
+                          term: "Kalan",
+                          description: formatMoney(invoice.open_amount),
+                        },
+                      ]}
+                    />
+                  </FormGridItem>
+                </FormGrid>
+              ),
+          },
+        ]}
+      />
+      {isPaying && invoice !== null ? (
+        <PaymentDialog
+          invoice={invoice.id}
+          openAmount={invoice.open_amount}
+          onClose={() => setPaying(false)}
+          onSaved={() => {
+            setPaying(false);
+            setRound((value) => value + 1);
+          }}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/**
+ * Gün sonu kasa kapanışı (Wizard): the till's day (opening, cash in and out, expected), the count
+ * and the difference with its reason, then the close and its report saved as a PDF. A till that
+ * is not open is opened first with today's count.
+ */
+const CashCloseWizard = ({
+  onDone,
+}: {
+  readonly onDone: () => void;
+}): ReactElement => {
+  const { call, print } = useService();
+  const [counted, setCounted] = useState("");
+  const [note, setNote] = useState("");
+  // A till not opened today is opened with the amount on record, so the count can start.
+  const load = useLoad(async () => {
+    const current = await call<Session | null>(
+      "billing.cashSession.current",
+      {}
+    );
+    if (current !== null) return current;
+    await call("billing.cashSession.open", {});
+    return call<Session | null>("billing.cashSession.current", {});
+  }, []);
+  const session = load.data;
+  const countedKurus = ((): number | null => {
+    const price = parsePrice(counted);
+    return price === null ? null : Math.round(price / 100);
+  })();
+  const difference =
+    session === null || countedKurus === null
+      ? null
+      : countedKurus - session.expected;
+  return (
+    <Wizard
+      title="Gün sonu kasa kapanışı"
+      finishLabel="Kasayı kapat"
+      isLoading={load.isLoading && load.data === null}
+      error={load.error}
+      onRetry={load.reload}
+      isDirty={counted !== ""}
+      onCancel={onDone}
+      onFinish={async () => {
+        if (session === null || countedKurus === null)
+          throw new Error("Sayılan tutarı yazın.");
+        if (difference !== null && difference !== 0 && note.trim() === "")
+          throw new Error("Farkın nedenini yazın.");
+        try {
+          await call("billing.cashSession.close", {
+            session: session.session.id,
+            counted: countedKurus,
+            ...(note.trim() === "" ? {} : { note: note.trim() }),
+          });
+        } catch (error) {
+          throw new Error(sayError(error), { cause: error });
+        }
+        await print({ output: "cash-close", record: session.session.id });
+        toast.success("Kasa kapandı.");
+        onDone();
+      }}
+      testId="cash-close"
+      steps={[
+        {
+          id: "count",
+          label: "Sayım",
+          validate: () =>
+            countedKurus === null
+              ? "Kasadaki parayı sayıp tutarı yazın (ör. 1.250,00)."
+              : null,
+          render: () =>
+            session === null ? null : (
+              <FormGrid>
+                <FormGridItem span={6}>
+                  <TotalsList
+                    items={[
+                      { term: "Kasa", description: session.account.name },
+                      {
+                        term: "Açılış",
+                        description: `${formatMoney(session.session.openingCount)} · ${formatDateTime(session.session.openedAt)}`,
+                      },
+                      {
+                        term: "Giren",
+                        description: formatMoney(session.totalIn),
+                      },
+                      {
+                        term: "Çıkan",
+                        description: formatMoney(session.totalOut),
+                      },
+                      {
+                        term: "Kasada olması gereken",
+                        description: formatMoney(session.expected),
+                      },
+                    ]}
+                  />
+                </FormGridItem>
+                <FormGridItem span={6}>
+                  <Field label="Sayılan tutar (TL)" isRequired>
+                    {(props) => (
+                      <Input
+                        {...props}
+                        autoFocus
+                        inputMode="decimal"
+                        value={counted}
+                        onChange={(event) => setCounted(event.target.value)}
+                      />
+                    )}
+                  </Field>
+                </FormGridItem>
+              </FormGrid>
+            ),
+        },
+        {
+          id: "difference",
+          label: "Fark ve kapanış",
+          render: () => (
+            <FormGrid>
+              <FormGridItem span={6}>
+                <ReadOnlyValue
+                  label="Fark"
+                  value={
+                    difference === null
+                      ? "–"
+                      : difference === 0
+                        ? "Fark yok"
+                        : formatMoney(difference)
+                  }
+                />
+              </FormGridItem>
+              <FormGridItem span={12}>
+                <Field
+                  label="Fark nedeni"
+                  isRequired={difference !== null && difference !== 0}
+                >
+                  {(props) => (
+                    <Input
+                      {...props}
+                      value={note}
+                      onChange={(event) => setNote(event.target.value)}
+                    />
+                  )}
+                </Field>
+              </FormGridItem>
+            </FormGrid>
+          ),
+        },
+      ]}
+    />
+  );
+};
+
+export { BillingPage, InvoicePage };

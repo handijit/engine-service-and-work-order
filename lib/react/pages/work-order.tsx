@@ -1,0 +1,1018 @@
+import { RecordPage, useNavigation } from "@handijitcom/app-kit/react";
+import {
+  COVERAGE_TYPE_OPTIONS,
+  invoiceStatus,
+  lineApprovalStatus,
+  workOrderStatus,
+} from "@handijitcom/engine-service-and-work-order";
+import {
+  Button,
+  DataTable,
+  EmptyState,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatPhone,
+  FormGrid,
+  FormGridItem,
+  PromptDialog,
+  ReadOnlyValue,
+  StatusBadge,
+  Timeline,
+  toast,
+  TotalsList,
+  UIVariant,
+} from "@handijitcom/ui";
+import type { DataTableColumn, MenuItem, NextStep } from "@handijitcom/ui";
+import type { ReactElement } from "react";
+import { useEffect, useState } from "react";
+
+import { sayError, useLoad, useService } from "../kit";
+import type { Page } from "../kit";
+import type { ServiceRoute } from "../routes";
+import {
+  ApprovalAnswerDialog,
+  ApprovalRequestDialog,
+  DeliveryDialog,
+  LineDialog,
+  PaymentDialog,
+  PlanDialog,
+  SummaryDialog,
+} from "./work-order-dialogs";
+import type { Line, Request } from "./work-order-dialogs";
+
+type Order = {
+  readonly id: string;
+  readonly version: number;
+  readonly code: string;
+  readonly status: string;
+  readonly type: string;
+  readonly complaint: string | null;
+  readonly finding: string | null;
+  readonly work_done: string | null;
+  readonly coverage_type: string;
+  readonly opened_on: string;
+  readonly planned_start: string | null;
+};
+
+type Head = {
+  readonly customer: { readonly name: string; readonly phone: string | null };
+  readonly object: { readonly code: string; readonly name: string } | null;
+  readonly vehicle: {
+    readonly make: string;
+    readonly model: string;
+    readonly year: number | null;
+  } | null;
+  readonly meter: { readonly value: number; readonly unit: string } | null;
+};
+
+type Totals = {
+  readonly net: number;
+  readonly vat: number;
+  readonly gross: number;
+  readonly pendingNet: number;
+};
+
+type Invoice = {
+  readonly id: string;
+  readonly version: number;
+  readonly number: string | null;
+  readonly status: string;
+  readonly payable: number;
+  readonly open_amount: number;
+};
+
+type Step = {
+  readonly from: string | null;
+  readonly to: string;
+  readonly at: string;
+  readonly reason: string | null;
+};
+
+type Queued = { readonly id: string; readonly status: string };
+
+type Photo = {
+  readonly id: string;
+  readonly title?: string;
+  readonly fileName?: string;
+};
+
+/** The record's stages: the shop's day, whatever the sector's own stage names. */
+const STAGES = [
+  { id: "intake", label: "Kabul" },
+  { id: "approval", label: "Onay" },
+  { id: "repair", label: "Onarım" },
+  { id: "ready", label: "Hazır" },
+  { id: "delivered", label: "Teslim" },
+];
+const STAGE_OF: Readonly<Record<string, string>> = {
+  open: "intake",
+  planned: "intake",
+  awaiting_approval: "approval",
+  in_progress: "repair",
+  awaiting_parts: "repair",
+  at_external_service: "repair",
+  en_route: "repair",
+  completed: "ready",
+  delivered: "delivered",
+  closed: "delivered",
+};
+
+const LINE_KINDS: Readonly<Record<string, string>> = {
+  labour: "İşçilik",
+  part: "Parça",
+  service: "Hizmet",
+  surcharge: "Ek ücret",
+  external_service: "Dış servis",
+};
+
+/** Lines the customer can still be asked about. */
+const isAskable = (line: Line): boolean =>
+  line.approvalStatus === "not_required" || line.approvalStatus === "pending";
+
+/** The issued invoices (a draft or a cancelled one is not). */
+const isIssued = (invoice: Invoice): boolean =>
+  invoice.status !== "draft" && invoice.status !== "cancelled";
+
+/** "48.250 km". */
+const meterText = (meter: Head["meter"]): string =>
+  meter === null
+    ? "–"
+    : `${new Intl.NumberFormat("tr-TR").format(meter.value)} ${meter.unit === "hour" ? "saat" : "km"}`;
+
+/**
+ * A work order (RecordPage): its header with the stage bar, the one next step its state decides
+ * (Kalem ekle → Onaya gönder → Onayı kaydet → Tamamla → Fatura kes → Tahsil et → Teslim et),
+ * every other step in ⋯, and its tabs: Özet, Kalemler, Müşteri onayı, Fotoğraflar, Fatura ve
+ * tahsilat, Geçmiş.
+ */
+const WorkOrderPage = ({
+  id,
+  tab: initialTab,
+}: {
+  readonly id: string;
+  readonly tab?: string;
+}): ReactElement => {
+  const { call, bridge, term, lower, print } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const [tab, setTab] = useState(initialTab ?? "summary");
+  const [round, setRound] = useState(0);
+  const [dialog, setDialog] = useState<
+    | { kind: "line"; line?: Line }
+    | { kind: "approval" }
+    | { kind: "answer"; request: Request }
+    | { kind: "payment"; invoice: Invoice }
+    | { kind: "delivery" }
+    | { kind: "plan" }
+    | { kind: "summary" }
+    | { kind: "reason"; transition: "reopen" | "cancel" }
+    | null
+  >(null);
+  const [isBusy, setBusy] = useState(false);
+  const load = useLoad(async () => {
+    const order = await call<Order>("workorder.work-order:get", id);
+    const [head, lines, timeline, invoices, pending, type] = await Promise.all([
+      call<Head>("workorder.head", { id }),
+      call<{ lines: readonly Line[]; total: Totals }>("workorder.line.list", {
+        workOrder: id,
+      }),
+      call<{ history: readonly Step[] }>("workorder.timeline", { id }),
+      call<Page<Invoice>>("billing.invoice:list", {
+        filters: { "work-order": [id] },
+        limit: 20,
+      }).catch(() => ({ rows: [] as Invoice[], total: 0 })),
+      call<Page<Queued>>("approval.queue", {
+        workOrder: id,
+        status: "pending",
+        limit: 5,
+      }).catch(() => ({ rows: [] as Queued[], total: 0 })),
+      call<{ name: string }>("workorder.type:get", order.type).catch(() => ({
+        name: "",
+      })),
+    ]);
+    return {
+      order,
+      head,
+      lines,
+      timeline,
+      invoices: invoices.rows,
+      pending: pending.rows,
+      type,
+    };
+  }, [id, round]);
+  const reload = (): void => {
+    setDialog(null);
+    setRound((value) => value + 1);
+  };
+  const data = load.data;
+  const order = data?.order ?? null;
+  const lines = data?.lines.lines ?? [];
+  const issued = (data?.invoices ?? []).filter(isIssued);
+  const openInvoice = issued.find((invoice) => invoice.open_amount > 0);
+  const askable = lines.filter(isAskable);
+
+  /** A step of the flow; a refusal is said, the page is read again either way. */
+  const transit = async (
+    transition: string,
+    reason?: string
+  ): Promise<void> => {
+    if (order === null) return;
+    setBusy(true);
+    try {
+      const done = await call<{ warnings?: { message: string }[] }>(
+        "workorder.transition",
+        {
+          id: order.id,
+          version: order.version,
+          transition,
+          ...(reason === undefined ? {} : { reason }),
+        }
+      );
+      for (const warning of done.warnings ?? []) toast.warning(warning.message);
+    } catch (error) {
+      toast.error(sayError(error));
+    }
+    setBusy(false);
+    reload();
+  };
+
+  const invoice = async (): Promise<void> => {
+    if (order === null) return;
+    setBusy(true);
+    try {
+      const drafts = await call<string[]>("billing.invoice.fromWorkOrder", {
+        workOrder: order.id,
+      });
+      const rows = await Promise.all(
+        drafts.map((draft) => call<Invoice>("billing.invoice:get", draft))
+      );
+      const made = await call<{ number: string | null }[]>(
+        "billing.invoice.issue",
+        {
+          invoices: rows.map((row) => ({ id: row.id, version: row.version })),
+        }
+      );
+      toast.success(
+        `Fatura kesildi: ${made
+          .map((each) => each.number ?? "")
+          .filter(Boolean)
+          .join(", ")}.`
+      );
+    } catch (error) {
+      toast.error(sayError(error));
+    }
+    setBusy(false);
+    setTab("billing");
+    reload();
+  };
+
+  const answer = async (): Promise<void> => {
+    const first = data?.pending[0];
+    if (first === undefined) return;
+    try {
+      const request = await call<Request>("approval.get", { id: first.id });
+      setDialog({ kind: "answer", request });
+    } catch (error) {
+      toast.error(sayError(error));
+    }
+  };
+
+  const nextStep = ((): NextStep | undefined => {
+    if (order === null) return undefined;
+    const step = (label: string, onClick: () => void): NextStep => ({
+      label,
+      onClick,
+      isLoading: isBusy,
+    });
+    switch (order.status) {
+      case "open":
+      case "planned":
+        if (lines.length === 0)
+          return step("Kalem ekle", () => setDialog({ kind: "line" }));
+        return askable.length > 0
+          ? step("Onaya gönder", () => setDialog({ kind: "approval" }))
+          : step("İşe başla", () => void transit("start"));
+      case "in_progress":
+        return step("Tamamla", () => void transit("complete"));
+      case "awaiting_approval":
+        return step("Onayı kaydet", () => void answer());
+      case "awaiting_parts":
+      case "at_external_service":
+        return step("İşe devam et", () => void transit("resume"));
+      case "completed":
+        if (issued.length === 0)
+          return step("Fatura kes", () => void invoice());
+        if (openInvoice !== undefined)
+          return step("Tahsil et", () =>
+            setDialog({ kind: "payment", invoice: openInvoice })
+          );
+        return step("Teslim et", () => setDialog({ kind: "delivery" }));
+      case "delivered":
+        if (openInvoice !== undefined)
+          return step("Tahsil et", () =>
+            setDialog({ kind: "payment", invoice: openInvoice })
+          );
+        return step("İşi kapat", () => void transit("close"));
+      default:
+        return undefined;
+    }
+  })();
+
+  const actions: MenuItem[] =
+    order === null
+      ? []
+      : [
+          ...(order.status === "open" || order.status === "planned"
+            ? [
+                {
+                  id: "plan",
+                  label: "Planla",
+                  onSelect: () => setDialog({ kind: "plan" }),
+                },
+                ...(lines.length > 0 && askable.length > 0
+                  ? [
+                      {
+                        id: "start",
+                        label: "İşe başla",
+                        onSelect: () => void transit("start"),
+                      },
+                    ]
+                  : []),
+              ]
+            : []),
+          ...(order.status === "in_progress"
+            ? [
+                ...(askable.length > 0
+                  ? [
+                      {
+                        id: "approval",
+                        label: "Onaya gönder",
+                        onSelect: () => setDialog({ kind: "approval" }),
+                      },
+                    ]
+                  : []),
+                {
+                  id: "parts",
+                  label: "Parça bekliyor",
+                  onSelect: () => void transit("await_parts"),
+                },
+                {
+                  id: "external",
+                  label: "Dış servise gönder",
+                  onSelect: () => void transit("send_external"),
+                },
+              ]
+            : []),
+          {
+            id: "print",
+            label: `${term("workOrder")} yazdır`,
+            onSelect: () =>
+              void print({ output: "work-order", record: order.id }),
+          },
+          {
+            id: "comparison",
+            label: "Öncesi ve sonrası yazdır",
+            onSelect: () =>
+              void print({ output: "comparison", record: order.id }),
+          },
+          {
+            id: "intake-receipt",
+            label: "Kabul fişini yazdır",
+            onSelect: () =>
+              void print({ output: "intake-receipt", record: order.id }),
+          },
+          ...(["completed", "delivered", "closed"].includes(order.status)
+            ? [
+                {
+                  id: "report",
+                  label: "Servis raporunu yazdır",
+                  onSelect: () =>
+                    void print({ output: "service-report", record: order.id }),
+                },
+              ]
+            : []),
+          ...(["delivered", "closed"].includes(order.status)
+            ? [
+                {
+                  id: "delivery-receipt",
+                  label: "Teslim fişini yazdır",
+                  onSelect: () =>
+                    void print({
+                      output: "delivery-receipt",
+                      record: order.id,
+                    }),
+                },
+              ]
+            : []),
+          ...(["completed", "delivered", "closed"].includes(order.status)
+            ? [
+                {
+                  id: "reopen",
+                  label: "Yeniden aç",
+                  onSelect: () =>
+                    setDialog({ kind: "reason", transition: "reopen" }),
+                },
+              ]
+            : []),
+          ...(["completed", "delivered", "closed", "cancelled"].includes(
+            order.status
+          )
+            ? []
+            : [
+                {
+                  id: "cancel",
+                  label: `${term("workOrder")} iptal et`,
+                  isDanger: true,
+                  onSelect: () =>
+                    setDialog({ kind: "reason", transition: "cancel" }),
+                },
+              ]),
+        ];
+
+  const head = data?.head ?? null;
+  const objectName =
+    head?.vehicle === null || head?.vehicle === undefined
+      ? (head?.object?.name ?? "")
+      : [head.vehicle.make, head.vehicle.model, head.vehicle.year]
+          .filter(Boolean)
+          .join(" ");
+  const title =
+    order === null
+      ? term("workOrder")
+      : [order.code, head?.object?.code ?? "", objectName]
+          .filter((part) => part !== "")
+          .join(" · ");
+  const isLocked =
+    order !== null &&
+    ["completed", "delivered", "closed", "cancelled"].includes(order.status);
+
+  const lineColumns: DataTableColumn<Line>[] = [
+    {
+      key: "kind",
+      label: "Tür",
+      render: (line) => LINE_KINDS[line.kind] ?? "Kalem",
+    },
+    {
+      key: "description",
+      label: "Açıklama",
+      isAlwaysVisible: true,
+      render: (line) => line.description,
+    },
+    {
+      key: "approval",
+      label: "Onay",
+      render: (line) => {
+        const status = lineApprovalStatus(line.approvalStatus);
+        return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
+      },
+    },
+    {
+      key: "net",
+      label: "Tutar",
+      isMoney: true,
+      isAlwaysVisible: true,
+      render: (line) => formatMoney(line.net),
+    },
+  ];
+  const invoiceColumns: DataTableColumn<Invoice>[] = [
+    {
+      key: "number",
+      label: "Fatura no",
+      isAlwaysVisible: true,
+      render: (row) => row.number ?? "Taslak",
+    },
+    {
+      key: "status",
+      label: "Durum",
+      render: (row) => {
+        const status =
+          row.open_amount > 0 && row.open_amount < row.payable
+            ? { label: "Kısmen ödendi", tone: "warning" as const }
+            : row.open_amount === 0 && isIssued(row)
+              ? { label: "Ödendi", tone: "success" as const }
+              : invoiceStatus(row.status);
+        return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
+      },
+    },
+    {
+      key: "payable",
+      label: "Tutar",
+      isMoney: true,
+      render: (row) => formatMoney(row.payable),
+    },
+    {
+      key: "open",
+      label: "Kalan",
+      isMoney: true,
+      render: (row) => formatMoney(row.open_amount),
+    },
+  ];
+
+  return (
+    <>
+      <RecordPage
+        title={title}
+        {...(order === null ? {} : { status: workOrderStatus(order.status) })}
+        {...(order === null || head === null
+          ? {}
+          : {
+              meta: [
+                head.customer.name,
+                head.customer.phone === null
+                  ? null
+                  : formatPhone(head.customer.phone),
+                `Açılış ${formatDate(order.opened_on)}`,
+                formatMoney(data?.lines.total.gross ?? 0),
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            })}
+        stages={STAGES}
+        {...(order === null || STAGE_OF[order.status] === undefined
+          ? {}
+          : { currentStageId: STAGE_OF[order.status] as string })}
+        back={{
+          label: term("workOrder.plural"),
+          onClick: () => navigation.back(),
+        }}
+        {...(nextStep === undefined ? {} : { nextStep })}
+        actions={actions}
+        activeTabId={tab}
+        onTabChange={setTab}
+        isLoading={load.isLoading && data === null}
+        error={load.error}
+        onRetry={load.reload}
+        testId="work-order"
+        tabs={[
+          {
+            id: "summary",
+            label: "Özet",
+            content:
+              order === null || head === null ? null : (
+                <FormGrid>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue label="Müşteri" value={head.customer.name} />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Telefon"
+                      value={
+                        head.customer.phone === null
+                          ? "–"
+                          : formatPhone(head.customer.phone)
+                      }
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label={term("object")}
+                      value={
+                        [head.object?.code, objectName]
+                          .filter(Boolean)
+                          .join(" · ") || "–"
+                      }
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Sayaç"
+                      value={meterText(head.meter)}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="İş türü"
+                      value={data?.type.name || "–"}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Ödeme şekli"
+                      value={
+                        COVERAGE_TYPE_OPTIONS.find(
+                          (each) => each.value === order.coverage_type
+                        )?.label ?? "Ücretli"
+                      }
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Plan"
+                      value={
+                        order.planned_start === null
+                          ? "Planlanmadı"
+                          : formatDateTime(order.planned_start)
+                      }
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={12}>
+                    <ReadOnlyValue
+                      label="Şikâyet"
+                      value={order.complaint ?? "Yazılmadı."}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={12}>
+                    <ReadOnlyValue
+                      label="Tespit"
+                      value={order.finding ?? "Yazılmadı."}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={12}>
+                    <ReadOnlyValue
+                      label="Yapılan işlem"
+                      value={order.work_done ?? "Yazılmadı."}
+                    />
+                  </FormGridItem>
+                  {order.status === "cancelled" ? null : (
+                    <FormGridItem span={12}>
+                      <Button
+                        variant={UIVariant.SECONDARY}
+                        onClick={() => setDialog({ kind: "summary" })}
+                      >
+                        Şikâyeti ve yapılanı düzenle
+                      </Button>
+                    </FormGridItem>
+                  )}
+                </FormGrid>
+              ),
+          },
+          {
+            id: "lines",
+            label: "Kalemler",
+            count: lines.length,
+            content: (
+              <>
+                {isLocked ? null : (
+                  <Button
+                    variant={UIVariant.SECONDARY}
+                    onClick={() => setDialog({ kind: "line" })}
+                  >
+                    Kalem ekle
+                  </Button>
+                )}
+                <DataTable<Line>
+                  label="Kalemler"
+                  columns={lineColumns}
+                  rows={lines}
+                  getRowKey={(line) => line.id}
+                  {...(isLocked
+                    ? {}
+                    : {
+                        onRowActivate: (line: Line) =>
+                          setDialog({ kind: "line", line }),
+                      })}
+                  emptyMessage={`Henüz kalem yok. İşçilik ve parçaları Kalem ekle ile yazın.`}
+                />
+                <TotalsList
+                  items={[
+                    {
+                      term: "Ara toplam",
+                      description: formatMoney(data?.lines.total.net ?? 0),
+                    },
+                    {
+                      term: "KDV",
+                      description: formatMoney(data?.lines.total.vat ?? 0),
+                    },
+                    {
+                      term: "Genel toplam",
+                      description: formatMoney(data?.lines.total.gross ?? 0),
+                    },
+                    ...((data?.lines.total.pendingNet ?? 0) > 0
+                      ? [
+                          {
+                            term: "Onay bekleyen (toplama girmez)",
+                            description: formatMoney(
+                              data?.lines.total.pendingNet ?? 0
+                            ),
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              </>
+            ),
+          },
+          {
+            id: "approval",
+            label: "Müşteri onayı",
+            content: (
+              <ApprovalTab
+                lines={lines}
+                pending={(data?.pending.length ?? 0) > 0}
+                onAnswer={() => void answer()}
+                onPrint={() => {
+                  const request = data?.pending[0];
+                  if (request !== undefined)
+                    void print({ output: "approval-list", record: request.id });
+                }}
+              />
+            ),
+          },
+          {
+            id: "photos",
+            label: "Fotoğraflar",
+            content:
+              order === null ? null : (
+                <PhotosTab workOrder={order.id} bridge={bridge} />
+              ),
+          },
+          {
+            id: "billing",
+            label: "Fatura ve tahsilat",
+            count: issued.length,
+            content:
+              issued.length === 0 ? (
+                <EmptyState
+                  title="Henüz fatura yok."
+                  description={`${term("workOrder")} tamamlanınca Fatura kes ile kesilir.`}
+                />
+              ) : (
+                <DataTable<Invoice>
+                  label="Faturalar"
+                  columns={invoiceColumns}
+                  rows={issued}
+                  getRowKey={(row) => row.id}
+                  onRowActivate={(row) =>
+                    navigation.navigate({ view: "invoice", id: row.id })
+                  }
+                />
+              ),
+          },
+          {
+            id: "history",
+            label: "Geçmiş",
+            content: (
+              <Timeline
+                label="Geçmiş"
+                events={(data?.timeline.history ?? [])
+                  .filter((step, index) => index === 0 || step.from !== step.to)
+                  .map((step, index) => ({
+                    id: `${String(index)}:${step.at}`,
+                    title: workOrderStatus(step.to).label,
+                    time: formatDateTime(step.at),
+                    ...(step.reason === null
+                      ? {}
+                      : { description: step.reason }),
+                    status: "done" as const,
+                  }))}
+              />
+            ),
+          },
+        ]}
+      />
+      {order === null ? null : (
+        <>
+          {dialog?.kind === "line" ? (
+            <LineDialog
+              workOrder={order.id}
+              {...(dialog.line === undefined ? {} : { line: dialog.line })}
+              onClose={() => setDialog(null)}
+              onSaved={() => {
+                setTab("lines");
+                reload();
+              }}
+            />
+          ) : null}
+          {dialog?.kind === "approval" ? (
+            <ApprovalRequestDialog
+              workOrder={order.id}
+              lines={askable}
+              isOpenOrder={
+                order.status === "open" || order.status === "planned"
+              }
+              version={order.version}
+              onClose={() => setDialog(null)}
+              onSent={reload}
+            />
+          ) : null}
+          {dialog?.kind === "answer" ? (
+            <ApprovalAnswerDialog
+              request={dialog.request}
+              customer={head?.customer.name ?? ""}
+              onClose={() => setDialog(null)}
+              onSaved={reload}
+            />
+          ) : null}
+          {dialog?.kind === "payment" ? (
+            <PaymentDialog
+              invoice={dialog.invoice.id}
+              openAmount={dialog.invoice.open_amount}
+              onClose={() => setDialog(null)}
+              onSaved={reload}
+            />
+          ) : null}
+          {dialog?.kind === "delivery" ? (
+            <DeliveryDialog
+              workOrder={order.id}
+              version={order.version}
+              code={order.code}
+              onClose={() => setDialog(null)}
+              onDelivered={reload}
+            />
+          ) : null}
+          {dialog?.kind === "plan" ? (
+            <PlanDialog
+              workOrder={order.id}
+              onClose={() => setDialog(null)}
+              onPlanned={reload}
+            />
+          ) : null}
+          {dialog?.kind === "summary" ? (
+            <SummaryDialog
+              order={order}
+              onClose={() => setDialog(null)}
+              onSaved={reload}
+            />
+          ) : null}
+          <PromptDialog
+            isOpen={dialog?.kind === "reason"}
+            title={
+              dialog?.kind === "reason" && dialog.transition === "cancel"
+                ? `${term("workOrder")} iptal edilsin mi?`
+                : `${term("workOrder")} yeniden açılsın mı?`
+            }
+            label="Neden"
+            submitLabel={
+              dialog?.kind === "reason" && dialog.transition === "cancel"
+                ? "İptal et"
+                : "Yeniden aç"
+            }
+            cancelLabel="Vazgeç"
+            isRequired
+            inputMode="multiline"
+            {...(dialog?.kind === "reason" &&
+            dialog.transition === "reopen" &&
+            issued.length > 0
+              ? {
+                  description: `Bu ${lower("workOrder")} için kesilmiş fatura var. Kalemleri değiştirirseniz farkı iade ya da fark faturasıyla kapatın.`,
+                }
+              : {})}
+            onClose={() => setDialog(null)}
+            onSubmit={(reason) => {
+              if (dialog?.kind === "reason")
+                void transit(dialog.transition, reason);
+            }}
+          />
+        </>
+      )}
+    </>
+  );
+};
+
+/** Müşteri onayı: each line's answer, and the way to record the customer's reply. */
+const ApprovalTab = ({
+  lines,
+  pending,
+  onAnswer,
+  onPrint,
+}: {
+  readonly lines: readonly Line[];
+  readonly pending: boolean;
+  readonly onAnswer: () => void;
+  readonly onPrint: () => void;
+}): ReactElement => {
+  const asked = lines.filter((line) => line.approvalStatus !== "not_required");
+  if (asked.length === 0)
+    return (
+      <EmptyState
+        title="Müşteriye henüz sorulmadı."
+        description="Kalemleri yazdıktan sonra Onaya gönder ile müşterinin onayını isteyin."
+      />
+    );
+  return (
+    <>
+      {pending ? (
+        <Button variant={UIVariant.SECONDARY} onClick={onAnswer}>
+          Müşterinin yanıtını gir
+        </Button>
+      ) : null}
+      {pending ? (
+        <Button variant={UIVariant.SECONDARY} onClick={onPrint}>
+          Onay listesini yazdır
+        </Button>
+      ) : null}
+      <DataTable<Line>
+        label="Onay durumu"
+        rows={asked}
+        getRowKey={(line) => line.id}
+        columns={[
+          {
+            key: "description",
+            label: "Kalem",
+            isAlwaysVisible: true,
+            render: (line) => line.description,
+          },
+          {
+            key: "status",
+            label: "Yanıt",
+            render: (line) => {
+              const status = lineApprovalStatus(line.approvalStatus);
+              return (
+                <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+              );
+            },
+          },
+          {
+            key: "net",
+            label: "Tutar",
+            isMoney: true,
+            render: (line) => formatMoney(line.net),
+          },
+        ]}
+      />
+    </>
+  );
+};
+
+/** Fotoğraflar: the intake's and the job's photos, added from a file. */
+const PhotosTab = ({
+  workOrder,
+  bridge,
+}: {
+  readonly workOrder: string;
+  readonly bridge: {
+    readonly invoke: (channel: string, input?: unknown) => Promise<unknown>;
+  };
+}): ReactElement => {
+  const { call } = useService();
+  const [round, setRound] = useState(0);
+  const [images, setImages] = useState<Readonly<Record<string, string>>>({});
+  const photos = useLoad(
+    () =>
+      call<readonly Photo[]>("attachments.list", {
+        entity: { type: "workorder.work_order", id: workOrder },
+      }),
+    [workOrder, round]
+  );
+  useEffect(() => {
+    for (const photo of photos.data ?? [])
+      void (
+        bridge.invoke("attachments:preview", {
+          documentId: photo.id,
+        }) as Promise<{
+          thumbnail: string | null;
+          image: string | null;
+        }>
+      ).then(
+        (preview) => {
+          const source = preview.thumbnail ?? preview.image;
+          if (source !== null)
+            setImages((current) => ({ ...current, [photo.id]: source }));
+        },
+        () => undefined
+      );
+  }, [photos.data, bridge]);
+  const add = async (): Promise<void> => {
+    try {
+      const added = (await bridge.invoke("attachments:add", {
+        entity: { type: "workorder.work_order", id: workOrder },
+        tag: "photo",
+      })) as { outcomes: { status: string; message?: string }[] };
+      const rejected = added.outcomes.find(
+        (each) => each.status === "rejected"
+      );
+      if (added.outcomes.length === 0) toast.info("Fotoğraf seçilmedi.");
+      else if (rejected !== undefined)
+        toast.error(rejected.message ?? "Fotoğraf eklenemedi.");
+      else toast.success("Fotoğraf eklendi.");
+      setRound((value) => value + 1);
+    } catch {
+      toast.error("Fotoğraf eklenemedi. Dosyayı denetleyip yeniden deneyin.");
+    }
+  };
+  const list = photos.data ?? [];
+  return (
+    <>
+      <Button variant={UIVariant.SECONDARY} onClick={() => void add()}>
+        Fotoğraf ekle
+      </Button>
+      {list.length === 0 ? (
+        <EmptyState
+          title="Fotoğraf yok."
+          description="Kabulde ya da işin sonunda çekilen fotoğrafları ekleyin."
+        />
+      ) : (
+        <FormGrid>
+          {list.map((photo) => (
+            <FormGridItem span={3} key={photo.id}>
+              {images[photo.id] === undefined ? (
+                <ReadOnlyValue
+                  label="Fotoğraf"
+                  value={photo.title ?? photo.fileName ?? "Fotoğraf"}
+                />
+              ) : (
+                <img
+                  src={images[photo.id]}
+                  alt={photo.title ?? photo.fileName ?? "Fotoğraf"}
+                  style={{ width: "100%", borderRadius: "var(--hd-radius-md)" }}
+                />
+              )}
+            </FormGridItem>
+          ))}
+        </FormGrid>
+      )}
+    </>
+  );
+};
+
+export { WorkOrderPage };

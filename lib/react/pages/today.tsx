@@ -1,0 +1,182 @@
+import {
+  ContextualTip,
+  HomePage,
+  StartChecklist,
+  useNavigation,
+  useSeen,
+} from "@handijitcom/app-kit/react";
+import { formatDate } from "@handijitcom/ui";
+import type { ReactElement } from "react";
+
+import { todayIso, useLoad, useService } from "../kit";
+import type { Page } from "../kit";
+import type { ServiceRoute } from "../routes";
+import {
+  countOf,
+  listWorkOrders,
+  objectText,
+  OPEN_STATES,
+  workOrderMeta,
+  workOrderStatus,
+} from "../views";
+import type { WorkOrderRow } from "../views";
+
+/** The order the waiting work is shown in: what needs the counter first. */
+const URGENCY: Readonly<Record<string, number>> = {
+  completed: 0,
+  awaiting_approval: 1,
+  awaiting_parts: 2,
+  in_progress: 3,
+  planned: 4,
+  open: 5,
+};
+
+/**
+ * Bugün (HomePage): the objects in the shop, those waiting for the customer's approval or a part,
+ * those ready to hand back, the waiting work most urgent first and the one main action, the
+ * intake.
+ */
+const TodayPage = (): ReactElement => {
+  const { call, lower, profile, program } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const checklistSeen = useSeen("service.home.checklist");
+  const tipSeen = useSeen("service.home.tip");
+  const load = useLoad(async () => {
+    const [counts, open, arrived, company, backups] = await Promise.all([
+      call<Record<string, number>>("workorder.view.counts", {}),
+      listWorkOrders(call, {
+        statuses: [...OPEN_STATES, "completed"],
+        limit: 100,
+      }),
+      call<Page<unknown>>("parts.wait:list", {
+        filters: { status: ["arrived"] },
+        limit: 1,
+      }).catch(() => ({ rows: [], total: 0 })),
+      call<{ name?: string; phone?: string | null } | null>(
+        "shell.company.get",
+        {}
+      ).catch(() => null),
+      program.backups.list().catch(() => []),
+    ]);
+    return {
+      counts,
+      waiting: [...open.rows].sort(
+        (a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9)
+      ),
+      arrived: arrived.total,
+      hasCompany:
+        company !== null && (company.phone ?? "") !== "" && company.name !== "",
+      hasBackup: backups.length > 0,
+    };
+  }, []);
+  const counts = load.data?.counts ?? {};
+  const intake = (): void => navigation.navigate({ view: "intake" });
+  const orders = (tab: string): void =>
+    navigation.navigate({ view: "work-orders", tab });
+  const checklist = [
+    {
+      id: "company",
+      label: "Firma bilgilerinizi girin",
+      hint: "Fişlerde adınız ve telefonunuz yazar.",
+      isDone: load.data?.hasCompany === true,
+      onSelect: () =>
+        navigation.navigate({ view: "settings", section: "company" }),
+    },
+    {
+      id: "intake",
+      label: `İlk ${lower("object.acc")} kabul edin`,
+      hint: `${profile.intake.title} düğmesiyle.`,
+      isDone: (counts.all ?? 0) > 0,
+      onSelect: intake,
+    },
+    {
+      id: "backup",
+      label: "İlk yedeği alın",
+      hint: "Ayarlar > Yedekleme.",
+      isDone: load.data?.hasBackup === true,
+      onSelect: () =>
+        navigation.navigate({ view: "settings", section: "backup" }),
+    },
+  ];
+  const isChecklistShown =
+    checklistSeen.isSeen === false && checklist.some((item) => !item.isDone);
+  const waiting: readonly WorkOrderRow[] = load.data?.waiting ?? [];
+  return (
+    <HomePage
+      subtitle={formatDate(todayIso())}
+      primaryAction={{ label: profile.intake.title, onClick: intake }}
+      tiles={[
+        {
+          id: "inside",
+          label: `İçerideki ${lower("object.plural")}`,
+          count: countOf(counts, OPEN_STATES),
+          tone: "info",
+          onOpen: () => orders("open"),
+        },
+        {
+          id: "approval",
+          label: "Onay bekleyen",
+          count: counts.awaiting_approval ?? 0,
+          tone: "warning",
+          onOpen: () => orders("approval"),
+        },
+        {
+          id: "parts",
+          label: "Parçası gelen",
+          count: load.data?.arrived ?? 0,
+          tone: "info",
+          onOpen: () => navigation.navigate({ view: "parts", tab: "waiting" }),
+        },
+        {
+          id: "ready",
+          label: "Teslime hazır",
+          count: counts.completed ?? 0,
+          tone: "success",
+          onOpen: () => orders("ready"),
+        },
+      ]}
+      nextUpTitle="Bekleyen işler"
+      nextUp={waiting.slice(0, 10).map((row) => ({
+        id: row.id,
+        title: [row.code, objectText(row)]
+          .filter((part) => part !== "")
+          .join(" · "),
+        meta: workOrderMeta(row),
+        status: workOrderStatus(row.status),
+        onOpen: () => navigation.navigate({ view: "work-order", id: row.id }),
+      }))}
+      onShowAll={() => orders("open")}
+      emptyNextUp={{
+        text: `Bekleyen ${lower("workOrder")} yok. Yeni ${lower("object")} geldiğinde ${profile.intake.title.toLocaleLowerCase("tr-TR")} ile başlayın.`,
+      }}
+      {...(isChecklistShown
+        ? {
+            checklist: (
+              <StartChecklist
+                items={checklist}
+                onDismiss={() => void checklistSeen.markSeen()}
+              />
+            ),
+          }
+        : {})}
+      {...(tipSeen.isSeen !== false
+        ? {}
+        : {
+            tip: (
+              <ContextualTip
+                title="Kutulara tıklayın"
+                onDismiss={() => void tipSeen.markSeen()}
+              >
+                Her kutu o durumdaki {lower("workOrder.plural")} listesini açar.
+              </ContextualTip>
+            ),
+          })}
+      isLoading={load.isLoading}
+      error={load.error}
+      onRetry={load.reload}
+      testId="today-page"
+    />
+  );
+};
+
+export { TodayPage };

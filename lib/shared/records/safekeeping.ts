@@ -108,6 +108,7 @@ const SAFEKEEPING_ITEM = defineRecord({
     defaultSort: { field: "received_at", direction: "desc" },
     filters: [
       { id: "status", label: "Durum", field: "status", kind: "choice" },
+      { id: "object", label: { term: "object" }, field: "object", kind: "ref" },
     ],
   },
   import: false,
