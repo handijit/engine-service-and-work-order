@@ -13,7 +13,7 @@ All notable changes to this package are documented here. The format follows
   report 1.1.0 stayed in oto servis while the changelog required ^1.1.1 (audit N32). A test now
   holds every range's floor to the version the engine's tests ran on (the lock), the peer and
   development ranges alike, and to every "Requires" / "Needs" sentence of this changelog. Requires
-  ui ^3.24.0, app-kit ^1.7.0, report ^1.1.3, engine-kit ^1.8.0, data ^2.3.0 and domain-attachment
+  ui ^3.24.0, app-kit ^1.7.1, report ^1.1.3, engine-kit ^1.8.0, data ^2.3.0 and domain-attachment
   ^1.1.1.
 
 ### Changed
