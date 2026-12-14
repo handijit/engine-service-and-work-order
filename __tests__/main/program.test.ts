@@ -211,7 +211,10 @@ describe("startServiceProgram", () => {
             ],
           },
           { id: "sektor", items: [{ id: "sector:deneme" }] },
-          { id: "system", items: [{ id: "settings" }] },
+          {
+            id: "system",
+            items: [{ id: "import" }, { id: "settings" }],
+          },
         ],
       });
       expect(updater).toHaveBeenCalledTimes(1);
