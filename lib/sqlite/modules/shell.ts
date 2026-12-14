@@ -23,6 +23,9 @@ type ShellHit = {
 
 type Row = Record<string, unknown> & { id: string };
 
+/** The setting that says the file's first start is done (section 10). */
+const FIRST_RUN_KEY = "shell.started";
+
 /** How many hits of one kind the search answers. */
 const PER_KIND = 5;
 
@@ -160,6 +163,36 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           base64 === null ? null : Buffer.from(base64, "base64")
         );
         return logoUrl(world);
+      },
+    }),
+    // Section 10's first start (audit E21): a file nobody has started yet and that has no
+    // account of its own is offered the company's name and "örnek veriyle / boş başla".
+    "shell.firstRun": operation({
+      input: z.object({}).optional(),
+      run: () => {
+        const started = (
+          call("core.settings.get", { keys: [FIRST_RUN_KEY] }) as {
+            value: Record<string, { value: unknown }>;
+          }
+        ).value[FIRST_RUN_KEY]?.value;
+        const accounts = world.engine.db.all<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM party_account WHERE deleted_at IS NULL"
+        )[0]?.n;
+        return {
+          due: started !== true && accounts === 0,
+          company: companyOf(readCompany(data)),
+        };
+      },
+    }),
+    "shell.firstRun.done": operation({
+      input: z.object({}).optional(),
+      write: true,
+      run: () => {
+        const answer = call("core.settings.save", {
+          key: FIRST_RUN_KEY,
+          value: true,
+        }) as { ok: boolean };
+        return { done: answer.ok };
       },
     }),
     "shell.company.ensure": operation({

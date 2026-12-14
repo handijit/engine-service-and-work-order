@@ -1,4 +1,7 @@
-import { Alert, Button, SectionHeader, Stat } from "@handijitcom/ui";
+import { messageOf } from "@handijitcom/app-kit";
+import { Dashboard as AppKitDashboard, Page } from "@handijitcom/app-kit/react";
+import type { DashboardTile } from "@handijitcom/app-kit/react";
+import { Alert, Heading, Text } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
@@ -34,7 +37,8 @@ type Tiles = {
 
 /** A figure's value: a money column (`amount`, kuruş) as lira, a count as it is. */
 const figureOf = (card: TileCard): string => {
-  if (card.result === undefined || card.result.status === "failed") return "–";
+  // app-kit's box asks its content in every state; it shows it only once read.
+  if (card.result?.status !== "ok") return "–";
   const values = card.result.rows[0]?.values ?? {};
   return "amount" in values
     ? money(Number(values.amount))
@@ -48,41 +52,26 @@ const lineOf = (values: Readonly<Record<string, unknown>>): string =>
     .map(String)
     .join(" · ");
 
-const TileList = ({
-  card,
-  onOpen,
-}: {
-  card: TileCard;
-  onOpen: (view: string) => void;
-}): ReactElement => (
-  <div aria-label={card.title}>
-    <SectionHeader
-      title={card.title}
-      size="sm"
-      as="h3"
-      action={
-        card.link === null ? undefined : (
-          <Button onClick={() => onOpen(card.link as string)}>Aç</Button>
-        )
-      }
-    />
-    {card.result === undefined ? null : card.result.status === "failed" ? (
-      <Alert>{card.result.message}</Alert>
-    ) : card.result.rows.length === 0 ? (
-      <p>Kayıt yok.</p>
-    ) : (
-      <ul>
-        {card.result.rows.map((row) => (
-          <li key={row.key}>{lineOf(row.values)}</li>
-        ))}
-      </ul>
-    )}
-  </div>
+/** A list tile's rows in words, one a line. */
+const TileRows = ({ card }: { card: TileCard }): ReactElement => (
+  <ul className="hd-service-lines">
+    {(card.result?.status === "ok" ? card.result.rows : []).map((row) => (
+      <li key={row.key}>{lineOf(row.values)}</li>
+    ))}
+  </ul>
 );
 
+/** A tile's own states for app-kit's box: a failure's sentence, no rows, not read. */
+const statesOf = (card: TileCard) => ({
+  isLoading: card.result === undefined,
+  error: card.result?.status === "failed" ? card.result.message : null,
+  isEmpty: card.result?.status === "ok" && card.result.rows.length === 0,
+});
+
 /**
- * Pano (`dashboard`, section 6.1): the four figures the modules registered (ui `Stat`), today's
- * plan and the attention list; a tile that leads somewhere opens its screen.
+ * Pano (`dashboard`, section 6.1, audit E11): app-kit's `pano` pattern, the four figures the
+ * modules registered side by side , today's plan and the attention list as wider
+ * boxes; a box that leads somewhere opens its screen from its title (Enter on the box too).
  */
 const Dashboard = ({
   bridge,
@@ -92,47 +81,72 @@ const Dashboard = ({
   readonly onOpen: (view: string) => void;
 }): ReactElement => {
   const [tiles, setTiles] = useState<Tiles | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
   useEffect(() => {
     void valueOf<Tiles>(operationInvoke(bridge)("dashboard.tiles", {})).then(
-      setTiles,
-      (error: Error) => setNotice(error.message)
+      (value) => {
+        setError(null);
+        setTiles(value);
+      },
+      (failure: unknown) => setError(messageOf(failure))
     );
-  }, [bridge]);
-  if (notice !== null) return <Alert>{notice}</Alert>;
-  if (tiles === null) return <p>Pano okunuyor…</p>;
+  }, [bridge, round]);
+  const reload = (): void => setRound((current) => current + 1);
+  const opener = (card: TileCard) =>
+    card.link === null ? {} : { onOpen: () => onOpen(card.link as string) };
+  const boxes: DashboardTile[] =
+    tiles === null
+      ? []
+      : [
+          ...tiles.figures.map((card): DashboardTile => ({
+            id: card.id,
+            title: card.title,
+            ...opener(card),
+            error: statesOf(card).error,
+            isLoading: card.result === undefined,
+            // The box names the figure; its body is the value and its context.
+            render: () => (
+              <>
+                <Heading level={4} size="xl">
+                  {figureOf(card)}
+                </Heading>
+                {card.description === null ? null : (
+                  <Text variant="caption" tone="secondary">
+                    {card.description}
+                  </Text>
+                )}
+              </>
+            ),
+          })),
+          ...[...tiles.today, ...tiles.attention].map(
+            (card): DashboardTile => ({
+              id: card.id,
+              title: card.title,
+              span: 2,
+              ...opener(card),
+              ...statesOf(card),
+              empty: { title: "Kayıt yok." },
+              render: () => <TileRows card={card} />,
+            })
+          ),
+        ];
   return (
-    <section aria-label="Pano">
-      <div>
-        {tiles.figures.map((card) => (
-          <div key={card.id}>
-            <Stat
-              label={card.title}
-              value={figureOf(card)}
-              {...(card.description === null
-                ? {}
-                : { description: card.description })}
-            />
-            {card.link === null ? null : (
-              <Button onClick={() => onOpen(card.link as string)}>
-                {card.title}: aç
-              </Button>
-            )}
-          </div>
-        ))}
-      </div>
-      {tiles.today.map((card) => (
-        <TileList key={card.id} card={card} onOpen={onOpen} />
-      ))}
-      <SectionHeader title="İlgilenilmesi gerekenler" as="h2" size="sm" />
-      {tiles.attention.length === 0 ? (
-        <p>Şimdilik bekleyen bir şey yok.</p>
-      ) : (
-        tiles.attention.map((card) => (
-          <TileList key={card.id} card={card} onOpen={onOpen} />
-        ))
-      )}
-    </section>
+    <Page title="Pano" layout="scroll" testId="dashboard">
+      {tiles !== null &&
+      tiles.today.length === 0 &&
+      tiles.attention.length === 0 ? (
+        <Alert tone="info">Şimdilik ilgilenilmesi gereken bir şey yok.</Alert>
+      ) : null}
+      <AppKitDashboard
+        tiles={boxes}
+        isLoading={tiles === null && error === null}
+        error={error}
+        onRetry={reload}
+        onRefresh={reload}
+        empty={{ title: "Panoda gösterilecek kutu yok." }}
+      />
+    </Page>
   );
 };
 

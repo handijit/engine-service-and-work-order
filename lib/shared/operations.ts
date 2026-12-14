@@ -204,6 +204,8 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "sample.load": op("sample", "write"),
     "sample.clear": op("sample", "write"),
     "shell.search": op("shell", "read"),
+    "shell.firstRun": op("shell", "read"),
+    "shell.firstRun.done": op("shell", "write", "service.core.settings.write"),
     "shell.company.get": op("shell", "read"),
     "shell.company.save": op("shell", "write", "service.core.settings.write"),
     "shell.company.logo.get": op("shell", "read"),

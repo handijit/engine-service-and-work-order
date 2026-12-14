@@ -117,7 +117,10 @@ describe("the shell of a service program", () => {
       await screen.findByTestId("service-accounts", {}, WAIT)
     ).toBeTruthy();
     // No accusative term: app-kit's own word, never the key ("account.acc").
-    expect(await screen.findByText("İlk kaydı ekleyin", {}, WAIT)).toBeTruthy();
+    // The record's own accusative (audit E13).
+    expect(
+      await screen.findByText("İlk hesabı ekleyin", {}, WAIT)
+    ).toBeTruthy();
 
     const box = screen.getByPlaceholderText(
       "Plaka, telefon, iş emri no ya da ad"
@@ -318,7 +321,11 @@ describe("Settings", () => {
     const bridge = fakeBridge();
     render(<ServiceSettings bridge={bridge} initial="backup" />);
     expect(screen.getByText("Yedek ayarları okunuyor…")).toBeTruthy();
-    expect(await screen.findByText("yedek-1.zip", {}, WAIT)).toBeTruthy();
+    // Each backup with its kind, file and size (audit E33).
+    expect(
+      await screen.findByText("yedek-1.zip · 1 KB", {}, WAIT)
+    ).toBeTruthy();
+    expect(screen.getByText(/· Elle alınan$/)).toBeTruthy();
     expect(screen.getByText("Henüz otomatik yedek alınmadı.")).toBeTruthy();
     expect(screen.queryByText(/sunucu/i)).toBeNull();
     fireEvent.click(screen.getByText("Yedek al"));

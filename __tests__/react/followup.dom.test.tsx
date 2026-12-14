@@ -122,18 +122,28 @@ describe("the dashboard", () => {
         }),
       });
       render(<Dashboard bridge={bridge} onOpen={onOpen} />);
-      expect(screen.getByText("Pano okunuyor…")).toBeTruthy();
       expect(
         await screen.findByText("Bugünkü tahsilat", {}, WAIT)
       ).toBeTruthy();
+      // The app-kit dashboard: the figures are boxes of one grid (audit E11).
+      const grid = screen.getByTestId("dashboard");
+      expect(grid.querySelectorAll(".hd-dashboard__tile")).toHaveLength(6);
       expect(screen.getByText(/1\.234,56/)).toBeTruthy();
       expect(screen.getByText("7")).toBeTruthy();
       expect(screen.getByText("0")).toBeTruthy();
-      expect(screen.getAllByText("–")).toHaveLength(2);
+      expect(screen.getByText(/Okunamadı\.$/)).toBeTruthy();
+      expect(screen.getByText("Teslim edilmemiş işler")).toBeTruthy();
       expect(screen.getByText("09:30 · IE000001")).toBeTruthy();
-      expect(screen.getByText("Şimdilik bekleyen bir şey yok.")).toBeTruthy();
-      fireEvent.click(screen.getByText("Bugünkü tahsilat: aç"));
-      fireEvent.click(screen.getByText("Aç"));
+      expect(
+        screen.queryByText("Şimdilik ilgilenilmesi gereken bir şey yok.")
+      ).toBeNull();
+      expect(screen.queryByText(/: aç$/)).toBeNull();
+      fireEvent.click(
+        screen.getByText("Bugünkü tahsilat", { selector: "button" })
+      );
+      fireEvent.click(
+        screen.getByText("Bugünün planı", { selector: "button" })
+      );
       expect(onOpen.mock.calls).toEqual([["cash-close"], ["day-plan"]]);
     }
   );
@@ -164,16 +174,35 @@ describe("the dashboard", () => {
         <Dashboard bridge={bridge} onOpen={() => undefined} />
       );
       expect(await screen.findByText("Kayıt yok.", {}, WAIT)).toBeTruthy();
-      expect(screen.getByText("Kutu okunamadı.")).toBeTruthy();
-      expect(screen.getByLabelText("okunmadı")).toBeTruthy();
+      expect(screen.getByText(/Kutu okunamadı\.$/)).toBeTruthy();
+      expect(screen.getByLabelText("okunmadı").getAttribute("aria-busy")).toBe(
+        "true"
+      );
       unmount();
+      const none = render(
+        <Dashboard
+          bridge={fakeBridge({
+            "dashboard.tiles": ok({ figures: [], today: [], attention: [] }),
+          })}
+          onOpen={() => undefined}
+        />
+      );
+      expect(
+        await screen.findByText(
+          "Şimdilik ilgilenilmesi gereken bir şey yok.",
+          {},
+          WAIT
+        )
+      ).toBeTruthy();
+      expect(screen.getByText("Panoda gösterilecek kutu yok.")).toBeTruthy();
+      none.unmount();
       render(
         <Dashboard
           bridge={fakeBridge({ "dashboard.tiles": no("Yetkiniz yok.") })}
           onOpen={() => undefined}
         />
       );
-      expect(await screen.findByText("Yetkiniz yok.", {}, WAIT)).toBeTruthy();
+      expect(await screen.findByText(/Yetkiniz yok\.$/, {}, WAIT)).toBeTruthy();
     }
   );
 });
@@ -598,7 +627,9 @@ describe("the shell's follow-up screens and its tour", () => {
         await screen.findByTestId("service-commission-rules", {}, WAIT)
       ).toBeTruthy();
       fireEvent.click(screen.getAllByText("Pano")[0] as HTMLElement);
-      fireEvent.click(await screen.findByText("Hatırlatılacak: aç", {}, WAIT));
+      fireEvent.click(
+        await screen.findByText("Hatırlatılacak", { selector: "button" }, WAIT)
+      );
       expect(screen.getByText("Tara")).toBeTruthy();
     }
   );
@@ -611,7 +642,7 @@ describe("the shell's follow-up screens and its tour", () => {
       const { unmount } = render(
         <ServiceShell subscription={SUBSCRIBED} bridge={shellBridge(LAYOUT)} />
       );
-      await screen.findByText("Şimdilik bekleyen bir şey yok.", {}, WAIT);
+      await screen.findByTestId("dashboard", {}, WAIT);
       expect(screen.queryByRole("dialog")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /komut/i }));
       fireEvent.click(
@@ -627,7 +658,7 @@ describe("the shell's follow-up screens and its tour", () => {
       const second = render(
         <ServiceShell subscription={SUBSCRIBED} bridge={empty} />
       );
-      await screen.findByText("Şimdilik bekleyen bir şey yok.", {}, WAIT);
+      await screen.findByTestId("dashboard", {}, WAIT);
       expect(empty.invoke).toHaveBeenCalledWith("service:invoke", {
         channel: "sample.status",
         input: {},
@@ -639,13 +670,13 @@ describe("the shell's follow-up screens and its tour", () => {
       const third = render(
         <ServiceShell subscription={SUBSCRIBED} bridge={refused} />
       );
-      await screen.findByText("Şimdilik bekleyen bir şey yok.", {}, WAIT);
+      await screen.findByTestId("dashboard", {}, WAIT);
       expect(screen.queryByRole("dialog")).toBeNull();
       third.unmount();
 
       const none = shellBridge({ ...LAYOUT, tour: [] });
       render(<ServiceShell subscription={SUBSCRIBED} bridge={none} />);
-      await screen.findByText("Şimdilik bekleyen bir şey yok.", {}, WAIT);
+      await screen.findByTestId("dashboard", {}, WAIT);
       fireEvent.click(screen.getByRole("button", { name: /komut/i }));
       fireEvent.click(
         within(await screen.findByRole("dialog", {}, WAIT)).getByText(

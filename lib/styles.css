@@ -83,3 +83,13 @@
   padding: 0;
   list-style: none;
 }
+
+/* A dashboard box's short list: one row a line. */
+.hd-service-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

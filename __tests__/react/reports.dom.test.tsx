@@ -226,10 +226,14 @@ describe("Reports: the report catalogue and one report on screen", () => {
       }
     );
     render(<ServiceShell subscription={SUBSCRIBED} bridge={bridge} />);
-    fireEvent.click(await screen.findByText("Açık iş emirleri: aç"));
+    fireEvent.click(
+      await screen.findByText("Açık iş emirleri", { selector: "button" })
+    );
     expect(await screen.findByText("IE000001")).toBeTruthy();
     fireEvent.click(screen.getAllByText("Pano")[0] as HTMLElement);
-    fireEvent.click(await screen.findByText("Bugünkü tahsilat: aç"));
+    fireEvent.click(
+      await screen.findByText("Bugünkü tahsilat", { selector: "button" })
+    );
     await vi.waitFor(() =>
       expect(bridge.invoke).toHaveBeenCalledWith("service:invoke", {
         channel: "billing.cashSession.current",

@@ -22,6 +22,7 @@ import {
   useSubscription,
 } from "@handijitcom/subscription/react";
 import type { SubscriptionClient } from "@handijitcom/subscription/react";
+import { serviceWriteChannels } from "@handijitcom/engine-service-and-work-order";
 import { Alert, Button, CommandPalette, Tour } from "@handijitcom/ui";
 import type { ComponentProps, ReactElement } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -46,6 +47,9 @@ import { Intake } from "./intake";
 import { DayPlan, Reschedule, WorkshopBoard } from "./planning";
 import { Safekeeping, Uncollected } from "./safekeeping";
 import { ServiceSettings } from "./settings";
+import { ServiceFirstRun } from "./first-run";
+import { Deferred } from "./deferred";
+import { Import, pickImportOf } from "./import";
 
 /** A screen of the shell: a record screen's code or `settings`, with a record's id. */
 type ServiceRoute = { readonly view: string; readonly id?: string };
@@ -166,10 +170,13 @@ const Frame = ({
   bridge,
   layout,
   subscription,
+  written,
 }: {
   bridge: ServiceBridge;
   layout: Layout;
   subscription: SubscriptionClient;
+  /** How many writes went through: the trial's counters are read again after each. */
+  written: number;
 }): ReactElement => {
   const navigation = useNavigation<ServiceRoute>();
   const term = useTerm();
@@ -183,7 +190,7 @@ const Frame = ({
       (lines) => setUsage(lines as TrialLine[]),
       () => undefined
     );
-  }, [bridge, revision]);
+  }, [bridge, revision, written]);
   // An add-on the licence opened after the start attaches only at the next start (FAZ4 section 4).
   const added = state.addons.filter((addon) => !layout.addons.includes(addon));
   const palette = useCommandPalette();
@@ -255,6 +262,8 @@ const Frame = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [layout, navigate]);
   const { view } = navigation.route;
+  // A record screen's "İçe aktar" reads its file through main (`transfer:read-sheet`).
+  const files = useMemo(() => ({ pickImport: pickImportOf(bridge) }), [bridge]);
   // The record screens' own tabs: a work order's editor, an invoice's billing, a plan.
   const plans = (
     object: (row: Record<string, unknown>) => string
@@ -387,6 +396,10 @@ const Frame = ({
           />
         ) : view === "compare" ? (
           <Compare bridge={bridge} workOrder={navigation.route.id} />
+        ) : view === "deferred" ? (
+          <Deferred bridge={bridge} />
+        ) : view === "import" ? (
+          <Import bridge={bridge} />
         ) : view === "approvals" ? (
           <Approvals bridge={bridge} />
         ) : view === "day-plan" ? (
@@ -428,6 +441,7 @@ const Frame = ({
             key={view}
             screen={view}
             invoke={invoke}
+            files={files}
             {...(detailTabs[view] === undefined
               ? {}
               : { detailTabs: detailTabs[view] })}
@@ -462,6 +476,29 @@ const ServiceShell = ({
   subscription?: SubscriptionClient;
 }): ReactElement => {
   const [layout, setLayout] = useState<Layout | null>(null);
+  // Section 10's first start: asked once the layout is there; a file already started opens.
+  const [opening, setOpening] = useState<{
+    due: boolean;
+    company: { version: number; name: string } | null;
+  } | null>(null);
+  // Every write that went through counts toward the trial's corner (audit E27).
+  const [written, setWritten] = useState(0);
+  const watched = useMemo<ServiceBridge>(() => {
+    const writes = new Set(serviceWriteChannels());
+    return {
+      invoke: async (...call: Parameters<ServiceBridge["invoke"]>) => {
+        const [channel, input] = call;
+        const answer = await bridge.invoke(...call);
+        if (
+          channel === "service:invoke" &&
+          writes.has((input as { channel: string }).channel) &&
+          (answer as { ok?: boolean } | null)?.ok !== false
+        )
+          setWritten((count) => count + 1);
+        return answer;
+      },
+    };
+  }, [bridge]);
   // The sector's words (`core.terms.get`); the engine's until they come or when none answer.
   const [terms, setTerms] = useState<Readonly<Record<string, string>>>({});
   useEffect(() => {
@@ -474,14 +511,36 @@ const ServiceShell = ({
       (value) => setTerms({ ...value }),
       () => undefined
     );
+    void valueOf<{
+      due: boolean;
+      company: { version: number; name: string } | null;
+    }>(operationInvoke(bridge)("shell.firstRun", {})).then(
+      // A file that cannot say (an older data process) opens as started.
+      (value) => setOpening(value ?? { due: false, company: null }),
+      () => setOpening({ due: false, company: null })
+    );
   }, [bridge]);
-  if (layout === null) return <p>Program açılıyor…</p>;
+  if (layout === null || opening === null) return <p>Program açılıyor…</p>;
+  if (opening.due)
+    return (
+      <ServiceFirstRun
+        bridge={watched}
+        programName={layout.name}
+        company={opening.company}
+        onDone={() => setOpening({ due: false, company: null })}
+      />
+    );
   const first = layout.groups[0]?.items[0]?.id ?? "settings";
   return (
     <TermsProvider terms={terms}>
       <SubscriptionGate client={subscription}>
         <NavigationProvider<ServiceRoute> initial={{ view: first }}>
-          <Frame bridge={bridge} layout={layout} subscription={subscription} />
+          <Frame
+            bridge={watched}
+            layout={layout}
+            subscription={subscription}
+            written={written}
+          />
         </NavigationProvider>
       </SubscriptionGate>
     </TermsProvider>

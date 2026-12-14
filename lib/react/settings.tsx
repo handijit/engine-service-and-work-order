@@ -6,6 +6,7 @@ import {
 import {
   Alert,
   Button,
+  ConfirmDialog,
   FileUpload,
   Input,
   Switch,
@@ -28,7 +29,26 @@ type BackupSettings = {
   lastAutoAt: number | null;
   extraFolderError: string | null;
 };
-type BackupEntry = { fileName: string; kind: string; createdAt: number };
+type BackupEntry = {
+  fileName: string;
+  kind: string;
+  size: number;
+  createdAt: number;
+};
+
+/** A backup's kind in words (data's `BackupKind`). */
+const BACKUP_KINDS: Readonly<Record<string, string>> = {
+  automatic: "Otomatik",
+  manual: "Elle alınan",
+  "before-restore": "Geri yükleme öncesi",
+  "before-reset": "Sıfırlama öncesi",
+};
+
+/** A file's size as people read it ("2,4 MB"). */
+const sizeOf = (bytes: number): string =>
+  bytes < 1024 * 1024
+    ? `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0 }).format(Math.max(1, bytes / 1024))} KB`
+    : `${new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
 
 /** The settings sections of the shell (engine document section 6.1). */
 const SETTINGS_SECTIONS = [
@@ -168,6 +188,7 @@ const CompanySection = ({
 const BackupSection = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
   const [settings, setSettings] = useState<BackupSettings | null>(null);
   const [backups, setBackups] = useState<BackupEntry[]>([]);
+  const [restoring, setRestoring] = useState<BackupEntry | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [reads, setReads] = useState(0);
   useEffect(() => {
@@ -274,14 +295,47 @@ const BackupSection = ({ bridge }: { bridge: ServiceBridge }): ReactElement => {
         </SettingsRow>
       </SettingsGroup>
       <SettingsGroup title="Alınan yedekler">
+        {backups.length === 0 ? <SettingsRow label="Henüz yedek yok." /> : null}
         {backups.map((entry) => (
           <SettingsRow
             key={entry.fileName}
-            label={entry.fileName}
-            hint={dateTime(entry.createdAt)}
-          />
+            label={`${dateTime(entry.createdAt)} · ${BACKUP_KINDS[entry.kind] ?? entry.kind}`}
+            hint={`${entry.fileName} · ${sizeOf(entry.size)}`}
+          >
+            <Button
+              variant={UIVariant.SECONDARY}
+              onClick={() => setRestoring(entry)}
+            >
+              Geri yükle
+            </Button>
+          </SettingsRow>
         ))}
       </SettingsGroup>
+      <ConfirmDialog
+        isOpen={restoring !== null}
+        onClose={() => setRestoring(null)}
+        title="Bu yedek geri yüklensin mi?"
+        description={
+          restoring === null
+            ? undefined
+            : `${dateTime(restoring.createdAt)} tarihli yedek geri yüklenir. Önce şu anki verinin güvenlik yedeği alınır.`
+        }
+        confirmLabel="Geri yükle"
+        cancelLabel="Vazgeç"
+        kind="warning"
+        onConfirm={async () => {
+          const entry = restoring as BackupEntry;
+          setRestoring(null);
+          await act(async () => {
+            const { restored } = (await bridge.invoke("backup:restore", {
+              fileName: entry.fileName,
+            })) as { restored: boolean };
+            return restored
+              ? "Yedek geri yüklendi."
+              : "Geri yükleme yapılmadı.";
+          });
+        }}
+      />
       {notice === null ? null : <Alert>{notice}</Alert>}
     </>
   );
@@ -303,7 +357,7 @@ const TransferSection = ({
     }
   };
   return (
-    <SettingsGroup title="Aktarım">
+    <SettingsGroup title="Aktarım ve örnek veri">
       <SettingsRow
         label="Excel'e aktar"
         hint={[

@@ -35,6 +35,7 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
       { id: "workshop-board", label: "Atölye panosu", module: "planning" },
       { id: "day-plan", label: "Gün planı", module: "planning" },
       { id: "approvals", label: "Onay kuyruğu", module: "approval" },
+      { id: "deferred", label: "Ertelenen işler", module: "workorder" },
       {
         id: "parts-waiting",
         label: "Parça bekleyenler",
@@ -132,7 +133,10 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
   },
   {
     id: "system",
-    items: [{ id: "settings", label: "Ayarlar", module: "shell" }],
+    items: [
+      { id: "import", label: "İçe aktarma", module: "transfer" },
+      { id: "settings", label: "Ayarlar", module: "shell" },
+    ],
   },
 ]);
 
