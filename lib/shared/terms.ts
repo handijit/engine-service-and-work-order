@@ -71,10 +71,19 @@ const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
   "commissionRule.plural": "Prim kuralları",
 });
 
-/** A term in the sector's words, the engine's otherwise, the key itself when neither has it. */
-const termOf =
+/**
+ * A term in the sector's words, the engine's otherwise, undefined when neither has it: app-kit's
+ * `TermLookup`, which then says it its own way (a missing `product.acc` is "kaydı").
+ */
+const termLookupOf =
   (sectorTerms: Readonly<Record<string, string>> = {}) =>
-  (key: string): string =>
-    sectorTerms[key] ?? SERVICE_TERMS[key] ?? key;
+  (key: string): string | undefined =>
+    sectorTerms[key] ?? SERVICE_TERMS[key];
 
-export { SERVICE_TERMS, termOf };
+/** A term in the sector's words, the engine's otherwise, the key itself when neither has it. */
+const termOf = (sectorTerms: Readonly<Record<string, string>> = {}) => {
+  const lookup = termLookupOf(sectorTerms);
+  return (key: string): string => lookup(key) ?? key;
+};
+
+export { SERVICE_TERMS, termLookupOf, termOf };

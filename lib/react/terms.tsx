@@ -1,11 +1,20 @@
-import { termOf } from "@handijitcom/engine-service-and-work-order";
+import {
+  termLookupOf,
+  termOf,
+} from "@handijitcom/engine-service-and-work-order";
 import type { ReactElement, ReactNode } from "react";
 import { createContext, useContext, useMemo } from "react";
 
 /** A word of the engine as the program's sector says it (section 8 `terms`). */
 type Term = (key: string) => string;
 
-const TermContext = createContext<Term>(termOf());
+/** A term or undefined when there is none (app-kit's `TermLookup`). */
+type TermLookup = (key: string) => string | undefined;
+
+const TermContext = createContext<{ term: Term; lookup: TermLookup }>({
+  term: termOf(),
+  lookup: termLookupOf(),
+});
 
 /**
  * The sector's words for the screens under it (`core.terms.get`, the engine's under the
@@ -18,15 +27,21 @@ const TermsProvider = ({
   readonly terms: Readonly<Record<string, string>>;
   readonly children: ReactNode;
 }): ReactElement => {
-  const term = useMemo(() => termOf(terms), [terms]);
-  return <TermContext.Provider value={term}>{children}</TermContext.Provider>;
+  const value = useMemo(
+    () => ({ term: termOf(terms), lookup: termLookupOf(terms) }),
+    [terms]
+  );
+  return <TermContext.Provider value={value}>{children}</TermContext.Provider>;
 };
 
 /** The term lookup of the screen: the sector's word, the engine's otherwise. */
-const useTerm = (): Term => useContext(TermContext);
+const useTerm = (): Term => useContext(TermContext).term;
+
+/** The same words for app-kit's record screens: undefined where neither has one. */
+const useTermLookup = (): TermLookup => useContext(TermContext).lookup;
 
 /** A term inside a sentence, in lower case as Turkish writes it ("iş emri", "araç"). */
 const lower = (text: string): string => text.toLocaleLowerCase("tr-TR");
 
 export type { Term };
-export { lower, TermsProvider, useTerm };
+export { lower, TermsProvider, useTerm, useTermLookup };

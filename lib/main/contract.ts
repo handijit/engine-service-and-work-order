@@ -54,6 +54,8 @@ const SERVICE_CONTRACT = {
       output: z.object({
         name: z.string(),
         mark: z.string(),
+        product: z.string().optional(),
+        glyph: z.string().optional(),
         modules: z.array(z.string()),
         groups: z.array(navGroup),
         addons: z.array(z.string()),

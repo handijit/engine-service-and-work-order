@@ -132,7 +132,7 @@ export {
 } from "./shared/outputs";
 export type { ServiceNavItem, ServiceTourStop } from "./shared/shell";
 export { SERVICE_NAV, SERVICE_TOUR, serviceShell } from "./shared/shell";
-export { SERVICE_TERMS, termOf } from "./shared/terms";
+export { SERVICE_TERMS, termLookupOf, termOf } from "./shared/terms";
 export type { ServiceTexts } from "./shared/texts";
 export { SERVICE_TEXTS, serviceTexts } from "./shared/texts";
 export { SERVICE_TRIAL_COUNTERS } from "./shared/trial";

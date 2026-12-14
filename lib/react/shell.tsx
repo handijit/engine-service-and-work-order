@@ -8,6 +8,9 @@ import {
   useCommandPalette,
   useNavigation,
 } from "@handijitcom/app-kit/react";
+import { isGlyphName, PROGRAMS } from "@handijitcom/program-identity";
+import type { GlyphName } from "@handijitcom/program-identity";
+import { ProgramLogo } from "@handijitcom/program-identity/react";
 import { readOnlyNoticeOf } from "@handijitcom/subscription";
 import type { SubscriptionState } from "@handijitcom/subscription";
 import {
@@ -50,7 +53,11 @@ type ServiceRoute = { readonly view: string; readonly id?: string };
 /** The layout main composed at start (`service:layout`). */
 type Layout = {
   name: string;
+  /** The logo's letters (D27, deprecated), drawn only without a pictogram; empty: none. */
   mark: string;
+  /** The program's id: its pictogram in program-identity's registry, unless `glyph` names one. */
+  product?: string;
+  glyph?: string;
   groups: {
     id: string;
     label?: string;
@@ -60,6 +67,31 @@ type Layout = {
   addons: string[];
   /** The tour's stops (section 8 `tour`): the screen each opens and what it says there. */
   tour: { id: string; screen: string; title: string; text: string }[];
+};
+
+/** The logo's pictogram (D35): the one the program names, else the registry's for its id. */
+const glyphOf = (layout: Layout): GlyphName | undefined => {
+  const glyph =
+    layout.glyph ??
+    (layout.product === undefined
+      ? undefined
+      : PROGRAMS[layout.product]?.glyph);
+  return glyph !== undefined && isGlyphName(glyph) ? glyph : undefined;
+};
+
+/** The sidebar's brand: the D35 logo before the name, the letters only without a pictogram. */
+const brandOf = (layout: Layout): ComponentProps<typeof AppShell>["brand"] => {
+  const glyph = glyphOf(layout);
+  if (glyph !== undefined)
+    return {
+      name: layout.name,
+      logo: (
+        <ProgramLogo glyph={glyph} size={22} label={`${layout.name} logosu`} />
+      ),
+    };
+  return layout.mark === ""
+    ? { name: layout.name }
+    : { name: layout.name, mark: layout.mark };
 };
 
 /** Where the page remembers that the tour was seen (per computer, a convenience). */
@@ -259,7 +291,7 @@ const Frame = ({
   return (
     <ReadOnlyProvider notice={readOnlyNoticeOf(state)}>
       <AppShell
-        brand={{ name: layout.name, mark: layout.mark }}
+        brand={brandOf(layout)}
         groups={groups}
         onOpenCommands={palette.open}
         onOpenAddons={() => navigate({ view: "addons" })}

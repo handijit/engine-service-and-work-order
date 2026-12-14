@@ -7,6 +7,55 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-14
+
+The D35 logo in the program, and one stylesheet for the whole program. Additive; no schema
+change.
+
+### Added
+
+- **`@handijitcom/engine-service-and-work-order/styles.css`**: the program's one stylesheet. It
+  imports, in cascade order, ui's tokens, fonts, page baseline (`document.css`, ui 3.22) and
+  components with `calendar.css` (the planning screens), then app-kit's (`styles.css`,
+  `records.css`), report's, subscription's and electron's (the update gate). A program imports it
+  and no other stylesheet. Until now a program listed the stylesheets itself and missed ui's
+  calendar (the day plan and the appointments drew unstyled) and the page baseline (text outside
+  a component's role fell back to the browser's serif). `__tests__/styles.test.ts` derives the
+  set from the import graphs of the React entry and the update gate through the dependencies'
+  `exports`, so a dependency that adds a stylesheet fails the tests until it is listed; the smoke
+  test resolves every `@import` of the packed file. `sideEffects` is `["*.css"]`.
+
+- `startServiceProgram`'s `identity.glyph`: the logo's pictogram (`@handijitcom/program-identity`'s
+  `GlyphName`). Without it the page takes the pictogram of `product` in program-identity's
+  registry (`oto-servis` → `car`).
+- The shell's brand draws `<ProgramLogo>` at 22 px before the name (app-kit 1.3's `brand.logo`).
+  The layout (`service:layout`, `ServiceLayout`) carries `product` and `glyph`.
+- `@handijitcom/program-identity` ^1.2.0 is a peer dependency (optional, like ui: the page's
+  entry draws the logo); `@handijitcom/app-kit` ^1.3.0, `@handijitcom/ui` ^3.22.0.
+- `@handijitcom/data` ^2.3.0 and `@handijitcom/domain-attachment` ^1.1.1: the data process's host
+  answers a promise or a value it cannot clone with `INTERNAL` and stays up (audit D01, DA01).
+
+- `termLookupOf(sectorTerms)`: a term or undefined when neither the sector nor the engine has
+  one (app-kit's `TermLookup`).
+
+### Fixed
+
+- A record screen's empty state read "İlk appointment.acc ekleyin": the engine gave app-kit's
+  `RecordScreen` its term function, which answers a missing key with the key itself, so app-kit's
+  own word for a missing accusative ("kaydı") never applied. The record screens now get
+  `termLookupOf`'s lookup ("İlk kaydı ekleyin").
+
+### Deprecated
+
+- `identity.mark`, the logo's letters (D27): optional now, drawn only when the program has no
+  pictogram.
+
+### Changed
+
+- `build/index.mjs`'s gzip budget is 33 kB (was 32 kB): with `termLookupOf` it measures 32.0 kB,
+  at the old limit under Node 24's zlib.
+- Comments and tests name the program by its id `oto-servis` (was `oto-servis-takip-programi`).
+
 ## [2.2.0] - 2026-12-13
 
 The gaps M5b left: the form template's field editor and a part line's warehouse, serial and lot.

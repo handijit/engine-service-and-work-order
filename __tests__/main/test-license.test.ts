@@ -7,7 +7,7 @@ describe("the test license of /testing (the host's and a local build's)", () => 
   it("is a trial license the subscription verifies, on the device it names", async () => {
     const now = Date.parse("2026-12-13T09:00:00.000Z");
     const local = testLicense({
-      product: "oto-servis-takip-programi",
+      product: "oto-servis",
       limits: { is_emri: 20, arac: 30 },
       addons: ["sms"],
       deviceId: "oto-servis-test-device",
@@ -16,7 +16,7 @@ describe("the test license of /testing (the host's and a local build's)", () => 
     const { subscription } = local;
     const verified = verifyLicense(subscription.store.get().license as string, {
       keys: subscription.keys,
-      product: "oto-servis-takip-programi",
+      product: "oto-servis",
       deviceHash: hashDeviceId("oto-servis-test-device"),
       now,
     });

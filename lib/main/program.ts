@@ -27,6 +27,7 @@ import type {
 } from "@handijitcom/electron/main";
 import { composeSector, composeTrialCounters } from "@handijitcom/engine-kit";
 import type { Sector } from "@handijitcom/engine-kit";
+import type { GlyphName } from "@handijitcom/program-identity";
 import {
   BACKUP_KEEP_AUTO,
   SERVICE_INTERNAL_CHANNELS,
@@ -71,12 +72,23 @@ import { createServiceGuard, MAIN_WRITE_CHANNELS } from "./trial";
 
 /** What a service program is: its sector package and its identity (FAZ4 section 1). */
 type ServiceProgramOptions = {
-  /** The program's slug (`oto-servis-takip-programi`): its license, its backups. */
+  /**
+   * The program's slug and id (`oto-servis`, D36): its license, its backups, and its logo's
+   * pictogram in program-identity's registry.
+   */
   readonly product: string;
-  /** What the user sees: the name (D28), the logo's letters (D27), the tray's icon. */
+  /** What the user sees: the name (D28), the logo (D35), the tray's icon. */
   readonly identity: {
     readonly name: string;
-    readonly mark: string;
+    /**
+     * The logo's pictogram (program-identity's `GlyphName`); none: the registry's for `product`.
+     */
+    readonly glyph?: GlyphName;
+    /**
+     * The logo's letters (D27), drawn only when there is no pictogram.
+     * @deprecated D35 draws the logo from the pictogram; give `glyph` or a registered `product`.
+     */
+    readonly mark?: string;
     /** An absolute path of the tray icon; none: no tray. */
     readonly trayIcon?: string;
   };
@@ -307,7 +319,9 @@ const startServiceProgram = async (
   );
   let layout: ServiceLayout = {
     name: identity.name,
-    mark: identity.mark,
+    mark: identity.mark ?? "",
+    product,
+    ...(identity.glyph === undefined ? {} : { glyph: identity.glyph }),
     modules: [...modules],
     groups: [],
     addons: [],

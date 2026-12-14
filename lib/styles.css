@@ -1,0 +1,19 @@
+/*
+ * @handijitcom/engine-service-and-work-order/styles.css: the one stylesheet of a service program.
+ * It covers the UI closure of the engine's React entry and of the frame a program mounts it in
+ * (`@handijitcom/electron/update-ui`, FAZ4 section 4), in cascade order: ui's tokens, fonts and
+ * page baseline, ui's components and its sub-entries, then the packages that build on ui. A
+ * program imports this file and no other stylesheet. `__tests__/styles.test.ts` derives the set
+ * from the dependencies' import graphs and their `exports`, so a dependency that adds a stylesheet
+ * fails the tests until it is listed here.
+ */
+@import "@handijitcom/ui/tokens.css";
+@import "@handijitcom/ui/fonts.css";
+@import "@handijitcom/ui/document.css";
+@import "@handijitcom/ui/styles.css";
+@import "@handijitcom/ui/calendar.css";
+@import "@handijitcom/app-kit/styles.css";
+@import "@handijitcom/app-kit/records.css";
+@import "@handijitcom/report/styles.css";
+@import "@handijitcom/subscription/styles.css";
+@import "@handijitcom/electron/styles.css";

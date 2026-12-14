@@ -32,7 +32,7 @@ import {
   valueOf,
 } from "../support/world";
 
-const PRODUCT = "oto-servis-takip-programi";
+const PRODUCT = "oto-servis";
 const DEVICE = "s32-device";
 const NOW = Date.parse("2026-11-12T09:00:00.000Z");
 

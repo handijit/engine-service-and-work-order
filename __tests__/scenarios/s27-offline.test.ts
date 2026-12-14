@@ -31,7 +31,7 @@ describe("S27: the license offline", () => {
     const head = part({ alg: "EdDSA", typ: "license+jwt", kid: "s27" });
     const body = part({
       iss: "handijit",
-      product: "oto-servis-takip-programi",
+      product: "oto-servis",
       plan: "monthly",
       device: hashDeviceId("s27"),
       limits: {},
@@ -46,7 +46,7 @@ describe("S27: the license offline", () => {
         keys: [
           { kid: "s27", x: publicKey.export({ format: "jwk" }).x as string },
         ],
-        product: "oto-servis-takip-programi",
+        product: "oto-servis",
         deviceHash: hashDeviceId("s27"),
         now: issued + hours * 3_600_000,
         clockToleranceSeconds: 0,

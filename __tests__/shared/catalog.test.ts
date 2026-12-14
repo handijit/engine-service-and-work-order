@@ -20,6 +20,7 @@ import {
   serviceError,
   serviceRecord,
   serviceTexts,
+  termLookupOf,
   termOf,
 } from "@handijitcom/engine-service-and-work-order";
 import { assertChannelCoverage } from "@handijitcom/access";
@@ -93,6 +94,9 @@ describe("the pure surface", () => {
       "lift",
     ]);
     expect(termOf()("object")).toBe(SERVICE_TERMS.object);
+    // app-kit's lookup: no word is undefined, so it says "kaydı" for a missing accusative.
+    expect(termLookupOf({ object: "Araç" })("object")).toBe("Araç");
+    expect(termLookupOf()("appointment.acc")).toBeUndefined();
     expect(serviceTexts({ notFound: "Yok." }).notFound).toBe("Yok.");
     expect(serviceTexts().saved).toBe(SERVICE_TEXTS.saved);
   });

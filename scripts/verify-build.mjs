@@ -9,7 +9,8 @@ import { pathToFileURL } from "node:url";
 // The pure entry may load the pure entries of access, domain-product and engine-kit, never Node,
 // React or a SQLite layer; the SQLite entry adds the SQLite layers of the packages of the
 // migration chain, the pure entries it needs and Zod, and reaches the pure one by the package's
-// published name; the React entry only app-kit, ui, engine-kit, report, subscription and React; the
+// published name; the React entry only app-kit, ui, engine-kit, report, subscription,
+// program-identity's pure and React entries (the logo) and React; the
 // testing entry Node, data, the engine's own entries and domain-communication's fakes.
 const SQLITE = [
   "access",
@@ -81,6 +82,8 @@ const ALLOWED = {
     "@handijitcom/ui",
     "@handijitcom/engine-kit",
     "@handijitcom/engine-service-and-work-order",
+    "@handijitcom/program-identity",
+    "@handijitcom/program-identity/react",
     "@handijitcom/report/react",
     "@handijitcom/subscription",
     "@handijitcom/subscription/react",

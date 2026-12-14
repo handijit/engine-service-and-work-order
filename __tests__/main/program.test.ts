@@ -114,7 +114,7 @@ const OPTIONS = (directory: string): ServiceProgramOptions => ({
   product: "engine-service-host",
   identity: {
     name: "Servis Host",
-    mark: "SH",
+    glyph: "wrench",
     trayIcon: join(directory, "tray.png"),
   },
   modules: [
@@ -195,7 +195,10 @@ describe("startServiceProgram", () => {
       expect(utilityProcess.fork).not.toHaveBeenCalled();
       expect(running.layout()).toMatchObject({
         name: "Servis Host",
-        mark: "SH",
+        // No letters (D27, deprecated): the page draws the named pictogram (D35).
+        mark: "",
+        product: "engine-service-host",
+        glyph: "wrench",
         addons: ["sms"],
         groups: [
           {
@@ -223,7 +226,7 @@ describe("startServiceProgram", () => {
       ).handlers;
       expect(Object.keys(handlers)).toContain("auth:get-state");
       expect(await handlers["service:layout"]?.(undefined)).toMatchObject({
-        mark: "SH",
+        glyph: "wrench",
       });
       // The sector's own channel passes main's check and reaches the data process.
       await expect(

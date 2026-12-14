@@ -75,3 +75,14 @@ JS
 
 node esm.mjs
 node cjs.cjs
+
+# The one stylesheet: published, and every @import it makes resolves among the installed peers.
+cat > styles.cjs <<'JS'
+const { readFileSync } = require("node:fs");
+const sheet = require.resolve("@handijitcom/engine-service-and-work-order/styles.css");
+const imports = [...readFileSync(sheet, "utf8").matchAll(/@import\s+"([^"]+)";/g)].map((match) => match[1]);
+if (imports.length === 0) throw new Error("styles.css imports nothing");
+for (const specifier of imports) require.resolve(specifier);
+console.log(`@handijitcom/engine-service-and-work-order/styles.css: ${imports.length} stylesheets resolve`);
+JS
+node styles.cjs

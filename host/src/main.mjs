@@ -53,7 +53,7 @@ const smoke = async (program) => {
 
 startServiceProgram({
   product: PRODUCT,
-  identity: { name: "Servis motoru host", mark: "SM" },
+  identity: { name: "Servis motoru host", glyph: "wrench" },
   modules: HOST_MODULES,
   paths: {
     renderer: here("../out/renderer"),

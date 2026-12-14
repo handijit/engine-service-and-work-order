@@ -1,6 +1,6 @@
 {
   "name": "@handijitcom/engine-service-and-work-order",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "The service and work order engine of Han Dijit desktop programs: its modules on @handijitcom/engine-kit, the service_ schema and the migration chain of the domain packages, records, operations and screens.",
   "author": "Ahmet ilhan <ahmetilhan.dev@gmail.com>",
   "license": "MIT",
@@ -85,6 +85,7 @@
       },
       "default": "./build/preload.mjs"
     },
+    "./styles.css": "./build/styles.css",
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -106,7 +107,9 @@
       ]
     }
   },
-  "sideEffects": false,
+  "sideEffects": [
+    "*.css"
+  ],
   "files": [
     "build",
     "README.md",
@@ -127,7 +130,7 @@
     "test": "vitest run --coverage",
     "size": "node ./scripts/report-size.mjs",
     "verify:build": "node ./scripts/verify-build.mjs",
-    "lint:package": "publint && attw --pack .",
+    "lint:package": "publint && attw --pack . --exclude-entrypoints styles.css",
     "test:smoke": "sh ./scripts/smoke-test.sh",
     "perf": "npm run build && node scripts/perf.mjs",
     "verify": "npm run lint && npm run architecture && npm run typecheck && npm run test && npm run build && npm run verify:build && npm run size && npm run lint:package && npm run test:smoke",
@@ -150,14 +153,14 @@
   "peerDependencies": {
     "@handijitcom/access": "^1.1.0",
     "@handijitcom/api-client": "^1.1.0",
-    "@handijitcom/app-kit": "^1.2.0",
-    "@handijitcom/data": "^2.2.0",
+    "@handijitcom/app-kit": "^1.3.0",
+    "@handijitcom/data": "^2.3.0",
     "@handijitcom/date": "^1.0.0",
     "@handijitcom/decimal": "^1.0.0",
     "@handijitcom/doc-template": "^1.1.0",
     "@handijitcom/document-theme": "^1.2.0",
     "@handijitcom/domain-asset": "^1.0.1",
-    "@handijitcom/domain-attachment": "^1.1.0",
+    "@handijitcom/domain-attachment": "^1.1.1",
     "@handijitcom/domain-commercial-document": "^1.1.0",
     "@handijitcom/domain-commission": "^1.1.0",
     "@handijitcom/domain-communication": "^1.1.0",
@@ -178,10 +181,11 @@
     "@handijitcom/electron": "^1.5.0",
     "@handijitcom/engine-kit": "^1.7.1",
     "@handijitcom/print": "^1.2.0",
+    "@handijitcom/program-identity": "^1.2.0",
     "@handijitcom/report": "^1.1.0",
     "@handijitcom/subscription": "^1.0.0",
     "@handijitcom/tr": "^1.1.0",
-    "@handijitcom/ui": "^3.21.0",
+    "@handijitcom/ui": "^3.22.0",
     "@handijitcom/workflow": "^1.1.0",
     "electron": ">=43.0.0 <46.0.0",
     "react": "^19.0.0",
@@ -192,6 +196,9 @@
       "optional": true
     },
     "@handijitcom/electron": {
+      "optional": true
+    },
+    "@handijitcom/program-identity": {
       "optional": true
     },
     "@handijitcom/subscription": {
@@ -211,16 +218,16 @@
     "@arethetypeswrong/cli": "^0.18.5",
     "@handijitcom/access": "^1.1.0",
     "@handijitcom/api-client": "^1.1.0",
-    "@handijitcom/app-kit": "^1.2.0",
+    "@handijitcom/app-kit": "^1.3.0",
     "@handijitcom/barcode": "^1.1.0",
     "@handijitcom/config": "^1.0.1",
-    "@handijitcom/data": "^2.2.0",
+    "@handijitcom/data": "^2.3.0",
     "@handijitcom/date": "^1.0.0",
     "@handijitcom/decimal": "^1.0.0",
     "@handijitcom/doc-template": "^1.1.0",
     "@handijitcom/document-theme": "^1.2.0",
     "@handijitcom/domain-asset": "^1.0.1",
-    "@handijitcom/domain-attachment": "^1.1.0",
+    "@handijitcom/domain-attachment": "^1.1.1",
     "@handijitcom/domain-commercial-document": "^1.1.0",
     "@handijitcom/domain-commission": "^1.1.0",
     "@handijitcom/domain-communication": "^1.1.0",
@@ -242,12 +249,13 @@
     "@handijitcom/engine-kit": "^1.7.1",
     "@handijitcom/formula": "^1.0.0",
     "@handijitcom/print": "^1.2.0",
+    "@handijitcom/program-identity": "^1.2.0",
     "@handijitcom/recurrence": "^1.0.0",
     "@handijitcom/report": "^1.1.0",
     "@handijitcom/subscription": "^1.0.0",
     "@handijitcom/tr": "^1.1.0",
     "@handijitcom/tr-codes": "^1.0.0",
-    "@handijitcom/ui": "^3.21.0",
+    "@handijitcom/ui": "^3.22.0",
     "@handijitcom/workflow": "^1.1.0",
     "@rollup/plugin-typescript": "^12.4.0",
     "@testing-library/dom": "^10.4.2",

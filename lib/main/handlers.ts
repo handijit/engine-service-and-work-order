@@ -19,7 +19,12 @@ import type { ServiceGuard } from "./trial";
 /** The layout composed at start (`composeSector`), as the page draws its frame. */
 type ServiceLayout = {
   readonly name: string;
+  /** The logo's letters (D27, deprecated); empty: none. */
   readonly mark: string;
+  /** The program's id (`oto-servis`): the page finds its logo's pictogram in the registry. */
+  readonly product?: string;
+  /** The logo's pictogram, when the program names it. */
+  readonly glyph?: string;
   readonly modules: string[];
   readonly groups: {
     id: string;

@@ -11,7 +11,7 @@ type TestLicenseRecord = {
 
 /** What `testLicense` takes: the program and the trial's numbers its license carries. */
 type TestLicenseOptions = {
-  /** The program's slug (`oto-servis-takip-programi`), the license's `product`. */
+  /** The program's slug (`oto-servis`), the license's `product`. */
   readonly product: string;
   /** The trial's limits (engine document section 10: oto servis `is_emri` 20, `arac` 30). */
   readonly limits?: Readonly<Record<string, number>>;

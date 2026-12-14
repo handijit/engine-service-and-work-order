@@ -27,6 +27,7 @@ and FAZ4; this README says what the package has.
 | `…/main`                                     | Electron main    | `startServiceProgram({ product, identity, modules, sector, paths, auth, setup })`: company registry, the sector's install before the window (`setup`, `operationCall`), data process, backup (`createServiceBackup`, `transfer.backup.auto`, at close; on this computer only, D33), scheduler and its jobs (`serviceJobs`), trial guard (`createServiceGuard`), tray, subscription and add-ons, updater hook; `SERVICE_CONTRACT`                                       |
 | `…/preload`                                  | Electron preload | `exposeServiceBridge()`: `window.desktop` with the engine's, the session's, the updater's and the subscription's channels                                                                                                                                                                                                                                                                                                                                              |
 | `…/testing`                                  | tests            | `createTestWorld` (with `restart`), `createFakeMessageAddon`, `createHookProbe`, `testLicense` (a trial license signed by a test key: the host, a local build), `HOST_MODULES`, `SAMPLE_WORK_ORDER_FLOWS`                                                                                                                                                                                                                                                              |
+| `…/styles.css`                               | the renderer     | The program's one stylesheet: ui's tokens, fonts, page baseline (`document.css`) and components, then app-kit, report, subscription and electron (the update gate), in cascade order. The program imports it and no other stylesheet; `__tests__/styles.test.ts` derives the set from the dependencies, so one that adds a stylesheet fails until it is listed                                                                                                         |
 
 ## Quick start
 
@@ -93,8 +94,8 @@ vehicle's or an object's card (`asset.plan.suggest`, marked "öneri").
 
 The Reports screen (`dashboard.report.list`, `.get`, `.page`) is `@handijitcom/report`'s
 `ReportView`; a report's printout and its Excel or CSV file are main's `outputs:print`,
-`outputs:pdf` and `outputs:excel` of the `report` output. The program imports
-`@handijitcom/report/styles.css` once, after ui's and app-kit's.
+`outputs:pdf` and `outputs:excel` of the `report` output. Its stylesheet comes with the
+engine's (`…/styles.css`).
 
 ## Development
 

@@ -34,7 +34,7 @@ import type { ComponentProps, ReactElement } from "react";
 import { useMemo } from "react";
 
 import { createRefLookups } from "./record-client";
-import { useTerm } from "./terms";
+import { useTermLookup } from "./terms";
 
 /**
  * The record screens of the modules built so far (engine document section 6.1, "tanım"): each
@@ -168,7 +168,7 @@ const ServiceRecordScreen = ({
   const { record } = SERVICE_RECORD_SCREENS[screen] as {
     record: RecordDefinition;
   };
-  const term = useTerm();
+  const term = useTermLookup();
   const value = useMemo(() => {
     const children = Object.fromEntries(
       (record.children ?? []).map(({ record: id }) => {

@@ -116,6 +116,8 @@ describe("the shell of a service program", () => {
     expect(
       await screen.findByTestId("service-accounts", {}, WAIT)
     ).toBeTruthy();
+    // No accusative term: app-kit's own word, never the key ("account.acc").
+    expect(await screen.findByText("İlk kaydı ekleyin", {}, WAIT)).toBeTruthy();
 
     const box = screen.getByPlaceholderText(
       "Plaka, telefon, iş emri no ya da ad"
@@ -133,6 +135,45 @@ describe("the shell of a service program", () => {
     ).toBeTruthy();
     fireEvent.click(screen.getAllByText("Ayarlar")[0] as HTMLElement);
     expect(await screen.findByDisplayValue("Usta Oto", {}, WAIT)).toBeTruthy();
+  });
+
+  it("draws the program's D35 logo in the brand, the letters only without a pictogram", async () => {
+    const brandOf = async (layout: Record<string, unknown>) => {
+      const bridge = fakeBridge({
+        "service:layout": () => ({ ...LAYOUT, ...layout }),
+      });
+      const view = render(
+        <ServiceShell subscription={SUBSCRIBED} bridge={bridge} />
+      );
+      await screen.findByTestId("service-accounts", {}, WAIT);
+      const brand = document.querySelector(".hd-app-shell__brand") as Element;
+      const found = {
+        logo:
+          brand
+            .querySelector(".hd-app-shell__logo svg")
+            ?.getAttribute("aria-label") ?? null,
+        mark: brand.querySelector(".hd-app-shell__mark")?.textContent ?? null,
+      };
+      view.unmount();
+      return found;
+    };
+    // The registry's pictogram for the program's id, or the one the program names.
+    expect(await brandOf({ product: "oto-servis", mark: "" })).toEqual({
+      logo: "Servis Host logosu",
+      mark: null,
+    });
+    expect(
+      await brandOf({ product: "engine-service-host", glyph: "wrench" })
+    ).toEqual({ logo: "Servis Host logosu", mark: null });
+    // No pictogram (an unknown id, a name the library lacks): the letters, or nothing.
+    expect(await brandOf({ product: "engine-service-host" })).toEqual({
+      logo: null,
+      mark: "SH",
+    });
+    expect(await brandOf({ glyph: "nope", mark: "" })).toEqual({
+      logo: null,
+      mark: null,
+    });
   });
 
   it("runs the palette's commands", async () => {
