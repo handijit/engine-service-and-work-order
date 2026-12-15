@@ -5,13 +5,17 @@ import {
 } from "@handijitcom/app-kit/records";
 import type { ImportSheet, RecordInvoke } from "@handijitcom/app-kit/records";
 import {
-  BackupSettings,
   Page as PageFrame,
   SettingsGroup,
   SettingsPage,
   SettingsRow,
   useNavigation,
 } from "@handijitcom/app-kit/react";
+import {
+  BackupSettings,
+  SUBSCRIPTION_SECTION,
+  SubscriptionSettings,
+} from "@handijitcom/app-kit/program-react";
 import { SERVICE_RECORDS } from "@handijitcom/engine-service-and-work-order";
 import type { RecordDefinition } from "@handijitcom/engine-kit";
 import {
@@ -36,7 +40,13 @@ import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 
 type SectionId =
-  "company" | "staff" | "work-types" | "backup" | "import" | "sample";
+  | "company"
+  | typeof SUBSCRIPTION_SECTION
+  | "staff"
+  | "work-types"
+  | "backup"
+  | "import"
+  | "sample";
 
 type Company = {
   readonly version: number;
@@ -521,6 +531,12 @@ const ServiceSettingsPage = ({
           onSave: saveCompany,
           isDirty,
           isSaving,
+        },
+        {
+          // "Abone ol" of the trial's corner opens here (app-kit's own section).
+          id: SUBSCRIPTION_SECTION,
+          label: "Abonelik",
+          content: <SubscriptionSettings />,
         },
         {
           id: "staff",

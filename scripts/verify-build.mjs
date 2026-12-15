@@ -79,6 +79,7 @@ const ALLOWED = {
   react: [
     "@handijitcom/app-kit",
     "@handijitcom/app-kit/react",
+    "@handijitcom/app-kit/program-react",
     "@handijitcom/app-kit/records",
     "@handijitcom/ui",
     "@handijitcom/engine-kit",

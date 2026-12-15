@@ -67,6 +67,12 @@ type ServiceProgramProfile = {
 /** The sidebar's limit (TASARIM section 2). */
 const MENU_LIMIT = 8;
 
+/** The features a new company starts with (main holds them: `startProgram({ defaultFeatures })`). */
+const defaultFeaturesOf = (
+  profile: Pick<ServiceProgramProfile, "features">
+): string[] =>
+  profile.features.filter((each) => each.isDefaultOn).map((each) => each.id);
+
 /** A profile, checked: the menu's order and size (a broken one fails the program's tests). */
 const defineServiceProgram = (
   profile: ServiceProgramProfile
@@ -225,6 +231,7 @@ export type {
 export {
   appointmentStatus,
   approvalStatus,
+  defaultFeaturesOf,
   defineServiceProgram,
   invoiceStatus,
   lineApprovalStatus,

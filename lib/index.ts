@@ -155,6 +155,7 @@ export type {
 export {
   appointmentStatus,
   approvalStatus,
+  defaultFeaturesOf,
   defineServiceProgram,
   invoiceStatus,
   lineApprovalStatus,

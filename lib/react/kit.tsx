@@ -1,12 +1,12 @@
 import { fieldError, ProgramRefusalError } from "@handijitcom/app-kit";
 import type { ProgramBridge, ProgramClient } from "@handijitcom/app-kit";
+import { DocumentPreview } from "@handijitcom/app-kit/react";
 import {
-  DocumentPreview,
   useDocumentActions,
   useFeatures,
   useLoad,
   useProgramClient,
-} from "@handijitcom/app-kit/react";
+} from "@handijitcom/app-kit/program-react";
 import { termOf } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceProgramProfile } from "@handijitcom/engine-service-and-work-order";
 import { toast } from "@handijitcom/ui";
@@ -208,7 +208,7 @@ const todayIso = (): string => {
   return local.toISOString().slice(0, 10);
 };
 
-export type { Load } from "@handijitcom/app-kit/react";
+export type { Load } from "@handijitcom/app-kit/program-react";
 export type { OutputItem, Page, Service };
 export {
   fieldError,

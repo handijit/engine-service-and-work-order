@@ -1,10 +1,7 @@
 import { createProgramClient } from "@handijitcom/app-kit";
 import type { ProgramBridge } from "@handijitcom/app-kit";
-import {
-  AppKitProvider,
-  FirstRun,
-  ProgramFrame,
-} from "@handijitcom/app-kit/react";
+import { FirstRun } from "@handijitcom/app-kit/react";
+import { ProgramFrame } from "@handijitcom/app-kit/program-react";
 import type { HelpArticle } from "@handijitcom/app-kit/react";
 import { termOf } from "@handijitcom/engine-service-and-work-order";
 import type {
@@ -377,10 +374,15 @@ const Frame = ({
         }) as never
       }
       settings={{ id: "settings", route: { view: "settings" }, icon: <Gear /> }}
-      defaultFeatures={profile.features
-        .filter((each) => each.isDefaultOn)
-        .map((each) => each.id)}
-      subscribeRoute={{ view: "settings", section: "company" }}
+      firstRun={(done) => (
+        <FirstStartGate
+          bridge={bridge}
+          profile={profile}
+          name={name}
+          glyph={glyph}
+          done={done}
+        />
+      )}
       help={[...serviceHelp(profile, term), ...(help ?? [])]}
       helpScreenOf={helpScreenOf}
     >
@@ -491,56 +493,55 @@ const FirstStart = ({
   );
 };
 
-const Start = ({
+/**
+ * The first start's screen for app-kit's `firstRun` (drawn once per installation): a file that
+ * was started already, or that has accounts of its own (a restored backup), finishes it at once.
+ */
+const FirstStartGate = ({
   bridge,
   profile,
   name,
   glyph,
-  help,
+  done,
 }: {
   readonly bridge: ProgramBridge;
   readonly profile: ServiceProgramProfile;
   readonly name: string;
   readonly glyph: GlyphName;
-  readonly help?: readonly HelpArticle<ServiceRoute>[];
+  readonly done: () => void;
 }): ReactElement | null => {
   const client = useMemo(() => createProgramClient(bridge), [bridge]);
-  const [isFirstRun, setFirstRun] = useState<boolean | null>(null);
+  const [isDue, setDue] = useState<boolean | null>(null);
   useEffect(() => {
     client.run<{ due: boolean }>("shell.firstRun", {}).then(
-      (answer) => setFirstRun(answer.due),
-      () => setFirstRun(false)
+      (answer) => {
+        setDue(answer.due);
+        if (!answer.due) done();
+      },
+      () => {
+        setDue(false);
+        done();
+      }
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per client
   }, [client]);
-  if (isFirstRun === null) return null;
-  if (isFirstRun)
-    return (
-      <AppKitProvider>
-        <FirstStart
-          call={(channel, input) => client.run(channel, input)}
-          objects={termOf(profile.terms)("object.plural").toLocaleLowerCase(
-            "tr-TR"
-          )}
-          name={name}
-          glyph={glyph}
-          onDone={() => setFirstRun(false)}
-        />
-      </AppKitProvider>
-    );
+  if (isDue !== true) return null;
   return (
-    <Frame
-      bridge={bridge}
-      profile={profile}
+    <FirstStart
+      call={(channel, input) => client.run(channel, input)}
+      objects={termOf(profile.terms)("object.plural").toLocaleLowerCase(
+        "tr-TR"
+      )}
       name={name}
       glyph={glyph}
-      {...(help === undefined ? {} : { help })}
+      onDone={done}
     />
   );
 };
 
 /**
- * A service program's page (engine 3.0): the first start until it is done, then app-kit's
- * `ProgramFrame` with the profile's menu (at most eight work items, Ayarlar and Yardım) and the
+ * A service program's page (engine 3.0): app-kit's `ProgramFrame` (the first start drawn by
+ * its `firstRun` until done) with the profile's menu (at most eight work items, Ayarlar and Yardım) and the
  * engine's screens on app-kit's page templates. A program mounts it with its bridge, its name,
  * its logo's pictogram and its profile; it draws nothing of its own.
  */
@@ -558,7 +559,7 @@ const ServiceProgram = ({
   /** The program's own help articles beside the engine's. */
   readonly help?: readonly HelpArticle<ServiceRoute>[];
 }): ReactElement => (
-  <Start
+  <Frame
     bridge={bridge}
     profile={profile}
     name={name}

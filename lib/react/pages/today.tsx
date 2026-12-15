@@ -3,8 +3,8 @@ import {
   HomePage,
   StartChecklist,
   useNavigation,
-  useSeen,
 } from "@handijitcom/app-kit/react";
+import { useSeen } from "@handijitcom/app-kit/program-react";
 import { formatDate } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 

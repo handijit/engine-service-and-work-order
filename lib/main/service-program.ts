@@ -12,6 +12,8 @@ import {
 } from "@handijitcom/domain-attachment/node";
 import { composeTrialCounters } from "@handijitcom/engine-kit";
 import type { Sector } from "@handijitcom/engine-kit";
+import { defaultFeaturesOf } from "@handijitcom/engine-service-and-work-order";
+import type { ServiceProgramProfile } from "@handijitcom/engine-service-and-work-order";
 import {
   SERVICE_EXTENSION_CHANNELS,
   SERVICE_INTERNAL_CHANNELS,
@@ -83,6 +85,8 @@ type ServiceStartOptions = {
   readonly modules: readonly string[];
   /** The sector package (`defineSector`): its trial counters. */
   readonly sector?: Sector;
+  /** The program's profile: its features on by default are held by main for a new company. */
+  readonly profile?: Pick<ServiceProgramProfile, "features">;
   /** The sector's install in the company's file, through the engine's operations. */
   readonly setup?: (call: OperationCall) => Promise<void>;
   /** The company's time zone. Default `Europe/Istanbul`. */
@@ -99,6 +103,7 @@ type ServiceStartOptions = {
 const serviceProgramOptions = ({
   modules,
   sector,
+  profile,
   setup,
   timeZone = "Europe/Istanbul",
 }: ServiceStartOptions): Pick<
@@ -110,6 +115,7 @@ const serviceProgramOptions = ({
   | "backupAttachments"
   | "extension"
   | "setup"
+  | "defaultFeatures"
 > => {
   const internal = new Set(SERVICE_INTERNAL_CHANNELS);
   const writes = [...serviceWriteChannels(), ...MAIN_WRITE_CHANNELS];
@@ -124,6 +130,9 @@ const serviceProgramOptions = ({
     new Set(writes)
   );
   return {
+    ...(profile === undefined
+      ? {}
+      : { defaultFeatures: defaultFeaturesOf(profile) }),
     channels: serviceChannels().filter((channel) => !internal.has(channel)),
     writeChannels: writes,
     trial: {

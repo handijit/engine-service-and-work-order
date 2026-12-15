@@ -7,6 +7,25 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [6.0.0] - 2026-12-15
+
+### Changed
+
+- **Breaking:** app-kit ^3.1.2 (the program's React from `@handijitcom/app-kit/program-react`),
+  ui ^4.3.2, engine-kit ^1.9.0, and the packages that accept app-kit 3 (access ^1.3.0,
+  report ^1.3.0, the domains' new minors). A program passes its profile to `serviceProgramOptions`.
+- The first start is app-kit's `ProgramFrame({ firstRun })`, once per installation; a file
+  already started or with accounts of its own (a restored backup) finishes it at once.
+
+### Fixed
+
+- Switching one optional feature on in a new company no longer switches off those on by
+  default (Lastik oteli): `serviceProgramOptions({ profile })` hands the profile's default
+  features to `startProgram({ defaultFeatures })`, main's one list; `ProgramFrame` no longer
+  gets them.
+- "Abone ol" opens Ayarlar > Abonelik (app-kit's `SubscriptionSettings`: the state, the plans
+  with their prices, the purchase and the renewal); it opened the company's form before.
+
 ## [5.1.0] - 2026-12-15
 
 ### Added
