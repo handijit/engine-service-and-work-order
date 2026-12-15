@@ -76,6 +76,72 @@ const INVOICED_STATES = ["completed", "delivered", "closed"] as const;
 /** The payment methods a collection takes (section 5.2: nakit, kart, havale). */
 const COLLECT_METHODS = ["cash", "card", "wire_transfer"] as const;
 
+/** The till money goes to or from when none is named: the first active one, made once. */
+const defaultTill = (world: ServiceWorld): TreasuryAccountId => {
+  const { treasury } = world.services;
+  return (
+    treasury.listAccounts({ kind: "cash" })[0] ??
+    treasury.createAccount({ kind: "cash", name: "Kasa" })
+  ).id;
+};
+
+/** A till by its id (default the first active one), else `NOT_FOUND` on `till`. */
+const tillAccount = (
+  world: ServiceWorld,
+  till: string | undefined
+): TreasuryAccountId => {
+  if (till === undefined) return defaultTill(world);
+  const account = world.services.treasury
+    .listAccounts({ kind: "cash", includeInactive: true })
+    .find((known) => known.id === till);
+  if (account === undefined)
+    throw serviceError("NOT_FOUND", world.texts.tillUnknown, {
+      fields: [{ field: "till", message: world.texts.tillUnknown }],
+      details: { reason: "tillNotFound" },
+    });
+  return account.id;
+};
+
+/**
+ * The account money goes to or comes out of by how it is paid (billing's and personnel's one
+ * helper): cash is the till's, always in its open session (one is opened at what the till holds
+ * when none is: cash moved while it was closed would be counted again as a difference at the
+ * next count); a card is the POS's and a transfer the single "Banka" account's, each made once,
+ * never the till's cash. The program does not know what the bank holds (it sees only the
+ * transfers it books), so the bank may go below zero: a staff salary paid by transfer is not
+ * refused for a balance the program cannot see.
+ */
+const moneyAccount = (
+  world: ServiceWorld,
+  method: (typeof COLLECT_METHODS)[number],
+  till?: string
+): TreasuryAccountId => {
+  const { treasury } = world.services;
+  if (method === "cash") {
+    const account = tillAccount(world, till);
+    if (treasury.currentSession(account) === null)
+      treasury.openSession({ accountId: account, date: world.today() });
+    return account;
+  }
+  if (method === "card")
+    return (
+      treasury.listAccounts({ kind: "pos" })[0] ??
+      treasury.createAccount({ kind: "pos", name: world.texts.posAccount })
+    ).id;
+  const bank =
+    treasury.listAccounts({ kind: "bank" })[0] ??
+    treasury.createAccount({
+      kind: "bank",
+      name: world.texts.bankAccount,
+      allowNegative: true,
+    });
+  return (
+    bank.allowNegative
+      ? bank
+      : treasury.updateAccount(bank.id, bank.version, { allowNegative: true })
+  ).id;
+};
+
 /** An amount in kuruş as the screens and documents write it ("1.388,00 TL", audit N24). */
 const tl = (kurus: number): string =>
   `${formatLira(kurus as never, { symbol: false })} TL`;
@@ -157,50 +223,13 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       name: "Satış faturası",
       type: SALES_INVOICE,
     });
-  /** The till a collection goes to when none is named: the first active one, made once. */
-  const defaultTill = (): TreasuryAccountId =>
-    (
-      treasury.listAccounts({ kind: "cash" })[0] ??
-      treasury.createAccount({ kind: "cash", name: "Kasa" })
-    ).id;
-  if (world.isModuleOn("billing")) defaultTill();
-  const tillOf = (till: string | undefined): TreasuryAccountId => {
-    if (till === undefined) return defaultTill();
-    const account = treasury
-      .listAccounts({ kind: "cash", includeInactive: true })
-      .find((known) => known.id === till);
-    if (account === undefined)
-      throw serviceError("NOT_FOUND", world.texts.tillUnknown, {
-        fields: [{ field: "till", message: world.texts.tillUnknown }],
-        details: { reason: "tillNotFound" },
-      });
-    return account.id;
-  };
-  /**
-   * Where a collection's money goes by how it is paid: cash into the till, always into its open
-   * session (one is opened at what the till holds when none is: cash taken while it was closed
-   * would be counted again as a difference at the next count); a card to the POS and a transfer
-   * to the bank, each made once, never into the till's cash.
-   */
+  if (world.isModuleOn("billing")) defaultTill(world);
+  const tillOf = (till: string | undefined): TreasuryAccountId =>
+    tillAccount(world, till);
   const accountFor = (
     method: (typeof COLLECT_METHODS)[number],
     till: string | undefined
-  ): TreasuryAccountId => {
-    if (method === "cash") {
-      const account = tillOf(till);
-      if (treasury.currentSession(account) === null)
-        treasury.openSession({ accountId: account, date: world.today() });
-      return account;
-    }
-    const kind = method === "card" ? "pos" : "bank";
-    return (
-      treasury.listAccounts({ kind })[0] ??
-      treasury.createAccount({
-        kind,
-        name: kind === "pos" ? world.texts.posAccount : world.texts.bankAccount,
-      })
-    ).id;
-  };
+  ): TreasuryAccountId => moneyAccount(world, method, till);
 
   const requiredInvoice = (invoiceId: string): CommercialDocument =>
     requiredDocument(world, invoiceId, SALES_INVOICE, {
@@ -935,9 +964,59 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             : { accountIds: accounts.map(tillOf) }),
         }),
     }),
+    // The money of the tills and the bank, newest first: collections and deposits in, the staff's
+    // payments and the business's staff expenses out (Personel), reversals beside their lines.
+    "billing.movements": operation({
+      input: z
+        .object({
+          from: day.optional(),
+          to: day.optional(),
+          offset: z.number().int().min(0).optional(),
+          limit: z.number().int().min(1).max(500).optional(),
+        })
+        .optional(),
+      run: (input) => {
+        const from = input?.from ?? null;
+        const to = input?.to ?? null;
+        const where = `m.deleted_at IS NULL AND a.kind IN ('cash', 'bank')
+          AND (? IS NULL OR m.date >= ?) AND (? IS NULL OR m.date <= ?)`;
+        const params = [from, from, to, to];
+        const total = (
+          db
+            .prepare(
+              `SELECT COUNT(*) AS n FROM treasury_movement m
+                 JOIN treasury_account a ON a.id = m.account_id WHERE ${where}`
+            )
+            .get(...params) as { n: number }
+        ).n;
+        const rows = db
+          .prepare(
+            `SELECT m.id AS id, m.date AS date, a.name AS account, a.kind AS accountKind,
+               m.kind AS kind, m.amount AS amount, m.method AS method,
+               COALESCE(m.party_name, '') AS party, COALESCE(m.description, '') AS description,
+               COALESCE(m.category, '') AS category, m.reversal_of IS NOT NULL AS isReversal,
+               m.reversed_by IS NOT NULL AS isReversed
+             FROM treasury_movement m JOIN treasury_account a ON a.id = m.account_id
+             WHERE ${where}
+             ORDER BY m.date DESC, m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`
+          )
+          .all(...params, input?.limit ?? 300, input?.offset ?? 0) as {
+          isReversal: number;
+          isReversed: number;
+        }[];
+        return {
+          rows: rows.map((row) => ({
+            ...row,
+            isReversal: row.isReversal === 1,
+            isReversed: row.isReversed === 1,
+          })),
+          total,
+        };
+      },
+    }),
   });
 
   return { ...invoiceOps, ...seriesOps, ...tillOps, ...handwritten };
 };
 
-export { billingOperations, PERIOD_REPORT };
+export { billingOperations, COLLECT_METHODS, moneyAccount, PERIOD_REPORT };

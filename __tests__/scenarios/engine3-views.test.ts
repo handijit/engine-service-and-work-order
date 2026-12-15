@@ -84,12 +84,21 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     // Guard (7.0): no feature switches; a profile names its modules and the screens ask `has`.
     const profile = defineServiceProgram({
       ...PROFILE,
-      modules: ["commission"],
+      modules: ["commission", "personnel"],
+      menu: ["today", "staff", "reports"],
     });
     expect(hasModule(profile, "commission")).toBe(true);
     expect(hasModule(profile, "safekeeping")).toBe(false);
     expect(Object.isFrozen(profile.modules)).toBe(true);
-    expect(SERVICE_PROFILE_MODULES).toEqual(["safekeeping", "commission"]);
+    expect(SERVICE_PROFILE_MODULES).toEqual([
+      "safekeeping",
+      "commission",
+      "personnel",
+    ]);
+    // The usta primi is Personel's (7.0): a profile with the prim has Personel.
+    expect(() =>
+      defineServiceProgram({ ...PROFILE, modules: ["commission"] })
+    ).toThrow(/commission needs the module personnel/);
     expect("features" in profile).toBe(false);
     expect(() =>
       defineServiceProgram({ ...PROFILE, modules: ["feedback" as never] })
@@ -97,7 +106,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     expect(() =>
       defineServiceProgram({
         ...PROFILE,
-        modules: ["commission", "commission"],
+        modules: ["personnel", "personnel"],
       })
     ).toThrow(/a module twice/);
     // Rafta bekleyenler belongs to safekeeping: without the module the program has no such item.
@@ -107,7 +116,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
         menu: ["today", "storage", "reports"],
       })
     ).toThrow(/storage needs the module safekeeping/);
-    // A reserved route without its screen never reaches a menu (Personel's page comes next).
+    // A reserved route without its screen never reaches a menu; Personel's item needs its module.
     expect(() =>
       defineServiceProgram({
         ...PROFILE,
@@ -117,7 +126,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     ).toThrow(/storage has no screen yet/);
     expect(() =>
       defineServiceProgram({ ...PROFILE, menu: ["today", "staff", "reports"] })
-    ).toThrow(/staff has no screen yet/);
+    ).toThrow(/staff needs the module personnel/);
   });
 
   it("colours every status by its meaning and says an unknown one as it is", () => {

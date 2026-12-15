@@ -665,21 +665,64 @@ describe("commission: the rule record", () => {
         );
         // Two hours at 50,00 (the service's own rule, more specific than the 10 %).
         expect(computed.period.totalAmount).toBe(10_000);
-        const approved = valueOf<{ version: number }>(
+        const month = valueOf<{
+          period: { id: string };
+          entries: {
+            staffId: string;
+            payableAmount: number;
+            workOrders: { reference: string; amount: number }[];
+          }[];
+        }>(world.call("commission.month", { month: "2026-11" }));
+        expect(month.period.id).toBe(computed.period.id);
+        expect(month.entries).toMatchObject([
+          {
+            staffId: technician.id,
+            payableAmount: 10_000,
+            workOrders: [{ amount: 10_000 }],
+          },
+        ]);
+        expect(month.entries[0]?.workOrders[0]?.reference).toContain("IE");
+        const approved = valueOf<{ status: string }>(
           world.call("commission.period.approve", {
             id: computed.period.id,
             version: computed.period.version,
           })
         );
+        // Approved is final (no "paid" step, 7.0): the payable is posted to the person's account
+        // (Personel) as the period's last day's prim, once.
+        expect(approved.status).toBe("approved");
+        const ledger = valueOf<{
+          rows: {
+            id: string;
+            version: number;
+            kind: string;
+            amount: number;
+            isRemovable: boolean;
+          }[];
+        }>(
+          world.call("personnel.ledger", {
+            staff: technician.id,
+            month: "2026-11",
+          })
+        );
+        const prim = ledger.rows.filter((row) => row.kind === "commission");
+        expect(prim).toMatchObject([{ amount: 10_000, isRemovable: false }]);
         expect(
-          valueOf<{ paidOn: string; paymentRef: string | null }>(
-            world.call("commission.period.markPaid", {
-              id: computed.period.id,
-              version: approved.version,
-              paidOn: "2026-12-05",
+          refusalOf(
+            world.call("personnel.entry.remove", {
+              id: prim[0]?.id,
+              version: prim[0]?.version,
             })
           )
-        ).toMatchObject({ paidOn: "2026-12-05", paymentRef: null });
+        ).toMatchObject({ code: "BLOCKED", reason: "commissionEntry" });
+        expect(
+          valueOf<{ status: string; payableAmount: number }[]>(
+            world.call("personnel.commission", { staff: technician.id })
+          )
+        ).toMatchObject([{ status: "approved", payableAmount: 10_000 }]);
+        expect(() =>
+          world.call("commission.period.markPaid", { id: computed.period.id })
+        ).toThrow("Unknown channel");
         rowOf(
           world.call("commission.rule:remove", {
             id: changed.id,

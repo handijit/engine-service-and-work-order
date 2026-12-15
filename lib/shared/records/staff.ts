@@ -29,9 +29,11 @@ const SKILL = defineRecord({
 });
 
 /**
- * Personel (`staff.employee`, screen `employees`, section 4.2): domain-employee's staff card over
- * a domain-party contact of its own: the name, the role, the skills, the user it signs in as and
- * whether it works here still (a passive card stays in the history and leaves the suggestions).
+ * Personel (`staff.employee`, the Personel page's Bilgiler and Düzenle, section 4.2):
+ * domain-employee's staff card over a domain-party contact of its own: the name, the title
+ * (görev), the day of joining (the salary is owed from its month), the skills, the user it signs
+ * in as and whether it works here still (a card that leaves stays in the history, under
+ * Ayrılanlar, and leaves the suggestions).
  */
 const EMPLOYEE = defineRecord({
   id: "employee",
@@ -41,8 +43,9 @@ const EMPLOYEE = defineRecord({
   terms: { one: "employee", many: "employee.plural" },
   fields: {
     name: { kind: "text", label: "Ad soyad", required: true, search: true },
-    title: { kind: "text", label: "Rol", search: true },
+    title: { kind: "text", label: "Görev", search: true },
     phone: { kind: "phone", label: "Telefon" },
+    hired_on: { kind: "date", label: "İşe giriş" },
     skills: {
       kind: "ref-list",
       label: "Uzmanlıklar",
@@ -51,7 +54,7 @@ const EMPLOYEE = defineRecord({
       table: "employee_skill",
     },
     user: { kind: "text", label: "Kullanıcı" },
-    active: { kind: "boolean", label: "Aktif", default: true },
+    active: { kind: "boolean", label: "Çalışıyor", default: true },
   },
   title: "name",
   list: {

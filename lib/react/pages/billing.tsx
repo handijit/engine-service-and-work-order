@@ -62,6 +62,33 @@ type Session = {
   readonly expected: number;
   readonly totalIn: number;
   readonly totalOut: number;
+  /** In and out per movement kind: `expense` is the staff's money (Personel). */
+  readonly byKind?: readonly { kind: string; in: number; out: number }[];
+};
+
+/** A movement of the till or the bank (`billing.movements`). */
+type Money = {
+  readonly id: string;
+  readonly date: string;
+  readonly account: string;
+  readonly kind: string;
+  readonly amount: number;
+  readonly method: string | null;
+  readonly party: string;
+  readonly description: string;
+  readonly isReversal: boolean;
+};
+
+/** A movement's kind in words; the engine's `expense` is the staff's money (Personel). */
+const MONEY_KINDS: Readonly<Record<string, string>> = {
+  collection: "Tahsilat",
+  down_payment: "Kapora",
+  expense: "Personel",
+  payment: "Ödeme",
+  income: "Gelir",
+  opening: "Açılış",
+  transfer: "Virman",
+  adjustment: "Düzeltme",
 };
 
 const METHODS: Readonly<Record<string, string>> = {
@@ -89,11 +116,13 @@ const TABS = [
   { id: "invoices", label: "Faturalar" },
   { id: "unpaid", label: "Ödenmemiş" },
   { id: "collections", label: "Tahsilatlar" },
+  { id: "money", label: "Kasa ve banka" },
 ] as const;
 
 /**
- * Kasa ve faturalar (ListPage): the invoices (all, unpaid), the collections; the page's action
- * is the day's cash close (a wizard).
+ * Kasa ve faturalar (ListPage): the invoices (all, unpaid), the collections, every movement of
+ * the till and the bank (the staff's payments and the business's staff costs among them); the
+ * page's action is the day's cash close (a wizard).
  */
 const BillingPage = ({
   tab: initial,
@@ -124,6 +153,10 @@ const BillingPage = ({
       }),
     [search, round]
   );
+  const money = useLoad(
+    () => call<Page<Money>>("billing.movements", { limit: 300 }),
+    [round]
+  );
   if (isClosing)
     return (
       <CashCloseWizard
@@ -142,8 +175,18 @@ const BillingPage = ({
     invoices: invoices.data?.total ?? 0,
     unpaid: unpaid.length,
     collections: collections.data?.total ?? 0,
+    money: money.data?.total ?? 0,
   };
-  const current = tab === "collections" ? collections : invoices;
+  const query = search.trim().toLocaleLowerCase("tr-TR");
+  const moneyRows = (money.data?.rows ?? []).filter(
+    (row) =>
+      query === "" ||
+      `${row.party} ${row.description}`
+        .toLocaleLowerCase("tr-TR")
+        .includes(query)
+  );
+  const current =
+    tab === "collections" ? collections : tab === "money" ? money : invoices;
   return (
     <ListPage
       title="Kasa ve faturalar"
@@ -174,31 +217,85 @@ const BillingPage = ({
       isEmpty={
         tab === "collections"
           ? (collections.data?.rows.length ?? 0) === 0
-          : rows.length === 0
+          : tab === "money"
+            ? moneyRows.length === 0
+            : rows.length === 0
       }
       isFiltered={search !== ""}
       onClearFilter={() => setSearch("")}
       empty={
-        tab === "collections"
+        tab === "money"
           ? {
-              title: "Tahsilat yok.",
+              title: "Kasa ve banka hareketi yok.",
               description:
-                "Faturadan tahsil edilen ödemeler burada listelenir.",
+                "Tahsilatlar, kaporalar ve personele yapılan ödemeler burada listelenir.",
             }
-          : tab === "unpaid"
+          : tab === "collections"
             ? {
-                title: "Ödenmemiş fatura yok.",
-                description: "Bütün faturalar tahsil edildi.",
-              }
-            : {
-                title: "Henüz fatura yok.",
+                title: "Tahsilat yok.",
                 description:
-                  "İş tamamlanınca iş emrinden Fatura kes ile kesilir.",
+                  "Faturadan tahsil edilen ödemeler burada listelenir.",
               }
+            : tab === "unpaid"
+              ? {
+                  title: "Ödenmemiş fatura yok.",
+                  description: "Bütün faturalar tahsil edildi.",
+                }
+              : {
+                  title: "Henüz fatura yok.",
+                  description:
+                    "İş tamamlanınca iş emrinden Fatura kes ile kesilir.",
+                }
       }
       testId="billing"
     >
-      {tab === "collections" ? (
+      {tab === "money" ? (
+        <DataTable<Money>
+          label="Kasa ve banka"
+          rows={moneyRows}
+          getRowKey={(row) => row.id}
+          columns={[
+            {
+              key: "date",
+              label: "Gün",
+              render: (row) => formatDate(row.date),
+            },
+            {
+              key: "account",
+              label: "Hesap",
+              render: (row) => row.account,
+            },
+            {
+              key: "kind",
+              label: "Hareket",
+              isAlwaysVisible: true,
+              render: (row) =>
+                row.isReversal
+                  ? "Ters kayıt"
+                  : (MONEY_KINDS[row.kind] ?? "Diğer"),
+            },
+            {
+              key: "description",
+              label: "Açıklama",
+              render: (row) => row.description || row.party || "–",
+            },
+            {
+              key: "in",
+              label: "Giren",
+              isMoney: true,
+              render: (row) => (row.amount > 0 ? formatMoney(row.amount) : "–"),
+            },
+            {
+              key: "out",
+              label: "Çıkan",
+              isMoney: true,
+              isAlwaysVisible: true,
+              render: (row) =>
+                row.amount < 0 ? formatMoney(-row.amount) : "–",
+            },
+          ]}
+        />
+      ) : tab === "collections" ? (
         <DataTable<Collection>
           label="Tahsilatlar"
           rows={collections.data?.rows ?? []}
@@ -498,6 +595,16 @@ const CashCloseWizard = ({
                       {
                         term: "Çıkan",
                         description: formatMoney(session.totalOut),
+                      },
+                      // The staff's money out of the till (Personel's payments and the
+                      // business's staff costs), part of what went out.
+                      {
+                        term: "Personele ödenen ve masraflar",
+                        description: formatMoney(
+                          (session.byKind ?? [])
+                            .filter((row) => row.kind === "expense")
+                            .reduce((sum, row) => sum + row.out - row.in, 0)
+                        ),
                       },
                       {
                         term: "Kasada olması gereken",

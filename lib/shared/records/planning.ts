@@ -2,10 +2,13 @@ import { defineRecord } from "@handijitcom/engine-kit";
 
 import { modulePermissions } from "../permissions";
 
-/** A resource's state: a broken one leaves the suggestions (V15). */
+/**
+ * An usta's state in the plan: one not planned (on leave, on a long report) leaves the
+ * suggestions (V15; domain-scheduling's `broken`). 7.0: every resource is a person.
+ */
 const RESOURCE_STATUS_OPTIONS = Object.freeze([
-  { value: "in_service", label: "Hizmette" },
-  { value: "broken", label: "Arızalı" },
+  { value: "in_service", label: "Planlanır" },
+  { value: "broken", label: "Planlanmaz (izinde, raporlu)" },
 ] as const);
 
 /** An appointment's state (domain-scheduling). */

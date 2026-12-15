@@ -255,11 +255,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
       ],
     });
     world.registry.tasks.add = addTask;
-    world.registry.tasks.complete = (taskId, note) => {
-      const task = reminders.getTask(taskId as never) as Task;
-      if (task.status === "open")
-        tasks.completeTask(task.id, task.version, note);
-    };
   }
   const taskOps = world.bridge(TASK as never, {
     list: ({ search, filters, offset, limit }) => {

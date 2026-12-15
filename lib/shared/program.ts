@@ -31,28 +31,35 @@ type CustomerTabId =
  * switched by the user. A module the profile leaves out has no screens, tabs, menu items or
  * reports.
  */
-type ServiceModuleId = "safekeeping" | "commission";
+type ServiceModuleId = "safekeeping" | "commission" | "personnel";
 
 /** Every module a profile may name. */
 const SERVICE_PROFILE_MODULES: readonly ServiceModuleId[] = Object.freeze([
   "safekeeping",
   "commission",
+  "personnel",
 ]);
 
 /** The menu items that belong to a module: the profile has to have it. */
 const MENU_MODULE: Readonly<Partial<Record<ServiceMenuId, ServiceModuleId>>> =
-  Object.freeze({ storage: "safekeeping" });
+  Object.freeze({ storage: "safekeeping", staff: "personnel" });
+
+/**
+ * The modules a profile's module needs (7.0): the usta primi has no screen of its own, its
+ * month's wizard and each person's prim are Personel's.
+ */
+const MODULE_NEEDS: Readonly<
+  Partial<Record<ServiceModuleId, ServiceModuleId>>
+> = Object.freeze({ commission: "personnel" });
 
 /**
  * The menu items whose route the engine reserves but draws no screen for yet: a profile cannot
- * put them in its menu (a menu item that opens nothing is a defect). `staff` (Personel) gets its
- * page in a later release.
+ * put them in its menu (a menu item that opens nothing is a defect).
  */
 const MENU_WITHOUT_SCREEN: readonly ServiceMenuId[] = Object.freeze([
   "calls",
   "storage",
   "shipments",
-  "staff",
 ]);
 
 /** The identity of the object a program receives: a plate, an IMEI, a serial number. */
@@ -86,8 +93,8 @@ type ServiceProgramProfile = {
 };
 
 /**
- * A profile, checked: the menu's order, no item twice, every module known and named once, and a
- * menu item only with its module (a broken profile fails the program's tests). The sidebar has no
+ * A profile, checked: the menu's order, no item twice, every module known and named once with the
+ * modules it needs, and a menu item only with its module (a broken profile fails the program's tests). The sidebar has no
  * limit (7.0): its items scroll inside it.
  */
 const defineServiceProgram = (
@@ -99,6 +106,13 @@ const defineServiceProgram = (
       throw new Error(`defineServiceProgram: no module "${String(module)}"`);
   if (new Set(modules).size !== modules.length)
     throw new Error("defineServiceProgram: a module twice");
+  for (const module of modules) {
+    const needed = MODULE_NEEDS[module];
+    if (needed !== undefined && !modules.includes(needed))
+      throw new Error(
+        `defineServiceProgram: the module ${module} needs the module ${needed}`
+      );
+  }
   for (const id of menu) {
     const module = MENU_MODULE[id];
     if (module !== undefined && !modules.includes(module))

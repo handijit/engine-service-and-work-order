@@ -125,7 +125,8 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     updated_at: resource.updatedAt,
     deleted_at: null,
     name: resource.name,
-    employee: resource.subjectType === STAFF ? resource.subjectId : null,
+    // Every resource is a staff member's (7.0; the service_ step 2 removed the others).
+    employee: resource.subjectId,
     skills: idsOf(resource.skills),
     daily_capacity_min: resource.dailyCapacityMin,
     phone: (resource.attributes.phone as string | undefined) ?? null,

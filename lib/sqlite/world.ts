@@ -183,8 +183,6 @@ type ServiceRegistry = {
    */
   readonly tasks: {
     add: ((task: NewTask) => string) | null;
-    /** Closes an open task with its result note (a closed one is left as it is). */
-    complete: ((taskId: string, note: string) => void) | null;
   };
   /**
    * The open goods kept for a work order or an object (`safekeeping` registers them): intake's
@@ -220,6 +218,49 @@ type ServiceRegistry = {
   readonly recipient: {
     of: ((account: string) => RecipientInput) | null;
   };
+  /**
+   * The staff ledger (`personnel` registers it): an approved prim month posts each person's
+   * payable to their account (`commission` calls it in the approval's transaction). Null while
+   * `personnel` is off.
+   */
+  readonly staffLedger: {
+    postCommission: ((posting: CommissionPosting) => void) | null;
+  };
+  /**
+   * A person's prim by period, the latest first, with the work orders each comes from
+   * (`commission` registers it): Personel's Prim tab. Null while `commission` is off.
+   */
+  readonly commission: {
+    ofStaff: ((staffId: string) => readonly StaffCommission[]) | null;
+  };
+};
+
+/** A person's prim in one period, as Personel's Prim tab shows it. */
+type StaffCommission = {
+  readonly periodId: string;
+  readonly label: string;
+  readonly startsOn: string;
+  readonly endsOn: string;
+  /** domain-commission's period status (`computed`, `approved`, …). */
+  readonly status: string;
+  readonly payableAmount: number;
+  readonly workOrders: readonly {
+    readonly reference: string;
+    readonly baseAmount: number;
+    readonly amount: number;
+  }[];
+};
+
+/** An approved prim period as the staff ledger takes it: each person's payable. */
+type CommissionPosting = {
+  readonly periodId: string;
+  readonly label: string;
+  /** The period's last day: the entries' day and month. */
+  readonly endsOn: string;
+  readonly lines: readonly {
+    readonly staffId: string;
+    readonly amount: number;
+  }[];
 };
 
 /** A dashboard tile a module registers: report's tile, where it goes, its order there. */
@@ -391,7 +432,7 @@ const createServiceWorld = (
     workOrders: { summaries: null },
     stock: { defaultWarehouse: null },
     parts: { sync: null },
-    tasks: { add: null, complete: null },
+    tasks: { add: null },
     safekeeping: null,
     labels: new Map(),
     planning: { assign: null },
@@ -399,6 +440,8 @@ const createServiceWorld = (
     recall: { audience: null },
     consent: { of: null },
     recipient: { of: null },
+    staffLedger: { postCommission: null },
+    commission: { ofStaff: null },
   };
   /** The company's moment now: the file's clock, moved while a sample load writes its past. */
   const moment = (): string => {
@@ -670,6 +713,8 @@ const notFound = (
 };
 
 export type {
+  CommissionPosting,
+  StaffCommission,
   ServiceTile,
   LabelData,
   NewTask,

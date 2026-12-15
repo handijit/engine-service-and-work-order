@@ -61,6 +61,7 @@ const ALLOWED = {
     "@handijitcom/domain-communication",
     "@handijitcom/domain-customer-approval",
     "@handijitcom/domain-dynamic-form",
+    "@handijitcom/domain-employee",
     "@handijitcom/domain-party",
     "@handijitcom/domain-safekeeping",
     "@handijitcom/domain-scheduling",

@@ -23,6 +23,8 @@ type SampleContext = {
    * due day) is that moment's (section 10: the sample's dates follow the day it is loaded on).
    */
   readonly on: (day: string, work: () => void, time?: string) => void;
+  /** Whether the program has a module: a script writes only through the modules it has. */
+  readonly has: (module: string) => boolean;
   /** A commercial document's lines (a purchase order's, for its goods receipt). */
   readonly documentLines: (
     document: string
@@ -108,7 +110,7 @@ const PIECE = 10_000;
 const SETUP_DAYS = 150;
 
 /** The payment methods the delivered orders are paid by, in turn (a till session is the day's). */
-const METHODS = ["card", "wire_transfer", "card"] as const;
+const METHODS = ["card", "wire_transfer", "cash"] as const;
 
 /**
  * A workshop's sample script from its lists (section 10). Its dates lie in the past: the cards,
@@ -119,7 +121,7 @@ const METHODS = ["card", "wire_transfer", "card"] as const;
  */
 const workshopSampleScript =
   (data: WorkshopSampleData): SampleScript =>
-  (call, { today, stageSet, on, documentLines }) => {
+  (call, { today, stageSet, on, has, documentLines }) => {
     const save = (channel: string, input: object) =>
       call<Saved>(`${channel}:save`, input).row;
     const get = (channel: string, id: string) =>
@@ -136,8 +138,21 @@ const workshopSampleScript =
       // Four technicians, each an usta in the plan (7.0: the plan books staff only).
       technicians = data.technicians.map(
         (name) =>
-          save("staff.employee", { name: `${name}${MARK}`, title: "Usta" }).id
+          save("staff.employee", {
+            name: `${name}${MARK}`,
+            title: "Usta",
+            hired_on: start,
+          }).id
       );
+      // Each one's monthly net salary from the month they joined (Personel).
+      if (has("personnel"))
+        technicians.forEach((staff, index) =>
+          call("personnel.pay.set", {
+            staff,
+            validFrom: start.slice(0, 7),
+            amount: (SALARIES[index % SALARIES.length] as number) * 100,
+          })
+        );
       resources = technicians.map(
         (employee, index) =>
           save("planning.resource", {
@@ -431,8 +446,140 @@ const workshopSampleScript =
         note: "Periyodik bakım randevusu (örnek)",
       });
     }
+    if (has("personnel"))
+      staffSample(call, {
+        today,
+        start,
+        on,
+        technicians,
+        hasCommission: has("commission"),
+      });
     call("recall.scan", {});
   };
+
+/** The sample's monthly net salaries in lira, one per technician in turn. */
+const SALARIES = [32_000, 28_000, 26_000, 22_000] as const;
+
+/** The first day of a month `count` months after the month of `day` (before it when negative). */
+const monthStart = (day: string, count: number): string => {
+  const [year, month] = day.split("-").map(Number) as [number, number];
+  const date = new Date(Date.UTC(year, month - 1 + count, 1));
+  return date.toISOString().slice(0, 10);
+};
+
+/**
+ * The staff's accounts (Personel, 7.0): every past month an advance in cash mid-month, the
+ * business's meals for one of them and the salaries paid by transfer on the month's last day;
+ * with the prim, last month's usta primi computed and approved today, so it is still owed; this
+ * month an advance and an usta's own job expense, still to be settled.
+ */
+const staffSample = (
+  call: SampleCall,
+  {
+    today,
+    start,
+    on,
+    technicians,
+    hasCommission,
+  }: {
+    readonly today: string;
+    readonly start: string;
+    readonly on: SampleContext["on"];
+    readonly technicians: readonly string[];
+    readonly hasCommission: boolean;
+  }
+): void => {
+  const [first, second, third] = technicians as [string, string, string];
+  const thisMonth = monthStart(today, 0);
+  for (
+    let month = monthStart(start, 0);
+    month < thisMonth;
+    month = monthStart(month, 1)
+  ) {
+    const last = addDays(monthStart(month, 1), -1);
+    // The month they joined in pays its salary only (they joined after the 15th or before).
+    if (month > start) {
+      on(addDays(month, 14), () =>
+        call("personnel.payment.record", {
+          staff: first,
+          kind: "advance",
+          amount: 50_000,
+          date: addDays(month, 14),
+          method: "cash",
+        })
+      );
+      on(addDays(month, 19), () =>
+        call("personnel.expense.record", {
+          staff: second,
+          paidBy: "business",
+          expenseType: "meal",
+          amount: 20_000,
+          date: addDays(month, 19),
+          method: "cash",
+        })
+      );
+    }
+    on(
+      last,
+      () => {
+        for (const staff of technicians) {
+          // What is left at the month's end (the salary less the advance) is paid in full.
+          const left = call<{ figures: { remaining: number } }>(
+            "personnel.person",
+            { staff, month: month.slice(0, 7) }
+          ).figures.remaining;
+          call("personnel.payment.record", {
+            staff,
+            kind: "salary_payment",
+            amount: left,
+            date: last,
+            method: "transfer",
+          });
+        }
+      },
+      "17:00"
+    );
+  }
+  // Last month's prim, approved today (a sector's own rule is used; the sample's otherwise),
+  // and this month's advance: still to be settled at the month's end.
+  if (hasCommission)
+    on(today, () => {
+      const rules = call<{ rows: unknown[] }>("commission.rule:list", {});
+      if (rules.rows.length === 0)
+        call("commission.rule:save", {
+          name: `İşçilik %10${MARK}`,
+          method: "percent",
+          rate: 1000,
+        });
+      const computed = call<{ period: { id: string; version: number } }>(
+        "commission.period.compute",
+        { startsOn: monthStart(today, -1), endsOn: addDays(thisMonth, -1) }
+      );
+      call("commission.period.approve", {
+        id: computed.period.id,
+        version: computed.period.version,
+      });
+    });
+  on(today, () =>
+    call("personnel.payment.record", {
+      staff: first,
+      kind: "advance",
+      amount: 30_000,
+      date: today,
+      method: "cash",
+    })
+  );
+  on(today, () =>
+    call("personnel.expense.record", {
+      staff: third,
+      paidBy: "staff",
+      expenseType: "job",
+      amount: 40_000,
+      date: today,
+      description: `Hırdavat${MARK}`,
+    })
+  );
+};
 
 /** The engine's own lists: a general workshop's, for a program that gives none of its own. */
 const SERVICE_SAMPLE_DATA: WorkshopSampleData = Object.freeze({

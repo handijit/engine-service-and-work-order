@@ -10,7 +10,7 @@ and FAZ4; this README says what the package has.
 > Wave 1 is built (milestones M1 to M5): `core`, `party`, `attachments`, `catalog`, `asset`,
 > `vehicle`, `forms`, `workorder`, `parts`, `billing`, `messaging` (ready texts, tasks, triggers;
 > sending through the message add-on only), `staff`, `planning`, `approval`, `safekeeping`,
-> `recall`, `commission` (with the stage share), `dashboard` (with the Reports
+> `recall`, `commission` (with the stage share), `personnel` (7.0), `dashboard` (with the Reports
 > screen: section 6.5's wave 1 reports), `intake`, `outputs`, `transfer` (backup and restore,
 > Excel export, the records' imports), `sample` (the frame and the workshop's set) and the tour,
 > `shell` (the company, the first start, the search), the scheduler's jobs, the `/main` entry
@@ -22,10 +22,18 @@ and FAZ4; this README says what the package has.
 > `exposeServiceProgramBridge()` in its preload. `startServiceProgram` and the hand-made screens
 > are gone.
 >
-> 7.0: no feature switches, no menu limit, no lift, no satisfaction call. A profile names its
-> `modules` at build time (`"safekeeping"`, `"commission"`; the screens ask `has(module)`); the
-> plan and the workshop calendar book staff (ustas) only; no complaints module (the work
-> order's "Şikâyet", the customer's stated problem, stays).
+> 7.0: no feature switches, no menu limit, no lift, no satisfaction call, no complaints. A
+> profile names its `modules` at build time (`"safekeeping"`, `"commission"`, `"personnel"`; the
+> screens ask `has(module)`; the prim needs Personel); the plan and the workshop calendar book
+> staff (ustas) only; the work order's "Şikâyet", the customer's stated problem, stays.
+> Personel (`personnel`, menu id `staff`) is each person's one account over
+> `@handijitcom/domain-employee`'s ledger: the monthly net salary, the approved usta primi, the
+> person's own job expenses and signed corrections owed; advances, partial and salary payments
+> out of the till (Nakit) or the single "Banka" account (Havale) as domain-treasury movements;
+> the business's staff costs beside it. Its screens: the list (`staff`), a person (`person`:
+> Hesap, Prim, Bilgiler), Ödeme yap, Masraf ekle, Düzelt, Yeni personel, the month's prim wizard
+> (`commission-month`), the statement (`staff-statement`) and the report R40 (Personel
+> maliyeti).
 
 ## Entries
 

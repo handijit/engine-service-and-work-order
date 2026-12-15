@@ -103,6 +103,7 @@ const staffOperations = (world: ServiceWorld): ModuleOps => {
       name: card.name,
       title: card.title === "" ? null : card.title,
       phone: contact.phoneE164 === "" ? null : contact.phoneE164,
+      hired_on: card.hiredOn,
       skills: card.skills.map((skill) => skill.skillId),
       user: card.userId,
       active: card.status === "active",
@@ -149,6 +150,7 @@ const staffOperations = (world: ServiceWorld): ModuleOps => {
       const left = value("active") === false;
       const fields = {
         title: textOf(value("title")),
+        hiredOn: (value("hired_on") as string | null | undefined) ?? null,
         status: left ? ("left" as const) : ("active" as const),
         // A card that leaves keeps the day it left first (the package asks for one).
         leftOn: left

@@ -37,6 +37,7 @@ const CORE_TO_TRANSFER = [
   "field",
   "recall",
   "commission",
+  "personnel",
   "outputs",
   "intake",
   "dashboard",
@@ -230,6 +231,15 @@ const SERVICE_MODULE_LIST: readonly ServiceModuleSpec[] = Object.freeze([
     wave: 1,
   },
   {
+    code: "personnel",
+    label: "Personel",
+    // The ledger's payments go out of the till or the bank (billing's accounts); a prim month
+    // posts to it and a person's usta is planned only where those modules are on.
+    requires: ["core", "staff", "billing"],
+    optional: ["commission", "planning"],
+    wave: 1,
+  },
+  {
     code: "outputs",
     label: "Belge çıktıları",
     requires: ["core", "attachments"],
@@ -359,6 +369,7 @@ const SERVICE_BUILT_MODULES: readonly string[] = Object.freeze([
   "safekeeping",
   "recall",
   "commission",
+  "personnel",
   "dashboard",
   "intake",
   "outputs",

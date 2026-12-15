@@ -928,11 +928,11 @@ const serviceReports = ({
       ],
       sort: { key: "received_on", direction: "asc" },
     }),
-    report("commission", "R24", {
-      title: "Usta ve teknisyen performansı ve prim",
+    report("planning", "R24", {
+      title: "Usta performansı",
       description:
-        "Personelin dönemde tamamladığı işler, işçilik saati ve matrahı, geri dönüşleri ve primi.",
-      keywords: "usta teknisyen prim performans",
+        "Ustaların dönemde tamamladığı işler, işçilik saati ve matrahı, geri dönüşleri. Usta primi Personel'dedir.",
+      keywords: "usta teknisyen performans işçilik",
       source: (values) => {
         const [from, to] = daysOf(values);
         const type = (values.type as string | undefined) ?? null;
@@ -946,22 +946,12 @@ const serviceReports = ({
                 AND l.employee_id IS NOT NULL AND l.approval_status IN ${COUNTED}
                 AND w.status IN ${COMPLETED} AND w.completed_on BETWEEN ? AND ?
                 AND (? IS NULL OR w.type_id = ?)
-              GROUP BY l.employee_id, w.currency),
-            prim AS (SELECT cl.staff_id AS staff_id, SUM(cl.amount) AS amount
-              FROM commission_line cl JOIN commission_period cp ON cp.id = cl.period_id
-              WHERE cl.deleted_at IS NULL AND cp.deleted_at IS NULL AND cl.date BETWEEN ? AND ?
-              GROUP BY cl.staff_id),
-            keys AS (SELECT employee_id, currency FROM lab
-              UNION SELECT staff_id, 'TRY' FROM prim)
-            SELECT k.employee_id || ':' || k.currency AS id, e.id AS employee, e.name AS name,
-              e.name_sort AS name_sort, k.currency AS currency, COALESCE(lab.jobs, 0) AS jobs,
-              COALESCE(lab.hours, 0) AS hours, COALESCE(lab.net, 0) AS labour_net,
-              COALESCE(lab.returns, 0) AS returns,
-              CASE WHEN k.currency = 'TRY' THEN COALESCE(prim.amount, 0) ELSE 0 END AS prim
-            FROM keys k JOIN employee_staff e ON e.id = k.employee_id
-            LEFT JOIN lab ON lab.employee_id = k.employee_id AND lab.currency = k.currency
-            LEFT JOIN prim ON prim.staff_id = k.employee_id`,
-          params: [from, to, type, type, from, to],
+              GROUP BY l.employee_id, w.currency)
+            SELECT lab.employee_id || ':' || lab.currency AS id, e.id AS employee, e.name AS name,
+              e.name_sort AS name_sort, lab.currency AS currency, lab.jobs AS jobs,
+              lab.hours AS hours, lab.net AS labour_net, lab.returns AS returns
+            FROM lab JOIN employee_staff e ON e.id = lab.employee_id`,
+          params: [from, to, type, type],
         };
       },
       rowKey: "id",
@@ -985,7 +975,6 @@ const serviceReports = ({
         },
         money("labour_net", "İşçilik matrahı"),
         integer("returns", "Geri dönüş", "sum"),
-        money("prim", "Prim", "TRY"),
       ],
       filters: [
         period("", "Dönem", "required"),
@@ -998,6 +987,86 @@ const serviceReports = ({
         TYPE_SOURCE,
       ],
       sort: { key: "name", direction: "asc" },
+    }),
+    report("personnel", "R40", {
+      title: "Personel maliyeti",
+      description:
+        "Ay ve kişi başına net maaş, usta primi, masraflar, düzeltmeler, ödenen ve personelin işletmeye maliyeti.",
+      keywords: "personel maaş prim masraf avans ödeme maliyet",
+      source: (values) => {
+        const [from, to] = daysOf(values);
+        return {
+          // The salary is accrued as domain-employee's ledger does it: every month from the
+          // first salary's start, the latest one started by then, none before the month of joining
+          // or after the month of leaving.
+          sql: `WITH RECURSIVE months(m) AS (
+                SELECT substr(?, 1, 7)
+                UNION ALL SELECT strftime('%Y-%m', m || '-01', '+1 month') FROM months
+                WHERE m < substr(?, 1, 7)),
+              staff AS (SELECT id, name, name_sort, hired_on, left_on FROM employee_staff
+                WHERE deleted_at IS NULL),
+              pay AS (SELECT st.id AS staff_id, mo.m AS month,
+                  (SELECT sa.amount FROM employee_salary sa WHERE sa.staff_id = st.id
+                    AND sa.deleted_at IS NULL AND sa.valid_from <= mo.m
+                    ORDER BY sa.valid_from DESC LIMIT 1) AS salary
+                FROM staff st CROSS JOIN months mo
+                WHERE (st.hired_on IS NULL OR substr(st.hired_on, 1, 7) <= mo.m)
+                  AND (st.left_on IS NULL OR substr(st.left_on, 1, 7) >= mo.m)),
+              led AS (SELECT staff_id, month,
+                  SUM(CASE WHEN kind = 'commission' THEN amount ELSE 0 END) AS prim,
+                  SUM(CASE WHEN kind = 'own_expense' THEN amount ELSE 0 END) AS own,
+                  SUM(CASE WHEN kind = 'adjustment' THEN amount ELSE 0 END) AS adjusted,
+                  SUM(CASE WHEN kind = 'business_expense' THEN amount ELSE 0 END) AS business,
+                  SUM(CASE WHEN kind IN ('advance', 'salary_payment') THEN amount ELSE 0 END) AS paid
+                FROM employee_ledger_entry WHERE deleted_at IS NULL
+                  AND month BETWEEN substr(?, 1, 7) AND substr(?, 1, 7)
+                GROUP BY staff_id, month),
+              keys AS (SELECT staff_id, month FROM pay WHERE COALESCE(salary, 0) <> 0
+                UNION SELECT staff_id, month FROM led)
+            SELECT q.*, q.salary + q.prim + q.own + q.adjusted + q.business AS cost FROM (
+              SELECT k.staff_id || ':' || k.month AS id, k.month AS month, k.month || '-01' AS month_day,
+                k.staff_id AS employee, st.name AS name, st.name_sort AS name_sort,
+                COALESCE(p.salary, 0) AS salary, COALESCE(l.prim, 0) AS prim,
+                COALESCE(l.own, 0) AS own, COALESCE(l.adjusted, 0) AS adjusted,
+                COALESCE(l.business, 0) AS business, COALESCE(l.paid, 0) AS paid
+              FROM keys k JOIN staff st ON st.id = k.staff_id
+              LEFT JOIN pay p ON p.staff_id = k.staff_id AND p.month = k.month
+              LEFT JOIN led l ON l.staff_id = k.staff_id AND l.month = k.month) q`,
+          params: [from, to, from, to],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        { key: "month", label: "Ay", kind: "text", sort: "month", width: 10 },
+        {
+          key: "name",
+          label: "Personel",
+          kind: "text",
+          sort: "name_sort",
+          width: 24,
+        },
+        money("salary", "Net maaş", "TRY"),
+        money("prim", "Usta primi", "TRY"),
+        money("own", "Kendi cebinden masraf", "TRY"),
+        money("adjusted", "Düzeltme", "TRY"),
+        money("business", "İşletme masrafı", "TRY"),
+        money("paid", "Ödenen", "TRY"),
+        money("cost", "Maliyet", "TRY"),
+      ],
+      filters: [
+        period("", "Dönem", "required"),
+        {
+          key: "employee",
+          label: "Personel",
+          type: "choice",
+          column: "employee",
+        },
+      ],
+      groupings: [
+        { key: "employee", label: "Kişiye göre", columns: ["name"] },
+        { key: "month", label: "Aya göre", columns: ["month"] },
+      ],
+      sort: { key: "month", direction: "asc" },
     }),
     report("billing", "R26", {
       title: "Kapora ve kalan tahsilat",

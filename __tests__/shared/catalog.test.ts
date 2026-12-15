@@ -32,8 +32,8 @@ import { assertChannelCoverage } from "@handijitcom/access";
 import { describe, expect, it } from "vitest";
 
 describe("the module catalog (engine document section 2)", () => {
-  it("has the 28 modules with their waves, the edges pointing only at known modules", () => {
-    expect(SERVICE_MODULE_CODES).toHaveLength(28);
+  it("has the 29 modules with their waves, the edges pointing only at known modules", () => {
+    expect(SERVICE_MODULE_CODES).toHaveLength(29);
     expect(
       SERVICE_MODULE_CODES.filter((code) => SERVICE_MODULES[code]?.wave === 2)
     ).toEqual(["request", "warranty", "contract", "sales", "field"]);
@@ -42,7 +42,13 @@ describe("the module catalog (engine document section 2)", () => {
       for (const edge of [...(spec?.requires ?? []), ...(spec?.optional ?? [])])
         expect(SERVICE_MODULE_CODES).toContain(edge);
     }
-    expect(SERVICE_MODULES.sample?.optional).toHaveLength(24);
+    expect(SERVICE_MODULES.sample?.optional).toHaveLength(25);
+    // Personel (7.0): the staff ledger pays through billing's till and bank.
+    expect(SERVICE_MODULES.personnel).toMatchObject({
+      requires: ["core", "staff", "billing"],
+      optional: ["commission", "planning"],
+      wave: 1,
+    });
   });
 
   it("is acyclic along the required edges", () => {
@@ -59,12 +65,12 @@ describe("the module catalog (engine document section 2)", () => {
     SERVICE_MODULE_CODES.forEach(visit);
   });
 
-  it("finds a set closed (every module on, oto servis's 23) or names each gap (S31)", () => {
+  it("finds a set closed (every module on, oto servis's 24) or names each gap (S31)", () => {
     expect(moduleSetGaps(SERVICE_MODULE_CODES)).toEqual([]);
     const otoServis = SERVICE_MODULE_CODES.filter(
       (code) => SERVICE_MODULES[code]?.wave === 1
     );
-    expect(otoServis).toHaveLength(23);
+    expect(otoServis).toHaveLength(24);
     expect(moduleSetGaps(otoServis)).toEqual([]);
     expect(moduleSetGaps(["core", "vehicle", "lift"])).toEqual([
       { module: "vehicle", missing: ["asset"] },

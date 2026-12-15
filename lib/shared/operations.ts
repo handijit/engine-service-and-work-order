@@ -38,9 +38,17 @@ const COLLECT = "service.billing.collect";
  * status and the consent); `recall.callList.print` is main's `outputs:print` of the `call-list`
  * output (the list without the add-on); `commission.statement.print` is main's `outputs:print`
  * of `commission-statement`, whose data `commission.statement` also gives the screen;
- * `commission.period.list` lists the periods for the screen. M4b: `commission.stageWork.get` and
+ * `commission.period.list` lists the periods; `commission.month` reads a month's period and each
+ * person's prim with its work orders (Personel's "Ayın primini hesapla"). M4b: `commission.stageWork.get` and
  * `.save` keep the staff who worked each stage of a work order, a stage share rule's split.
  * `messaging.trigger` is inner work: a work order's event runs it in its write.
+ *
+ * 7.0 (Personel, the staff ledger of domain-employee): `personnel.summary` is the list's month,
+ * `personnel.person`, `.ledger` and `.commission` a person's page; `personnel.staff.create` adds a
+ * card with its salary and its usta; the payments and the business's expenses go out of the till
+ * (Nakit) or the bank (Havale) as a treasury movement kept on the entry, which
+ * `personnel.entry.remove` reverses. `personnel.statement.print` is main's `outputs:print` of the
+ * `staff-statement` output. `billing.movements` lists the till's and the bank's movements.
  *
  * M5: the scheduler's jobs (section 5.3) call `recall.scan`, `approval.remind`
  * and `safekeeping.uncollected.scan` (main's `serviceJobs`).
@@ -177,14 +185,22 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
       "write",
       "service.commission.approve"
     ),
-    "commission.period.markPaid": op(
-      "commission",
-      "write",
-      "service.commission.approve"
-    ),
     "commission.statement": op("commission", "read"),
+    "commission.month": op("commission", "read"),
     "commission.stageWork.get": op("commission", "read"),
     "commission.stageWork.save": op("commission", "write"),
+    "personnel.summary": op("personnel", "read"),
+    "personnel.person": op("personnel", "read"),
+    "personnel.ledger": op("personnel", "read"),
+    "personnel.commission": op("personnel", "read"),
+    "personnel.staff.create": op("personnel", "write"),
+    "personnel.pay.set": op("personnel", "write"),
+    "personnel.pay.remove": op("personnel", "write"),
+    "personnel.payment.record": op("personnel", "write"),
+    "personnel.expense.record": op("personnel", "write"),
+    "personnel.adjust": op("personnel", "write"),
+    "personnel.entry.remove": op("personnel", "write"),
+    "billing.movements": op("billing", "read"),
     "dashboard.tiles": op("dashboard", "read"),
     "dashboard.report.list": op("dashboard", "read"),
     "dashboard.report.get": op("dashboard", "read"),

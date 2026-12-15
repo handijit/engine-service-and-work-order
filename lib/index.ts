@@ -125,6 +125,7 @@ export {
   LABEL_TEMPLATES,
   SERVICE_OUTPUTS,
   SERVICE_REPORT_TEMPLATE,
+  STAFF_STATEMENT_TEMPLATE,
   WORK_ORDER_TEMPLATE,
 } from "./shared/outputs";
 export type { ServiceNavItem, ServiceTourStop } from "./shared/shell";
@@ -165,3 +166,12 @@ export {
   SERVICE_PROFILE_MODULES,
   workOrderStatus,
 } from "./shared/program";
+export type { StaffEntryKind } from "./shared/personnel";
+export {
+  optionLabel,
+  STAFF_ENTRY_LABELS,
+  STAFF_EXPENSE_PAYER_OPTIONS,
+  STAFF_EXPENSE_TYPE_OPTIONS,
+  STAFF_PAYMENT_KIND_OPTIONS,
+  STAFF_PAYMENT_METHOD_OPTIONS,
+} from "./shared/personnel";

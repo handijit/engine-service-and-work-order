@@ -205,8 +205,18 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   },
   {
     key: "service.commission.approve",
-    label: "Prim dönemini onaylama ve ödendi işaretleme",
+    label: "Ayın primini onaylama",
     group: "Prim",
+  },
+  {
+    key: "service.personnel.read",
+    label: "Personel hesaplarını görme",
+    group: "Personel",
+  },
+  {
+    key: "service.personnel.write",
+    label: "Personel ekleme, maaş, ödeme, masraf ve düzeltme",
+    group: "Personel",
   },
   {
     key: "service.dashboard.read",

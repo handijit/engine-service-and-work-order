@@ -136,6 +136,7 @@ const sampleOperations = (
                 Date.parse(world.engine.context.now()),
               work
             ),
+          has: world.isModuleOn,
           documentLines: (document) =>
             (world.services.documents.get(document)?.lines ?? []).map(
               (line) => ({ id: line.id, quantity: line.quantity })

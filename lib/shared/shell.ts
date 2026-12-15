@@ -78,7 +78,8 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
         module: "recall",
         term: "recall.plural",
       },
-      { id: "commission", label: "Prim", module: "commission" },
+      // The usta primi is Personel's (7.0): a person's Prim tab and the month's wizard.
+      { id: "personnel", label: "Personel", module: "personnel" },
     ],
   },
   {

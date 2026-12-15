@@ -61,6 +61,16 @@ export const periodLabel = (startsOn: string, endsOn: string): string => {
   return `${day(startsOn)} – ${day(endsOn)}`;
 };
 
+/** A month's first and last day (`2026-12` → 2026-12-01, 2026-12-31). */
+const monthDays = (month: string): { startsOn: string; endsOn: string } => {
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  const last = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  return {
+    startsOn: `${month}-01`,
+    endsOn: `${month}-${String(last).padStart(2, "0")}`,
+  };
+};
+
 /** A work order line's source type, as a fact names it. */
 const LINE_TYPE = "workorder.line";
 
@@ -446,7 +456,63 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
   const requiredPeriod = (periodId: string) =>
     commission.periods.get(periodId) ?? notFound(world, "id", "periodNotFound");
 
+  /**
+   * Each person's prim of a period with the work orders it comes from: per work order its code
+   * and object, the base and what it pays (a deduction or a carry is its own line).
+   */
+  const basisOf = (periodId: string, staffId?: string) => {
+    const statement = commission.statement.get(
+      periodId,
+      ...(staffId === undefined ? [] : [staffId])
+    );
+    const sources = sourcesOf();
+    return statement.entries.map((entry) => {
+      const byOrder = new Map<
+        string,
+        { reference: string; baseAmount: number; amount: number }
+      >();
+      for (const line of entry.lines) {
+        const named = sources(line);
+        const key = line.jobId ?? line.id;
+        const known = byOrder.get(key);
+        byOrder.set(key, {
+          reference: named.reference ?? line.note,
+          baseAmount:
+            (known?.baseAmount ?? 0) +
+            (line.kind === "base" ? line.baseAmount : 0),
+          amount: (known?.amount ?? 0) + line.amount,
+        });
+      }
+      return {
+        staffId: entry.staffId,
+        name: entry.name,
+        jobs: entry.jobs,
+        baseAmount: entry.baseAmount,
+        commissionAmount: entry.commissionAmount,
+        deductionAmount: entry.deductionAmount + entry.clawbackAmount,
+        payableAmount: entry.payableAmount,
+        workOrders: [...byOrder.values()],
+      };
+    });
+  };
+
   if (world.isModuleOn("commission")) {
+    // Personel's Prim tab: the person's last twelve periods that pay them anything.
+    world.registry.commission.ofStaff = (staffId) =>
+      commission.periods
+        .list()
+        .slice(0, 12)
+        .flatMap((period) =>
+          basisOf(period.id, staffId).map((entry) => ({
+            periodId: period.id,
+            label: period.label,
+            startsOn: period.startsOn,
+            endsOn: period.endsOn,
+            status: period.status,
+            payableAmount: entry.payableAmount,
+            workOrders: entry.workOrders,
+          }))
+        );
     world.registry.outputs.set("commission-statement", {
       code: "commission-statement",
       module: "commission",
@@ -578,25 +644,52 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
         );
       },
     }),
+    // Approving locks the period (domain-commission, PERIOD_LOCKED: it is never computed or
+    // reverted again) and, with Personel, posts each person's payable to their account in the
+    // same transaction; there is no separate "paid" step (7.0, the owner's decision).
     "commission.period.approve": operation({
       input: z.object({ id, version }),
       write: true,
-      run: ({ id: periodId, version: stored }) =>
-        commission.periods.approve(periodId, stored),
+      run: ({ id: periodId, version: stored }) => {
+        const approved = commission.periods.approve(periodId, stored);
+        // The engine's periods have no approval steps: one approval locks them.
+        const post = world.registry.staffLedger.postCommission;
+        if (post !== null)
+          post({
+            periodId: approved.id,
+            label: approved.label,
+            endsOn: approved.endsOn,
+            lines: commission.statement
+              .get(approved.id)
+              .entries.map((entry) => ({
+                staffId: entry.staffId,
+                amount: entry.payableAmount,
+              })),
+          });
+        return approved;
+      },
     }),
-    "commission.period.markPaid": operation({
-      input: z.object({
-        id,
-        version,
-        paidOn: day.optional(),
-        reference: z.string().optional(),
-      }),
-      write: true,
-      run: ({ id: periodId, version: stored, paidOn, reference }) =>
-        commission.periods.markPaid(periodId, stored, {
-          paidOn: paidOn ?? world.today(),
-          ...(reference === undefined ? {} : { reference }),
-        }),
+    // A month's period ("Ayın primini hesapla"): the period of the month's whole days, if any,
+    // with each person's prim and the work orders it comes from.
+    "commission.month": operation({
+      input: z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }),
+      run: ({ month }) => {
+        const { startsOn, endsOn } = monthDays(month);
+        const period =
+          commission.periods
+            .list()
+            .find(
+              (each) => each.startsOn === startsOn && each.endsOn === endsOn
+            ) ?? null;
+        return {
+          month,
+          startsOn,
+          endsOn,
+          label: periodLabel(startsOn, endsOn),
+          period,
+          entries: period === null ? [] : basisOf(period.id),
+        };
+      },
     }),
     "commission.statement": operation({
       input: z.object({ id, employee: id.optional() }),

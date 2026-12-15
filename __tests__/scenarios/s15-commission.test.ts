@@ -271,7 +271,8 @@ describe("S15: a prim period from the work orders", () => {
           },
         ]);
 
-        // A locked period refuses a new computation; it is paid, then printed.
+        // A locked period refuses a new computation; it is printed. Its payables are in each
+        // person's account (Personel, 7.0): November's, posted on its last day.
         expect(
           refusalOf(
             world.call("commission.period.compute", {
@@ -280,14 +281,53 @@ describe("S15: a prim period from the work orders", () => {
             })
           )
         ).toMatchObject({ code: "PERIOD_LOCKED", reason: "periodLocked" });
-        const paid = valueOf<{ status: string; paidOn: string }>(
-          world.call("commission.period.markPaid", {
-            id: november.period.id,
-            version: approved.version,
-            reference: "Bordro Kasım",
-          })
-        );
-        expect(paid).toMatchObject({ status: "paid", paidOn: "2027-01-02" });
+        const primOf = (staff: string, month: string): number =>
+          valueOf<{ rows: { kind: string; amount: number; date: string }[] }>(
+            world.call("personnel.ledger", { staff, month })
+          )
+            .rows.filter((row) => row.kind === "commission")
+            .reduce((total, row) => total + row.amount, 0);
+        expect(primOf(c.id, "2026-11")).toBe(sum(november.lines, c.id));
+        expect(
+          [a, b, c].reduce(
+            (total, each) => total + primOf(each.id, "2026-11"),
+            0
+          )
+        ).toBe(november.period.totalAmount);
+        // December pays c nothing (the deduction carries out): no entry of 0 is written.
+        expect(primOf(c.id, "2026-12")).toBe(0);
+        // Personel's wizard reads a month by its work orders: December's deduction of c is on
+        // the earlier job it takes back, January's carried deduction on no work order.
+        type Month = {
+          entries: {
+            staffId: string;
+            deductionAmount: number;
+            payableAmount: number;
+            workOrders: {
+              reference: string;
+              baseAmount: number;
+              amount: number;
+            }[];
+          }[];
+        };
+        const decemberOf = valueOf<Month>(
+          world.call("commission.month", { month: "2026-12" })
+        ).entries.find((entry) => entry.staffId === c.id);
+        expect(decemberOf?.payableAmount).toBe(0);
+        expect(
+          decemberOf?.workOrders.reduce(
+            (total, order) => total + order.amount,
+            0
+          )
+        ).toBe(0);
+        const januaryOf = valueOf<Month>(
+          world.call("commission.month", { month: "2027-01" })
+        ).entries.find((entry) => entry.staffId === c.id);
+        expect(januaryOf?.workOrders).toContainEqual({
+          reference: "Aralık 2026 döneminden devreden kesinti",
+          baseAmount: 0,
+          amount: -5_000,
+        });
         const periods = valueOf<{ label: string }[]>(
           world.call("commission.period.list")
         );
@@ -334,7 +374,8 @@ describe("S15: a prim period from the work orders", () => {
           refusalOf(world.call("commission.statement", { id: "yok" }))
         ).toMatchObject({ code: "NOT_FOUND", reason: "periodNotFound" });
 
-        // R24 over November: each one's jobs (A's return among them), labour and prim.
+        // R24 over November: each one's jobs (A's return among them) and labour; the prim is
+        // Personel's (7.0), in R40 (Personel maliyeti) as the approved month's.
         const staff = reportRows(world, "R24", {
           period: { from: "2026-11-01", to: "2026-11-30" },
         });
@@ -345,15 +386,22 @@ describe("S15: a prim period from the work orders", () => {
           // 2.000 + 47.500 less 20 % + 500 + the return's 1.000.
           labour_net: 4_150_000,
           returns: 1,
-          prim: 383_334,
         });
+        expect(of("Usta A")).not.toHaveProperty("prim");
         expect(of("Usta B")).toMatchObject({
           jobs: 2,
           labour_net: 4_050_000,
           returns: 0,
-          prim: 403_333,
         });
-        expect(of("Usta C")).toMatchObject({ jobs: 2, prim: 23_333 });
+        expect(of("Usta C")).toMatchObject({ jobs: 2 });
+        const cost = reportRows(world, "R40", {
+          period: { from: "2026-11-01", to: "2026-11-30" },
+        });
+        const primOfRow = (name: string) =>
+          cost.find((row) => row.name === name)?.prim;
+        expect(primOfRow("Usta A")).toBe(383_334);
+        expect(primOfRow("Usta B")).toBe(403_333);
+        expect(primOfRow("Usta C")).toBe(23_333);
         // R08: both return jobs, each with its earlier job and the days between.
         const repeats = reportRows(world, "R08", {});
         expect(

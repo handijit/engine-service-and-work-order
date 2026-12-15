@@ -35,6 +35,7 @@ import { messagingOperations } from "./modules/messaging";
 import { outputsOperations } from "./modules/outputs";
 import { partsOperations } from "./modules/parts";
 import { partyOperations } from "./modules/party";
+import { personnelOperations } from "./modules/personnel";
 import { planningOperations } from "./modules/planning";
 import { recallOperations } from "./modules/recall";
 import { safekeepingOperations } from "./modules/safekeeping";
@@ -122,6 +123,7 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   safekeeping: safekeepingOperations,
   recall: recallOperations,
   commission: commissionOperations,
+  personnel: personnelOperations,
   dashboard: dashboardOperations,
 };
 

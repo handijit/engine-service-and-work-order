@@ -15,12 +15,12 @@ type ServiceRoute =
   | { readonly view: "shipments"; readonly tab?: string }
   | { readonly view: "billing"; readonly tab?: string }
   | { readonly view: "staff"; readonly tab?: string }
+  | { readonly view: "person"; readonly id: string; readonly tab?: string }
+  | { readonly view: "commission-month" }
   | { readonly view: "invoice"; readonly id: string }
   | { readonly view: "reports" }
   | { readonly view: "report"; readonly id: string }
   | { readonly view: "settings"; readonly section?: string }
-  | { readonly view: "import" }
-  | { readonly view: "commission"; readonly tab?: string }
-  | { readonly view: "commission-period"; readonly id: string };
+  | { readonly view: "import" };
 
 export type { ServiceRoute };

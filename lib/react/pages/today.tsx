@@ -36,12 +36,12 @@ const URGENCY: Readonly<Record<string, number>> = {
  * intake.
  */
 const TodayPage = (): ReactElement => {
-  const { call, lower, profile, program } = useService();
+  const { call, has, lower, profile, program } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const checklistSeen = useSeen("service.home.checklist");
   const tipSeen = useSeen("service.home.tip");
   const load = useLoad(async () => {
-    const [counts, open, company, backups] = await Promise.all([
+    const [counts, open, company, backups, staff] = await Promise.all([
       call<Record<string, number>>("workorder.view.counts", {}),
       listWorkOrders(call, {
         statuses: [...OPEN_STATES, "completed"],
@@ -52,6 +52,12 @@ const TodayPage = (): ReactElement => {
         {}
       ).catch(() => null),
       program.backups.list().catch(() => []),
+      has("personnel")
+        ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
+            (summary) => summary.counts.active,
+            () => 0
+          )
+        : Promise.resolve(0),
     ]);
     return {
       counts,
@@ -61,6 +67,7 @@ const TodayPage = (): ReactElement => {
       hasCompany:
         company !== null && (company.phone ?? "") !== "" && company.name !== "",
       hasBackup: backups.length > 0,
+      hasStaff: staff > 0,
     };
   }, []);
   const counts = load.data?.counts ?? {};
@@ -83,6 +90,18 @@ const TodayPage = (): ReactElement => {
       isDone: (counts.all ?? 0) > 0,
       onSelect: intake,
     },
+    // Personel (7.0): the ustas with their net salaries, planned in the calendar.
+    ...(has("personnel")
+      ? [
+          {
+            id: "staff",
+            label: "Ustalarınızı ekleyin",
+            hint: "Personel > Yeni personel: aylık net maaşıyla.",
+            isDone: load.data?.hasStaff === true,
+            onSelect: () => navigation.navigate({ view: "staff" }),
+          },
+        ]
+      : []),
     {
       id: "backup",
       label: "İlk yedeği alın",

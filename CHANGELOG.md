@@ -10,34 +10,53 @@ All notable changes to this package are documented here. The format follows
 ## [7.0.0] - 2026-12-15
 
 The owner's decisions of 15 Dec 2026: no feature switches, no menu limit, no lift, no
-satisfaction call, no complaints.
+satisfaction call, no complaints, and Personel: each person's one account (tek hesap) with the
+usta primi merged into it.
 
 ### Changed
 
-- **Breaking:** Requires app-kit ^4.0.0 (no feature switches, no menu limit) and the packages'
-  patches that accept it: access ^1.3.1, doc-template ^1.3.1, report ^1.3.1, domain-asset ^1.2.1,
-  domain-attachment ^1.3.1, domain-commercial-document ^1.3.1, domain-commission ^1.3.1,
-  domain-communication ^1.3.1, domain-custom-field ^1.3.1, domain-employee ^1.3.1,
+- **Breaking:** Requires app-kit ^4.1.0 (no feature switches, no menu limit, the order rules),
+  ui ^4.4.0, domain-employee ^1.4.0 (the staff ledger's adjustments, expense types and payment
+  methods) and the packages' patches that accept app-kit 4: access ^1.3.1, doc-template ^1.3.1,
+  report ^1.3.1, domain-asset ^1.2.1, domain-attachment ^1.3.1, domain-commercial-document
+  ^1.3.1, domain-commission ^1.3.1, domain-communication ^1.3.1, domain-custom-field ^1.3.1,
   domain-party ^1.4.1, domain-reminder ^1.4.1, domain-treasury ^1.2.1, domain-vehicle ^1.2.1.
 - **Breaking:** a program has a module or it does not; the user switches nothing. The profile's
   `features` and `featureOf` are replaced by `modules: readonly ServiceModuleId[]`
-  (`"safekeeping"`, `"commission"`), fixed at build time; the screens ask the kit's
+  (`"safekeeping"`, `"commission"`, `"personnel"`), fixed at build time; the screens ask the kit's
   `has(module)` (`hasModule(profile, module)` outside them). A module the profile leaves out has
   no screens, tabs, menu items or reports. `ServiceFeature`, `defaultFeaturesOf`, the kit's
   `isOn`, `features` and `setFeature`, `serviceProgramOptions({ profile })` and Ayarlar >
   Özellikler are gone.
 - **Breaking:** the menu has no limit (`MENU_LIMIT` is gone; app-kit's sidebar scrolls its
   items). `defineServiceProgram` still keeps Bugün first, Raporlar last and no item twice, and
-  now refuses an unknown or repeated module, a module's menu item without its module (`storage`
-  needs `safekeeping`) and a reserved route that has no screen yet (`calls`, `storage`,
-  `shipments`, `staff`).
+  now refuses an unknown or repeated module, a module without the module it needs (`commission`
+  needs `personnel`: the prim is Personel's), a module's menu item without its module (`storage`
+  needs `safekeeping`, `staff` needs `personnel`) and a reserved route that has no screen yet
+  (`calls`, `storage`, `shipments`).
 - **Breaking:** the plan and the workshop calendar book staff only. The resource record
   (`planning.resource`) is an usta, a staff member's place in the plan: its `kind` field and
   `RESOURCE_KIND_OPTIONS` are gone and `employee` is required. `planning.suggestResource` answers
   `{ technicians }` (no `lifts`), `planning.board` takes no `kind`, the Planla dialog asks only the
   usta and when, R05 is the ustas' workload, and the sample has no lifts.
-- **Breaking:** Ayarlar has no "Personel ve lift / usta" section; the staff get a main-menu page
-  ("Personel", the menu id `staff` and the route `{ view: "staff" }` are reserved for it).
+- **Breaking:** Ayarlar has no "Personel ve lift / usta" section; the staff are the main-menu
+  page Personel (below). The staff card (`staff.employee`) has the day of joining (`hired_on`,
+  the salary is owed from its month); its labels are "Görev" and "Çalışıyor".
+- **Breaking:** the usta primi is Personel's. Approving a period (`commission.period.approve`)
+  locks it and, with `personnel`, posts each person's payable to their account as a `commission`
+  entry of the period's last day (source `commission.statement`, `<period>:<staff>`; never
+  posted twice, read-only on the screen). The routes `commission` and `commission-period`, the
+  period list and page and Raporlar's "Usta primi" are gone; R24 is "Usta performansı" (planning,
+  no prim column). Prim kuralları are in Ayarlar.
+- Billing's till and bank helper (`moneyAccount`) is the one both collections and Personel use;
+  the single "Banka" account may go below zero (the program sees only the transfers it books),
+  and an existing one is let do so at its next use. Kasa ve faturalar has a "Kasa ve banka" tab
+  (`billing.movements`: every movement of the tills and the bank, the staff's among them) and
+  the cash close shows "Personele ödenen ve masraflar".
+- The sample: the collections take turns of card, transfer and cash; the four ustas join with
+  their monthly net salaries, each past month an advance and a meal in cash and the salaries by
+  transfer at its end, last month's prim approved, this month an advance and an own job expense.
+  `SampleContext.has(module)` tells a script the modules the program has.
 - The owner's order rules (TASARIM §6 R1–R4, 15 Dec 2026). Requires @handijitcom/ui ^4.4.0 and
   @handijitcom/app-kit ^4.1.0. The work order's Kalemler is one `TableCard` (Kalem ekle, the
   table, the totals; the tab's `frame: "cards"`); Müşteri onayı and a vehicle's kept sets are a
@@ -47,6 +66,33 @@ satisfaction call, no complaints.
   ekle". İçe aktarma's chooser is in a card. Müşteriler draws no tab strip for a profile of one
   tab. Every print action keeps "yazdır" in its label or the id `print`, so it stands visible
   (R4).
+
+### Added
+
+- Personel (`personnel`, program-docs `ux/oto-servis.md` 1.1), each person's one account over
+  domain-employee's ledger: the monthly net salary (accrued month by month from the month of
+  joining), the approved usta primi, the person's own job expenses and signed corrections
+  (Düzelt: a prorated month, an opening balance) owed; advances, partial and salary payments
+  paid; the business's staff costs (meals, travel, SGK primi …) beside it, never changing what is
+  owed. Payments and the business's expenses go out of the till (Nakit, in its open session) or
+  the single "Banka" account (Havale) as a domain-treasury `expense` movement in the category
+  "Personel" whose id the entry keeps; removing such an entry reverses its movement with a
+  counter-movement; an entry is never edited in place. Operations: `personnel.summary`,
+  `.person`, `.ledger`, `.commission`, `.staff.create`, `.pay.set`, `.pay.remove`,
+  `.payment.record`, `.expense.record`, `.adjust`, `.entry.remove` (permissions
+  `service.personnel.read` / `.write`); `commission.month` reads a month's prim with its work
+  orders; the output `staff-statement` (Personel hesap dökümü, `STAFF_STATEMENT_TEMPLATE`); R40
+  "Personel maliyeti" (per month and person: salary, prim, expenses, corrections, payments and
+  the cost). The words are `STAFF_ENTRY_LABELS` and the `STAFF_*_OPTIONS`.
+- Screens: Personel (`ListPage`, route `staff`: Çalışanlar / Ayrılanlar, the month in the header,
+  Ödeme yap; ⋯ Masraf ekle, Ayın primini hesapla, Yeni personel), a person (`RecordPage`, route
+  `person`: the month's Hak edilen / Ödenen / Kalan alacak or Personelin borcu; Hesap with the
+  running remaining and a month filter, Prim with each work order, Bilgiler with the card, the
+  salaries and the usta in the calendar; Ödeme yap next, Hesap dökümü yazdır beside it; ⋯ Masraf
+  ekle, Düzelt, Maaşı değiştir), the dialogs Ödeme yap, Masraf ekle, Düzelt, Yeni personel and
+  Maaşı değiştir, and Ayın primini hesapla (`Wizard`, route `commission-month`: the month, each
+  person's prim with its work orders, the approval). Bugün's start list asks for the ustas; help
+  has Personel and the month's prim.
 
 ### Removed
 
@@ -60,6 +106,9 @@ satisfaction call, no complaints.
   had), the `complaint*` terms and texts, the customer tab id `"complaints"` and the sample's
   complaint. R08 is "Tekrarlayan arızalar", the repeat work orders only. The work order's own
   "Şikâyet" (the customer's stated problem at intake) stays.
+- **Breaking:** `commission.period.markPaid` and the "Ödendi olarak işaretle" step: a period is
+  done when it is approved, its prim paid through Personel. `MENU_WITHOUT_SCREEN` no longer holds
+  `staff`. The registry's `tasks.complete` (only the complaint's task used it).
 
 ### Migration
 

@@ -43,6 +43,7 @@ const BUILT = [
   "R33",
   "R37",
   "R39",
+  "R40",
 ];
 
 // Section 6.5: every report of the module set over the sample workshop (FAZ4 section 1), its
@@ -76,7 +77,7 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
           valueOf<Catalogue>(
             world.call("dashboard.report.list", { query: "avans" })
           ).flatMap((group) => group.reports.map((each) => each.code))
-        ).toEqual(["R26"]);
+        ).toEqual(["R26", "R40"]);
 
         const pages = new Map<string, ReportPage>();
         for (const { id, code } of all) {
@@ -133,6 +134,20 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
           );
         expect(pages.get("R10")?.total).toBe(25);
         expect(pages.get("R24")?.rows.length).toBeGreaterThan(0);
+        // Personel maliyeti: the sample staff's months, each cost its salary, prim and expenses.
+        const cost = pages.get("R40") as ReportPage;
+        expect(cost.rows.length).toBeGreaterThan(0);
+        for (const row of cost.rows)
+          expect(row.values.cost).toBe(
+            ["salary", "prim", "own", "adjusted", "business"].reduce(
+              (total, key) => total + Number(row.values[key]),
+              0
+            )
+          );
+        // No prim of its own under Raporlar (7.0): R24 is the ustas' work, without a prim.
+        expect(
+          pages.get("R24")?.rows.every((row) => !("prim" in row.values))
+        ).toBe(true);
 
         // A printout and its files go through the `report` output.
         const params = {

@@ -110,6 +110,9 @@ const SERVICE_TEXTS = Object.freeze({
   workOrderEnded:
     "Kapanmış ya da iptal edilmiş iş emrine emanet alınamaz. Emaneti iş emrisiz ya da yeni bir iş emriyle alın.",
   stageUnknown: "Bu aşama iş emrinin aşama setinde yok: {stage}.",
+  staffCommissionEntry:
+    "Prim satırı onaylı aylık primden gelir; silinemez ve elle değiştirilmez.",
+  staffPaymentNote: "{kind} · {name}",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };

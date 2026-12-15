@@ -38,10 +38,14 @@ import {
 
 import { ServiceProvider } from "./kit";
 import { BillingPage, InvoicePage } from "./pages/billing";
-import { CommissionPage, CommissionPeriodPage } from "./pages/commission";
 import { CustomerPage, CustomersPage, ObjectPage } from "./pages/customers";
 import { IntakeWizard } from "./pages/intake";
 import { PartsPage } from "./pages/parts";
+import {
+  CommissionMonthWizard,
+  PersonnelPage,
+  PersonPage,
+} from "./pages/personnel";
 import { ReportScreen, ReportsPage } from "./pages/reports";
 import { ImportPage, ServiceSettingsPage } from "./pages/settings";
 import { TodayPage } from "./pages/today";
@@ -137,19 +141,28 @@ const screenOf = (
       );
     case "import":
       return <ImportPage />;
-    case "commission":
-      if (!hasModule(profile, "commission")) return <ReportsPage />;
+    case "staff":
+      if (!hasModule(profile, "personnel")) return <TodayPage />;
       return (
-        <CommissionPage
-          key={route.tab ?? "periods"}
+        <PersonnelPage
+          key={route.tab ?? "active"}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
-    case "commission-period":
-      if (!hasModule(profile, "commission")) return <ReportsPage />;
-      return <CommissionPeriodPage key={route.id} id={route.id} />;
-    // The routes reserved for a screen to come (`calls`, `storage`, `shipments`, `staff`): no
-    // profile puts them in its menu (`defineServiceProgram`).
+    case "person":
+      if (!hasModule(profile, "personnel")) return <TodayPage />;
+      return (
+        <PersonPage
+          key={route.id}
+          id={route.id}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "commission-month":
+      if (!hasModule(profile, "commission")) return <TodayPage />;
+      return <CommissionMonthWizard />;
+    // The routes reserved for a screen to come (`calls`, `storage`, `shipments`): no profile
+    // puts them in its menu (`defineServiceProgram`).
     default:
       return <TodayPage />;
   }
@@ -193,10 +206,14 @@ const MENU: Readonly<
     matches: ["invoice"],
     icon: <CashStack />,
   },
-  staff: { route: { view: "staff" }, matches: [], icon: <PersonBadge /> },
+  staff: {
+    route: { view: "staff" },
+    matches: ["person", "commission-month"],
+    icon: <PersonBadge />,
+  },
   reports: {
     route: { view: "reports" },
-    matches: ["report", "commission", "commission-period"],
+    matches: ["report"],
     icon: <BarChart />,
   },
 };
@@ -253,9 +270,9 @@ const helpScreenOf = (route: ServiceRoute): string => {
       return "reports";
     case "import":
       return "settings";
-    case "commission":
-    case "commission-period":
-      return "reports";
+    case "person":
+    case "commission-month":
+      return "staff";
     default:
       return route.view;
   }
@@ -333,6 +350,52 @@ const serviceHelp = (
       screens: ["billing"],
       route: { view: "billing", tab: "cash" },
     },
+    ...(hasModule(profile, "personnel")
+      ? ([
+          {
+            id: "staff",
+            title: "Personel: maaş, avans, masraf ve kalan alacak",
+            summary:
+              "Personel > kişi: Hak edilen, Ödenen, Kalan alacak; Ödeme yap ve Masraf ekle.",
+            body: (
+              <p>
+                Her kişinin tek hesabı vardır. Aylık net maaş her ayın başında
+                hak edilene yazılır; onaylanan usta primi ve kişinin kendi
+                cebinden yaptığı iş masrafı da eklenir. Avans, ara ödeme ve maaş
+                ödemesi kalan alacağı düşürür; Nakit Kasa&apos;dan, Havale
+                Banka&apos;dan çıkar. İşletmenin kişi için yaptığı masraf
+                (yemek, yol, SGK primi) maliyete yazılır, kalan alacağı
+                değiştirmez. Kıst maaş ve açılış bakiyesi Düzelt ile girilir.
+                Bordro, SGK ve brütten nete hesap yoktur.
+              </p>
+            ),
+            keywords: ["personel", "maaş", "avans", "masraf", "kalan alacak"],
+            screens: ["staff"],
+            route: { view: "staff" },
+          },
+        ] satisfies HelpArticle<ServiceRoute>[])
+      : []),
+    ...(hasModule(profile, "commission")
+      ? ([
+          {
+            id: "commission",
+            title: "Ayın usta primini hesaplamak",
+            summary: "Personel > ⋯ > Ayın primini hesapla: ay, prim, onay.",
+            body: (
+              <p>
+                Prim, ayda tamamlanan iş emirlerinin ustası yazılmış işçilik
+                kalemlerinden Ayarlar &gt; Prim kuralları ile hesaplanır. Ayı
+                seçin, her ustanın primini ve dayandığı iş emirlerini görün,
+                onaylayın: prim ustanın hesabına alacak olarak geçer ve ay
+                kilitlenir. Ödeme Personel&apos;den Ödeme yap ile yapılır.
+              </p>
+            ),
+            keywords: ["prim", "usta primi", "işçilik"],
+            screens: ["staff"],
+            route: { view: "commission-month" },
+          },
+        ] satisfies HelpArticle<ServiceRoute>[])
+      : []),
     {
       id: "backup",
       title: "Yedek almak ve geri yüklemek",

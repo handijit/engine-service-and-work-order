@@ -109,6 +109,12 @@ const SERVICE_OUTPUTS = Object.freeze({
     record: "commission.period",
     layouts: ["A4"],
   },
+  "staff-statement": {
+    name: "Personel hesap dökümü",
+    module: "personnel",
+    record: "employee.staff",
+    layouts: ["A4"],
+  },
   "call-list": {
     name: "Arama listesi (hatırlatma)",
     module: "recall",
@@ -438,6 +444,46 @@ const CALL_LIST_TEMPLATE: TemplateDefinition = Object.freeze({
 {{> footer}}`,
 });
 
+/**
+ * Personel hesap dökümü (`staff-statement`, A4): a person's account for a month (`params.month`)
+ * or from the start: what was carried in, each movement with the running remaining (kalan
+ * alacak), and the month's entitlement, payments and the business's staff costs.
+ */
+const STAFF_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
+  key: "service.staff-statement",
+  name: "Personel hesap dökümü",
+  kind: "report",
+  paper: "A4",
+  source: `{{> letterhead}}
+<div class="hd-section">01 · PERSONEL</div>
+<div class="hd-boxes">
+<div class="hd-field hd-field--2"><div class="hd-field__label">Ad soyad</div><div class="hd-field__value">{{person.name}}</div></div>
+<div class="hd-field"><div class="hd-field__label">Görev</div><div class="hd-field__value">{{person.title | default:"–"}}</div></div>
+<div class="hd-field"><div class="hd-field__label">Aylık net maaş</div><div class="hd-field__value">{{person.monthlySalary | money}}</div></div>
+<div class="hd-field hd-field--key"><div class="hd-field__label">Dönem</div><div class="hd-field__value">{{period}}</div></div>
+</div>
+<div class="hd-section">02 · HESAP HAREKETLERİ</div>
+<table class="hd-table">
+<thead><tr><th>Gün</th><th>Hareket</th><th>Açıklama</th><th class="num">Tutar</th><th class="num">Kalan alacak</th></tr></thead>
+<tbody>
+<tr><td></td><td>Devreden</td><td></td><td class="num"></td><td class="num">{{opening | money}}</td></tr>
+{{#each rows as row}}
+<tr><td>{{row.date | day}}</td><td>{{row.kindLabel}}</td><td>{{row.description | default:"–"}}</td><td class="num">{{row.signed | money}}</td><td class="num">{{row.remaining | money}}</td></tr>
+{{else}}
+<tr><td colspan="5" class="hd-muted">Bu dönemde hareket yok.</td></tr>
+{{/each}}
+</tbody>
+</table>
+<table class="hd-totals">
+<tr><td>Hak edilen</td><td class="num">{{totals.entitlement | money}}</td></tr>
+<tr><td>Ödenen</td><td class="num">{{totals.paid | money}}</td></tr>
+<tr><td>{{remainingLabel}}</td><td class="num">{{remainingAmount | money}}</td></tr>
+<tr><td>İşletmenin personel masrafı</td><td class="num">{{totals.businessExpenses | money}}</td></tr>
+</table>
+<p class="hd-note">İşletmenin personel için yaptığı masraf kalan alacağı değiştirmez. Bordro, SGK ve brütten nete hesap bu dökümde yoktur.</p>
+{{> footer}}`,
+});
+
 export type { ServiceOutputCode };
 export {
   APPROVAL_LIST_TEMPLATES,
@@ -448,5 +494,6 @@ export {
   LABEL_TEMPLATES,
   SERVICE_OUTPUTS,
   SERVICE_REPORT_TEMPLATE,
+  STAFF_STATEMENT_TEMPLATE,
   WORK_ORDER_TEMPLATE,
 };

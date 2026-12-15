@@ -35,9 +35,12 @@ type Opened = {
   readonly options: Readonly<Record<string, readonly ReportChoice[]>>;
 };
 
-/** Raporlar (ReportsList): the reports of the modules that are on, by name, grouped by subject. */
+/**
+ * Raporlar (ReportsList): the reports of the modules that are on, by name, grouped by subject.
+ * The usta primi is Personel's (7.0): there is no prim of its own here.
+ */
 const ReportsPage = (): ReactElement => {
-  const { call, has, term } = useService();
+  const { call } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const load = useLoad(() => call<Group[]>("dashboard.report.list", {}), []);
   if (load.data === null)
@@ -53,24 +56,6 @@ const ReportsPage = (): ReactElement => {
   return (
     <ReportsList
       groups={[
-        // The technicians' commission (a module the program may have): its periods and statements.
-        ...(has("commission")
-          ? [
-              {
-                id: "commission",
-                title: `${term("employee")} primi`,
-                reports: [
-                  {
-                    id: "commission",
-                    title: `${term("employee")} primi`,
-                    description:
-                      "Dönem dönem ustaların işçilikten aldığı prim; onay, ödeme ve döküm.",
-                    onOpen: () => navigation.navigate({ view: "commission" }),
-                  },
-                ],
-              },
-            ]
-          : []),
         ...load.data.map((group) => ({
           id: group.module,
           title: group.label,
