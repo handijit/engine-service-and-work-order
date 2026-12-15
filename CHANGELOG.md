@@ -7,6 +7,20 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-15
+
+### Changed (breaking)
+
+- Peers `@handijitcom/ui` `^4.3.0` and `@handijitcom/app-kit` `^2.3.0` (the approved canvas: the
+  status roles, the top bar the page fills, the full sidebar), with the packages that accept them
+  (`subscription` ^1.4.0, `electron` ^1.6.2, `program-identity` ^2.0.2, the domain packages'
+  new minors).
+
+### Fixed
+
+- The workshop board's empty stage says "Bu aşamada iş yok"; the work orders' tabs show no count
+  while they load.
+
 ## [3.0.1] - 2026-12-15
 
 ### Fixed

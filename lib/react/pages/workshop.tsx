@@ -209,6 +209,7 @@ const WorkshopPage = ({
             columns={(board.data?.columns ?? []).map((column) => ({
               id: column.key,
               title: column.label,
+              emptyText: "Bu aşamada iş yok",
             }))}
             cards={cards.map((card) => ({
               id: card.id,

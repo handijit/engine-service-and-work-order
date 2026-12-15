@@ -174,11 +174,13 @@ const WorkOrdersPage = ({
             id: each.id,
             label: each.label,
             count:
-              each.id === "deferred"
-                ? (counts.data?.deferred ?? 0)
-                : each.states === undefined
-                  ? (byState.all ?? 0)
-                  : countOf(byState, each.states),
+              counts.data === null
+                ? null
+                : each.id === "deferred"
+                  ? (counts.data?.deferred ?? 0)
+                  : each.states === undefined
+                    ? (byState.all ?? 0)
+                    : countOf(byState, each.states),
           })),
           activeId: tab,
           onChange: (id) => {
