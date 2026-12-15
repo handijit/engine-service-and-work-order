@@ -539,9 +539,14 @@ const createServiceWorld = (
       isPeriodLocked: (day) => access.periods.isLocked("stock", day),
     },
     onEvent: (event: WorkOrderEvent) => {
-      // ORTAK §17: a line written, an approval answered, the order saved or moved on (a cancel,
-      // the customer) sets its debt again in the same transaction.
-      registry.debts.port?.sync(event.workOrderId);
+      // ORTAK §17: a line written, an approval answered, the order saved (its customer) or
+      // cancelled (a final state) sets its debt again in the same transaction; the other steps
+      // of the flow leave the lines, and so the debt, as they are.
+      if (
+        event.type !== "workorder.work_order.transitioned" ||
+        event.to === "cancelled"
+      )
+        registry.debts.port?.sync(event.workOrderId);
       // The whole event goes on (a transition's states and stages, which the triggers read), with the record's id as every event's.
       emit({
         ...event,

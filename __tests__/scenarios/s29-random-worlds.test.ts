@@ -776,6 +776,8 @@ describe("S29: random worlds keep section 3.4's promises", () => {
         })
       ).toEqual([]);
     },
-    10 * SLOW
+    // 8.0 posts each work order's debt on the customer's ledger inside its writes (about 5 min
+    // here, twice that on a shared CI runner).
+    20 * SLOW
   );
 });
