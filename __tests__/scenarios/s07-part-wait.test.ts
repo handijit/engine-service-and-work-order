@@ -189,6 +189,18 @@ describe("S07: a part waits, is ordered and arrives", () => {
           { status: "arrived" },
           { status: "arrived" },
         ]);
+        // İş emirleri > Parçası gelen: the work orders a part arrived for, counted for the tab.
+        const arrivedFor = valueOf<{ rows: { id: string }[]; total: number }>(
+          world.call("workorder.view.list", { partsArrived: true })
+        );
+        expect(arrivedFor.rows.map((row) => row.id).sort()).toEqual(
+          [first.id, second.id].sort()
+        );
+        expect(
+          valueOf<Record<string, number>>(
+            world.call("workorder.view.counts", {})
+          ).arrived
+        ).toBe(2);
         // R04: the three waits, by supplier, each arrived on the day it began.
         const waited = reportRows(world, "R04");
         expect(

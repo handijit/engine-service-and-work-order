@@ -9,7 +9,6 @@ import { formatDate } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 
 import { todayIso, useLoad, useService } from "../kit";
-import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import {
   countOf,
@@ -42,16 +41,12 @@ const TodayPage = (): ReactElement => {
   const checklistSeen = useSeen("service.home.checklist");
   const tipSeen = useSeen("service.home.tip");
   const load = useLoad(async () => {
-    const [counts, open, arrived, company, backups] = await Promise.all([
+    const [counts, open, company, backups] = await Promise.all([
       call<Record<string, number>>("workorder.view.counts", {}),
       listWorkOrders(call, {
         statuses: [...OPEN_STATES, "completed"],
         limit: 100,
       }),
-      call<Page<unknown>>("parts.wait:list", {
-        filters: { status: ["arrived"] },
-        limit: 1,
-      }).catch(() => ({ rows: [], total: 0 })),
       call<{ name?: string; phone?: string | null } | null>(
         "shell.company.get",
         {}
@@ -63,7 +58,6 @@ const TodayPage = (): ReactElement => {
       waiting: [...open.rows].sort(
         (a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9)
       ),
-      arrived: arrived.total,
       hasCompany:
         company !== null && (company.phone ?? "") !== "" && company.name !== "",
       hasBackup: backups.length > 0,
@@ -123,9 +117,9 @@ const TodayPage = (): ReactElement => {
         {
           id: "parts",
           label: "Parçası gelen",
-          count: load.data?.arrived ?? 0,
+          count: counts.arrived ?? 0,
           tone: "info",
-          onOpen: () => navigation.navigate({ view: "parts", tab: "waiting" }),
+          onOpen: () => orders("arrived"),
         },
         {
           id: "ready",
@@ -145,7 +139,7 @@ const TodayPage = (): ReactElement => {
         status: workOrderStatus(row.status),
         onOpen: () => navigation.navigate({ view: "work-order", id: row.id }),
       }))}
-      onShowAll={() => orders("open")}
+      onShowAll={() => orders("all")}
       emptyNextUp={{
         text: `Bekleyen ${lower("workOrder")} yok. Yeni ${lower("object")} geldiğinde ${profile.intake.title.toLocaleLowerCase("tr-TR")} ile başlayın.`,
       }}

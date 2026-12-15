@@ -50,10 +50,13 @@ const WORK_ORDER_TABS: readonly {
   readonly id: string;
   readonly label: string;
   readonly states?: readonly string[];
+  /** The work orders with a part that has arrived for them. */
+  readonly partsArrived?: true;
 }[] = [
-  { id: "open", label: "Açık", states: OPEN_STATES },
+  { id: "open", label: "İçeride", states: OPEN_STATES },
   { id: "approval", label: "Onay bekleyen", states: ["awaiting_approval"] },
   { id: "parts", label: "Parça bekleyen", states: ["awaiting_parts"] },
+  { id: "arrived", label: "Parçası gelen", partsArrived: true },
   { id: "ready", label: "Hazır", states: ["completed"] },
   { id: "deferred", label: "Ertelenen" },
   { id: "all", label: "Tümü" },
@@ -68,6 +71,7 @@ const listWorkOrders = (
   call: Service["call"],
   query: {
     readonly statuses?: readonly string[];
+    readonly partsArrived?: boolean;
     readonly search?: string;
     readonly account?: string;
     readonly object?: string;
@@ -79,6 +83,7 @@ const listWorkOrders = (
 }> =>
   call("workorder.view.list", {
     ...(query.statuses === undefined ? {} : { statuses: query.statuses }),
+    ...(query.partsArrived === true ? { partsArrived: true } : {}),
     ...(query.search === undefined || query.search === ""
       ? {}
       : { search: query.search }),

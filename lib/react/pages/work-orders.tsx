@@ -41,7 +41,7 @@ const URGENCIES: Readonly<Record<string, string>> = {
 };
 
 /**
- * İş emirleri (ListPage): counted state tabs (Açık, Onay bekleyen, Parça bekleyen, Hazır,
+ * İş emirleri (ListPage): counted state tabs (İçeride, Onay bekleyen, Parça bekleyen, Parçası gelen, Hazır,
  * Ertelenen, Tümü), one search over the number, the plate or code, the customer and the phone; a
  * row opens the work order. Ertelenen lists the lines customers put off.
  */
@@ -76,6 +76,7 @@ const WorkOrdersPage = ({
             ...(current?.states === undefined
               ? {}
               : { statuses: current.states }),
+            ...(current?.partsArrived === true ? { partsArrived: true } : {}),
             search,
           }),
     [tab, search, round]
@@ -178,9 +179,11 @@ const WorkOrdersPage = ({
                 ? null
                 : each.id === "deferred"
                   ? (counts.data?.deferred ?? 0)
-                  : each.states === undefined
-                    ? (byState.all ?? 0)
-                    : countOf(byState, each.states),
+                  : each.partsArrived === true
+                    ? (byState.arrived ?? 0)
+                    : each.states === undefined
+                      ? (byState.all ?? 0)
+                      : countOf(byState, each.states),
           })),
           activeId: tab,
           onChange: (id) => {

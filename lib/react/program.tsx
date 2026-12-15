@@ -373,7 +373,13 @@ const Frame = ({
           // `defineServiceProgram` keeps the menu at eight items at most (the shell's tuple).
         }) as never
       }
-      settings={{ id: "settings", route: { view: "settings" }, icon: <Gear /> }}
+      settings={{
+        id: "settings",
+        route: { view: "settings" },
+        // İçe aktarma is a page of Ayarlar: the sidebar keeps Ayarlar marked there.
+        matches: ["import"],
+        icon: <Gear />,
+      }}
       firstRun={(done) => (
         <FirstStartGate
           bridge={bridge}

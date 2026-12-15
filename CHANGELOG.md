@@ -7,6 +7,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [6.0.1] - 2026-12-15
+
+### Fixed
+
+- Bugün > "Parçası gelen" opens İş emirleri > Parçası gelen (the work orders a part arrived for,
+  `workorder.view.list({ partsArrived })`, counted by `workorder.view.counts`); it opened a parts
+  tab that does not exist.
+- İş emirleri's first tab is "İçeride", the tile's name; Bugün's "Tümü" opens the "Tümü" tab.
+- The sidebar keeps Ayarlar marked on the İçe aktarma page.
+
 ## [6.0.0] - 2026-12-15
 
 ### Changed
