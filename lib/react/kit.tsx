@@ -1,6 +1,8 @@
 import { fieldError, ProgramRefusalError } from "@handijitcom/app-kit";
 import type { ProgramBridge, ProgramClient } from "@handijitcom/app-kit";
 import {
+  DocumentPreview,
+  useDocumentActions,
   useFeatures,
   useLoad,
   useProgramClient,
@@ -9,7 +11,7 @@ import { termOf } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceProgramProfile } from "@handijitcom/engine-service-and-work-order";
 import { toast } from "@handijitcom/ui";
 import type { ReactElement, ReactNode } from "react";
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 
 /** A failure in the user's words: a refusal says what to do, a fault never shows its text. */
 const sayError = (error: unknown): string =>
@@ -17,7 +19,7 @@ const sayError = (error: unknown): string =>
     ? error.message
     : "İşlem yapılamadı. Yeniden deneyin.";
 
-/** A printout main renders (`outputs:print`, `outputs:pdf`). */
+/** A printout the data process renders (`outputs:render`), shown in app-kit's `DocumentPreview`. */
 type OutputItem = {
   readonly output: string;
   readonly record: string;
@@ -39,15 +41,13 @@ type Service = {
   readonly isOn: (feature: string) => boolean;
   readonly features: readonly string[];
   readonly setFeature: (feature: string, isOn: boolean) => Promise<void>;
-  /** Prints a document on the default printer and says how it went. */
+  /** Shows a document as it prints (Yazdır, PDF kaydet, Kapat: app-kit's `DocumentPreview`). */
   readonly print: (item: OutputItem) => Promise<void>;
-  /** Prints several documents and says how they went in one sentence ("Kabul fişi ve etiket"). */
+  /** Shows several documents as one ("Kabul fişi ve etiket"), printed or saved together. */
   readonly printAll: (
     items: readonly OutputItem[],
     names: string
   ) => Promise<void>;
-  /** Saves a document as a PDF file and says where. */
-  readonly savePdf: (item: OutputItem) => Promise<void>;
   /** Writes a document's table to an Excel file and says where. */
   readonly excel: (item: OutputItem) => Promise<void>;
 };
@@ -69,27 +69,38 @@ const ServiceProvider = ({
 }): ReactElement => {
   const program = useProgramClient();
   const features = useFeatures();
+  const documentActions = useDocumentActions();
+  const [preview, setPreview] = useState<{
+    title: string;
+    html: string;
+    widthMm: number;
+    heightMm?: number;
+  } | null>(null);
   const value = useMemo((): Service => {
     const term = termOf(profile.terms);
-    const output = async (
-      channel: "outputs:print" | "outputs:pdf" | "outputs:excel",
-      item: OutputItem
+    const show = async (
+      items: readonly OutputItem[],
+      title?: string
     ): Promise<void> => {
       try {
-        const done = (await bridge.invoke(channel, item)) as {
-          printed?: boolean;
-          fileName?: string | null;
+        const done = (await bridge.invoke("outputs:render", { items })) as {
+          document: {
+            html: string;
+            title: string;
+            widthMm: number;
+            heightMm?: number;
+          } | null;
           error: string | null;
         };
-        if (done.error !== null) toast.error(done.error);
-        else if (channel === "outputs:print")
-          toast.success("Yazıcıya gönderildi.");
-        else if (typeof done.fileName === "string")
-          toast.success(`${done.fileName} kaydedildi.`);
+        if (done.document === null)
+          toast.error(done.error ?? "Belge hazırlanamadı. Yeniden deneyin.");
+        else
+          setPreview({
+            ...done.document,
+            title: title ?? done.document.title,
+          });
       } catch {
-        toast.error(
-          "Belge hazırlanamadı. Yazıcıyı denetleyip yeniden deneyin."
-        );
+        toast.error("Belge hazırlanamadı. Yeniden deneyin.");
       }
     };
     return {
@@ -102,29 +113,44 @@ const ServiceProvider = ({
       features: features.enabled,
       isOn: features.isOn,
       setFeature: features.set,
-      print: (item) => output("outputs:print", item),
-      printAll: async (items, names) => {
-        let failed: string | null = null;
-        for (const item of items) {
-          try {
-            const done = (await bridge.invoke("outputs:print", item)) as {
-              error: string | null;
-            };
-            if (done.error !== null) failed = done.error;
-          } catch {
-            failed =
-              "Belge hazırlanamadı. Yazıcıyı denetleyip yeniden deneyin.";
-          }
+      print: (item) => show([item]),
+      printAll: (items, names) => show(items, names),
+      excel: async (item) => {
+        try {
+          const done = (await bridge.invoke("outputs:excel", item)) as {
+            fileName: string | null;
+            error: string | null;
+          };
+          if (done.error !== null) toast.error(done.error);
+          else if (done.fileName !== null)
+            toast.success(`${done.fileName} kaydedildi.`);
+        } catch {
+          toast.error("Dosya yazılamadı. Yeniden deneyin.");
         }
-        if (failed === null) toast.success(`${names} yazıcıya gönderildi.`);
-        else toast.error(failed);
       },
-      savePdf: (item) => output("outputs:pdf", item),
-      excel: (item) => output("outputs:excel", item),
     };
   }, [bridge, program, profile, features.enabled, features.isOn, features.set]);
   return (
-    <ServiceContext.Provider value={value}>{children}</ServiceContext.Provider>
+    <ServiceContext.Provider value={value}>
+      {children}
+      {preview === null ? null : (
+        <DocumentPreview
+          isOpen
+          onClose={() => setPreview(null)}
+          title={preview.title}
+          document={{
+            html: preview.html,
+            widthMm: preview.widthMm,
+            ...(preview.heightMm === undefined
+              ? {}
+              : { heightMm: preview.heightMm }),
+          }}
+          fileName={preview.title}
+          {...documentActions}
+          testId="document-preview"
+        />
+      )}
+    </ServiceContext.Provider>
   );
 };
 

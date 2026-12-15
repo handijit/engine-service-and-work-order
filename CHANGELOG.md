@@ -7,6 +7,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-15
+
+### Changed (breaking)
+
+- Printouts go through app-kit's document channel: a screen's "yazdır" opens app-kit's
+  `DocumentPreview` (1040, Yazdır, PDF kaydet, Kapat) on the document main renders with its
+  photos (`outputs:render`, one record or several merged; a roll without a fixed height). The
+  engine's own printing is gone: `outputs:print`, `outputs:pdf`, `outputs:merge`,
+  `outputs:printers` and the `PrintPort`, `PrintJob` types are removed; `outputs:excel` stays.
+
 ## [4.0.0] - 2026-12-15
 
 ### Changed (breaking)

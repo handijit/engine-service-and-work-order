@@ -339,6 +339,15 @@ describe("engine 3.0: the screens' views", () => {
         expect(rowOf(world.call("workorder.work-order:get", order.id)).id).toBe(
           order.id
         );
+        // A printout asked for without parameters (a work order from its page).
+        expect(
+          valueOf<{ html: string }>(
+            world.call("outputs.render", {
+              output: "work-order",
+              record: order.id,
+            })
+          ).html
+        ).toContain("IE");
       } finally {
         world.close();
       }

@@ -79,7 +79,7 @@ const itemOf = (id: string, state: ReportViewState) => ({
 
 /** One report (report's `ReportView`): its filters, grouping, columns, pages and totals. */
 const ReportScreen = ({ id }: { readonly id: string }): ReactElement => {
-  const { call, bridge } = useService();
+  const { call, bridge, program } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const load = useLoad(
     () => call<Opened>("dashboard.report.get", { id }),
@@ -128,11 +128,25 @@ const ReportScreen = ({ id }: { readonly id: string }): ReactElement => {
           )
         ).fileName
       }
-      onPrint={(state) =>
-        checked<{ printed: boolean; error: string | null }>(
-          bridge.invoke("outputs:print", itemOf(id, state))
-        )
-      }
+      onPrint={async (state) => {
+        // The report rendered here, printed through the program's document channel.
+        const done = (await bridge.invoke("outputs:render", {
+          items: [itemOf(id, state)],
+        })) as {
+          document: {
+            html: string;
+            title: string;
+            widthMm: number;
+            heightMm?: number;
+          } | null;
+          error: string | null;
+        };
+        if (done.document === null)
+          throw new Error(done.error ?? "Rapor hazırlanamadı.");
+        return checked<{ printed: boolean; error: string | null }>(
+          program.documents.print(done.document)
+        );
+      }}
       actions={back}
     />
   );

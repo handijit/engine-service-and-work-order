@@ -15,7 +15,7 @@ export type { JobSpec } from "./main/jobs";
 export { SERVICE_JOBS, serviceJobs } from "./main/jobs";
 export type { OperationCall } from "./main/operation-call";
 export { operationCall } from "./main/operation-call";
-export type { AttachmentPort, PrintJob, PrintPort } from "./main/outputs";
+export type { AttachmentPort } from "./main/outputs";
 export { MAIN_WRITE_CHANNELS, serviceTrialRules } from "./main/trial";
 export type { ServiceStartOptions } from "./main/service-program";
 export { serviceProgramOptions } from "./main/service-program";

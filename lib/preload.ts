@@ -7,11 +7,8 @@ import { exposeProgramBridge } from "@handijitcom/app-kit/preload";
 /** The engine's main-side channels a page reaches. */
 const SERVICE_PRELOAD_CHANNELS = Object.freeze({
   invoke: Object.freeze({
-    "outputs:print": true,
-    "outputs:pdf": true,
-    "outputs:merge": true,
+    "outputs:render": true,
     "outputs:excel": true,
-    "outputs:printers": true,
     "attachments:add": true,
     "attachments:preview": true,
     "intake:signature": true,

@@ -10,11 +10,8 @@ import type { DialogLike, ServiceHandlers } from "./handlers";
 /** The channels these handlers answer (`SERVICE_CONTRACT`'s). */
 type OutputHandlers = Pick<
   ServiceHandlers,
-  | "outputs:print"
-  | "outputs:pdf"
-  | "outputs:merge"
+  | "outputs:render"
   | "outputs:excel"
-  | "outputs:printers"
   | "attachments:add"
   | "attachments:preview"
   | "intake:signature"
@@ -26,22 +23,6 @@ type Printed = {
   readonly paper: string;
   readonly widthMm: number;
   readonly heightMm: number;
-};
-
-/** A print job: a document on a paper (`"content"`: a roll as long as the document). */
-type PrintJob = {
-  readonly html: string;
-  readonly widthMm: number;
-  readonly heightMm: number | "content";
-};
-
-/** `@handijitcom/print/electron` over the program's hidden print window. */
-type PrintPort = {
-  readonly toPdf: (job: PrintJob) => Promise<Uint8Array>;
-  readonly print: (job: PrintJob & { deviceName?: string }) => Promise<void>;
-  readonly printers: () => Promise<
-    { name: string; displayName: string; description: string }[]
-  >;
 };
 
 type Entity = { type: string; id: string };
@@ -93,7 +74,6 @@ type OutputHandlersOptions<Window> = {
   readonly dialog: DialogLike<Window>;
   readonly window: () => Window;
   readonly writeFile: (path: string, bytes: Uint8Array) => Promise<void>;
-  readonly print: PrintPort;
   readonly attachments: AttachmentPort;
 };
 
@@ -114,29 +94,42 @@ const photosOf = (item: Item): Entity => ({
       : item.record,
 });
 
-/** A roll prints as long as its document; a sheet at its size. */
-const jobOf = ({ html, paper, widthMm, heightMm }: Printed): PrintJob => ({
-  html,
-  widthMm,
-  heightMm: paper.startsWith("receipt") ? "content" : heightMm,
+/** A refusal's sentence; none for a fault the data process did not word. */
+const refusalOf = (answer: { message?: string | undefined }): string | null =>
+  answer.message ?? null;
+
+/** The page's printable document: a roll prints as long as its document, a sheet at its size. */
+const documentOf = (printed: Printed, output: string) => ({
+  html: printed.html,
+  title: titleOf(output),
+  widthMm: printed.widthMm,
+  ...(printed.paper.startsWith("receipt")
+    ? {}
+    : { heightMm: printed.heightMm }),
 });
 
+/** A document's name on screen and as a file: its output's first name ("Fatura"). */
+const titleOf = (output: string): string => {
+  const spec = SERVICE_OUTPUTS[output as keyof typeof SERVICE_OUTPUTS] as
+    { name?: string } | undefined;
+  return ((spec?.name ?? output).split(" / ")[0] as string).split(
+    " görünümü"
+  )[0] as string;
+};
+
 /**
- * Main's output and attachment channels (section 5.2: `outputs.print`, `outputs.merge`,
- * `attachments.add`): a document the data process renders is printed on a system printer without
- * a dialog, saved as a PDF, several records of one output merged into one PDF, an output's Excel
- * file written (`@handijitcom/data/sheet`), and files the user picks attached to a record. Paths
- * stay in main; a refusal of the data process comes back as its sentence (`error`).
- *
- * The print queue of `@handijitcom/print` (a printer's fallback, retries) comes with the label
- * printers (M3); a document goes straight to the system printer meanwhile.
+ * Main's output and attachment channels (engine 4.0): a document the data process renders (one
+ * record, or several merged into one) with its record's photos read here where the files are,
+ * handed to the page as printable HTML (app-kit's `DocumentPreview` and document channel print it
+ * or save it as a PDF; a roll has no fixed height), an output's Excel file written
+ * (`@handijitcom/data/sheet`), and files the user picks attached to a record. Paths stay in main;
+ * a refusal of the data process comes back as its sentence (`error`).
  */
 const createOutputHandlers = <Window>({
   data,
   dialog,
   window,
   writeFile,
-  print,
   attachments,
 }: OutputHandlersOptions<Window>): OutputHandlers => {
   const op = <T>(channel: string, input: unknown): Promise<Answer<T>> =>
@@ -184,51 +177,28 @@ const createOutputHandlers = <Window>({
     await writeFile(chosen.filePath, await bytes());
     return { fileName: basename(chosen.filePath), error: null };
   };
-  const savePdf = async (
-    channel: string,
-    input: unknown,
-    name: string
-  ): Promise<{ fileName: string | null; error: string | null }> => {
-    const answer = await op<Printed>(channel, input);
-    if (!answer.ok) return { fileName: null, error: answer.message ?? null };
-    const printed = answer.value as Printed;
-    return saveAs(
-      "PDF dosyasını kaydedin",
-      `${name}.pdf`,
-      { name: "PDF", extensions: ["pdf"] },
-      () => print.toPdf(jobOf(printed))
-    );
-  };
   return {
-    "outputs:print": async ({
-      printer,
-      ...item
-    }: Item & { printer?: string | undefined }) => {
-      const answer = await op<Printed>(
-        "outputs.render",
-        await withImages(item)
-      );
-      if (!answer.ok) return { printed: false, error: answer.message ?? null };
-      await print.print({
-        ...jobOf(answer.value as Printed),
-        ...(printer === undefined ? {} : { deviceName: printer }),
-      });
-      return { printed: true, error: null };
+    "outputs:render": async ({ items }: { items: Item[] }) => {
+      const first = items[0] as Item;
+      const answer =
+        items.length === 1
+          ? await op<Printed>("outputs.render", await withImages(first))
+          : await op<Printed>("outputs.merge", {
+              items: await Promise.all(items.map(withImages)),
+            });
+      return answer.ok
+        ? {
+            document: documentOf(answer.value as Printed, first.output),
+            error: null,
+          }
+        : { document: null, error: refusalOf(answer) };
     },
-    "outputs:pdf": async (item: Item) =>
-      savePdf("outputs.render", await withImages(item), item.output),
-    "outputs:merge": async ({ items }: { items: Item[] }) =>
-      savePdf(
-        "outputs.merge",
-        { items: await Promise.all(items.map(withImages)) },
-        (items[0] as Item).output
-      ),
     "outputs:excel": async (item: Omit<Item, "layout">) => {
       const answer = await op<{ fileName: string; tables: unknown[] }>(
         "outputs.excel",
         item
       );
-      if (!answer.ok) return { fileName: null, error: answer.message ?? null };
+      if (!answer.ok) return { fileName: null, error: refusalOf(answer) };
       const file = answer.value as { fileName: string; tables: unknown[] };
       // A report may be asked for as CSV (`params.format`); every other output is Excel.
       const csv = item.params?.format === "csv";
@@ -244,7 +214,6 @@ const createOutputHandlers = <Window>({
           )
       );
     },
-    "outputs:printers": () => print.printers(),
     // Section 5.2 `intake.signature.capture`: the image drawn on the page (a PNG) is stored as
     // the work order's attachment here, then the intake form's signature field points at it.
     // The page draws it with ui's `SignaturePad`.
@@ -281,7 +250,7 @@ const createOutputHandlers = <Window>({
       });
       return answer.ok
         ? { document: added.document.id, error: null }
-        : { document: null, error: answer.message ?? null };
+        : { document: null, error: refusalOf(answer) };
     },
     // A document's image and thumbnail as `data:` URLs (the before and after screen); a
     // document that is gone or whose file is missing comes back as its sentence.
@@ -333,5 +302,5 @@ const createOutputHandlers = <Window>({
   };
 };
 
-export type { AttachmentPort, PrintJob, PrintPort };
+export type { AttachmentPort };
 export { createOutputHandlers };

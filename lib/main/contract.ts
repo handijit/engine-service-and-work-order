@@ -38,27 +38,23 @@ const SERVICE_CONTRACT = {
         ),
       }),
     },
-    "outputs:print": {
-      input: outputItem.extend({ printer: z.string().min(1).optional() }),
-      output: z.object({ printed: z.boolean(), error: z.string().nullable() }),
-    },
-    "outputs:pdf": { input: outputItem, output: savedFile },
-    "outputs:merge": {
+    "outputs:render": {
       input: z.object({ items: z.array(outputItem).min(1).max(500) }),
-      output: savedFile,
+      output: z.object({
+        document: z
+          .object({
+            html: z.string(),
+            title: z.string(),
+            widthMm: z.number(),
+            heightMm: z.number().optional(),
+          })
+          .nullable(),
+        error: z.string().nullable(),
+      }),
     },
     "outputs:excel": {
       input: outputItem.omit({ layout: true }),
       output: savedFile,
-    },
-    "outputs:printers": {
-      output: z.array(
-        z.object({
-          name: z.string(),
-          displayName: z.string(),
-          description: z.string(),
-        })
-      ),
     },
     "attachments:add": {
       input: z.object({

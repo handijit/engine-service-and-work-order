@@ -19,13 +19,7 @@ import {
   serviceChannels,
   serviceWriteChannels,
 } from "@handijitcom/engine-service-and-work-order";
-import {
-  listSystemPrinters,
-  printHtmlSilently,
-  printHtmlToPdf,
-  PRINT_WINDOW_OPTIONS,
-} from "@handijitcom/print/electron";
-import { app, BrowserWindow, nativeImage } from "electron";
+import { app, nativeImage } from "electron";
 
 import { SERVICE_CONTRACT } from "./contract";
 import { createServiceExtensionHandlers } from "./handlers";
@@ -72,18 +66,12 @@ const serviceExtensionHandlers = (
     openDirectory: join(app.getPath("userData"), "acilan-belgeler"),
     timeZone,
   });
-  const printWindow = () => new BrowserWindow(PRINT_WINDOW_OPTIONS) as never;
   return createServiceExtensionHandlers({
     data,
     dialog: dialog as never,
     window: window as never,
     writeFile: (path, bytes) => writeFile(path, bytes),
     today: () => dayIn(timeZone),
-    print: {
-      toPdf: (job) => printHtmlToPdf(printWindow, job),
-      print: (job) => printHtmlSilently(printWindow, job),
-      printers: () => listSystemPrinters(window().webContents),
-    },
     attachments,
     guard: guard as never,
   });
@@ -104,7 +92,7 @@ type ServiceStartOptions = {
 /**
  * The engine's part of `startProgram`'s options (engine 3.0): the page's channels and those that
  * write, the trial's counters and rules, the modules' scheduled jobs, the attachments in the
- * backup, the main-side channels (`extension`: printing, attachments, files) and the sector's
+ * backup, the main-side channels (`extension`: the printouts rendered for the page, attachments, files) and the sector's
  * install. A program spreads it into its own `startProgram` call beside its identity, paths,
  * session and updater.
  */

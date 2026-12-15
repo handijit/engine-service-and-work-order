@@ -8,7 +8,7 @@ import type { BackupRequester } from "@handijitcom/engine-service-and-work-order
 
 import type { SERVICE_CONTRACT } from "./contract";
 import { createOutputHandlers } from "./outputs";
-import type { AttachmentPort, PrintPort } from "./outputs";
+import type { AttachmentPort } from "./outputs";
 
 /** The part of Electron's `dialog` the handlers use. */
 type DialogLike<Window> = {
@@ -39,8 +39,6 @@ type ServiceHandlersOptions<Window> = {
   readonly writeFile: (path: string, bytes: Uint8Array) => Promise<void>;
   /** The company's day, for a file's default name. */
   readonly today: () => string;
-  /** The printer and the PDF (`@handijitcom/print/electron` over a hidden window). */
-  readonly print: PrintPort;
   /** domain-attachment's service in main (files, thumbnails). */
   readonly attachments: AttachmentPort;
   /** The trial and the read-only mode (app-kit's program guard), in front of every write. */
@@ -60,7 +58,7 @@ const MAX_IMPORT_ROWS = 50_000;
 
 /**
  * The engine's own main-side handlers (`startProgram`'s `extension`, engine 3.0): the printouts
- * (printer, PDF, Excel), the attachments and the signature (each write past the trial's guard),
+ * (rendered for the page's DocumentPreview, Excel), the attachments and the signature (each write past the trial's guard),
  * the Excel export and the spreadsheet of an import's dry run. Files are chosen in the system's
  * dialogs; their paths stay in main.
  */
@@ -70,7 +68,6 @@ const createServiceExtensionHandlers = <Window>({
   window,
   writeFile,
   today,
-  print,
   attachments,
   guard,
 }: ServiceHandlersOptions<Window>): ServiceHandlers => {
@@ -90,7 +87,6 @@ const createServiceExtensionHandlers = <Window>({
     dialog,
     window,
     writeFile,
-    print,
     attachments,
   });
   return {

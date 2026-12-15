@@ -193,11 +193,8 @@ const recallStatus = tone({
  * printouts through a window, the files chosen in dialogs, the attachments and the signature.
  */
 const SERVICE_EXTENSION_CHANNELS = [
-  "outputs:print",
-  "outputs:pdf",
-  "outputs:merge",
+  "outputs:render",
   "outputs:excel",
-  "outputs:printers",
   "attachments:add",
   "attachments:preview",
   "intake:signature",
