@@ -1,6 +1,6 @@
 import { fieldError, ProgramRefusalError } from "@handijitcom/app-kit";
 import type { ProgramBridge, ProgramClient } from "@handijitcom/app-kit";
-import { DocumentPreview } from "@handijitcom/app-kit/react";
+import { DocumentPreview, useNavigation } from "@handijitcom/app-kit/react";
 import {
   useDocumentActions,
   useLoad,
@@ -11,9 +11,11 @@ import type {
   ServiceModuleId,
   ServiceProgramProfile,
 } from "@handijitcom/engine-service-and-work-order";
-import { toast } from "@handijitcom/ui";
+import { RecordLink, toast } from "@handijitcom/ui";
 import type { ReactElement, ReactNode } from "react";
 import { createContext, useContext, useMemo, useState } from "react";
+
+import type { ServiceRoute } from "./routes";
 
 /** A failure in the user's words: a refusal says what to do, a fault never shows its text. */
 const sayError = (error: unknown): string =>
@@ -205,16 +207,54 @@ const todayIso = (): string => {
   return local.toISOString().slice(0, 10);
 };
 
+/**
+ * Another record named on a screen (TASARIM R5, 7.1): its words as ui's `RecordLink` opening its
+ * page; plain text when it has no page to open, "–" when there is nothing to name.
+ */
+const Reference = ({
+  text,
+  onOpen,
+}: {
+  readonly text: string | null | undefined;
+  readonly onOpen?: (() => void) | undefined;
+}): ReactNode =>
+  text === null || text === undefined || text === "" ? (
+    "–"
+  ) : onOpen === undefined ? (
+    text
+  ) : (
+    <RecordLink onOpen={onOpen}>{text}</RecordLink>
+  );
+
+/** A record page another record's name opens (R5). */
+type RecordView = "customer" | "object" | "work-order" | "invoice" | "person";
+
+/**
+ * `open(view, id)`: what opens that record's page, for a `Reference`; nothing without an id.
+ */
+const useOpen = (): ((
+  view: RecordView,
+  id: string | null | undefined
+) => (() => void) | undefined) => {
+  const navigation = useNavigation<ServiceRoute>();
+  return (view, id) =>
+    id === null || id === undefined || id === ""
+      ? undefined
+      : () => navigation.navigate({ view, id });
+};
+
 export type { Load } from "@handijitcom/app-kit/program-react";
 export type { OutputItem, Page, Service };
 export {
   fieldError,
   readSetting,
+  Reference,
   saveSetting,
   sayError,
   ServiceProvider,
   ProgramRefusalError,
   todayIso,
   useLoad,
+  useOpen,
   useService,
 };

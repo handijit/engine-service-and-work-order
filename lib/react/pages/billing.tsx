@@ -23,7 +23,7 @@ import {
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
+import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { PaymentDialog } from "./work-order-dialogs";
@@ -33,6 +33,7 @@ type Invoice = {
   readonly version: number;
   readonly number: string | null;
   readonly date: string;
+  readonly account: string | null;
   readonly party_name: string;
   readonly status: string;
   readonly payable: number;
@@ -48,6 +49,7 @@ type Collection = {
   readonly date: string;
   readonly amount: number;
   readonly method: string | null;
+  readonly customerId: string | null;
   readonly customer: string;
   readonly description: string | null;
 };
@@ -131,6 +133,7 @@ const BillingPage = ({
 }): ReactElement => {
   const { call, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const [tab, setTab] = useState(
     initial === "cash" ? "invoices" : (initial ?? "invoices")
   );
@@ -262,7 +265,7 @@ const BillingPage = ({
             },
             {
               key: "account",
-              label: "Hesap",
+              label: "Kasa / banka",
               render: (row) => row.account,
             },
             {
@@ -280,18 +283,12 @@ const BillingPage = ({
               render: (row) => row.description || row.party || "–",
             },
             {
-              key: "in",
-              label: "Giren",
-              isMoney: true,
-              render: (row) => (row.amount > 0 ? formatMoney(row.amount) : "–"),
-            },
-            {
-              key: "out",
-              label: "Çıkan",
+              key: "amount",
+              label: "Tutar",
               isMoney: true,
               isAlwaysVisible: true,
-              render: (row) =>
-                row.amount < 0 ? formatMoney(-row.amount) : "–",
+              // In is plus, out is minus: one amount, never an empty money cell.
+              render: (row) => formatMoney(row.amount),
             },
           ]}
         />
@@ -313,7 +310,12 @@ const BillingPage = ({
               key: "customer",
               label: "Müşteri",
               isAlwaysVisible: true,
-              render: (row) => row.customer || "–",
+              render: (row) => (
+                <Reference
+                  text={row.customer}
+                  onOpen={open("customer", row.customerId)}
+                />
+              ),
             },
             {
               key: "method",
@@ -352,7 +354,12 @@ const BillingPage = ({
             {
               key: "customer",
               label: "Müşteri",
-              render: (row) => row.party_name,
+              render: (row) => (
+                <Reference
+                  text={row.party_name}
+                  onOpen={open("customer", row.account)}
+                />
+              ),
             },
             {
               key: "status",
@@ -388,12 +395,20 @@ const BillingPage = ({
 const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
   const { call, term, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const [isPaying, setPaying] = useState(false);
   const [round, setRound] = useState(0);
-  const load = useLoad(
-    () => call<Invoice>("billing.invoice:get", id),
-    [id, round]
-  );
+  const load = useLoad(async () => {
+    const invoice = await call<Invoice>("billing.invoice:get", id);
+    const order =
+      invoice.work_order === null
+        ? null
+        : await call<{ code: string }>(
+            "workorder.work-order:get",
+            invoice.work_order
+          ).catch(() => null);
+    return { ...invoice, workOrderCode: order?.code ?? null };
+  }, [id, round]);
   const invoice = load.data;
   const isOpen =
     invoice !== null &&
@@ -450,8 +465,21 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
               invoice === null ? null : (
                 <FormGrid>
                   <FormGridItem span={4}>
-                    <ReadOnlyValue label="Müşteri" value={invoice.party_name} />
+                    <ReadOnlyValue
+                      label="Müşteri"
+                      value={invoice.party_name}
+                      onOpen={open("customer", invoice.account)}
+                    />
                   </FormGridItem>
+                  {invoice.work_order === null ? null : (
+                    <FormGridItem span={4}>
+                      <ReadOnlyValue
+                        label={term("workOrder")}
+                        value={invoice.workOrderCode ?? "–"}
+                        onOpen={open("work-order", invoice.work_order)}
+                      />
+                    </FormGridItem>
+                  )}
                   <FormGridItem span={4}>
                     <ReadOnlyValue
                       label="Tarih"

@@ -429,7 +429,11 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       jobId: string | null;
       sourceType: string | null;
       sourceId: string | null;
-    }): { reference: string | null; note: string } => {
+    }): {
+      reference: string | null;
+      workOrderId: string | null;
+      note: string;
+    } => {
       const labour =
         line.sourceType === LINE_TYPE && line.sourceId !== null
           ? (lines.get(line.sourceId) as
@@ -448,6 +452,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
             : [order.code, order.object]
                 .filter((part): part is string => part !== null)
                 .join(" · "),
+        workOrderId: order === undefined ? null : orderId,
         note: labour?.description ?? "",
       };
     };
@@ -469,7 +474,12 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     return statement.entries.map((entry) => {
       const byOrder = new Map<
         string,
-        { reference: string; baseAmount: number; amount: number }
+        {
+          reference: string;
+          workOrderId: string | null;
+          baseAmount: number;
+          amount: number;
+        }
       >();
       for (const line of entry.lines) {
         const named = sources(line);
@@ -477,6 +487,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
         const known = byOrder.get(key);
         byOrder.set(key, {
           reference: named.reference ?? line.note,
+          workOrderId: named.workOrderId,
           baseAmount:
             (known?.baseAmount ?? 0) +
             (line.kind === "base" ? line.baseAmount : 0),

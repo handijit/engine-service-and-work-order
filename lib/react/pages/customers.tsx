@@ -27,7 +27,14 @@ import type { DataTableColumn, MenuItem } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, todayIso, useLoad, useService } from "../kit";
+import {
+  Reference,
+  sayError,
+  todayIso,
+  useLoad,
+  useOpen,
+  useService,
+} from "../kit";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
@@ -56,9 +63,15 @@ type Recall = {
 
 const ACCOUNT_FIELDS = ["name", "phone", "email", "tax_number"] as const;
 
-/** A customer's work orders and a vehicle's: the same columns. */
-const useOrderColumns = (): DataTableColumn<WorkOrderRow>[] => {
+/**
+ * A customer's work orders and a vehicle's: the same columns; on the customer's page the object is
+ * a link (R5), on the object's own page it is not shown.
+ */
+const useOrderColumns = (
+  of: "customer" | "object"
+): DataTableColumn<WorkOrderRow>[] => {
   const { term } = useService();
+  const open = useOpen();
   return [
     {
       key: "code",
@@ -66,11 +79,20 @@ const useOrderColumns = (): DataTableColumn<WorkOrderRow>[] => {
       isAlwaysVisible: true,
       render: (row) => row.code,
     },
-    {
-      key: "object",
-      label: term("object"),
-      render: (row) => objectText(row) || "–",
-    },
+    ...(of === "customer"
+      ? [
+          {
+            key: "object",
+            label: term("object"),
+            render: (row: WorkOrderRow) => (
+              <Reference
+                text={objectText(row)}
+                onOpen={open("object", row.objectId)}
+              />
+            ),
+          },
+        ]
+      : []),
     { key: "date", label: "Tarih", render: (row) => formatDate(row.openedOn) },
     {
       key: "status",
@@ -100,6 +122,7 @@ const CustomersPage = ({
 }): ReactElement => {
   const { call, term, lower, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const tabs = profile.customerTabs.filter((each) =>
     ["customers", "objects", "recalls"].includes(each)
   );
@@ -330,7 +353,12 @@ const CustomersPage = ({
               {
                 key: "owner",
                 label: "Müşteri",
-                render: (row) => row.owner || "–",
+                render: (row) => (
+                  <Reference
+                    text={row.owner}
+                    onOpen={open("customer", row.ownerId)}
+                  />
+                ),
               },
               {
                 key: "phone",
@@ -418,7 +446,7 @@ const CustomerPage = ({ id }: { readonly id: string }): ReactElement => {
   const [tab, setTab] = useState("summary");
   const [isEditing, setEditing] = useState(false);
   const [round, setRound] = useState(0);
-  const orderColumns = useOrderColumns();
+  const orderColumns = useOrderColumns("customer");
   const load = useLoad(async () => {
     const [account, objects, orders] = await Promise.all([
       call<Account>("party.account:get", id),
@@ -615,11 +643,12 @@ const ObjectPage = ({
 }): ReactElement => {
   const { call, term, has, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [isStoring, setStoring] = useState(false);
   const [releasing, setReleasing] = useState<KeptItem | null>(null);
   const [round, setRound] = useState(0);
-  const orderColumns = useOrderColumns();
+  const orderColumns = useOrderColumns("object");
   const hasStorage = has("safekeeping");
   const load = useLoad(async () => {
     const [objects, orders, kept] = await Promise.all([
@@ -694,12 +723,7 @@ const ObjectPage = ({
             content:
               object === null ? null : (
                 <FormGrid>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label={profile.intake.codeLabel}
-                      value={object.code}
-                    />
-                  </FormGridItem>
+                  {/* The code is the page's title: the object's own name is no reference (R5). */}
                   <FormGridItem span={4}>
                     <ReadOnlyValue
                       label={intakeNameLabel(profile.intake.isVehicle)}
@@ -710,6 +734,7 @@ const ObjectPage = ({
                     <ReadOnlyValue
                       label="Müşteri"
                       value={object.owner || "–"}
+                      onOpen={open("customer", object.ownerId)}
                     />
                   </FormGridItem>
                   <FormGridItem span={4}>
@@ -722,21 +747,6 @@ const ObjectPage = ({
                       }
                     />
                   </FormGridItem>
-                  {object.ownerId === null ? null : (
-                    <FormGridItem span={12}>
-                      <Button
-                        variant={UIVariant.SECONDARY}
-                        onClick={() =>
-                          navigation.navigate({
-                            view: "customer",
-                            id: object.ownerId as string,
-                          })
-                        }
-                      >
-                        Müşteriyi aç
-                      </Button>
-                    </FormGridItem>
-                  )}
                 </FormGrid>
               ),
           },

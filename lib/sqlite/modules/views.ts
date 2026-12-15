@@ -231,13 +231,17 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           warehouse: string;
           sourceType: string | null;
           workOrder: string | null;
+          workOrderId: string | null;
         }>(db, {
           select: `m.id AS id, m.date AS date, m.kind AS kind, m.direction AS direction,
             m.quantity AS quantity, p.name AS product, p.code AS code,
             COALESCE(w.name, '') AS warehouse, m.source_type AS sourceType,
             COALESCE((SELECT o.code FROM workorder_work_order o WHERE o.id = m.source_id),
               (SELECT o.code FROM workorder_line l JOIN workorder_work_order o
-                ON o.id = l.work_order_id WHERE l.id = m.source_id)) AS workOrder`,
+                ON o.id = l.work_order_id WHERE l.id = m.source_id)) AS workOrder,
+            COALESCE((SELECT o.id FROM workorder_work_order o WHERE o.id = m.source_id),
+              (SELECT l.work_order_id FROM workorder_line l
+                WHERE l.id = m.source_id)) AS workOrderId`,
           from: `stock_movement m JOIN product_variant v ON v.id = m.variant_id
             JOIN product_product p ON p.id = v.product_id
             LEFT JOIN stock_warehouse w ON w.id = m.warehouse_id`,
@@ -263,11 +267,13 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           date: string;
           amount: number;
           method: string | null;
+          customerId: string | null;
           customer: string;
           description: string | null;
         }>(db, {
           select: `m.id AS id, m.date AS date, m.amount AS amount, m.method AS method,
-                COALESCE(a.name, m.party_name, '') AS customer, m.description AS description`,
+                a.id AS customerId, COALESCE(a.name, m.party_name, '') AS customer,
+                m.description AS description`,
           from: "treasury_movement m LEFT JOIN party_account a ON a.id = m.party_account_id",
           where: allOf([
             {

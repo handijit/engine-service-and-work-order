@@ -19,7 +19,7 @@ import {
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
+import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
@@ -39,6 +39,7 @@ type ToOrder = readonly {
   readonly supplier: string | null;
   readonly lines: readonly {
     readonly line: string;
+    readonly workOrder: string;
     readonly workOrderCode: string;
     readonly description: string;
     readonly quantity: number;
@@ -51,6 +52,7 @@ type PurchaseOrder = {
   readonly number: string | null;
   readonly date: string;
   readonly delivery_date: string | null;
+  readonly account: string | null;
   readonly party_name: string;
   readonly status: string;
   readonly payable: number;
@@ -89,6 +91,7 @@ type Movement = {
   readonly warehouse: string;
   readonly sourceType: string | null;
   readonly workOrder: string | null;
+  readonly workOrderId: string | null;
 };
 
 /** A movement's kind in the shop's words; its direction says in or out otherwise. */
@@ -127,6 +130,7 @@ const PartsPage = ({
 }): ReactElement => {
   const { call, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const [tab, setTab] = useState(initial ?? "products");
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<
@@ -217,7 +221,12 @@ const PartsPage = ({
     {
       key: "supplier",
       label: "Tedarikçi",
-      render: (row: PurchaseOrder) => row.party_name,
+      render: (row: PurchaseOrder) => (
+        <Reference
+          text={row.party_name}
+          onOpen={open("customer", row.account)}
+        />
+      ),
     },
     {
       key: "date",
@@ -394,10 +403,18 @@ const PartsPage = ({
                 key: "source",
                 label: "Belge",
                 render: (row) =>
-                  row.workOrder ??
-                  (row.sourceType === "commercialdocument.document"
-                    ? "Tedarikçi belgesi"
-                    : "–"),
+                  row.workOrder === null ? (
+                    row.sourceType === "commercialdocument.document" ? (
+                      "Tedarikçi belgesi"
+                    ) : (
+                      "–"
+                    )
+                  ) : (
+                    <Reference
+                      text={row.workOrder}
+                      onOpen={open("work-order", row.workOrderId)}
+                    />
+                  ),
               },
             ]}
           />
@@ -411,7 +428,12 @@ const PartsPage = ({
               {
                 key: "order",
                 label: term("workOrder"),
-                render: (row) => row.workOrderCode,
+                render: (row) => (
+                  <Reference
+                    text={row.workOrderCode}
+                    onOpen={open("work-order", row.workOrder)}
+                  />
+                ),
               },
               {
                 key: "description",

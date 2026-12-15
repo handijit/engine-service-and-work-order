@@ -7,6 +7,45 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [7.1.0] - 2026-12-15
+
+The owner's R5 (TASARIM §6, 15 Dec 2026): every reference is a link.
+
+### Added
+
+- A customer's name, a vehicle (plate), a document number and a staff name shown on a screen open
+  that record's page (ui's `RecordLink`; a read-only value's `onOpen`); a table row still opens its
+  own record and a record's own page keeps its name as plain text. The work order's Özet (Müşteri,
+  the vehicle), the invoice's Özet (Müşteri and a new İş emri value), the intake's summary, the
+  vehicle's Özet (Müşteri; its "Müşteriyi aç" button is gone and the plate, the page's title, is
+  no longer repeated in it), the lists (work orders: the vehicle and the customer; deferred lines:
+  the work order; invoices and collections: the customer; vehicles: the customer; a customer's
+  work orders: the vehicle; stock movements' Belge, the lines to order: the work order; supplier
+  orders: the supplier's account page) and Personel (a person's Prim: the work order; Ayın primini
+  hesapla: the usta and each work order).
+- The reads hand the ids they name: `workorder.head`'s `customer.id`,
+  `workorder.view.collections`' `customerId`, `workorder.view.stockMovements`' `workOrderId` and
+  the prim's work orders' `workOrderId` (`personnel.commission`, `commission.month`).
+
+### Changed
+
+- Requires @handijitcom/ui ^4.5.1 (`RecordLink`, `ReadOnlyValue onOpen`) and
+  @handijitcom/app-kit ^4.1.1.
+- Masraf ekle: the expense type follows who paid until it is chosen ("Personel kendi cebinden"
+  is an İş masrafı, "İşletme" a Yemek), so an usta's own job expense is two choices fewer (G11).
+- The sample's prim: the month before last approved (still owed), last month computed and
+  waiting for its approval, so Ayın primini hesapla has a month to approve.
+
+- The work order's header line no longer repeats the customer's name and phone (they are Özet's
+  links); Personel's hints say "kişinin sayfası" and "kaydı"; Kasa ve faturalar > Kasa ve banka
+  names its column "Kasa / banka" and shows one signed "Tutar" (in plus, out minus) instead of
+  Giren and Çıkan with empty cells.
+
+### Fixed
+
+- Atölye > Takvim loads the plan of every day it shows (a week, a month), not only the chosen
+  day: a job moved to the next day in the week view stays in view (G9).
+
 ## [7.0.0] - 2026-12-15
 
 The owner's decisions of 15 Dec 2026: no feature switches, no menu limit, no lift, no

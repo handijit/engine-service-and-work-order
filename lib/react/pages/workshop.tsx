@@ -4,6 +4,7 @@ import {
   ListPage,
   useNavigation,
 } from "@handijitcom/app-kit/react";
+import { calendarDays } from "@handijitcom/app-kit";
 import { appointmentStatus } from "@handijitcom/engine-service-and-work-order";
 import { DataTable, formatDateTime, StatusBadge, toast } from "@handijitcom/ui";
 import type { ReactElement } from "react";
@@ -102,12 +103,17 @@ const WorkshopPage = ({
       ),
     [round]
   );
+  // The plan of every day the calendar shows (a week's seven, a month's grid), so a job moved to
+  // the next day stays in view (G9).
+  const days = calendarDays(view, date, todayIso());
+  const from = days[0]?.date ?? date;
+  const to = days.at(-1)?.date ?? date;
   const plan = useLoad(
     () =>
       tab === "calendar"
-        ? call<Board>("planning.board", { from: date, to: date })
+        ? call<Board>("planning.board", { from, to })
         : Promise.resolve(null),
-    [tab, date, round]
+    [tab, from, to, round]
   );
   const appointments = useLoad(
     () =>

@@ -325,6 +325,7 @@ describe("S15: a prim period from the work orders", () => {
         ).entries.find((entry) => entry.staffId === c.id);
         expect(januaryOf?.workOrders).toContainEqual({
           reference: "Aralık 2026 döneminden devreden kesinti",
+          workOrderId: null,
           baseAmount: 0,
           amount: -5_000,
         });

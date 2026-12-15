@@ -11,7 +11,7 @@ import type { DataTableColumn } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
+import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
 import type { ServiceRoute } from "../routes";
 import {
   countOf,
@@ -52,6 +52,7 @@ const WorkOrdersPage = ({
 }): ReactElement => {
   const { call, term, lower, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const [tab, setTab] = useState(initial ?? "open");
   const [search, setSearch] = useState("");
   const [abandoning, setAbandoning] = useState<DeferredLine | null>(null);
@@ -103,9 +104,23 @@ const WorkOrdersPage = ({
       key: "object",
       label: term("object"),
       isAlwaysVisible: true,
-      render: (row) => objectText(row) || "–",
+      render: (row) => (
+        <Reference
+          text={objectText(row)}
+          onOpen={open("object", row.objectId)}
+        />
+      ),
     },
-    { key: "customer", label: "Müşteri", render: (row) => row.customer || "–" },
+    {
+      key: "customer",
+      label: "Müşteri",
+      render: (row) => (
+        <Reference
+          text={row.customer}
+          onOpen={open("customer", row.customerId)}
+        />
+      ),
+    },
     { key: "type", label: "İş türü", render: (row) => row.typeName },
     {
       key: "opened",
@@ -139,7 +154,12 @@ const WorkOrdersPage = ({
     {
       key: "order",
       label: term("workOrder"),
-      render: (row) => row.workOrderCode,
+      render: (row) => (
+        <Reference
+          text={row.workOrderCode}
+          onOpen={open("work-order", row.workOrderId)}
+        />
+      ),
     },
     {
       key: "urgency",

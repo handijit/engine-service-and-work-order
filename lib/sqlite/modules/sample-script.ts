@@ -470,8 +470,9 @@ const monthStart = (day: string, count: number): string => {
 /**
  * The staff's accounts (Personel, 7.0): every past month an advance in cash mid-month, the
  * business's meals for one of them and the salaries paid by transfer on the month's last day;
- * with the prim, last month's usta primi computed and approved today, so it is still owed; this
- * month an advance and an usta's own job expense, still to be settled.
+ * with the prim, the usta primi of the month before last approved today, so it is still owed, and
+ * last month's computed and waiting for its approval (Ayın primini hesapla); this month an advance
+ * and an usta's own job expense, still to be settled.
  */
 const staffSample = (
   call: SampleCall,
@@ -540,8 +541,9 @@ const staffSample = (
       "17:00"
     );
   }
-  // Last month's prim, approved today (a sector's own rule is used; the sample's otherwise),
-  // and this month's advance: still to be settled at the month's end.
+  // The prim of the month before last, approved today (a sector's own rule is used; the
+  // sample's otherwise), and last month's, computed and waiting for its approval; this month's
+  // advance: still to be settled at the month's end.
   if (hasCommission)
     on(today, () => {
       const rules = call<{ rows: unknown[] }>("commission.rule:list", {});
@@ -551,13 +553,18 @@ const staffSample = (
           method: "percent",
           rate: 1000,
         });
-      const computed = call<{ period: { id: string; version: number } }>(
+      const lastMonth = monthStart(today, -1);
+      const approved = call<{ period: { id: string; version: number } }>(
         "commission.period.compute",
-        { startsOn: monthStart(today, -1), endsOn: addDays(thisMonth, -1) }
+        { startsOn: monthStart(today, -2), endsOn: addDays(lastMonth, -1) }
       );
       call("commission.period.approve", {
-        id: computed.period.id,
-        version: computed.period.version,
+        id: approved.period.id,
+        version: approved.period.version,
+      });
+      call("commission.period.compute", {
+        startsOn: lastMonth,
+        endsOn: addDays(thisMonth, -1),
       });
     });
   on(today, () =>

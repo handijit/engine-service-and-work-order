@@ -38,9 +38,16 @@ import {
 } from "@handijitcom/ui";
 import type { StatusTone } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
-import { sayError, todayIso, useLoad, useService } from "../kit";
+import {
+  Reference,
+  sayError,
+  todayIso,
+  useLoad,
+  useOpen,
+  useService,
+} from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 
@@ -135,6 +142,7 @@ type Prim = {
   readonly payableAmount: number;
   readonly workOrders: readonly {
     readonly reference: string;
+    readonly workOrderId: string | null;
     readonly baseAmount: number;
     readonly amount: number;
   }[];
@@ -344,7 +352,7 @@ const PersonnelPage = ({
             ? {
                 title: "Ayrılan personel yok.",
                 description:
-                  "İşten ayrılan kişi Bilgiler'den işaretlenir; hesabı burada kalır.",
+                  "İşten ayrılan kişi Bilgiler'den işaretlenir; kaydı burada kalır.",
               }
             : {
                 title: "Personel yok.",
@@ -358,7 +366,7 @@ const PersonnelPage = ({
         }
         footer={{
           count: `${String(rows.length)} kişi · kalan alacak toplamı ${remainingText(total.remaining)}`,
-          hint: "Satıra tıklayınca kişinin hesabı açılır.",
+          hint: "Satıra tıklayınca kişinin sayfası açılır.",
         }}
         testId="personnel"
       >
@@ -738,6 +746,7 @@ const ExpenseDialog = ({
   const [staff, setStaff] = useState(fixed ?? "");
   const [paidBy, setPaidBy] = useState<string>("business");
   const [type, setType] = useState<string>("meal");
+  const [isTypeChosen, setTypeChosen] = useState(false);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayIso());
   const [method, setMethod] = useState<string>("cash");
@@ -800,7 +809,12 @@ const ExpenseDialog = ({
             label="Kim ödedi"
             options={STAFF_EXPENSE_PAYER_OPTIONS}
             value={paidBy}
-            onChange={setPaidBy}
+            onChange={(chosen) => {
+              setPaidBy(chosen);
+              // What the person pays out of pocket is almost always a job's expense, what the
+              // business pays a meal: the type follows the payer until it is chosen (G11).
+              if (!isTypeChosen) setType(chosen === "staff" ? "job" : "meal");
+            }}
           />
         </FormGridItem>
         <FormGridItem span={12}>
@@ -814,7 +828,10 @@ const ExpenseDialog = ({
                   label: option.label,
                 }))}
                 value={type}
-                onChange={setType}
+                onChange={(chosen) => {
+                  setType(chosen);
+                  setTypeChosen(true);
+                }}
               />
             )}
           </Field>
@@ -1237,6 +1254,7 @@ const PersonPage = ({
 }): ReactElement => {
   const { call, has, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const [tab, setTab] = useState(initial ?? "account");
   const [month, setMonth] = useState<string | null>(thisMonth());
   const [round, setRound] = useState(0);
@@ -1437,7 +1455,12 @@ const PersonPage = ({
                       key: "order",
                       label: "İş emri",
                       isAlwaysVisible: true,
-                      render: (row) => row.reference,
+                      render: (row) => (
+                        <Reference
+                          text={row.reference}
+                          onOpen={open("work-order", row.workOrderId)}
+                        />
+                      ),
                     },
                     {
                       key: "base",
@@ -1805,6 +1828,7 @@ type MonthPrim = {
 const CommissionMonthWizard = (): ReactElement => {
   const { call, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const [month, setMonth] = useState(shift(thisMonth(), -1));
   const [step, setStep] = useState(0);
   const [result, setResult] = useState<MonthPrim | null>(null);
@@ -1897,18 +1921,29 @@ const CommissionMonthWizard = (): ReactElement => {
                   key: "name",
                   label: "Usta",
                   isAlwaysVisible: true,
-                  render: (row) => row.name,
+                  render: (row) => (
+                    <Reference
+                      text={row.name}
+                      onOpen={open("person", row.staffId)}
+                    />
+                  ),
                 },
                 {
                   key: "orders",
                   label: "İş emirleri",
                   render: (row) =>
-                    row.workOrders
-                      .map(
-                        (order) =>
-                          `${order.reference} (${formatMoney(order.amount)})`
-                      )
-                      .join(", ") || "–",
+                    row.workOrders.length === 0
+                      ? "–"
+                      : row.workOrders.map((order, index) => (
+                          <Fragment key={`${order.reference}-${String(index)}`}>
+                            {index === 0 ? null : ", "}
+                            <Reference
+                              text={order.reference}
+                              onOpen={open("work-order", order.workOrderId)}
+                            />
+                            {` (${formatMoney(order.amount)})`}
+                          </Fragment>
+                        )),
                 },
                 {
                   key: "base",

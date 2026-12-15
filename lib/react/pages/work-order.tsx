@@ -32,7 +32,7 @@ import type { DataTableColumn, MenuItem, NextStep } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
+import { sayError, useLoad, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import {
@@ -61,8 +61,16 @@ type Order = {
 };
 
 type Head = {
-  readonly customer: { readonly name: string; readonly phone: string | null };
-  readonly object: { readonly code: string; readonly name: string } | null;
+  readonly customer: {
+    readonly id: string;
+    readonly name: string;
+    readonly phone: string | null;
+  };
+  readonly object: {
+    readonly id: string;
+    readonly code: string;
+    readonly name: string;
+  } | null;
   readonly vehicle: {
     readonly make: string;
     readonly model: string;
@@ -160,6 +168,7 @@ const WorkOrderPage = ({
 }): ReactElement => {
   const { call, bridge, term, lower, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<
@@ -521,11 +530,8 @@ const WorkOrderPage = ({
         {...(order === null || head === null
           ? {}
           : {
+              // The customer and the vehicle are Özet's links (R5), not repeated as plain text.
               meta: [
-                head.customer.name,
-                head.customer.phone === null
-                  ? null
-                  : formatPhone(head.customer.phone),
                 `Açılış ${formatDate(order.opened_on)}`,
                 formatMoney(data?.lines.total.gross ?? 0),
               ]
@@ -556,7 +562,11 @@ const WorkOrderPage = ({
               order === null || head === null ? null : (
                 <FormGrid>
                   <FormGridItem span={4}>
-                    <ReadOnlyValue label="Müşteri" value={head.customer.name} />
+                    <ReadOnlyValue
+                      label="Müşteri"
+                      value={head.customer.name}
+                      onOpen={open("customer", head.customer.id)}
+                    />
                   </FormGridItem>
                   <FormGridItem span={4}>
                     <ReadOnlyValue
@@ -576,6 +586,7 @@ const WorkOrderPage = ({
                           .filter(Boolean)
                           .join(" · ") || "–"
                       }
+                      onOpen={open("object", head.object?.id)}
                     />
                   </FormGridItem>
                   <FormGridItem span={4}>

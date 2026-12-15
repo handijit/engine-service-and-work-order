@@ -604,10 +604,11 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         // The engine's orders have their customer (the record requires the account).
         const customer = db
           .prepare(
-            `SELECT c.name AS name, NULLIF(c.phone_e164, '') AS phone
+            `SELECT a.id AS id, c.name AS name, NULLIF(c.phone_e164, '') AS phone
              FROM party_account a JOIN party_contact c ON c.id = a.contact_id WHERE a.id = ?`
           )
           .get(order.customerAccountId) as {
+          id: string;
           name: string;
           phone: string | null;
         };

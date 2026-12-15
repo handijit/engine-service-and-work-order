@@ -21,7 +21,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { FormAnswers } from "../form-answers";
 import type { Answers, MatchedForm } from "../form-answers";
-import { fieldError, readSetting, sayError, useService } from "../kit";
+import { fieldError, readSetting, sayError, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 
@@ -30,6 +30,7 @@ type FoundObject = {
     readonly id: string;
     readonly code: string;
     readonly name: string | null;
+    readonly owner: string | null;
   };
   readonly ownerName: string | null;
   readonly openWorkOrders: readonly unknown[];
@@ -70,6 +71,7 @@ const IntakeWizard = ({
 }): ReactElement => {
   const { call, bridge, term, lower, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const openRecord = useOpen();
   const { intake } = profile;
   const [code, setCode] = useState(initialCode ?? "");
   const [found, setFound] = useState<FoundObject | null>(null);
@@ -554,6 +556,7 @@ const IntakeWizard = ({
                 <ReadOnlyValue
                   label={term("workOrder")}
                   value={finished?.workOrder.code ?? "–"}
+                  onOpen={openRecord("work-order", finished?.workOrder.id)}
                 />
               </FormGridItem>
               <FormGridItem span={6}>
@@ -564,11 +567,13 @@ const IntakeWizard = ({
                       .filter(Boolean)
                       .join(" · ") || "–"
                   }
+                  onOpen={openRecord("object", found?.object.id)}
                 />
               </FormGridItem>
               <FormGridItem span={6}>
                 <ReadOnlyValue
                   label="Müşteri"
+                  onOpen={openRecord("customer", found?.object.owner)}
                   value={
                     found?.ownerName ??
                     (owner.name ||
