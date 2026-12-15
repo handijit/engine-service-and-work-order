@@ -24,7 +24,9 @@ const BUDGETS = {
   // 34.9 kB).
   // Engine 7.0 (15 Dec 2026): Personel (the staff ledger's operations, the statement, R40, the
   // sample's staff), the till and bank movements (sqlite measured 127.2 kB).
-  "build/sqlite.mjs": 132_000,
+  // Engine 8.0 (16 Dec 2026): the customer account (the work order's debt, the statement and
+  // its printout, the debtors, the first start's posting; sqlite measured 134.0 kB).
+  "build/sqlite.mjs": 137_000,
   // Area A of the second round (14 Dec 2026): the printouts on their screens (output actions,
   // the work order's documents, the period statement), the delivery dialog, the reports' list
   // and detail (react, measured 60.7 kB).
@@ -33,7 +35,9 @@ const BUDGETS = {
   // the commission screens (react measured 45.1 kB).
   // Engine 7.0 (15 Dec 2026): the Personel list, person page, its dialogs and the month's prim
   // wizard, the order rules' cards, the till and bank tab (react measured 54.2 kB).
-  "build/react.mjs": 58_000,
+  // Engine 8.0 (16 Dec 2026): the cari kart, Borçlular, the side card, Tahsil et, the
+  // delivery's check and Bugün's receivables (react measured 59.0 kB).
+  "build/react.mjs": 62_000,
   "build/testing.mjs": 3_000,
   // Engine 3.0: the engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

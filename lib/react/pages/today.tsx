@@ -20,6 +20,13 @@ import {
 } from "../views";
 import type { WorkOrderRow } from "../views";
 
+/** What the customers owe (`billing.receivables`): Bugün's "Ödenmemiş alacaklar". */
+type Receivables = {
+  readonly count: number;
+  readonly amount: number;
+  readonly overdue: { readonly count: number; readonly amount: number };
+};
+
 /** The order the waiting work is shown in: what needs the counter first. */
 const URGENCY: Readonly<Record<string, number>> = {
   completed: 0,
@@ -41,24 +48,26 @@ const TodayPage = (): ReactElement => {
   const checklistSeen = useSeen("service.home.checklist");
   const tipSeen = useSeen("service.home.tip");
   const load = useLoad(async () => {
-    const [counts, open, company, backups, staff] = await Promise.all([
-      call<Record<string, number>>("workorder.view.counts", {}),
-      listWorkOrders(call, {
-        statuses: [...OPEN_STATES, "completed"],
-        limit: 100,
-      }),
-      call<{ name?: string; phone?: string | null } | null>(
-        "shell.company.get",
-        {}
-      ).catch(() => null),
-      program.backups.list().catch(() => []),
-      has("personnel")
-        ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
-            (summary) => summary.counts.active,
-            () => 0
-          )
-        : Promise.resolve(0),
-    ]);
+    const [counts, open, company, backups, staff, receivables] =
+      await Promise.all([
+        call<Record<string, number>>("workorder.view.counts", {}),
+        listWorkOrders(call, {
+          statuses: [...OPEN_STATES, "completed"],
+          limit: 100,
+        }),
+        call<{ name?: string; phone?: string | null } | null>(
+          "shell.company.get",
+          {}
+        ).catch(() => null),
+        program.backups.list().catch(() => []),
+        has("personnel")
+          ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
+              (summary) => summary.counts.active,
+              () => 0
+            )
+          : Promise.resolve(0),
+        call<Receivables>("billing.receivables", {}).catch(() => null),
+      ]);
     return {
       counts,
       waiting: [...open.rows].sort(
@@ -68,6 +77,7 @@ const TodayPage = (): ReactElement => {
         company !== null && (company.phone ?? "") !== "" && company.name !== "",
       hasBackup: backups.length > 0,
       hasStaff: staff > 0,
+      receivables,
     };
   }, []);
   const counts = load.data?.counts ?? {};
@@ -114,6 +124,9 @@ const TodayPage = (): ReactElement => {
   const isChecklistShown =
     checklistSeen.isSeen === false && checklist.some((item) => !item.isDone);
   const waiting: readonly WorkOrderRow[] = load.data?.waiting ?? [];
+  const receivables = load.data?.receivables ?? null;
+  const debtors = (): void =>
+    navigation.navigate({ view: "customers", tab: "debtors" });
   return (
     <HomePage
       subtitle={formatDate(todayIso())}
@@ -147,6 +160,27 @@ const TodayPage = (): ReactElement => {
           tone: "success",
           onOpen: () => orders("ready"),
         },
+        // ORTAK §17: the customers who owe, what they owe and a warning for the overdue (red);
+        // no reminders.
+        ...(receivables === null
+          ? []
+          : [
+              {
+                id: "receivables",
+                label: "Ödenmemiş alacaklar",
+                count: receivables.count,
+                tone:
+                  receivables.overdue.count > 0
+                    ? ("danger" as const)
+                    : ("warning" as const),
+                // The way on, the overdue said first: the amounts are in Borçlular.
+                hint:
+                  receivables.overdue.count > 0
+                    ? `${String(receivables.overdue.count)} vadesi geçti · Borçlular`
+                    : "Borçlular",
+                onOpen: debtors,
+              },
+            ]),
       ]}
       nextUpTitle="Bekleyen işler"
       nextUp={waiting.slice(0, 10).map((row) => ({

@@ -1,10 +1,15 @@
 import {
+  AccountState,
+  ContentCard,
   formatBalance,
   ListPage,
   RecordPage,
+  StatementTable,
   TableCard,
+  useAccountStatus,
   useNavigation,
 } from "@handijitcom/app-kit/react";
+import type { StatementRange, StatementRow } from "@handijitcom/app-kit/react";
 import {
   recallStatus,
   safekeepingStatus,
@@ -41,6 +46,8 @@ import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 import { listWorkOrders, objectText } from "../views";
 import type { ObjectRow, WorkOrderRow } from "../views";
+import { CollectFor } from "./account";
+import type { AccountStateRow } from "./account";
 import { ReleaseDialog, StoreTyresDialog } from "./storage-dialogs";
 
 type Account = {
@@ -51,6 +58,7 @@ type Account = {
   readonly email: string | null;
   readonly tax_number: string | null;
   readonly balance: number | null;
+  readonly opening_balance?: number;
 };
 
 type Recall = {
@@ -62,7 +70,32 @@ type Recall = {
   readonly phone: string | null;
 };
 
+/** A row of the statement (`billing.statement`): its document and amounts. */
+type StatementLine = {
+  readonly id: string;
+  readonly date: string;
+  readonly document: "workOrder" | "invoice" | "collection" | "opening";
+  readonly documentId: string;
+  readonly number: string;
+  readonly label: string;
+  readonly debit: number;
+  readonly credit: number;
+  readonly balance: number;
+};
+
+/** A row of Borçlular (`billing.debtors`). */
+type Debtor = {
+  readonly account: string;
+  readonly name: string;
+  readonly balance: number;
+  readonly oldestOpenDate: string | null;
+  readonly dueDate: string | null;
+  readonly overdueDays: number;
+};
+
 const ACCOUNT_FIELDS = ["name", "phone", "email", "tax_number"] as const;
+/** A new customer: "Önceki borcu" too, the account's devir (ORTAK §17). */
+const NEW_ACCOUNT_FIELDS = [...ACCOUNT_FIELDS, "opening_balance"] as const;
 
 /**
  * A customer's work orders and a vehicle's: the same columns; on the customer's page the object is
@@ -124,24 +157,30 @@ const CustomersPage = ({
   const { call, term, lower, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const tabs = profile.customerTabs.filter((each) =>
-    ["customers", "objects", "recalls"].includes(each)
-  );
+  // Every customer is a cari (ORTAK §17): the list has its debtors beside it.
+  const tabs = profile.customerTabs
+    .filter((each) => ["customers", "objects", "recalls"].includes(each))
+    .flatMap((each) => (each === "customers" ? [each, "debtors"] : [each]));
   const [tab, setTab] = useState(initial ?? tabs[0] ?? "customers");
   const [search, setSearch] = useState("");
   const [isAdding, setAdding] = useState(false);
   const [round, setRound] = useState(0);
   const counts = useLoad(async () => {
-    const [accounts, objects, recalls] = await Promise.all([
+    const [accounts, objects, recalls, debtors] = await Promise.all([
       call<Page<unknown>>("party.account:list", { limit: 1 }),
       call<Page<unknown>>("workorder.view.objects", { limit: 1 }),
       call<Page<unknown>>("recall.recall:list", {
         filters: { status: ["listed", "invited"] },
         limit: 1,
       }).catch(() => ({ rows: [], total: 0 })),
+      call<Page<unknown>>("billing.debtors", { limit: 1 }).catch(() => ({
+        rows: [],
+        total: 0,
+      })),
     ]);
     return {
       customers: accounts.total,
+      debtors: debtors.total,
       objects: objects.total,
       recalls: recalls.total,
     };
@@ -166,6 +205,16 @@ const CustomersPage = ({
         : Promise.resolve({ rows: [] as ObjectRow[], total: 0 }),
     [tab, search, round]
   );
+  const debtors = useLoad(
+    () =>
+      tab === "debtors"
+        ? call<Page<Debtor>>("billing.debtors", {
+            ...(search === "" ? {} : { search }),
+            limit: 200,
+          })
+        : Promise.resolve({ rows: [] as Debtor[], total: 0 }),
+    [tab, search, round]
+  );
   const recalls = useLoad(
     () =>
       tab === "recalls"
@@ -178,19 +227,22 @@ const CustomersPage = ({
     [tab, search, round]
   );
   const current =
-    tab === "customers" ? accounts : tab === "objects" ? objects : recalls;
-  const rowsCount =
     tab === "customers"
-      ? (accounts.data?.rows.length ?? 0)
-      : tab === "objects"
-        ? (objects.data?.rows.length ?? 0)
-        : (recalls.data?.rows.length ?? 0);
+      ? accounts
+      : tab === "debtors"
+        ? debtors
+        : tab === "objects"
+          ? objects
+          : recalls;
+  const rowsCount = current.data?.rows.length ?? 0;
   const label = (id: string): string =>
     id === "customers"
       ? "Müşteriler"
-      : id === "objects"
-        ? term("object.plural")
-        : term("recall.plural");
+      : id === "debtors"
+        ? "Borçlular"
+        : id === "objects"
+          ? term("object.plural")
+          : term("recall.plural");
   const markInvited = async (row: Recall): Promise<void> => {
     try {
       await call("recall.markInvited", { id: row.id, version: row.version });
@@ -271,29 +323,35 @@ const CustomersPage = ({
         isFiltered={search !== ""}
         onClearFilter={() => setSearch("")}
         empty={
-          tab === "recalls"
+          tab === "debtors"
             ? {
-                title: "Aranacak kimse yok.",
-                description: `Bakımı yaklaşan ${lower("object.plural")} ve ertelenen işler burada listelenir.`,
+                title: "Borçlu müşteri yok.",
+                description:
+                  "İş emrine eklenen her kalem müşterinin borcudur; ödenmeyen borçlar burada listelenir.",
               }
-            : tab === "objects"
+            : tab === "recalls"
               ? {
-                  title: `Henüz ${lower("object")} yok.`,
-                  description: `${profile.intake.title} ile ilk ${lower("object.acc")} kaydedin.`,
-                  action: {
-                    label: profile.intake.title,
-                    onClick: () => navigation.navigate({ view: "intake" }),
-                  },
+                  title: "Aranacak kimse yok.",
+                  description: `Bakımı yaklaşan ${lower("object.plural")} ve ertelenen işler burada listelenir.`,
                 }
-              : {
-                  title: "Henüz müşteri yok.",
-                  description:
-                    "Yeni müşteri ile ekleyin; kabulde de kaydedilir.",
-                  action: {
-                    label: "Yeni müşteri",
-                    onClick: () => setAdding(true),
-                  },
-                }
+              : tab === "objects"
+                ? {
+                    title: `Henüz ${lower("object")} yok.`,
+                    description: `${profile.intake.title} ile ilk ${lower("object.acc")} kaydedin.`,
+                    action: {
+                      label: profile.intake.title,
+                      onClick: () => navigation.navigate({ view: "intake" }),
+                    },
+                  }
+                : {
+                    title: "Henüz müşteri yok.",
+                    description:
+                      "Yeni müşteri ile ekleyin; kabulde de kaydedilir.",
+                    action: {
+                      label: "Yeni müşteri",
+                      onClick: () => setAdding(true),
+                    },
+                  }
         }
         testId="customers"
       >
@@ -325,10 +383,77 @@ const CustomersPage = ({
               },
               {
                 key: "balance",
-                label: "Kalan borç",
+                label: "Borç",
                 // "X TL borçlu", "X TL alacaklı" or "—": the state in words, not a bare amount.
                 isNumeric: true,
                 render: (row) => formatBalance(row.balance ?? 0),
+              },
+            ]}
+          />
+        ) : tab === "debtors" ? (
+          <DataTable<Debtor>
+            label="Borçlular"
+            rows={debtors.data?.rows ?? []}
+            getRowKey={(row) => row.account}
+            onRowActivate={(row) =>
+              navigation.navigate({
+                view: "customer",
+                id: row.account,
+                tab: "account",
+              })
+            }
+            columns={[
+              {
+                key: "name",
+                label: "Müşteri",
+                isAlwaysVisible: true,
+                render: (row) => (
+                  <Reference
+                    text={row.name}
+                    onOpen={open("customer", row.account)}
+                  />
+                ),
+              },
+              {
+                key: "balance",
+                label: "Borç",
+                isNumeric: true,
+                // An overdue debt in the problem colour (ORTAK §17), the rest as words.
+                render: (row) =>
+                  row.overdueDays > 0 ? (
+                    <StatusBadge tone="danger">
+                      {formatBalance(row.balance)}
+                    </StatusBadge>
+                  ) : (
+                    formatBalance(row.balance)
+                  ),
+              },
+              {
+                key: "oldest",
+                label: "En eski açık borç",
+                render: (row) =>
+                  row.oldestOpenDate === null
+                    ? "–"
+                    : formatDate(row.oldestOpenDate),
+              },
+              {
+                key: "due",
+                label: "Vade",
+                render: (row) =>
+                  row.dueDate === null ? "–" : formatDate(row.dueDate),
+              },
+              {
+                key: "late",
+                label: "Gecikme (gün)",
+                isNumeric: true,
+                render: (row) =>
+                  row.overdueDays > 0 ? (
+                    <StatusBadge tone="danger">
+                      {`${String(row.overdueDays)} gün`}
+                    </StatusBadge>
+                  ) : (
+                    "–"
+                  ),
               },
             ]}
           />
@@ -418,7 +543,7 @@ const CustomersPage = ({
       {isAdding ? (
         <ServiceRecordDialog
           record="account"
-          fields={ACCOUNT_FIELDS}
+          fields={NEW_ACCOUNT_FIELDS}
           title="Yeni müşteri"
           initial={{ kind: "individual" }}
           onClose={() => setAdding(false)}
@@ -441,37 +566,113 @@ const monthOf = (): { from: string; to: string } => {
   return { from: `${today.slice(0, 8)}01`, to: today };
 };
 
-/** A customer (RecordPage): Özet, its objects, its work orders. */
-const CustomerPage = ({ id }: { readonly id: string }): ReactElement => {
+/** The statement's first range: from the first day of last month up to today (two months). */
+const statementRange = (): StatementRange => {
+  const today = todayIso();
+  const [year, month] = today.split("-").map(Number) as [number, number];
+  const first = new Date(Date.UTC(year, month - 2, 1))
+    .toISOString()
+    .slice(0, 10);
+  return { from: first, to: today };
+};
+
+/**
+ * A customer (RecordPage): the cari kart (UX.md item 8, ux/oto-servis.md §1.2). Its state in the
+ * header (borçlu, red when overdue; alacaklı; Hesabı kapalı), "Tahsil et" while it owes, else the
+ * intake; Özet (Güncel borç and its split, the card), its objects, its work orders and Hesap (the
+ * statement, each row its document, with Yazdır and Excel).
+ */
+const CustomerPage = ({
+  id,
+  tab: initialTab,
+}: {
+  readonly id: string;
+  readonly tab?: string;
+}): ReactElement => {
   const { call, term, profile, print, excel } = useService();
   const navigation = useNavigation<ServiceRoute>();
-  const [tab, setTab] = useState("summary");
-  const [isEditing, setEditing] = useState(false);
+  const [tab, setTab] = useState(initialTab ?? "summary");
+  const [dialog, setDialog] = useState<"edit" | "collect" | null>(null);
   const [round, setRound] = useState(0);
+  const [range, setRange] = useState<StatementRange>(statementRange);
   const orderColumns = useOrderColumns("customer");
   const load = useLoad(async () => {
-    const [account, objects, orders] = await Promise.all([
+    const [account, objects, orders, state] = await Promise.all([
       call<Account>("party.account:get", id),
       call<Page<ObjectRow>>("workorder.view.objects", {
         owner: id,
         limit: 100,
       }),
       listWorkOrders(call, { account: id, limit: 200 }),
+      call<AccountStateRow>("billing.account.state", { account: id }),
     ]);
-    return { account, objects: objects.rows, orders: orders.rows };
+    return { account, objects: objects.rows, orders: orders.rows, state };
   }, [id, round]);
+  const statement = useLoad(
+    () =>
+      tab === "account"
+        ? call<{ rows: StatementLine[] }>("billing.statement", {
+            account: id,
+            from: range.from,
+            to: range.to,
+          })
+        : Promise.resolve({ rows: [] as StatementLine[] }),
+    [id, round, tab, range.from, range.to]
+  );
   const account = load.data?.account ?? null;
+  const state = load.data?.state ?? null;
+  const balance = {
+    balance: state?.balance ?? account?.balance ?? 0,
+    dueDate: state?.dueDate ?? null,
+    today: todayIso(),
+    parts: [
+      { label: "Atölyede devam eden işler", amount: state?.workshop ?? 0 },
+      { label: "Teslim edilmiş", amount: state?.delivered ?? 0 },
+      ...((state?.opening ?? 0) > 0
+        ? [{ label: "Devir", amount: state?.opening ?? 0 }]
+        : []),
+    ],
+  };
+  const status = useAccountStatus(balance);
+  const owes = balance.balance > 0;
+  const intake = (): void => navigation.navigate({ view: "intake" });
+  const reload = (): void => {
+    setDialog(null);
+    setRound((value) => value + 1);
+  };
+  /** A statement row opens its document (R5): the work order, the invoice, the receipt, the devir. */
+  const rowOf = (line: StatementLine): StatementRow => ({
+    id: line.id,
+    date: line.date,
+    // The link reads as the page it opens names it (R5): the document's own number.
+    document: {
+      label: line.number,
+      onOpen:
+        line.document === "workOrder"
+          ? () =>
+              navigation.navigate({ view: "work-order", id: line.documentId })
+          : line.document === "invoice"
+            ? () =>
+                navigation.navigate({ view: "invoice", id: line.documentId })
+            : line.document === "collection"
+              ? () => void print({ output: "receipt", record: line.documentId })
+              : () => setDialog("edit"),
+    },
+    debit: line.debit,
+    credit: line.credit,
+    balance: line.balance,
+  });
   return (
     <>
       <RecordPage
         title={account?.name ?? "Müşteri"}
+        {...(account === null ? {} : { status })}
         {...(account === null
           ? {}
           : {
               meta: [
                 account.phone === null ? null : formatPhone(account.phone),
                 account.email,
-                formatBalance(account.balance ?? 0),
               ]
                 .filter(Boolean)
                 .join(" · "),
@@ -481,15 +682,19 @@ const CustomerPage = ({ id }: { readonly id: string }): ReactElement => {
           onClick: () =>
             navigation.navigate({ view: "customers", tab: "customers" }),
         }}
-        nextStep={{
-          label: profile.intake.title,
-          onClick: () => navigation.navigate({ view: "intake" }),
-        }}
+        nextStep={
+          owes
+            ? { label: "Tahsil et", onClick: () => setDialog("collect") }
+            : { label: profile.intake.title, onClick: intake }
+        }
         actions={[
-          { id: "edit", label: "Düzenle", onSelect: () => setEditing(true) },
+          ...(owes
+            ? [{ id: "intake", label: profile.intake.title, onSelect: intake }]
+            : []),
+          { id: "edit", label: "Düzenle", onSelect: () => setDialog("edit") },
           {
             id: "period",
-            label: "Bu ayın dökümünü yazdır",
+            label: "Bu ayın servis dökümünü yazdır",
             onSelect: () =>
               void print({
                 output: "period-report",
@@ -499,7 +704,7 @@ const CustomerPage = ({ id }: { readonly id: string }): ReactElement => {
           },
           {
             id: "period-excel",
-            label: "Bu ayın dökümünü Excel'e aktar",
+            label: "Bu ayın servis dökümünü Excel'e aktar",
             onSelect: () =>
               void excel({
                 output: "period-report",
@@ -518,41 +723,49 @@ const CustomerPage = ({ id }: { readonly id: string }): ReactElement => {
           {
             id: "summary",
             label: "Özet",
+            frame: "cards",
             content:
               account === null ? null : (
-                <FormGrid>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue label="Ad" value={account.name} />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Telefon"
-                      value={
-                        account.phone === null
-                          ? "–"
-                          : formatPhone(account.phone)
-                      }
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="E-posta"
-                      value={account.email ?? "–"}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Vergi ya da kimlik no"
-                      value={account.tax_number ?? "–"}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Kalan borç"
-                      value={formatBalance(account.balance ?? 0)}
-                    />
-                  </FormGridItem>
-                </FormGrid>
+                <>
+                  <ContentCard title="Güncel borç" testId="customer-account">
+                    <AccountState balance={balance} />
+                  </ContentCard>
+                  <ContentCard title="Bilgiler">
+                    <FormGrid>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue label="Ad" value={account.name} />
+                      </FormGridItem>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Telefon"
+                          value={
+                            account.phone === null
+                              ? "–"
+                              : formatPhone(account.phone)
+                          }
+                        />
+                      </FormGridItem>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="E-posta"
+                          value={account.email ?? "–"}
+                        />
+                      </FormGridItem>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Vergi ya da kimlik no"
+                          value={account.tax_number ?? "–"}
+                        />
+                      </FormGridItem>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Borç"
+                          value={formatBalance(balance.balance)}
+                        />
+                      </FormGridItem>
+                    </FormGrid>
+                  </ContentCard>
+                </>
               ),
           },
           {
@@ -607,19 +820,57 @@ const CustomerPage = ({ id }: { readonly id: string }): ReactElement => {
               />
             ),
           },
+          {
+            id: "account",
+            label: "Hesap",
+            frame: "cards",
+            content: (
+              <StatementTable
+                title="Hesap dökümü"
+                rows={(statement.data?.rows ?? []).map(rowOf)}
+                range={range}
+                onRangeChange={setRange}
+                onPrint={(chosen) =>
+                  void print({
+                    output: "account-statement",
+                    record: id,
+                    params: { from: chosen.from, to: chosen.to },
+                  })
+                }
+                onExport={(chosen) =>
+                  void excel({
+                    output: "account-statement",
+                    record: id,
+                    params: { from: chosen.from, to: chosen.to },
+                  })
+                }
+                isLoading={statement.isLoading}
+                error={statement.error}
+                onRetry={statement.reload}
+                emptyText="Bu tarihler arasında hareket yok."
+                testId="customer-statement"
+              />
+            ),
+          },
         ]}
       />
-      {isEditing && account !== null ? (
+      {dialog === "edit" && account !== null ? (
         <ServiceRecordDialog
           record="account"
-          fields={ACCOUNT_FIELDS}
+          fields={NEW_ACCOUNT_FIELDS}
           row={account}
           title="Müşteriyi düzenle"
-          onClose={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            setRound((value) => value + 1);
-          }}
+          onClose={() => setDialog(null)}
+          onSaved={reload}
+        />
+      ) : null}
+      {dialog === "collect" && account !== null ? (
+        <CollectFor
+          target={{ account: id }}
+          suggested={balance.balance}
+          title={`Tahsil et · ${account.name}`}
+          onClose={() => setDialog(null)}
+          onCollected={reload}
         />
       ) : null}
     </>

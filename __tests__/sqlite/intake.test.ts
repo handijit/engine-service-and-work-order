@@ -369,7 +369,9 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
           customer: "Ahmet Demir",
           object: { code: "34 ABC 123" },
           total: expect.any(Number),
-          invoiced: false,
+          // D40: the work's lines are owed before any invoice.
+          due: expect.any(Number),
+          dueOn: null,
         });
         expect(
           valueOf(world.call("intake.delivery.find", { number: "IE999999" }))

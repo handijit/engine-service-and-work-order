@@ -34,6 +34,23 @@ and FAZ4; this README says what the package has.
 > Hesap, Prim, Bilgiler), Ödeme yap, Masraf ekle, Düzelt, Yeni personel, the month's prim wizard
 > (`commission-month`), the statement (`staff-statement`) and the report R40 (Personel
 > maliyeti).
+>
+> 8.0: the customer account (cari, ORTAK §17, D40). Every customer is a cari, its page the cari
+> kart. A work order's counted lines (not rejected, not deferred) are its payers' debt on
+> domain-party's ledger from the moment they are added, one movement per payer set again with
+> every change (`ledger.setSourceDebt`); an invoice is a document of that work and posts nothing
+> (domain-commercial-document's `unpostedTypes`). A collection (`billing.payment.collect` from
+> the customer, the work order or the invoice; Nakit to the till, Kart to the POS, Havale to the
+> one Banka account) closes the oldest debt first, a part as well; the delivery asks for what is
+> unpaid ("Şimdi tahsil et" or "Veresiye bırak" with its payment day, `dueOn`); a new customer's
+> "Önceki borcu" (`opening_balance`, the import's too) is its devir. The reads:
+> `billing.account.state` (Güncel borç, the work in the workshop and the delivered, the payment
+> day), `billing.statement` and its `account-statement` printout and Excel, `billing.debtors`
+> (Borçlular), `billing.receivables` (Bugün); the invoice, the delivery slip and the work order
+> end with "Önceki bakiye + Bu belge = Toplam borcunuz". The screens: Müşteriler > Borçlular, the
+> customer's state, Tahsil et and Hesap tab, the work order's customer side card, the delivery's
+> check and Bugün's "Ödenmemiş alacaklar". A file from before 8.0 posts its work orders' debts
+> once at its first start (`billing.debtsPosted`).
 
 ## Entries
 

@@ -28,6 +28,8 @@ import type {
   RecordServiceSave,
 } from "@handijitcom/engine-kit";
 import {
+  ACCOUNT_LINE,
+  ACCOUNT_STATEMENT_TEMPLATE,
   DOCUMENT_SERIES,
   INVOICE,
   serviceError,
@@ -45,12 +47,12 @@ import { toReportTables } from "@handijitcom/report";
 import { z } from "zod";
 
 import {
-  DOCUMENT_TYPE,
   documentRecordOps,
   documentRow,
   ensureSeries,
   requiredDocument,
 } from "../documents";
+import { createDebts, SALES_INVOICE } from "../debt";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { splitPayers } from "../payer-split";
@@ -66,8 +68,6 @@ const version = z.number().int().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const kurus = z.number().int().min(0);
 
-/** The invoice type of domain-commercial-document the module issues. */
-const SALES_INVOICE = "sales_invoice";
 /** A work order line's polymorphic type: an invoice line's origin. */
 const LINE_TYPE = "workorder.line";
 /** The work order states an invoice is made in (owner's decision, 13 Dec 2026). */
@@ -200,12 +200,14 @@ const PERIOD_REPORT = defineReport({
 });
 
 /**
- * The billing module (`billing`, section 5.2): the invoices of a work order split by its
- * coverage (the payer split, K-1), a fleet's or a company's period invoice, the issue
- * (domain-commercial-document's `finalize`, posted to domain-party's ledger), collections and
- * deposits (domain-treasury's movements posted to the same ledger, allocated to an invoice), the
- * till's cash session and its close, the day end; the series and tills of Settings; the
- * `invoice`, `receipt`, `period-report` and `cash-close` printouts.
+ * The billing module (`billing`, section 5.2): the customer account (D40, ORTAK §17: a work
+ * order's debt per payer on domain-party's ledger, `../debt`), the invoices of a work order split
+ * by its coverage (the payer split, K-1), a fleet's or a company's period invoice, the issue
+ * (domain-commercial-document's `finalize`; the invoice posts no debt, it is the work's
+ * document), collections (domain-party's `collect` through domain-treasury, the oldest debt
+ * first) and deposits, the till's cash session and its close, the day end; the series and tills
+ * of Settings; the `invoice`, `receipt`, `period-report`, `account-statement` and `cash-close`
+ * printouts.
  *
  * Owner's decision (13 Dec 2026): the invoice series' prefix `SFT` and the till "Kasa" are
  * presets made at the first start; Settings edits them.
@@ -240,6 +242,22 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   const requiredOrder = (orderId: string): WorkOrder =>
     workOrders.getWorkOrder({ id: orderId }) ??
     notFound(world, "workOrder", "workOrderNotFound");
+  /** A live customer account's name and phone, else `NOT_FOUND` on `account`. */
+  const customerOf = (
+    accountId: string
+  ): { name: string; phone: string | null } => {
+    const account =
+      party.accounts.get(accountId as never) ??
+      notFound(world, "account", "accountNotFound");
+    const card = party.contacts.get(account.contactId) as {
+      name: string;
+      phoneE164: string;
+    };
+    return {
+      name: card.name,
+      phone: card.phoneE164 === "" ? null : card.phoneE164,
+    };
+  };
 
   // --- Records: invoices, series, tills --------------------------------------------------------
   const invoiceOps = documentRecordOps(world, {
@@ -250,7 +268,13 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       due_date: invoice.dueDate,
       work_order:
         invoice.origin?.type === WORK_ORDER_TYPE ? invoice.origin.id : null,
-      open_amount: invoice.openAmount,
+      // D40: the invoice posts no debt; what is unpaid of it is its work orders' open debt.
+      open_amount: debts.invoiceOpen({
+        id: invoice.id,
+        accountId: invoice.accountId,
+        status: invoice.status,
+        payable: invoice.totals.payable,
+      }),
     })),
     header: (value) => ({
       date: value("date"),
@@ -430,12 +454,44 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         };
       },
     });
+    const invoiceTemplate = commercialDocumentTemplates().invoice;
     world.registry.outputs.set("invoice", {
       code: "invoice",
       module: "billing",
-      layouts: { A4: commercialDocumentTemplates().invoice },
-      data: (invoiceId, company) =>
-        commercialDocumentPrintData(requiredInvoice(invoiceId), { company }),
+      // The package's invoice, ending with the customer's account (ORTAK §17).
+      layouts: {
+        A4: {
+          ...invoiceTemplate,
+          source: invoiceTemplate.source.replace(
+            "{{> footer}}",
+            `${ACCOUNT_LINE}\n{{> footer}}`
+          ),
+        },
+      },
+      data: (invoiceId, company) => {
+        const invoice = requiredInvoice(invoiceId);
+        return {
+          ...commercialDocumentPrintData(invoice, { company }),
+          // The engine issues to an account only (a work order's customer or payer).
+          account: debts.accountLine(
+            invoice.accountId as string,
+            invoice.totals.payable
+          ),
+        };
+      },
+    });
+    world.registry.outputs.set("account-statement", {
+      code: "account-statement",
+      module: "billing",
+      layouts: { A4: ACCOUNT_STATEMENT_TEMPLATE },
+      data: (accountId, company, params) => ({
+        company,
+        ...debts.statementData(accountId, customerOf(accountId), params),
+      }),
+      excel: (accountId, params) => {
+        customerOf(accountId);
+        return debts.statementTable(accountId, params);
+      },
     });
     world.registry.outputs.set("cash-close", {
       code: "cash-close",
@@ -482,38 +538,40 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   /**
    * What a collection or a deposit was taken for, as its receipt names it: the invoice's number,
    * its work order and the object ("SFT… · İş emri IE000041 · 34 ABC 123"); null for one that
-   * names neither.
+   * names neither (a collection on the customer's account).
    */
-  const receiptReference = (movementId: string): string | null => {
-    const movement = treasury.getMovement(movementId as never);
-    const invoice =
-      movement.sourceType === DOCUMENT_TYPE
-        ? requiredInvoice(movement.sourceId as string)
-        : null;
-    const orderId =
-      movement.sourceType === WORK_ORDER_TYPE
-        ? movement.sourceId
-        : invoice?.origin?.type === WORK_ORDER_TYPE
-          ? invoice.origin.id
-          : null;
-    const order =
-      orderId === null ? null : workOrders.getWorkOrder({ id: orderId });
+  const paidFor = (
+    invoice: CommercialDocument | null,
+    order: WorkOrder | null
+  ): string | null => {
+    const of =
+      order ??
+      (invoice?.origin?.type === WORK_ORDER_TYPE
+        ? workOrders.getWorkOrder({ id: invoice.origin.id })
+        : null);
     const parts = [
       invoice?.number ?? null,
-      order === null ? null : `${world.term("workOrder")} ${order.code}`,
-      order === null || order.objectId === null
+      of === null ? null : `${world.term("workOrder")} ${of.code}`,
+      of === null || of.objectId === null
         ? null
         : shownCode(
             world,
-            order.objectId,
+            of.objectId,
             (
-              world.services.asset.objects.get(order.objectId) as {
+              world.services.asset.objects.get(of.objectId) as {
                 code: string;
               }
             ).code
           ),
     ].filter((part): part is string => part !== null);
     return parts.length === 0 ? null : parts.join(" · ");
+  };
+  /** A deposit's receipt names its work order; a collection says it in its description. */
+  const receiptReference = (movementId: string): string | null => {
+    const movement = treasury.getMovement(movementId as never);
+    return movement.sourceType === WORK_ORDER_TYPE
+      ? paidFor(null, requiredOrder(movement.sourceId as string))
+      : null;
   };
 
   // --- The payer split -------------------------------------------------------------------------
@@ -588,7 +646,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   const plansOf = (
     order: WorkOrder
   ): { account: string; plan: DraftPlan }[] => {
-    // Every order the engine opens has its coverage (its record requires the type).
+    // Every order the engine opens has its coverage (its record requires the type), its
+    // customer, and a payer where its coverage has one (domain-work-order's PAYER_REQUIRED).
     const coverage = workOrders.getCoverage({
       workOrderId: order.id,
     }) as WorkOrderCoverage;
@@ -603,6 +662,11 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       plan,
     }));
   };
+  const debts = createDebts(world, { plansOf, invoiceLine });
+  if (world.isModuleOn("billing")) {
+    world.registry.debts.port = debts;
+    debts.postOnce();
+  }
   /** Whether the account has a live invoice of the order already. */
   const isInvoiced = (orderId: string, account: string): boolean =>
     documents
@@ -617,23 +681,15 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       );
 
   // --- Deposits --------------------------------------------------------------------------------
-  /** A deposit (`down_payment`) with what is left of it to apply. */
+  /** A deposit (`down_payment`) with what is left of it, not yet closing a debt. */
   const depositOf = (movementId: string) => {
     const movement = treasury.getMovement(movementId as never);
-    if (movement.kind !== "down_payment")
-      throw serviceError("WRONG_STATUS", world.texts.notDeposit, {
-        details: { reason: "notDeposit" },
-      });
+    // A deposit always posts to its account's ledger (domain-treasury's `down_payment`).
     const posting = party.ledger.findBySource(
       TREASURY_RECORD_TYPES.movement,
       movement.id
-    );
-    // A deposit always posts to its account's ledger (domain-treasury's `down_payment`).
-    return {
-      movement,
-      posting,
-      open: (posting as { openAmount: number }).openAmount,
-    };
+    ) as { openAmount: number };
+    return { movement, open: posting.openAmount };
   };
 
   const handwritten = operationTable(world, "billing", {
@@ -744,6 +800,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     "billing.payment.collect": operation({
       input: z.object({
         account: id.optional(),
+        workOrder: id.optional(),
         invoice: id.optional(),
         amount: z.number().int().positive(),
         method: z.enum(COLLECT_METHODS),
@@ -753,44 +810,36 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       write: true,
       run: ({
         account,
+        workOrder: orderId,
         invoice: invoiceId,
         amount,
         method,
         till,
         description,
       }) => {
+        // From the customer, the work order or the invoice alike (UX.md item 8): the payer's
+        // account, the oldest debt first (ORTAK §17), a part of it as well.
         const invoice =
           invoiceId === undefined ? null : requiredInvoice(invoiceId);
-        const accountId = invoice?.accountId ?? account;
-        if (accountId === undefined || accountId === null)
+        const order = orderId === undefined ? null : requiredOrder(orderId);
+        const accountId =
+          invoice?.accountId ?? order?.customerAccountId ?? account ?? null;
+        if (accountId === null)
           throw serviceError("INVALID", world.texts.collectAccount, {
             fields: [{ field: "account", message: world.texts.collectAccount }],
             details: { reason: "accountRequired" },
           });
-        const movement = treasury.recordMovement({
-          accountId: accountFor(method, till),
-          kind: "collection",
-          amount: amount as never,
+        const said = description ?? paidFor(invoice, order) ?? "";
+        const done = party.ledger.collect({
+          accountId: accountId as never,
           date: world.today(),
+          amount: amount as never,
+          cashAccountId: accountFor(method, till),
           method,
-          partyAccountId: accountId as never,
-          ...(invoice === null
-            ? {}
-            : { sourceType: DOCUMENT_TYPE, sourceId: invoice.id }),
-          ...(description === undefined ? {} : { description }),
+          description: said,
+          allocate: "oldest",
         });
-        // domain-treasury posted the collection to the account's ledger in this transaction.
-        const posted = party.ledger.findBySource(
-          TREASURY_RECORD_TYPES.movement,
-          movement.id
-        ) as NonNullable<ReturnType<typeof party.ledger.findBySource>>;
-        // The collection closes the invoice's open item first; without one, the oldest ones.
-        const invoiceMovement = invoice?.movementId ?? null;
-        if (invoiceMovement === null)
-          party.ledger.autoAllocate(accountId as never, {
-            movementId: posted.id,
-          });
-        else party.ledger.allocate(invoiceMovement as never, posted.id);
+        const movement = treasury.getMovement(done.cash.sourceId as never);
         return { id: movement.id, number: movement.number };
       },
     }),
@@ -809,8 +858,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           throw serviceError("WRONG_STATUS", world.texts.depositWorkOrder, {
             details: { reason: "cancelled" },
           });
-        // A down payment: the cash comes in, the customer's ledger is credited, unallocated
-        // until the invoice comes (`billing.deposit.apply`); its receipt is the deposit's.
+        // A down payment: the cash comes in and the customer's ledger is credited; its receipt is
+        // the deposit's.
         const movement = treasury.recordMovement({
           accountId: accountFor(method, till),
           kind: "down_payment",
@@ -822,29 +871,9 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           sourceId: order.id,
           ...(description === undefined ? {} : { description }),
         });
+        // A deposit closes the customer's oldest open debt, its work order's once it has one.
+        party.ledger.settle(order.customerAccountId as never);
         return { id: movement.id, number: movement.number };
-      },
-    }),
-    "billing.deposit.apply": operation({
-      input: z.object({
-        deposit: id,
-        invoice: id,
-        amount: z.number().int().positive().optional(),
-      }),
-      write: true,
-      run: ({ deposit, invoice: invoiceId, amount }) => {
-        const invoice = requiredInvoice(invoiceId);
-        const { posting } = depositOf(deposit);
-        if (invoice.movementId === null)
-          throw serviceError("WRONG_STATUS", world.texts.notInvoice, {
-            details: { reason: "notFinal" },
-          });
-        const allocation = party.ledger.allocate(
-          invoice.movementId as never,
-          (posting as { id: string }).id as never,
-          amount as never
-        );
-        return { amount: allocation.amount };
       },
     }),
     "billing.deposit.list": operation({
@@ -877,6 +906,92 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             workOrder: movement.sourceId,
           };
         }),
+    }),
+    // The customer's account (cari kart, UX.md item 8): its state, its statement, the debtors.
+    "billing.account.state": operation({
+      input: z.object({ account: id }),
+      run: ({ account }) => {
+        customerOf(account);
+        return debts.state(account);
+      },
+    }),
+    "billing.statement": operation({
+      input: z.object({
+        account: id,
+        from: day.optional(),
+        to: day.optional(),
+      }),
+      run: ({ account, from, to }) => {
+        customerOf(account);
+        if (from !== undefined && to !== undefined && from > to)
+          throw serviceError("INVALID", world.texts.periodDays, {
+            fields: [{ field: "to", message: world.texts.periodDays }],
+            details: { reason: "periodDays" },
+          });
+        return debts.statement(account, { from, to });
+      },
+    }),
+    "billing.debtors": operation({
+      input: z
+        .object({
+          search: z.string().optional(),
+          overdueOnly: z.boolean().optional(),
+          offset: z.number().int().min(0).optional(),
+          limit: z.number().int().min(1).max(2000).optional(),
+        })
+        .optional(),
+      run: (query) => {
+        const today = world.today();
+        const { rows, total } = party.ledger.debtors({
+          today,
+          // The overdue first (the most days), then the biggest debts.
+          sort: "overdue",
+          ...(query?.search === undefined || query.search.trim() === ""
+            ? {}
+            : { search: query.search }),
+          ...(query?.overdueOnly === true ? { overdueOnly: true } : {}),
+          ...(query?.offset === undefined ? {} : { offset: query.offset }),
+          ...(query?.limit === undefined ? {} : { limit: query.limit }),
+        });
+        return {
+          rows: rows.map((row) => ({
+            account: row.accountId,
+            name: row.name,
+            balance: row.balance,
+            oldestOpenDate: row.oldestOpenDate,
+            dueDate: row.dueDate,
+            overdueDays: row.overdueDays,
+          })),
+          total,
+        };
+      },
+    }),
+    // "Veresiye bırak" (ORTAK §17): the payment day of what is unpaid of a work order.
+    "billing.due.set": operation({
+      input: z.object({ workOrder: id, dueOn: day }),
+      write: true,
+      run: ({ workOrder, dueOn }) => {
+        debts.setDue(requiredOrder(workOrder), dueOn);
+        return debts.orderDebt(requiredOrder(workOrder));
+      },
+    }),
+    // Bugün's "Ödenmemiş alacaklar": what the customers owe, and how much of it is overdue.
+    "billing.receivables": operation({
+      input: z.object({}).optional(),
+      run: () => {
+        const { rows } = party.ledger.debtors({
+          today: world.today(),
+          limit: 2000,
+        });
+        const overdue = rows.filter((row) => row.overdueDays > 0);
+        const sum = (list: typeof rows): number =>
+          list.reduce((total, row) => total + row.balance, 0);
+        return {
+          count: rows.length,
+          amount: sum(rows),
+          overdue: { count: overdue.length, amount: sum(overdue) },
+        };
+      },
     }),
     "billing.cashSession.open": operation({
       input: z.object({

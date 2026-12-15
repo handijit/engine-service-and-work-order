@@ -26,7 +26,8 @@ import { useState } from "react";
 import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
-import { PaymentDialog } from "./work-order-dialogs";
+import { CollectFor } from "./account";
+import type { AccountStateRow } from "./account";
 
 type Invoice = {
   readonly id: string;
@@ -407,7 +408,18 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
             "workorder.work-order:get",
             invoice.work_order
           ).catch(() => null);
-    return { ...invoice, workOrderCode: order?.code ?? null };
+    // Tahsil et offers the customer's Güncel borç (ORTAK §17).
+    const account =
+      invoice.account === null
+        ? null
+        : await call<AccountStateRow>("billing.account.state", {
+            account: invoice.account,
+          }).catch(() => null);
+    return {
+      ...invoice,
+      workOrderCode: order?.code ?? null,
+      owed: account?.balance ?? invoice.open_amount,
+    };
   }, [id, round]);
   const invoice = load.data;
   const isOpen =
@@ -521,11 +533,12 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
         ]}
       />
       {isPaying && invoice !== null ? (
-        <PaymentDialog
-          invoice={invoice.id}
-          openAmount={invoice.open_amount}
+        <CollectFor
+          target={{ invoice: invoice.id }}
+          suggested={invoice.owed}
+          title={`Tahsil et · ${invoice.party_name}`}
           onClose={() => setPaying(false)}
-          onSaved={() => {
+          onCollected={() => {
             setPaying(false);
             setRound((value) => value + 1);
           }}

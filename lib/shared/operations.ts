@@ -50,6 +50,12 @@ const COLLECT = "service.billing.collect";
  * `personnel.entry.remove` reverses. `personnel.statement.print` is main's `outputs:print` of the
  * `staff-statement` output. `billing.movements` lists the till's and the bank's movements.
  *
+ * 8.0 (the customer account, D40): `billing.account.state` is a customer's Güncel borç (the cari
+ * kart, the work order's side card), `billing.statement` the Hesap tab (the `account-statement`
+ * output prints it and writes its Excel), `billing.debtors` Müşteriler > Borçlular and
+ * `billing.receivables` Bugün's "Ödenmemiş alacaklar". A work order's debt is set again inside
+ * its own writes; `billing.deposit.apply` is gone (a deposit closes the oldest debt).
+ *
  * M5: the scheduler's jobs (section 5.3) call `recall.scan`, `approval.remind`
  * and `safekeeping.uncollected.scan` (main's `serviceJobs`).
  *
@@ -129,12 +135,16 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "billing.invoice.issue": op("billing", "write", "service.billing.issue"),
     "billing.payment.collect": op("billing", "write", COLLECT),
     "billing.deposit.take": op("billing", "write", COLLECT),
-    "billing.deposit.apply": op("billing", "write", COLLECT),
     "billing.deposit.list": op("billing", "read"),
     "billing.cashSession.open": op("billing", "write", COLLECT),
     "billing.cashSession.current": op("billing", "read"),
     "billing.cashSession.close": op("billing", "write", COLLECT),
     "billing.dayEnd": op("billing", "read"),
+    "billing.account.state": op("billing", "read"),
+    "billing.statement": op("billing", "read"),
+    "billing.debtors": op("billing", "read"),
+    "billing.receivables": op("billing", "read"),
+    "billing.due.set": op("billing", "write", COLLECT),
     "messaging.compose": op("messaging", "read"),
     "messaging.send": op("messaging", "write", "service.messaging.send"),
     "messaging.outbox.list": op("messaging", "read"),

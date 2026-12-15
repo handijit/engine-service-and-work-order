@@ -68,11 +68,20 @@ const ACCOUNT = defineRecord({
       display: "name",
       table: "party_account",
     },
+    // The owner's words (15 Dec 2026): never "Bakiye"; a screen writes it borçlu or alacaklı.
     balance: {
       kind: "number",
-      label: "Bakiye",
+      label: "Borç",
       scale: "kurus",
       readOnly: true,
+    },
+    // ORTAK §17: what the customer owed before the program, one amount, the account's devir.
+    opening_balance: {
+      kind: "number",
+      label: "Önceki borcu",
+      scale: "kurus",
+      min: 0,
+      help: "Programdan önceki borcu, tek tutar; Devir satırı olarak görünür.",
     },
     preferred_channel: {
       kind: "choice",
@@ -137,6 +146,7 @@ const ACCOUNT = defineRecord({
       "phone",
       "email",
       "parent_account",
+      "opening_balance",
       "preferred_channel",
       "source",
       "tags",

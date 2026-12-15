@@ -10,6 +10,8 @@ import type { JsonValue } from "@handijitcom/data";
  *   (`asset.plan.suggest`): `{ name, interval_unit, interval_every, meter_every, reminder_days,
  *   label }` each, K7's "öneri" by default. The engine has none; a sector gives its own (oto
  *   servis: bakım 12 ay / 10.000 km).
+ * - `billing.debtsPosted`: 8.0.0 (D40), set by the engine once the work orders written before it
+ *   posted their debts on the customer accounts; never a user's setting.
  * - `intake.angles`: the intake's photo angles (section 9 S01: four), a sector's list over them.
  * - `recall.deferredLeadDays`: a deferred line comes on the recall list this many days before its
  *   day. TODO(owner): the document names the plan's reminder days (S05: 15), not the deferred
@@ -19,6 +21,8 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "approval.autoThreshold": 0,
   "approval.remindAfterHours": 24,
   "asset.planDefaults": [],
+  // 8.0.0 (D40): the work orders before it posted their debts once (the engine sets it).
+  "billing.debtsPosted": false,
   "intake.angles": [
     { code: "front", label: "Ön" },
     { code: "rear", label: "Arka" },

@@ -9,7 +9,7 @@ type ServiceRoute =
   | { readonly view: "day-plan"; readonly tab?: string }
   | { readonly view: "storage"; readonly tab?: string }
   | { readonly view: "customers"; readonly tab?: string }
-  | { readonly view: "customer"; readonly id: string }
+  | { readonly view: "customer"; readonly id: string; readonly tab?: string }
   | { readonly view: "object"; readonly id: string; readonly tab?: string }
   | { readonly view: "parts"; readonly tab?: string }
   | { readonly view: "shipments"; readonly tab?: string }

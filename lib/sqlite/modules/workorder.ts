@@ -242,6 +242,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         version: coverageOf(previous.id).version,
         ...coverageFields(value),
       });
+      // The payer changed: the order's debts follow it (ORTAK §17).
+      world.registry.debts.port?.sync(previous.id);
     }
     return previous.id;
   };
@@ -272,6 +274,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     save: saveOrder,
     remove: (item) => {
       workOrders.removeWorkOrder(item);
+      // Its lines went with it, and so does its debt (ORTAK §17).
+      world.registry.debts.port?.sync(item.id);
     },
   });
 
@@ -482,7 +486,12 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       code: "work-order",
       module: "workorder",
       layouts: { A4: WORK_ORDER_TEMPLATE },
-      data: (orderId, company) => ({ company, ...orderData(orderId) }),
+      data: (orderId, company) => ({
+        company,
+        ...orderData(orderId),
+        // Önceki bakiye + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
+        account: world.registry.debts.port?.orderLine(requiredOrder(orderId)),
+      }),
     });
     world.registry.outputs.set("service-report", {
       code: "service-report",
@@ -717,6 +726,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         const orderId = orderOfLine(item.id);
         workOrders.removeLine(item);
         syncParts(orderId);
+        // domain-work-order tells no event of a removed line: the debt is set again here.
+        world.registry.debts.port?.sync(orderId);
         return {};
       },
     }),
@@ -837,13 +848,16 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         deductible: kurus.nullable().optional(),
       }),
       undo: "Kapsam kaydedildi",
-      run: ({ workOrder, payer, cap, ...coverage }) =>
-        workOrders.saveCoverage({
+      run: ({ workOrder, payer, cap, ...coverage }) => {
+        const saved = workOrders.saveCoverage({
           ...coverage,
           workOrderId: workOrder,
           ...(payer === undefined ? {} : { payerAccountId: payer }),
           ...(cap === undefined ? {} : { capAmount: cap }),
-        }).id,
+        }).id;
+        world.registry.debts.port?.sync(workOrder);
+        return saved;
+      },
     }),
     "workorder.timeline": operation({
       input: z.object({ id }),

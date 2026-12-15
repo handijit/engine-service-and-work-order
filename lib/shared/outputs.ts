@@ -115,6 +115,13 @@ const SERVICE_OUTPUTS = Object.freeze({
     record: "employee.staff",
     layouts: ["A4"],
   },
+  "account-statement": {
+    name: "Hesap dökümü (müşteri)",
+    module: "billing",
+    record: "party.account",
+    layouts: ["A4"],
+    excel: true,
+  },
   "call-list": {
     name: "Arama listesi (hatırlatma)",
     module: "recall",
@@ -134,6 +141,21 @@ const OBJECT_BOXES = `<div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">{{#if object.make}}Marka / model{{else}}Ad{{/if}}</div><div class="hd-field__value">{{object.name | default:"–"}}</div></div>
 <div class="hd-field"><div class="hd-field__label">{{object.meter.label | default:"Sayaç"}}</div><div class="hd-field__value">{{#if object.meter}}{{object.meter.value | number}} {{object.meter.unit}}{{else}}–{{/if}}</div></div>
 </div>`;
+
+/**
+ * The customer's account at the end of a printout given to them (ORTAK §17: the invoice, the
+ * delivery slip and the work order): "Önceki bakiye + Bu belge = Toplam borcunuz", the amounts
+ * in words (borçlu, alacaklı) as the screens write them. The data's `account` is
+ * `{ previous, document, total }`, its owner's (the `billing` module); none without `billing`.
+ */
+const ACCOUNT_LINE = `{{#if account}}
+<table class="hd-totals hd-account">
+<tr><td>Önceki bakiye</td><td class="num">{{account.previous}}</td></tr>
+<tr><td>Bu belge</td><td class="num">{{account.document}}</td></tr>
+<tr><td>Toplam borcunuz</td><td class="num">{{account.total}}</td></tr>
+</table>
+<p class="hd-note">Önceki bakiye + Bu belge = Toplam borcunuz</p>
+{{/if}}`;
 
 /**
  * İş emri (`work-order`, A4): the engine's own template in `@handijitcom/document-theme`'s look
@@ -184,6 +206,7 @@ ${OBJECT_BOXES}
 <div><div class="hd-sign__title">Servis yetkilisi</div><div class="hd-sign__caption">Ad soyad, imza</div></div>
 <div><div class="hd-sign__title">Müşteri</div><div class="hd-sign__caption">Ad soyad, imza</div></div>
 </div>
+${ACCOUNT_LINE}
 {{> footer}}`,
 });
 
@@ -313,6 +336,7 @@ ${CUSTOMER_BOXES}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Teslim tarihi</div><div class="hd-field__value">{{deliveredAt | datetime | default:"–"}}</div></div>
 </div>
 ${signatures("Teslim eden", "Teslim alan", '{{handedTo | default:"Ad soyad"}}, imza')}
+${ACCOUNT_LINE}
 {{> footer}}`
 );
 
@@ -484,8 +508,49 @@ const STAFF_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
 {{> footer}}`,
 });
 
+/**
+ * Müşteri hesap dökümü (`account-statement`, A4 and Excel): a customer's account for a range
+ * (`params.from`, `params.to`) or from the start: the balance carried in, each movement (its
+ * work order, invoice, collection or devir) with what is owed after it ("Kalan borç", in words),
+ * and the range's totals.
+ */
+const ACCOUNT_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
+  key: "service.account-statement",
+  name: "Hesap dökümü",
+  kind: "report",
+  paper: "A4",
+  source: `{{> letterhead}}
+<div class="hd-section">01 · MÜŞTERİ</div>
+<div class="hd-boxes">
+<div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{customer.name}}</div></div>
+<div class="hd-field"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{customer.phone | phone | default:"–"}}</div></div>
+<div class="hd-field hd-field--key"><div class="hd-field__label">Dönem</div><div class="hd-field__value">{{period}}</div></div>
+</div>
+<div class="hd-section">02 · HAREKETLER</div>
+<table class="hd-table">
+<thead><tr><th>Tarih</th><th>Belge</th><th class="num">Borç</th><th class="num">Ödenen</th><th class="num">Kalan borç</th></tr></thead>
+<tbody>
+<tr><td></td><td>Devreden</td><td class="num"></td><td class="num"></td><td class="num">{{opening}}</td></tr>
+{{#each rows as row}}
+<tr><td>{{row.date | day}}</td><td>{{row.label}}</td><td class="num">{{row.debit | money}}</td><td class="num">{{row.credit | money}}</td><td class="num">{{row.balance}}</td></tr>
+{{else}}
+<tr><td colspan="5" class="hd-muted">Bu dönemde hareket yok.</td></tr>
+{{/each}}
+</tbody>
+</table>
+<table class="hd-totals">
+<tr><td>Borç toplamı</td><td class="num">{{totals.debit | money}}</td></tr>
+<tr><td>Ödenen toplamı</td><td class="num">{{totals.credit | money}}</td></tr>
+<tr><td>Toplam borcunuz</td><td class="num">{{closing}}</td></tr>
+</table>
+<p class="hd-note">Fatura işin belgesidir; borç iş emrinin kalemlerinden doğar, fatura ikinci kez borç yazmaz.</p>
+{{> footer}}`,
+});
+
 export type { ServiceOutputCode };
 export {
+  ACCOUNT_LINE,
+  ACCOUNT_STATEMENT_TEMPLATE,
   APPROVAL_LIST_TEMPLATES,
   CALL_LIST_TEMPLATE,
   COMPARISON_TEMPLATE,

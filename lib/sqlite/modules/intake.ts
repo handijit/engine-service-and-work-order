@@ -13,6 +13,7 @@ import { z } from "zod";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound, SYSTEM_ACTOR } from "../world";
+import type { Debts } from "../debt";
 import type { ServiceWorld } from "../world";
 import { angleLabels, formAnswers, imagesOf } from "./intake-data";
 import { objectCard, shownCode } from "../object-card";
@@ -126,33 +127,15 @@ const intakeOperations = (
       : { match: true, kind: "item", item: item.id };
   };
 
+  /** The customer account: `intake` requires `billing`, which registers it. */
+  const debts = (): Debts => world.registry.debts.port as Debts;
   /**
-   * What is still owed for a work order: the open amounts of its issued sales invoices (their
-   * ledger postings), or its total while none is issued.
+   * What is still owed for a work order (ORTAK §17): its customer's debt of it that is unpaid,
+   * and its payment day.
    */
-  const dueOf = (
-    orderId: string,
-    total: number
-  ): { invoiced: boolean; due: number } => {
-    const row = world.engine.context.db
-      .prepare(
-        `SELECT COUNT(*) AS invoices,
-                (SELECT COALESCE(SUM(oi.open_amount), 0)
-                   FROM party_open_item oi JOIN party_movement m ON m.id = oi.movement_id
-                  WHERE m.source_id IN (SELECT d.id FROM commercialdocument_document d
-                    WHERE d.deleted_at IS NULL AND d.origin_type = ? AND d.origin_id = ?
-                      AND d.type = 'sales_invoice' AND d.status = 'final')) AS open
-           FROM commercialdocument_document d
-          WHERE d.deleted_at IS NULL AND d.origin_type = ? AND d.origin_id = ?
-            AND d.type = 'sales_invoice' AND d.status = 'final'`
-      )
-      .get(WORK_ORDER_TYPE, orderId, WORK_ORDER_TYPE, orderId) as {
-      invoices: number;
-      open: number;
-    };
-    return row.invoices === 0
-      ? { invoiced: false, due: total }
-      : { invoiced: true, due: row.open };
+  const dueOf = (order: WorkOrder): { due: number; dueOn: string | null } => {
+    const debt = debts().orderDebt(order);
+    return { due: debt.open, dueOn: debt.dueOn };
   };
 
   if (world.isModuleOn("intake")) {
@@ -227,6 +210,8 @@ const intakeOperations = (
           handedTo: delivered?.reason ?? null,
           deliveredAt: delivered?.occurredAt ?? null,
           signature: signatureOf(params, "delivery"),
+          // Önceki bakiye + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
+          account: debts().orderLine(order),
         };
       },
     });
@@ -511,7 +496,7 @@ const intakeOperations = (
           customer: data.customer.name,
           object: card === null ? null : { code: card.code, name: card.name },
           total: data.totals.gross,
-          ...dueOf(order.id, data.totals.gross),
+          ...dueOf(order),
         };
       },
     }),
@@ -525,13 +510,25 @@ const intakeOperations = (
           .object({
             amount: z.number().int().positive(),
             method: z.string().min(1),
-            invoice: id.optional(),
           })
+          .optional(),
+        // "Veresiye bırak" (ORTAK §17): the unpaid part's payment day.
+        dueOn: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
           .optional(),
         handedTo: z.string().trim().min(1).optional(),
       }),
       write: true,
-      run: ({ workOrder, version, scan, labels = [], payment, handedTo }) => {
+      run: ({
+        workOrder,
+        version,
+        scan,
+        labels = [],
+        payment,
+        dueOn,
+        handedTo,
+      }) => {
         const order = requiredOrder(workOrder);
         const checked = verify(order, scan);
         if (!checked.match)
@@ -553,12 +550,13 @@ const intakeOperations = (
           payment === undefined
             ? null
             : call<{ id: string }>("billing.payment.collect", {
-                ...(payment.invoice === undefined
-                  ? { account: order.customerAccountId }
-                  : { invoice: payment.invoice }),
+                workOrder: order.id,
                 amount: payment.amount,
                 method: payment.method,
               }).id;
+        // What is left unpaid goes on credit until its day (veresiye).
+        if (dueOn !== undefined && dueOf(order).due > 0)
+          debts().setDue(order, dueOn);
         const delivered = call<{ version: number }>("workorder.transition", {
           id: order.id,
           version,

@@ -353,7 +353,8 @@ describe("S01: the workshop end to end", () => {
             invoices: [{ id: invoice.id, version: invoice.version }],
           })
         );
-        // At the counter, what is owed for the order: its invoice's open amount (audit N31).
+        // At the counter, what is owed for the order: its unpaid debt (audit N31, D40), the
+        // invoice's amount while nothing is paid.
         expect(
           valueOf(
             world.call("intake.delivery.find", {
@@ -361,8 +362,8 @@ describe("S01: the workshop end to end", () => {
             })
           )
         ).toMatchObject({
-          invoiced: true,
           due: rowOf(world.call("billing.invoice:get", invoice.id)).payable,
+          dueOn: null,
         });
         const version = rowOf(
           world.call("workorder.work-order:get", order)
@@ -389,7 +390,7 @@ describe("S01: the workshop end to end", () => {
             workOrder: order,
             version,
             scan: intake.workOrder.code.toLowerCase(),
-            payment: { invoice: invoice.id, amount: 192_000, method: "cash" },
+            payment: { amount: 192_000, method: "cash" },
             handedTo: "Ahmet Demir",
           })
         );

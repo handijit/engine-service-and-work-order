@@ -1,0 +1,578 @@
+import type { DataTable } from "@handijitcom/data";
+import { calculateCommercialDocument } from "@handijitcom/domain-commercial-document";
+import type { LineInput } from "@handijitcom/domain-commercial-document";
+import type { AccountId, MovementId } from "@handijitcom/domain-party";
+import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
+import type { WorkOrder } from "@handijitcom/domain-work-order";
+import { createStore } from "@handijitcom/data/sqlite";
+import { serviceError } from "@handijitcom/engine-service-and-work-order";
+import { formatLira } from "@handijitcom/tr";
+
+import type { DraftPlan, PlanLine } from "./payer-split";
+import { SERVICE_TABLE } from "./schema";
+import type { ServiceWorld } from "./world";
+
+/** The invoice type the engine issues: a document of the work, never its debt again (D40). */
+const SALES_INVOICE = "sales_invoice";
+
+/** The setting that says the source debts of the work orders before 8.0.0 were posted. */
+const POSTED_KEY = "billing.debtsPosted";
+
+/** An amount as the screens write it ("1.388,00 TL"). */
+const lira = (kurus: number): string =>
+  `${formatLira(kurus as never, { symbol: false })} TL`;
+
+/**
+ * A balance in words, as app-kit's `formatBalance` writes it on the screens (the owner's rule,
+ * 15 Dec 2026): "1.200,00 TL borçlu", "50,00 TL alacaklı", "—"; never a signed amount.
+ */
+const balanceText = (kurus: number): string =>
+  kurus === 0
+    ? "—"
+    : kurus > 0
+      ? `${lira(kurus)} borçlu`
+      : `${lira(-kurus)} alacaklı`;
+
+/** A day as the printouts write it (`12.11.2026`). */
+const dayText = (value: string): string => value.split("-").reverse().join(".");
+
+/** What the debt reads of billing: the payer split and an invoice's line of a planned line. */
+type DebtParts = {
+  readonly plansOf: (
+    order: WorkOrder
+  ) => { account: string; plan: DraftPlan }[];
+  readonly invoiceLine: (order: WorkOrder, line: PlanLine) => LineInput;
+};
+
+/** A row of the customer's statement (Hesap), each opening its document (R5). */
+type StatementLine = {
+  readonly id: string;
+  readonly date: string;
+  /** The document it opens: a work order, an invoice, a collection (its receipt), the devir. */
+  readonly document: "workOrder" | "invoice" | "collection" | "opening";
+  /** The document's id (the account's own for the devir). */
+  readonly documentId: string;
+  /** The document's own number as its page names it (`IE000041`, `SFT…`), "Devir" for the devir. */
+  readonly number: string;
+  /** The document in words, for the printout ("İş emri IE000041", "Tahsilat TH-…"). */
+  readonly label: string;
+  readonly debit: number;
+  readonly credit: number;
+  /** What the customer owes after this row (debt positive). */
+  readonly balance: number;
+};
+
+/** An account's state (Güncel borç): the cari kart's header, the side card, the tiles. */
+type AccountState = {
+  readonly balance: number;
+  /** The earliest payment day among the open debts, or null. */
+  readonly dueDate: string | null;
+  readonly overdueDays: number;
+  readonly oldestOpenDate: string | null;
+  /** The open debt by where its work is, and the devir still open. */
+  readonly workshop: number;
+  readonly delivered: number;
+  readonly opening: number;
+};
+
+/** The live source debts of a work order: one per payer account. */
+type LiveDebt = {
+  readonly id: string;
+  readonly account: string;
+  readonly amount: number;
+  readonly open: number;
+  readonly dueOn: string | null;
+};
+
+/** A printout's account line: "Önceki bakiye + Bu belge = Toplam borcunuz", each in words. */
+type AccountLine = {
+  readonly previous: string;
+  readonly document: string;
+  readonly total: string;
+};
+
+/** The customer account's work (`createDebts`), `billing`'s port in the world's registry. */
+type Debts = {
+  readonly sync: (orderId: string) => void;
+  readonly orderDebt: (order: WorkOrder) => {
+    movement: string | null;
+    open: number;
+    dueOn: string | null;
+  };
+  readonly setDue: (order: WorkOrder, dueOn: string) => void;
+  readonly invoiceOpen: (invoice: {
+    id: string;
+    accountId: string | null;
+    status: string;
+    payable: number;
+  }) => number | null;
+  readonly state: (accountId: string) => AccountState;
+  readonly statement: (
+    accountId: string,
+    range?: { from?: string | undefined; to?: string | undefined }
+  ) => { opening: number; rows: StatementLine[]; closing: number };
+  readonly accountLine: (accountId: string, document: number) => AccountLine;
+  readonly orderLine: (order: WorkOrder) => AccountLine;
+  readonly statementData: (
+    accountId: string,
+    customer: { name: string; phone: string | null },
+    params: Readonly<Record<string, unknown>>
+  ) => Readonly<Record<string, unknown>>;
+  readonly statementTable: (
+    accountId: string,
+    params: Readonly<Record<string, unknown>>
+  ) => { fileName: string; tables: DataTable[] };
+  readonly postOnce: () => void;
+};
+
+/**
+ * The customer account (cari, ORTAK §17, D40, billing rule C4, section 3.4 invariant 10): a work
+ * order is one debt movement per payer on domain-party's ledger (`setSourceDebt`), the incl. VAT
+ * total of its counted lines in the payer split, set again whenever the order changes (a line,
+ * an approval, the coverage, the customer, a cancel); an invoice adds no debt. A collection
+ * closes the oldest debt first (`collect`, `allocate: "oldest"`). The statement, the account's
+ * state, the debtors and the payment day (veresiye) read the same ledger.
+ */
+const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
+  const { party, workOrders, documents } = world.services;
+  const db = world.engine.context.db;
+  const { ledger } = party;
+
+  /** Each payer's debt now: the payable of its share as its invoice would print it. */
+  const amountsOf = (order: WorkOrder): Map<string, number> => {
+    const amounts = new Map<string, number>();
+    if (order.status === "cancelled") return amounts;
+    for (const { account, plan } of parts.plansOf(order)) {
+      const { totals } = calculateCommercialDocument({
+        date: order.openedOn,
+        lines: plan.lines.map((line) => parts.invoiceLine(order, line)),
+      });
+      amounts.set(account, (amounts.get(account) ?? 0) + totals.payable);
+    }
+    return amounts;
+  };
+
+  const liveDebts = (orderId: string): LiveDebt[] =>
+    db
+      .prepare(
+        `SELECT m.id AS id, m.account_id AS account, m.amount AS amount,
+           COALESCE(o.open_amount, 0) AS open,
+           (SELECT d.due_on FROM party_item_due d
+             WHERE d.movement_id = m.id AND d.deleted_at IS NULL) AS dueOn
+         FROM party_movement m LEFT JOIN party_open_item o ON o.movement_id = m.id
+         WHERE m.source_type = ? AND m.source_id = ? AND m.side = 'debit'
+           AND m.reversal_of IS NULL AND m.reversed_by IS NULL
+         ORDER BY m.created_at, m.id`
+      )
+      .all(WORK_ORDER_TYPE, orderId) as LiveDebt[];
+
+  /**
+   * Posts the order's debts as they are now; an account no longer paying, or a removed order, is
+   * taken off.
+   */
+  const sync = (orderId: string): void => {
+    const order = workOrders.getWorkOrder({ id: orderId });
+    const wanted =
+      order === null ? new Map<string, number>() : amountsOf(order);
+    const accounts = new Set([
+      ...wanted.keys(),
+      ...liveDebts(orderId).map((debt) => debt.account),
+    ]);
+    for (const account of accounts) {
+      const key = {
+        accountId: account as AccountId,
+        sourceType: WORK_ORDER_TYPE,
+        sourceId: orderId,
+      };
+      const amount = wanted.get(account) ?? 0;
+      // A removed order wants nothing: only a live order reaches the else.
+      if (amount === 0) ledger.removeSourceDebt(key);
+      else
+        ledger.setSourceDebt({
+          ...key,
+          amount: amount as never,
+          date: (order as WorkOrder).openedOn,
+          reference: (order as WorkOrder).code,
+        });
+    }
+  };
+
+  /**
+   * The customer's debt of an order: what is unpaid of it and its payment day (the delivery's
+   * question, "Bu işin X TL'si ödenmedi").
+   */
+  const orderDebt = (
+    order: WorkOrder
+  ): { movement: string | null; open: number; dueOn: string | null } => {
+    const debt = liveDebts(order.id).find(
+      (row) => row.account === order.customerAccountId
+    );
+    return debt === undefined
+      ? { movement: null, open: 0, dueOn: null }
+      : { movement: debt.id, open: debt.open, dueOn: debt.dueOn };
+  };
+
+  /** Sets the payment day (vade) of the customer's open debt of an order ("Veresiye bırak"). */
+  const setDue = (order: WorkOrder, dueOn: string): void => {
+    if (dueOn < world.today())
+      throw serviceError("INVALID", world.texts.dueBeforeToday, {
+        fields: [{ field: "dueOn", message: world.texts.dueBeforeToday }],
+        details: { reason: "dueBeforeToday" },
+      });
+    const debt = orderDebt(order);
+    if (debt.movement === null || debt.open === 0)
+      throw serviceError("WRONG_STATUS", world.texts.nothingDue, {
+        details: { reason: "nothingDue" },
+      });
+    ledger.setDue({ movementId: debt.movement as MovementId, dueOn });
+  };
+
+  /**
+   * What is unpaid of an issued invoice: its work orders' debts on its account that are still
+   * open, never more than it asks. Null for a draft or a cancelled invoice.
+   */
+  const invoiceOpen = (invoice: {
+    id: string;
+    accountId: string | null;
+    status: string;
+    payable: number;
+  }): number | null => {
+    if (
+      invoice.accountId === null ||
+      invoice.status === "draft" ||
+      invoice.status === "cancelled" ||
+      invoice.status === "rejected"
+    )
+      return null;
+    const { open } = db
+      .prepare(
+        `SELECT COALESCE(SUM(o.open_amount), 0) AS open
+         FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
+         WHERE m.account_id = ? AND m.source_type = ? AND m.side = 'debit'
+           AND m.source_id IN (
+             SELECT d.origin_id FROM commercialdocument_document d
+              WHERE d.id = ? AND d.origin_type = ?
+             UNION SELECT l.origin_id FROM commercialdocument_line l
+              WHERE l.document_id = ? AND l.origin_type = ? AND l.deleted_at IS NULL
+             UNION SELECT w.work_order_id FROM commercialdocument_line l
+              JOIN workorder_line w ON w.id = l.origin_id
+              WHERE l.document_id = ? AND l.origin_type = 'workorder.line'
+                AND l.deleted_at IS NULL)`
+      )
+      .get(
+        invoice.accountId,
+        WORK_ORDER_TYPE,
+        invoice.id,
+        WORK_ORDER_TYPE,
+        invoice.id,
+        WORK_ORDER_TYPE,
+        invoice.id
+      ) as { open: number };
+    return Math.min(open, invoice.payable);
+  };
+
+  /** The account's state on today: the balance, the payment day, the open debt by its work. */
+  const state = (accountId: string): AccountState => {
+    const summary = ledger.accountSummary(accountId as AccountId, {
+      today: world.today(),
+    });
+    const split = db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN m.source_type = ? AND w.status IN ('delivered', 'closed')
+             THEN o.open_amount END), 0) AS delivered,
+           COALESCE(SUM(CASE WHEN m.source_type = ? AND (w.status IS NULL
+             OR w.status NOT IN ('delivered', 'closed')) THEN o.open_amount END), 0) AS workshop,
+           COALESCE(SUM(CASE WHEN m.kind = 'opening' THEN o.open_amount END), 0) AS opening
+         FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
+         LEFT JOIN workorder_work_order w ON w.id = m.source_id
+         WHERE o.account_id = ? AND m.side = 'debit'`
+      )
+      .get(WORK_ORDER_TYPE, WORK_ORDER_TYPE, accountId) as {
+      delivered: number;
+      workshop: number;
+      opening: number;
+    };
+    return {
+      balance: summary.balance,
+      dueDate: summary.dueDate,
+      overdueDays: summary.overdueDays,
+      oldestOpenDate: summary.oldestOpenDate,
+      ...split,
+    };
+  };
+
+  /** A ledger row's document and its words on the statement. */
+  const documentOf = (row: {
+    kind: string;
+    documentType: string;
+    documentId: string;
+    documentLabel: string;
+  }): Pick<StatementLine, "document" | "documentId" | "number" | "label"> => {
+    if (row.kind === "opening")
+      return {
+        document: "opening",
+        documentId: row.documentId,
+        number: world.texts.statementOpening,
+        label: world.texts.statementOpening,
+      };
+    if (row.documentType === WORK_ORDER_TYPE)
+      return {
+        document: "workOrder",
+        documentId: row.documentId,
+        number: row.documentLabel,
+        label: `${world.term("workOrder")} ${row.documentLabel}`,
+      };
+    // Every credit of a customer is a collection or a deposit of domain-treasury (its receipt).
+    return {
+      document: "collection",
+      documentId: row.documentId,
+      number: row.documentLabel,
+      label: `${world.texts.statementCollection} ${row.documentLabel}`,
+    };
+  };
+
+  /**
+   * The customer's statement (Hesap, `account-statement`): the balance before `from`, every
+   * live movement (the work orders, the collections, the devir) and the issued invoices as rows
+   * of no amount (a document of the work, D40), in their order, each with what is owed after it.
+   */
+  const statement = (
+    accountId: string,
+    range: { from?: string | undefined; to?: string | undefined } = {}
+  ): { opening: number; rows: StatementLine[]; closing: number } => {
+    const read = ledger.accountStatement({
+      accountId: accountId as AccountId,
+      ...(range.from === undefined ? {} : { from: range.from }),
+      ...(range.to === undefined ? {} : { to: range.to }),
+    });
+    // Each movement's moment: its source's first posting, the ledger's own order (by age).
+    const moment = db.prepare(
+      `SELECT COALESCE((SELECT MIN(f.created_at) FROM party_movement f
+         WHERE f.source_type = m.source_type AND f.source_id = m.source_id
+           AND f.account_id = m.account_id AND f.reversal_of IS NULL), m.created_at) AS at
+       FROM party_movement m WHERE m.id = ?`
+    );
+    const moves = read.rows.map((row) => ({
+      at: `${row.date}|${(moment.get(row.id) as { at: string }).at}`,
+      line: {
+        id: row.id,
+        date: row.date,
+        ...documentOf(row),
+        debit: row.debit,
+        credit: row.credit,
+        balance: row.runningBalance,
+      } as StatementLine,
+    }));
+    const invoices = documents
+      .list({ types: [SALES_INVOICE], accountIds: [accountId], limit: 2000 })
+      .rows.filter(
+        (invoice) =>
+          invoice.number !== null &&
+          invoice.status !== "cancelled" &&
+          invoice.status !== "rejected" &&
+          (range.from === undefined || invoice.date >= range.from) &&
+          (range.to === undefined || invoice.date <= range.to)
+      )
+      .map((invoice) => ({
+        at: `${invoice.date}|${invoice.finalizedAt as string}`,
+        invoice,
+      }))
+      .sort((a, b) => a.at.localeCompare(b.at));
+    const rows: StatementLine[] = [];
+    let balance: number = read.opening;
+    let next = 0;
+    // An invoice comes where it was issued among the day's movements (by its moment).
+    const invoicesBefore = (at: string | null): void => {
+      for (
+        let entry = invoices[next];
+        entry !== undefined && (at === null || entry.at < at);
+        entry = invoices[next]
+      ) {
+        rows.push({
+          id: entry.invoice.id,
+          date: entry.invoice.date,
+          document: "invoice",
+          documentId: entry.invoice.id,
+          number: entry.invoice.number as string,
+          label: `${world.texts.statementInvoice} ${entry.invoice.number as string}`,
+          debit: 0,
+          credit: 0,
+          balance,
+        });
+        next += 1;
+      }
+    };
+    for (const move of moves) {
+      invoicesBefore(move.at);
+      rows.push(move.line);
+      balance = move.line.balance;
+    }
+    invoicesBefore(null);
+    return { opening: read.opening, rows, closing: read.closing };
+  };
+
+  /**
+   * Posts, once, the debts of the work orders written before 8.0.0 (D40): an issued invoice's
+   * ledger movement is taken back (the invoice is a document of the work), every work order that
+   * is not cancelled posts its payers' debts, and each account touched is settled oldest first
+   * (its collections and deposits close its oldest debts). A setting marks it done.
+   */
+  const settings = createStore(
+    world.engine.context.data,
+    SERVICE_TABLE.service_setting
+  );
+  const postOnce = (): void => {
+    if (world.setting(POSTED_KEY) === true) return;
+    world.transaction(() => {
+      const touched = new Set<string>();
+      const postings = db
+        .prepare(
+          `SELECT m.id AS id, m.account_id AS account FROM party_movement m
+             JOIN commercialdocument_document d ON d.id = m.source_id
+            WHERE m.source_type = 'commercialdocument.document' AND d.type = ?
+              AND m.reversal_of IS NULL AND m.reversed_by IS NULL
+            ORDER BY m.created_at, m.id`
+        )
+        .all(SALES_INVOICE) as { id: string; account: string }[];
+      for (const posting of postings) {
+        ledger.reverse(posting.id as MovementId, {
+          reason: world.texts.invoiceNoDebt,
+        });
+        touched.add(posting.account);
+      }
+      const orders = db
+        .prepare(
+          `SELECT id FROM workorder_work_order
+            WHERE deleted_at IS NULL AND status <> 'cancelled'
+            ORDER BY opened_on, code_key`
+        )
+        .all() as { id: string }[];
+      for (const { id } of orders) {
+        sync(id);
+        for (const debt of liveDebts(id)) touched.add(debt.account);
+      }
+      for (const account of touched) ledger.settle(account as AccountId);
+      settings.insert({ key: POSTED_KEY, value_json: "true" });
+    });
+  };
+
+  /**
+   * "Önceki bakiye + Bu belge = Toplam borcunuz" of a document given to the customer (ORTAK §17):
+   * the account's balance now is the total, the document's amount its own part.
+   */
+  const accountLine = (accountId: string, document: number): AccountLine => {
+    const { balance } = ledger.accountSummary(accountId as AccountId, {
+      today: world.today(),
+    });
+    return {
+      previous: balanceText(balance - document),
+      document: lira(document),
+      total: balanceText(balance),
+    };
+  };
+
+  /** The customer's debt of an order: its live debt's amount (0 without one). */
+  const orderAmount = (order: WorkOrder): number =>
+    liveDebts(order.id).find((row) => row.account === order.customerAccountId)
+      ?.amount ?? 0;
+
+  /** The statement's printout and Excel file (`account-statement`) for a range. */
+  const statementOf = (
+    accountId: string,
+    params: Readonly<Record<string, unknown>>
+  ) => {
+    const from = typeof params.from === "string" ? params.from : undefined;
+    const to = typeof params.to === "string" ? params.to : undefined;
+    const read = statement(accountId, { from, to });
+    return {
+      read,
+      from,
+      to,
+      period:
+        from === undefined && to === undefined
+          ? world.texts.statementAll
+          : `${from === undefined ? "…" : dayText(from)} – ${to === undefined ? dayText(world.today()) : dayText(to)}`,
+    };
+  };
+  const statementData = (
+    accountId: string,
+    customer: { name: string; phone: string | null },
+    params: Readonly<Record<string, unknown>>
+  ) => {
+    const { read, period } = statementOf(accountId, params);
+    return {
+      customer,
+      period,
+      opening: balanceText(read.opening),
+      rows: read.rows.map((row) => ({
+        ...row,
+        balance: balanceText(row.balance),
+      })),
+      totals: {
+        debit: read.rows.reduce((sum, row) => sum + row.debit, 0),
+        credit: read.rows.reduce((sum, row) => sum + row.credit, 0),
+      },
+      closing: balanceText(read.closing),
+    };
+  };
+  const statementTable = (
+    accountId: string,
+    params: Readonly<Record<string, unknown>>
+  ): { fileName: string; tables: DataTable[] } => {
+    const { read, from, to } = statementOf(accountId, params);
+    return {
+      fileName: `hesap-dokumu-${from ?? "baslangic"}-${to ?? world.today()}.xlsx`,
+      tables: [
+        {
+          name: "Hesap dökümü",
+          columns: [
+            { header: "Tarih", kind: "date" },
+            { header: "Belge", width: 30 },
+            { header: "Borç", kind: "money" },
+            { header: "Ödenen", kind: "money" },
+            { header: "Kalan borç", width: 22 },
+          ],
+          rows: [
+            [
+              null,
+              world.texts.statementCarried,
+              null,
+              null,
+              balanceText(read.opening),
+            ],
+            ...read.rows.map((row) => [
+              new Date(`${row.date}T00:00:00.000Z`),
+              row.label,
+              row.debit / 100,
+              row.credit / 100,
+              balanceText(row.balance),
+            ]),
+          ],
+        },
+      ],
+    };
+  };
+
+  /** A work order's printout's account line: the customer's debt of it is the document's. */
+  const orderLine = (order: WorkOrder): AccountLine =>
+    // The engine's orders have their customer (the record requires the account).
+    accountLine(order.customerAccountId as string, orderAmount(order));
+
+  return {
+    accountLine,
+    orderLine,
+    statementData,
+    statementTable,
+    sync,
+    orderDebt,
+    setDue,
+    invoiceOpen,
+    state,
+    statement,
+    postOnce,
+  };
+};
+
+export type { AccountState, Debts, StatementLine };
+export { createDebts, POSTED_KEY, SALES_INVOICE };

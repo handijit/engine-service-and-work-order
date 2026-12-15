@@ -109,13 +109,21 @@ const PIECE = 10_000;
 /** How far back the sample begins: the cards, the stock and the customers (days). */
 const SETUP_DAYS = 150;
 
+/** The customer whose debt from before the program is the sample's devir (850,00 TL). */
+const OPENING_CUSTOMER = 4;
+
+/** The delivered order left unpaid on credit (veresiye, now overdue) and the one paid in half. */
+const ON_CREDIT = 30;
+const PAID_IN_PART = 32;
+
 /** The payment methods the delivered orders are paid by, in turn (a till session is the day's). */
 const METHODS = ["card", "wire_transfer", "cash"] as const;
 
 /**
  * A workshop's sample script from its lists (section 10). Its dates lie in the past: the cards,
- * the stock and the customers 150 days back, the 40 work orders over the last four months (34
- * delivered, invoiced and paid the next day; the last six still open), the tyre sets on their
+ * the stock and the customers 150 days back (one with a devir), the 40 work orders over the last
+ * four months (34 delivered and invoiced the next day, paid but for one left on credit, now
+ * overdue, and one paid in half; the last six still open, owed as their lines), the tyre sets on their
  * bins, an open purchase order and three appointments of the coming days. The
  * maintenance plans are scanned into the reminder list. Every row is the sample's (`data_sample`).
  */
@@ -235,6 +243,10 @@ const workshopSampleScript =
                 kind: "individual",
                 phone: `0532 900 00 ${two(index)}`,
                 preferred_channel: index % 2 === 0 ? "sms" : "phone",
+                // One customer came with a debt from before the program (Devir, ORTAK §17).
+                ...(index === OPENING_CUSTOMER
+                  ? { opening_balance: 85_000 }
+                  : {}),
               }).id
             : fleet;
         const model = data.vehicles[
@@ -349,13 +361,23 @@ const workshopSampleScript =
                 { id: draft, version: get("billing.invoice", draft).version },
               ],
             });
-            call("billing.payment.collect", {
-              invoice: draft,
-              amount: get("billing.invoice", draft).payable,
-              method: METHODS[index % METHODS.length],
-            });
+            // ORTAK §17: one job left on credit (veresiye), one paid in part.
+            const payable = get("billing.invoice", draft).payable as number;
+            if (index !== ON_CREDIT)
+              call("billing.payment.collect", {
+                invoice: draft,
+                amount:
+                  index === PAID_IN_PART ? Math.round(payable / 2) : payable,
+                method: METHODS[index % METHODS.length],
+              });
           }
           move(order, "deliver");
+          // Its payment day ten days on, long gone today: an overdue debt.
+          if (index === ON_CREDIT)
+            call("billing.due.set", {
+              workOrder: order,
+              dueOn: addDays(opened, 10),
+            });
         },
         "10:00"
       );

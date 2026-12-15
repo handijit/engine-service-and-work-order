@@ -51,7 +51,10 @@ const ACCOUNT_SELECT = `a.id AS id, c.version AS version, c.created_at AS create
     AND pa.currency = 'TRY' AND pa.deleted_at IS NULL ORDER BY pa.created_at, pa.id LIMIT 1)
     AS parent_account,
   COALESCE((SELECT b.debit - b.credit FROM party_balance b WHERE b.account_id = a.id), 0)
-    AS balance`;
+    AS balance,
+  COALESCE((SELECT m.amount FROM party_movement m WHERE m.source_type = 'party.account'
+    AND m.source_id = a.id AND m.kind = 'opening' AND m.side = 'debit'
+    AND m.reversal_of IS NULL AND m.reversed_by IS NULL), 0) AS opening_balance`;
 const ACCOUNT_FROM =
   "party_account a JOIN party_contact c ON c.id = a.contact_id";
 const ACCOUNT_LIVE = `a.deleted_at IS NULL AND c.deleted_at IS NULL AND a.id = ${MAIN_ACCOUNT_SQL}`;
@@ -76,6 +79,7 @@ type AccountRaw = {
   tags: string;
   parent_account: string | null;
   balance: number;
+  opening_balance: number;
 };
 
 /** The engine's kind of a card: its role, else what domain-party says of it. */
@@ -218,6 +222,21 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
       roles: [kind],
     });
     const accountId = accountOf(contact.id) as string;
+    // "Önceki borcu" (ORTAK §17): the account's one devir, posted on its first day and kept
+    // there when it changes.
+    if (has("opening_balance")) {
+      const posted = party.ledger.findSourceDebt({
+        accountId: accountId as never,
+        sourceType: PARTY_RECORD_TYPES.account,
+        sourceId: accountId,
+      });
+      party.ledger.setOpeningBalance({
+        accountId: accountId as never,
+        date: posted?.date ?? world.today(),
+        amount: Number(values.opening_balance ?? 0) as never,
+        description: world.texts.openingDescription,
+      });
+    }
     const accountKind = ACCOUNT_KIND_OF[kind] ?? null;
     const account = party.accounts.get(accountId);
     if (account !== null && account.kind !== accountKind)

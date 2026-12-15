@@ -70,7 +70,7 @@ const issue = (invoiceId: string): Row => {
 
 describe("billing: deposits, the till's session and the day end", () => {
   it(
-    "takes a deposit on a work order, prints its receipt and applies it to the invoice",
+    "takes a deposit on a work order, prints its receipt and closes the order's debt with it",
     () => {
       const cancelled = orderOf(owner.id, {}, { complete: false });
       step(world, cancelled.id, "cancel", "Müşteri vazgeçti");
@@ -98,32 +98,25 @@ describe("billing: deposits, the till's session and the day end", () => {
         world.call("outputs.render", { output: "receipt", record: deposit.id })
       );
       expect(receipt.html).toContain("Parça kaporası");
+      // D40: the order's line is its debt already; a deposit closes it at once (oldest first).
       expect(
         valueOf(world.call("billing.deposit.list", { workOrder: order.id }))
       ).toEqual([
         expect.objectContaining({
           id: deposit.id,
           amount: 5_000,
-          open: 5_000,
+          open: 0,
           workOrder: order.id,
         }),
-        expect.objectContaining({ amount: 1_000, open: 1_000 }),
+        expect.objectContaining({ amount: 1_000, open: 0 }),
       ]);
       step(world, order.id, "start");
       step(world, order.id, "complete");
       const [draftId] = valueOf<string[]>(
         world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
       );
-      expect(
-        refusalOf(
-          world.call("billing.deposit.apply", {
-            deposit: deposit.id,
-            invoice: draftId,
-          })
-        )
-      ).toMatchObject({ code: "WRONG_STATUS", reason: "notFinal" });
       issue(draftId as string);
-      const collection = valueOf<{ id: string }>(
+      valueOf(
         world.call("billing.payment.collect", {
           account: owner.id,
           amount: 1_000,
@@ -131,46 +124,30 @@ describe("billing: deposits, the till's session and the day end", () => {
         })
       );
       expect(
-        refusalOf(
-          world.call("billing.deposit.apply", {
-            deposit: collection.id,
-            invoice: draftId,
-          })
-        )
-      ).toMatchObject({ code: "WRONG_STATUS", reason: "notDeposit" });
-      expect(
-        valueOf(
-          world.call("billing.deposit.apply", {
-            deposit: deposit.id,
-            invoice: draftId,
-            amount: 5_000,
-          })
-        )
-      ).toEqual({ amount: 5_000 });
-      expect(
         valueOf(world.call("billing.deposit.list", { account: owner.id }))
       ).toEqual([
         expect.objectContaining({ id: deposit.id, open: 0 }),
-        expect.objectContaining({ open: 1_000 }),
+        expect.objectContaining({ open: 0 }),
       ]);
-      // R26: the order's deposits, what of them is not applied yet, the invoice and its rest
-      // (less the deposit applied and the 1.000 card collection the ledger allocated to it).
+      // R26: the order's deposits, none left over, the invoice and what of the work is unpaid
+      // (its 1.200,00 less the deposits and the 10,00 card collection).
       expect(reportRows(world, "R26")).toEqual([
         expect.objectContaining({
           code: order.code,
           gross: 120_000,
           deposit: 6_000,
-          unapplied: 1_000,
+          unapplied: 0,
           invoiced: 120_000,
-          remaining: 114_000,
+          remaining: 113_000,
         }),
       ]);
-      // The invoice printed as its A4 view.
-      expect(
-        valueOf<Printed>(
-          world.call("outputs.render", { output: "invoice", record: draftId })
-        ).html
-      ).toContain("Onarım");
+      // The invoice printed as its A4 view, ending with the customer's account.
+      const invoice = valueOf<Printed>(
+        world.call("outputs.render", { output: "invoice", record: draftId })
+      ).html;
+      expect(invoice).toContain("Onarım");
+      expect(invoice).toContain("Önceki bakiye + Bu belge = Toplam borcunuz");
+      expect(invoice).toContain("1.130,00 TL borçlu");
     },
     SLOW
   );

@@ -1071,7 +1071,7 @@ const serviceReports = ({
     report("billing", "R26", {
       title: "Kapora ve kalan tahsilat",
       description:
-        "İş emirlerinde alınan kapora, faturaya uygulanmayan kısmı, kesilen fatura ve kalan alacak.",
+        "İş emirlerinde alınan kapora, borca uygulanmayan kısmı, kesilen fatura ve işin ödenmemiş kısmı.",
       keywords: "kapora avans alacak",
       source: (values) => {
         const resource = resourceOf(values);
@@ -1083,25 +1083,32 @@ const serviceReports = ({
               WHERE m.deleted_at IS NULL AND m.kind = 'down_payment' AND m.reversed_by IS NULL
                 AND m.reversal_of IS NULL AND m.source_type = ?
               GROUP BY m.source_id),
-            inv AS (SELECT d.origin_id AS wo, SUM(d.payable_amount) AS invoiced,
-                SUM(COALESCE(oi.open_amount, 0)) AS open
+            inv AS (SELECT d.origin_id AS wo, SUM(d.payable_amount) AS invoiced
               FROM commercialdocument_document d
-              LEFT JOIN party_open_item oi ON oi.movement_id = d.movement_id
               WHERE d.deleted_at IS NULL AND d.status = 'final' AND d.direction = 'sales'
                 AND d.origin_type = ?
-              GROUP BY d.origin_id)
+              GROUP BY d.origin_id),
+            debt AS (SELECT m.source_id AS wo, SUM(COALESCE(oi.open_amount, 0)) AS open
+              FROM party_movement m LEFT JOIN party_open_item oi ON oi.movement_id = m.id
+              WHERE m.source_type = ? AND m.side = 'debit' AND m.reversal_of IS NULL
+                AND m.reversed_by IS NULL
+              GROUP BY m.source_id)
             SELECT w.id AS id, ${ORDER_COLUMNS}, w.opened_on AS opened_on, tot.gross AS gross,
               COALESCE(dep.taken, 0) AS deposit, COALESCE(dep.unapplied, 0) AS unapplied,
-              COALESCE(inv.invoiced, 0) AS invoiced,
-              CASE WHEN inv.wo IS NULL THEN MAX(tot.gross - COALESCE(dep.taken, 0), 0)
-                ELSE COALESCE(inv.open, 0) END AS remaining,
+              COALESCE(inv.invoiced, 0) AS invoiced, COALESCE(debt.open, 0) AS remaining,
               w.currency AS currency, 1 AS count
             FROM workorder_work_order w ${ORDER_JOINS}
             JOIN workorder_total tot ON tot.work_order_id = w.id
             LEFT JOIN dep ON dep.wo = w.id LEFT JOIN inv ON inv.wo = w.id
+            LEFT JOIN debt ON debt.wo = w.id
             WHERE w.deleted_at IS NULL AND w.status <> 'cancelled'
               AND (dep.wo IS NOT NULL OR inv.wo IS NOT NULL) AND ${resource.sql}`,
-          params: [WORK_ORDER_TYPE, WORK_ORDER_TYPE, ...resource.params],
+          params: [
+            WORK_ORDER_TYPE,
+            WORK_ORDER_TYPE,
+            WORK_ORDER_TYPE,
+            ...resource.params,
+          ],
         };
       },
       rowKey: "id",

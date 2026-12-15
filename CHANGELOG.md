@@ -7,6 +7,75 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [8.0.0] - 2026-12-16
+
+The customer account (cari; the owner's decision of 15 Dec 2026, ORTAK §17, D40, UX.md items
+7–8, ux/oto-servis.md §1.2, engine document billing rule C4, section 3.4 invariant 10, S35, K22).
+
+### Breaking
+
+- **A work order's lines are the debt, never the invoice.** Every counted line (not rejected, not
+  deferred; a deferred line once it is done) is the payer's debt from the moment it is added,
+  the vehicle still in the workshop: one domain-party movement per work order and payer
+  (`ledger.setSourceDebt`, source `workorder.work_order`, its incl. VAT payable in the payer
+  split), set again inside every write that changes it (a line added, changed or removed, an
+  approval answered, the coverage or the customer changed, a cancel, a removed order). A sales
+  invoice posts nothing to the ledger (domain-commercial-document 1.4's `unpostedTypes`): its
+  `open_amount` is what is unpaid of its work orders' debts on its account.
+- **`billing.payment.collect`** takes `account`, `workOrder` or `invoice` and collects through
+  domain-party's `collect` with `allocate: "oldest"`: the oldest open debt first, a part as well,
+  Nakit to the till, Kart to the POS, Havale to the single Banka account. A collection's receipt
+  says what it was for in its description; the treasury movement names no invoice any more.
+- **`billing.deposit.apply` is gone**: a deposit closes the customer's oldest open debt at once
+  (`billing.deposit.list`'s `open` is what it has not closed).
+- **`intake.delivery.find`** answers `due` (the customer's unpaid debt of the order) and
+  `dueOn` (its payment day), no longer `invoiced`; `intake.delivery.complete`'s `payment` has no
+  `invoice` (it collects on the work order) and takes `dueOn` ("Veresiye bırak").
+- The report R26 (Kapora ve kalan tahsilat) reads the work order's debt: "Kalan tahsilat" is
+  what is unpaid of it.
+- The account record's `balance` is "Borç" (was "Bakiye"); the text `notDeposit` is gone and
+  `collectAccount` names the work order too.
+- Requires @handijitcom/domain-party ^1.5.0 and @handijitcom/domain-commercial-document ^1.4.0.
+
+### Added
+
+- `billing.account.state` (Güncel borç: the balance, its payment day and overdue days, the open
+  debt of the work in the workshop and of the delivered, the devir still open),
+  `billing.statement` (the devir carried in, every work order, collection and devir with what is
+  owed after it, each issued invoice as a row of no amount), `billing.debtors` (Borçlular: the
+  overdue first), `billing.receivables` (Bugün's "Ödenmemiş alacaklar" and the overdue) and
+  `billing.due.set` (the payment day of a work order's unpaid part).
+- The `account-statement` output ("Hesap dökümü", A4 and Excel) for a date range; the "Kalan
+  borç" column in words (borçlu, alacaklı, —).
+- The invoice, the delivery slip and the work order printout end with "Önceki bakiye + Bu belge
+  = Toplam borcunuz" (`ACCOUNT_LINE`).
+- The account's `opening_balance` ("Önceki borcu"): a new customer's or the import's devir
+  (`ledger.setOpeningBalance`), kept on its first day when changed, taken off at 0.
+- A migration at the first start of a file from before 8.0 (`billing.debtsPosted`, once): an
+  issued invoice's ledger movement is taken back, every work order that is not cancelled posts
+  its debts and each account is settled oldest first.
+- The screens (UX.md item 8): the customer page is the cari kart (its state "X TL borçlu", red
+  when overdue, else amber, "X TL alacaklı" or "Hesabı kapalı"; Güncel borç with "Atölyede devam
+  eden işler" and "Teslim edilmiş"; "Tahsil et" while it owes, else the intake; the tabs Özet,
+  Araçlar, İşler, Hesap with app-kit's `StatementTable`, each row its document, "Hesap dökümünü
+  yazdır" and Excel). Müşteriler > Borçlular. The work order's customer side card
+  (`CustomerSideCard`: the customer, the phone, Güncel borç, "Müşteriye git", the vehicle,
+  "Tahsil et"). "Tahsil et" is app-kit's `CollectDialog` everywhere. The delivery asks "Bu işin
+  X TL'si ödenmedi." with "Şimdi tahsil et" or "Veresiye bırak" (a required "Ödeme tarihi").
+  Bugün's "Ödenmemiş alacaklar" tile (the customers who owe; red with the overdue count when a
+  payment day has passed; it opens Borçlular); no reminders. "Önceki borcu" on a new customer.
+- The sample: a devir, the jobs in the workshop owed, one delivered job left on credit (now
+  overdue) and one paid in half.
+
+### Changed
+
+- The work order's next step after its invoice is "Teslim et" (the delivery asks for what is
+  unpaid); a done job is handed over before its invoice too ("Teslim et" under "Diğer
+  işlemler") and "Tahsil et" stands there while the customer owes.
+- No "Bakiye" on a customer's screen: the list's column is "Borç" ("X TL borçlu", "X TL
+  alacaklı", "—"); the customer's "Bu ayın dökümü" is "Bu ayın servis dökümü" (the period
+  report), apart from the Hesap dökümü.
+
 ## [7.3.1] - 2026-12-15
 
 ### Fixed

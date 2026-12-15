@@ -70,7 +70,7 @@ describe("sample: the frame of a program's sample data", () => {
           undated: count(
             "commercialdocument_document WHERE type = 'sales_invoice' AND date >= (SELECT MAX(opened_on) FROM workorder_work_order)"
           ),
-          // The customers' 34 collections and the staff's money (Personel): each month's
+          // The customers' 33 collections (one job left on credit) and the staff's money (Personel): each month's
           // advance and meal in cash and the salaries by transfer, this month's advance.
           payments: count("treasury_movement WHERE kind = 'collection'"),
           staffPayments: count("treasury_movement WHERE kind = 'expense'"),
@@ -90,7 +90,7 @@ describe("sample: the frame of a program's sample data", () => {
           invoices: 34,
           staffPayments: 29,
           undated: 0,
-          payments: 34,
+          payments: 33,
           stocked: 60,
           openOrders: 2,
           withoutMake: 0,

@@ -376,7 +376,7 @@ describe("billing: collections", () => {
     () => {
       const { account, order } = completedOrder();
       const draft = draftOf(order.id);
-      // Before the issue a draft has no open item: the collection closes the oldest ones.
+      // D40: the order's lines are the debt before any invoice; a collection closes it.
       const early = valueOf<{ id: string }>(
         world.call("billing.payment.collect", {
           invoice: draft.id,
@@ -406,10 +406,24 @@ describe("billing: collections", () => {
       expect(rowOf(world.call("party.account:get", account.id)).balance).toBe(
         5_000
       );
-      // The early 8,00 waits on the account; the 50,00 closed part of the invoice.
+      // The 108,00 of the work less the 8,00 and the 50,00 paid: the invoice's unpaid part.
       expect(
         rowOf(world.call("billing.invoice:get", draft.id)).open_amount
-      ).toBe(5_800);
+      ).toBe(5_000);
+      // From the work order too: its customer's account, the rest of its debt.
+      valueOf(
+        world.call("billing.payment.collect", {
+          workOrder: order.id,
+          amount: 5_000,
+          method: "cash",
+        })
+      );
+      expect(rowOf(world.call("party.account:get", account.id)).balance).toBe(
+        0
+      );
+      expect(
+        rowOf(world.call("billing.invoice:get", draft.id)).open_amount
+      ).toBe(0);
       expect(
         refusalOf(
           world.call("billing.payment.collect", { amount: 100, method: "cash" })

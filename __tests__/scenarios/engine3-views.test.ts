@@ -237,12 +237,12 @@ describe("the order rules (R2, R4) in the engine's screens", () => {
       /id: "print",\s*label: "Yazdır"/u
     );
     expect(screen("pages/customers.tsx")).toContain(
-      'label: "Bu ayın dökümünü yazdır"'
+      'label: "Bu ayın servis dökümünü yazdır"'
     );
     expect(screen("pages/customers.tsx")).toContain(
       'label: "Arama listesini yazdır"'
     );
-    expect(isPrint("period", "Bu ayın dökümünü yazdır")).toBe(true);
+    expect(isPrint("period", "Bu ayın servis dökümünü yazdır")).toBe(true);
     expect(isPrint("call-list", "Arama listesini yazdır")).toBe(true);
   });
 });

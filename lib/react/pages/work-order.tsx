@@ -1,5 +1,6 @@
 import {
   ContentCard,
+  CustomerSideCard,
   RecordPage,
   TableCard,
   useNavigation,
@@ -17,7 +18,6 @@ import {
   formatDate,
   formatDateTime,
   formatMoney,
-  formatPhone,
   FormGrid,
   FormGridItem,
   PromptDialog,
@@ -32,15 +32,16 @@ import type { DataTableColumn, MenuItem, NextStep } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { sayError, useLoad, useOpen, useService } from "../kit";
+import { sayError, todayIso, useLoad, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
+import { CollectFor } from "./account";
+import type { AccountStateRow } from "./account";
 import {
   ApprovalAnswerDialog,
   ApprovalRequestDialog,
   DeliveryDialog,
   LineDialog,
-  PaymentDialog,
   PlanDialog,
   SummaryDialog,
 } from "./work-order-dialogs";
@@ -175,7 +176,7 @@ const WorkOrderPage = ({
     | { kind: "line"; line?: Line }
     | { kind: "approval" }
     | { kind: "answer"; request: Request }
-    | { kind: "payment"; invoice: Invoice }
+    | { kind: "collect" }
     | { kind: "delivery" }
     | { kind: "plan" }
     | { kind: "summary" }
@@ -204,6 +205,13 @@ const WorkOrderPage = ({
         name: "",
       })),
     ]);
+    // The customer's Güncel borç (ORTAK §17): the side card's and the collection's.
+    const account =
+      head.customer.id === ""
+        ? null
+        : await call<AccountStateRow>("billing.account.state", {
+            account: head.customer.id,
+          }).catch(() => null);
     return {
       order,
       head,
@@ -212,6 +220,7 @@ const WorkOrderPage = ({
       invoices: invoices.rows,
       pending: pending.rows,
       type,
+      account,
     };
   }, [id, round]);
   const reload = (): void => {
@@ -316,16 +325,11 @@ const WorkOrderPage = ({
       case "completed":
         if (issued.length === 0)
           return step("Fatura kes", () => void invoice());
-        if (openInvoice !== undefined)
-          return step("Tahsil et", () =>
-            setDialog({ kind: "payment", invoice: openInvoice })
-          );
+        // The delivery asks for what is unpaid (ORTAK §17): it collects or leaves it on credit.
         return step("Teslim et", () => setDialog({ kind: "delivery" }));
       case "delivered":
         if (openInvoice !== undefined)
-          return step("Tahsil et", () =>
-            setDialog({ kind: "payment", invoice: openInvoice })
-          );
+          return step("Tahsil et", () => setDialog({ kind: "collect" }));
         return step("İşi kapat", () => void transit("close"));
       default:
         return undefined;
@@ -352,6 +356,28 @@ const WorkOrderPage = ({
                       },
                     ]
                   : []),
+              ]
+            : []),
+          // ORTAK §17: the work is owed with or without its invoice; a done job is handed over
+          // before its invoice too (the delivery asks for what is unpaid).
+          ...(order.status === "completed" && issued.length === 0
+            ? [
+                {
+                  id: "deliver",
+                  label: "Teslim et",
+                  onSelect: () => setDialog({ kind: "delivery" }),
+                },
+              ]
+            : []),
+          // Tahsil et from the page too (UX.md item 8), while the customer owes.
+          ...((data?.account?.balance ?? 0) > 0 &&
+          nextStep?.label !== "Tahsil et"
+            ? [
+                {
+                  id: "collect",
+                  label: "Tahsil et",
+                  onSelect: () => setDialog({ kind: "collect" }),
+                },
               ]
             : []),
           ...(order.status === "in_progress"
@@ -548,6 +574,47 @@ const WorkOrderPage = ({
         }}
         {...(nextStep === undefined ? {} : { nextStep })}
         actions={actions}
+        {...(head === null || head.customer.id === ""
+          ? {}
+          : {
+              // UX.md item 8: the customer beside the work, the debt and the way to them.
+              side: (
+                <CustomerSideCard
+                  name={head.customer.name}
+                  onOpen={() =>
+                    navigation.navigate({
+                      view: "customer",
+                      id: head.customer.id,
+                    })
+                  }
+                  phone={head.customer.phone}
+                  balance={{
+                    balance: data?.account?.balance ?? 0,
+                    dueDate: data?.account?.dueDate ?? null,
+                    today: todayIso(),
+                  }}
+                  references={
+                    head.object === null
+                      ? []
+                      : [
+                          {
+                            label: term("object"),
+                            value: [head.object.code, objectName]
+                              .filter(Boolean)
+                              .join(" · "),
+                            onOpen: () =>
+                              navigation.navigate({
+                                view: "object",
+                                id: (head.object as { id: string }).id,
+                              }),
+                          },
+                        ]
+                  }
+                  onCollect={() => setDialog({ kind: "collect" })}
+                  testId="work-order-customer"
+                />
+              ),
+            })}
         activeTabId={tab}
         onTabChange={setTab}
         isLoading={load.isLoading && data === null}
@@ -561,23 +628,6 @@ const WorkOrderPage = ({
             content:
               order === null || head === null ? null : (
                 <FormGrid>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Müşteri"
-                      value={head.customer.name}
-                      onOpen={open("customer", head.customer.id)}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Telefon"
-                      value={
-                        head.customer.phone === null
-                          ? "–"
-                          : formatPhone(head.customer.phone)
-                      }
-                    />
-                  </FormGridItem>
                   <FormGridItem span={4}>
                     <ReadOnlyValue
                       label={term("object")}
@@ -817,12 +867,13 @@ const WorkOrderPage = ({
               onSaved={reload}
             />
           ) : null}
-          {dialog?.kind === "payment" ? (
-            <PaymentDialog
-              invoice={dialog.invoice.id}
-              openAmount={dialog.invoice.open_amount}
+          {dialog?.kind === "collect" && head !== null ? (
+            <CollectFor
+              target={{ workOrder: order.id }}
+              suggested={data?.account?.balance ?? 0}
+              title={`Tahsil et · ${head.customer.name}`}
               onClose={() => setDialog(null)}
-              onSaved={reload}
+              onCollected={reload}
             />
           ) : null}
           {dialog?.kind === "delivery" ? (
@@ -830,6 +881,7 @@ const WorkOrderPage = ({
               workOrder={order.id}
               version={order.version}
               code={order.code}
+              customer={head?.customer.name ?? ""}
               onClose={() => setDialog(null)}
               onDelivered={reload}
             />

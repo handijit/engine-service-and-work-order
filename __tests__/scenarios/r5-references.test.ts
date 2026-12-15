@@ -91,10 +91,13 @@ describe("R5: every reference is a link", () => {
     expect(screen("pages/work-orders.tsx")).toMatch(
       /open\("object", row\.objectId\)[\s\S]*open\("customer", row\.customerId\)[\s\S]*open\("work-order", row\.workOrderId\)/u
     );
-    // The work order's Özet: Müşteri and the vehicle.
-    expect(screen("pages/work-order.tsx")).toMatch(
-      /open\("customer", head\.customer\.id\)[\s\S]*open\("object", head\.object\?\.id\)/u
+    // The work order: its customer's side card (8.0, UX.md item 8: the customer and the
+    // vehicle), and the vehicle in Özet.
+    const order = screen("pages/work-order.tsx");
+    expect(order).toMatch(
+      /<CustomerSideCard[\s\S]*view: "customer",\s*id: head\.customer\.id[\s\S]*view: "object"/u
     );
+    expect(order).toMatch(/open\("object", head\.object\?\.id\)/u);
     // Invoices and collections, the invoice's Özet (Müşteri, İş emri).
     const billing = screen("pages/billing.tsx");
     expect(billing.match(/open\("customer", /gu)).toHaveLength(3);
@@ -153,14 +156,15 @@ describe("the crumbs and the balance (7.2)", () => {
     ).toHaveLength(1);
     const customers = screen("pages/customers.tsx");
     expect(customers).not.toMatch(/"Bakiye"|`Bakiye /u);
-    expect(customers.match(/formatBalance\(/gu)).toHaveLength(3);
+    // The list's Borç, Borçlular' Borç (twice: overdue in its badge) and the card's Borç.
+    expect(customers.match(/formatBalance\(/gu)).toHaveLength(4);
     // 7.3: no amount is shown signed, and a column that may hold words is no money column.
     const personnel = screen("pages/personnel.tsx");
     expect(personnel).toMatch(/Math\.abs\(row\.signed\)/u);
     expect(personnel).not.toMatch(/formatMoney\(row\.signed\)|Hesap özeti/u);
     expect(SERVICE_OUTPUTS["staff-statement"]?.name).toBe("Hesap dökümü");
     expect(customers).toMatch(
-      /label: "Kalan borç",\s*\/\/[^\n]*\n\s*isNumeric: true/u
+      /label: "Borç",\s*\/\/[^\n]*\n\s*isNumeric: true/u
     );
   });
 });

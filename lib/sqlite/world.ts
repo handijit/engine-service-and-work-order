@@ -71,6 +71,7 @@ import { WORKFLOW_PERMISSIONS } from "@handijitcom/workflow";
 import type { WorkflowEngine } from "@handijitcom/workflow";
 import { createWorkflowService } from "@handijitcom/workflow/sqlite";
 
+import type { Debts } from "./debt";
 import type { OperationWorld } from "./operation";
 import { safekeepingTexts } from "./safekeeping-texts";
 
@@ -177,6 +178,12 @@ type ServiceRegistry = {
    * `parts` opens and closes their waits to follow them. Null while `parts` is off.
    */
   readonly parts: { sync: ((workOrder: string) => void) | null };
+  /**
+   * The customer account (D40, `billing` registers it): a work order's debt set again as it
+   * changes, its unpaid part and payment day, the account line of a printout. Null while
+   * `billing` is off: no debt is posted.
+   */
+  readonly debts: { port: Debts | null };
   /**
    * A new open task about a record (`messaging` registers its `addTask`; `messaging` is a
    * required module of those that open tasks).
@@ -432,6 +439,7 @@ const createServiceWorld = (
     workOrders: { summaries: null },
     stock: { defaultWarehouse: null },
     parts: { sync: null },
+    debts: { port: null },
     tasks: { add: null },
     safekeeping: null,
     labels: new Map(),
@@ -531,6 +539,9 @@ const createServiceWorld = (
       isPeriodLocked: (day) => access.periods.isLocked("stock", day),
     },
     onEvent: (event: WorkOrderEvent) => {
+      // ORTAK §17: a line written, an approval answered, the order saved or moved on (a cancel,
+      // the customer) sets its debt again in the same transaction.
+      registry.debts.port?.sync(event.workOrderId);
       // The whole event goes on (a transition's states and stages, which the triggers read), with the record's id as every event's.
       emit({
         ...event,
@@ -562,6 +573,9 @@ const createServiceWorld = (
   flow.engine = workflow;
   const documents = createCommercialDocumentService(data, {
     ledger,
+    // D40 (ORTAK §17): a work order's lines are the customer's debt; its invoice is a document
+    // of that work and posts nothing again.
+    unpostedTypes: ["sales_invoice"],
     // Who an invoice is issued to: the account's card as it is now (a snapshot on the document).
     // The engine drafts for a live account only (a work order's customer).
     partyOf: (accountId) => {

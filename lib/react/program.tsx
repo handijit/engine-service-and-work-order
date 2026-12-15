@@ -102,7 +102,13 @@ const screenOf = (
         />
       );
     case "customer":
-      return <CustomerPage key={route.id} id={route.id} />;
+      return (
+        <CustomerPage
+          key={`${route.id}:${route.tab ?? ""}`}
+          id={route.id}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
     case "object":
       return (
         <ObjectPage
