@@ -68,7 +68,7 @@ const IntakeWizard = ({
 }: {
   readonly code?: string;
 }): ReactElement => {
-  const { call, bridge, term, lower, profile, print } = useService();
+  const { call, bridge, term, lower, profile, printAll } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const { intake } = profile;
   const [code, setCode] = useState(initialCode ?? "");
@@ -271,8 +271,8 @@ const IntakeWizard = ({
 
   const done = async (): Promise<void> => {
     if (finished === null) return;
-    for (const item of finished.prints) await print(item);
     toast.success(`${term("workOrder")} ${finished.workOrder.code} açıldı.`);
+    await printAll(finished.prints, "Kabul fişi ve etiket");
     navigation.replace({ view: "work-order", id: finished.workOrder.id });
   };
 

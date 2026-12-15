@@ -35,7 +35,7 @@ const StoreTyresDialog = ({
   readonly onClose: () => void;
   readonly onStored: () => void;
 }): ReactElement => {
-  const { call, term, print } = useService();
+  const { call, term, printAll } = useService();
   const [size, setSize] = useState("");
   const [brand, setBrand] = useState("");
   const [season, setSeason] = useState<string>("summer");
@@ -83,12 +83,13 @@ const StoreTyresDialog = ({
           binScan: bin.code,
           labelScan: item.label,
         });
-      await print({
-        output: "label",
-        record: item.id,
-        params: { kind: "item" },
-      });
-      await print({ output: "safekeeping-receipt", record: item.id });
+      await printAll(
+        [
+          { output: "label", record: item.id, params: { kind: "item" } },
+          { output: "safekeeping-receipt", record: item.id },
+        ],
+        "Etiket ve emanet fişi"
+      );
       toast.success(
         bin === undefined
           ? `${term("custody")} alındı; boş göz yok, rafa yerleştirmeyi unutmayın.`

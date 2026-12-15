@@ -41,6 +41,11 @@ type Service = {
   readonly setFeature: (feature: string, isOn: boolean) => Promise<void>;
   /** Prints a document on the default printer and says how it went. */
   readonly print: (item: OutputItem) => Promise<void>;
+  /** Prints several documents and says how they went in one sentence ("Kabul fişi ve etiket"). */
+  readonly printAll: (
+    items: readonly OutputItem[],
+    names: string
+  ) => Promise<void>;
   /** Saves a document as a PDF file and says where. */
   readonly savePdf: (item: OutputItem) => Promise<void>;
   /** Writes a document's table to an Excel file and says where. */
@@ -98,6 +103,22 @@ const ServiceProvider = ({
       isOn: features.isOn,
       setFeature: features.set,
       print: (item) => output("outputs:print", item),
+      printAll: async (items, names) => {
+        let failed: string | null = null;
+        for (const item of items) {
+          try {
+            const done = (await bridge.invoke("outputs:print", item)) as {
+              error: string | null;
+            };
+            if (done.error !== null) failed = done.error;
+          } catch {
+            failed =
+              "Belge hazırlanamadı. Yazıcıyı denetleyip yeniden deneyin.";
+          }
+        }
+        if (failed === null) toast.success(`${names} yazıcıya gönderildi.`);
+        else toast.error(failed);
+      },
       savePdf: (item) => output("outputs:pdf", item),
       excel: (item) => output("outputs:excel", item),
     };

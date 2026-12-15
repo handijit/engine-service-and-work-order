@@ -253,6 +253,7 @@ const LineDialog = ({
               {(props) => (
                 <Combobox<string>
                   id={props.id}
+                  label={`${term("product")} (listeden)`}
                   options={products.map((each) => ({
                     value: each.id,
                     label: each.name,
@@ -740,7 +741,7 @@ const DeliveryDialog = ({
   readonly onClose: () => void;
   readonly onDelivered: () => void;
 }): ReactElement => {
-  const { call, term, lower, print } = useService();
+  const { call, term, lower, printAll } = useService();
   const [scan, setScan] = useState("");
   const [handedTo, setHandedTo] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -761,7 +762,7 @@ const DeliveryDialog = ({
         scan: scan.trim(),
         ...(handedTo.trim() === "" ? {} : { handedTo: handedTo.trim() }),
       });
-      for (const item of done.prints) await print(item);
+      await printAll(done.prints, "Teslim fişi");
       toast.success(
         done.status === "closed"
           ? `Teslim edildi, ${lower("workOrder")} kapandı.`

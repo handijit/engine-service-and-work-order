@@ -7,6 +7,15 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-15
+
+### Fixed
+
+- The oto servis task tests: a line's part or service field is named (its search is reachable),
+  its VAT starts at 20; the customer's answer is recorded in the customer's name; a photo that
+  was not chosen is said; the slips an intake, a delivery or a stored tyre set print are said in
+  one sentence; "Kredi kartı", not "Kart".
+
 ## [3.0.0] - 2026-12-15
 
 ### Changed (breaking)
