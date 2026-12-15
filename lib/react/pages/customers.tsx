@@ -1,6 +1,7 @@
 import {
   ListPage,
   RecordPage,
+  TableCard,
   useNavigation,
 } from "@handijitcom/app-kit/react";
 import {
@@ -210,19 +211,26 @@ const CustomersPage = ({
           label: "Yeni müşteri",
           onClick: () => setAdding(true),
         }}
-        tabs={{
-          items: tabs.map((id) => ({
-            id,
-            label: label(id),
-            count: (counts.data as Record<string, number> | null)?.[id] ?? 0,
-          })),
-          activeId: tab,
-          onChange: (id) => {
-            setTab(id);
-            setSearch("");
-            navigation.replace({ view: "customers", tab: id });
-          },
-        }}
+        // A strip of one tab is no choice (TASARIM §3: 2–7 tabs): a profile of customers only
+        // shows the list without one.
+        {...(tabs.length < 2
+          ? {}
+          : {
+              tabs: {
+                items: tabs.map((id) => ({
+                  id,
+                  label: label(id),
+                  count:
+                    (counts.data as Record<string, number> | null)?.[id] ?? 0,
+                })),
+                activeId: tab,
+                onChange: (id: string) => {
+                  setTab(id);
+                  setSearch("");
+                  navigation.replace({ view: "customers", tab: id });
+                },
+              },
+            })}
         search={{
           value: search,
           onChange: setSearch,
@@ -758,13 +766,16 @@ const ObjectPage = ({
                     (item) => item.status !== "released"
                   ).length,
                   content: (
-                    <>
-                      <Button
-                        variant={UIVariant.SECONDARY}
-                        onClick={() => setStoring(true)}
-                      >
-                        {`${term("custody")} al`}
-                      </Button>
+                    <TableCard
+                      toolbar={
+                        <Button
+                          variant={UIVariant.SECONDARY}
+                          onClick={() => setStoring(true)}
+                        >
+                          {`${term("custody")} al`}
+                        </Button>
+                      }
+                    >
                       {(load.data?.kept ?? []).length === 0 ? (
                         <EmptyState
                           title={`Rafta ${term("custody").toLocaleLowerCase("tr-TR")} yok.`}
@@ -817,7 +828,7 @@ const ObjectPage = ({
                           ]}
                         />
                       )}
-                    </>
+                    </TableCard>
                   ),
                 },
               ]

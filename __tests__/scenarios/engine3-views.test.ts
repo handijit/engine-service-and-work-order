@@ -171,6 +171,73 @@ describe("no complaints (7.0.0, the owner's decision of 15 Dec 2026)", () => {
   });
 });
 
+// The owner's order rules (TASARIM §6 R1–R4, 15 Dec 2026): a table with its toolbar and totals is
+// one TableCard; nothing stands bare on the page ground. The screens run in a built program (qa
+// measures them); their shape is guarded here.
+describe("the order rules (R2, R4) in the engine's screens", () => {
+  /** The sources between an opening tag and its closing one, for each occurrence. */
+  const blocks = (source: string, tag: string): string[] =>
+    source
+      .split(`<${tag}`)
+      .slice(1)
+      .map((part) => part.split(`</${tag}>`)[0] ?? "");
+
+  it("draws the work order's Kalemler as one TableCard with Kalem ekle and the totals", () => {
+    const source = screen("pages/work-order.tsx");
+    const start = source.indexOf('id: "lines"');
+    const lines = source.slice(start, source.indexOf('id: "approval"', start));
+    expect(lines).toContain('frame: "cards"');
+    const [card = ""] = blocks(lines, "TableCard");
+    expect(card).toMatch(/toolbar: \(\s*<Button/u);
+    expect(card).toContain("Kalem ekle");
+    expect(card).toMatch(/totals=\{\s*<TotalsList/u);
+    expect(card).toContain("<DataTable<Line>");
+  });
+
+  it("puts every table of Ayarlar in a TableCard with its add button, prim rules with the module", () => {
+    const source = screen("pages/settings.tsx");
+    const tables = source.split("<DataTable").length - 1;
+    const carded = blocks(source, "TableCard").filter((card) =>
+      card.includes("<DataTable")
+    );
+    expect(tables).toBeGreaterThanOrEqual(2);
+    expect(carded).toHaveLength(tables);
+    for (const card of carded) expect(card).toMatch(/toolbar=\{\s*<Button/u);
+    expect(
+      carded.map((card) => /> *\n? *([^<>\n]+ ekle)/u.exec(card)?.[1]?.trim())
+    ).toEqual(["İş türü ekle", "Prim kuralı ekle"]);
+    expect(source).toMatch(
+      /has\("commission"\)\s*\?\s*\[\s*\{\s*id: "prim-rules" as const,\s*label: "Prim kuralları"/u
+    );
+    expect(source).toContain('"commission.rule:list"');
+    // İçe aktarma's chooser stands in a card, not on the page's ground.
+    const importPage = source.slice(source.indexOf("<PageFrame"));
+    expect(importPage.indexOf("<ContentCard>")).toBeLessThan(
+      importPage.indexOf("<SegmentedControl")
+    );
+  });
+
+  it("keeps each print action findable by app-kit's rule: id print or Yazdır / PDF in its label", () => {
+    const isPrint = (id: string, label: string): boolean =>
+      id === "print" || /yazdır|\bpdf\b/iu.test(label);
+    const workOrder = screen("pages/work-order.tsx");
+    expect(workOrder).toMatch(
+      /id: "print",\s*label: `\$\{term\("workOrder"\)\} yazdır`/u
+    );
+    expect(screen("pages/billing.tsx")).toMatch(
+      /id: "print",\s*label: "Yazdır"/u
+    );
+    expect(screen("pages/customers.tsx")).toContain(
+      'label: "Bu ayın dökümünü yazdır"'
+    );
+    expect(screen("pages/customers.tsx")).toContain(
+      'label: "Arama listesini yazdır"'
+    );
+    expect(isPrint("period", "Bu ayın dökümünü yazdır")).toBe(true);
+    expect(isPrint("call-list", "Arama listesini yazdır")).toBe(true);
+  });
+});
+
 describe("engine 3.0: the screens' views", () => {
   it(
     "lists work orders with their names, searched by number, plate, customer or phone, counted by state",

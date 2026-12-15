@@ -5,10 +5,12 @@ import {
 } from "@handijitcom/app-kit/records";
 import type { ImportSheet, RecordInvoke } from "@handijitcom/app-kit/records";
 import {
+  ContentCard,
   Page as PageFrame,
   SettingsGroup,
   SettingsPage,
   SettingsRow,
+  TableCard,
   useNavigation,
 } from "@handijitcom/app-kit/react";
 import {
@@ -28,6 +30,7 @@ import {
   formatPhone,
   Input,
   SegmentedControl,
+  StatusBadge,
   toast,
   UIVariant,
 } from "@handijitcom/ui";
@@ -43,6 +46,7 @@ type SectionId =
   | "company"
   | typeof SUBSCRIPTION_SECTION
   | "work-types"
+  | "prim-rules"
   | "backup"
   | "import"
   | "sample";
@@ -113,26 +117,31 @@ const WorkTypesSection = (): ReactElement => {
     [round]
   );
   return (
-    <SettingsGroup title="İş türleri">
-      <DataTable<WorkType>
-        label="İş türleri"
-        rows={types.data?.rows ?? []}
-        getRowKey={(row) => row.id}
-        onRowActivate={(row) => setDialog({ row })}
-        emptyMessage="Henüz iş türü yok."
-        columns={[
-          { key: "code", label: "Kod", render: (row) => row.code },
-          {
-            key: "name",
-            label: "Ad",
-            isAlwaysVisible: true,
-            render: (row) => row.name,
-          },
-        ]}
-      />
-      <Button variant={UIVariant.SECONDARY} onClick={() => setDialog({})}>
-        İş türü ekle
-      </Button>
+    <>
+      <TableCard
+        toolbar={
+          <Button variant={UIVariant.SECONDARY} onClick={() => setDialog({})}>
+            İş türü ekle
+          </Button>
+        }
+      >
+        <DataTable<WorkType>
+          label="İş türleri"
+          rows={types.data?.rows ?? []}
+          getRowKey={(row) => row.id}
+          onRowActivate={(row) => setDialog({ row })}
+          emptyMessage="Henüz iş türü yok."
+          columns={[
+            { key: "code", label: "Kod", render: (row) => row.code },
+            {
+              key: "name",
+              label: "Ad",
+              isAlwaysVisible: true,
+              render: (row) => row.name,
+            },
+          ]}
+        />
+      </TableCard>
       {dialog === null ? null : (
         <ServiceRecordDialog
           record="work_order_type"
@@ -147,7 +156,97 @@ const WorkTypesSection = (): ReactElement => {
           }}
         />
       )}
-    </SettingsGroup>
+    </>
+  );
+};
+
+type Rule = {
+  readonly id: string;
+  readonly version: number;
+  readonly name: string;
+  readonly method: string;
+  readonly active: boolean;
+};
+
+const RULE_METHODS: Readonly<Record<string, string>> = {
+  percent: "İşçilikten yüzde",
+  fixed: "İş başına tutar",
+  stage_share: "Aşama payı",
+};
+
+const RULE_FIELDS = [
+  "name",
+  "method",
+  "rate",
+  "amount",
+  "return_window_days",
+  "active",
+] as const;
+
+/** Ayarlar > Prim kuralları (the commission module only): how a job's prim is counted. */
+const PrimRulesSection = (): ReactElement => {
+  const { call } = useService();
+  const [dialog, setDialog] = useState<{ row?: Rule } | null>(null);
+  const [round, setRound] = useState(0);
+  const rules = useLoad(
+    () => call<Page<Rule>>("commission.rule:list", { limit: 200 }),
+    [round]
+  );
+  return (
+    <>
+      <TableCard
+        toolbar={
+          <Button variant={UIVariant.SECONDARY} onClick={() => setDialog({})}>
+            Prim kuralı ekle
+          </Button>
+        }
+      >
+        <DataTable<Rule>
+          label="Prim kuralları"
+          rows={rules.data?.rows ?? []}
+          getRowKey={(row) => row.id}
+          onRowActivate={(row) => setDialog({ row })}
+          emptyMessage="Henüz prim kuralı yok."
+          columns={[
+            {
+              key: "name",
+              label: "Ad",
+              isAlwaysVisible: true,
+              render: (row) => row.name,
+            },
+            {
+              key: "method",
+              label: "Tür",
+              render: (row) => RULE_METHODS[row.method] ?? "–",
+            },
+            {
+              key: "active",
+              label: "Durum",
+              render: (row) => (
+                <StatusBadge tone={row.active ? "success" : "neutral"}>
+                  {row.active ? "Etkin" : "Kapalı"}
+                </StatusBadge>
+              ),
+            },
+          ]}
+        />
+      </TableCard>
+      {dialog === null ? null : (
+        <ServiceRecordDialog
+          record="commission_rule"
+          fields={RULE_FIELDS}
+          {...(dialog.row === undefined ? {} : { row: dialog.row })}
+          title={
+            dialog.row === undefined ? "Yeni prim kuralı" : dialog.row.name
+          }
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            setRound((value) => value + 1);
+          }}
+        />
+      )}
+    </>
   );
 };
 
@@ -224,15 +323,17 @@ const ImportPage = (): ReactElement => {
   return (
     <PageFrame title="İçe aktarma" layout="scroll" testId="import">
       {kinds.length < 2 ? null : (
-        <SegmentedControl
-          label="Ne aktarılacak?"
-          value={kind as string}
-          onChange={setKind}
-          options={kinds.map((entry) => ({
-            value: entry.kind,
-            label: entry.label,
-          }))}
-        />
+        <ContentCard>
+          <SegmentedControl
+            label="Ne aktarılacak?"
+            value={kind as string}
+            onChange={setKind}
+            options={kinds.map((entry) => ({
+              value: entry.kind,
+              label: entry.label,
+            }))}
+          />
+        </ContentCard>
       )}
       {definition === undefined ? null : (
         <ImportWizard
@@ -301,7 +402,8 @@ const SampleSection = (): ReactElement => {
 };
 
 /**
- * Ayarlar (SettingsPage): Firma, Abonelik, İş türleri, Yedekleme, İçe aktarma and Örnek veri. No
+ * Ayarlar (SettingsPage): Firma, Abonelik, İş türleri, Prim kuralları (with the commission
+ * module), Yedekleme, İçe aktarma and Örnek veri. No
  * feature switches (7.0): the program's profile decides its modules; the staff are a page of the
  * menu (Personel), not a section here.
  */
@@ -310,7 +412,7 @@ const ServiceSettingsPage = ({
 }: {
   readonly section?: string;
 }): ReactElement => {
-  const { call, bridge } = useService();
+  const { call, bridge, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [section, setSection] = useState<string>(initial ?? "company");
   const [company, setCompany] = useState<Readonly<Record<string, string>>>({});
@@ -396,6 +498,15 @@ const ServiceSettingsPage = ({
           label: "İş türleri",
           content: <WorkTypesSection />,
         },
+        ...(has("commission")
+          ? [
+              {
+                id: "prim-rules" as const,
+                label: "Prim kuralları",
+                content: <PrimRulesSection />,
+              },
+            ]
+          : []),
         {
           id: "backup",
           label: "Yedekleme",

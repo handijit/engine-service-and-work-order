@@ -1,4 +1,9 @@
-import { RecordPage, useNavigation } from "@handijitcom/app-kit/react";
+import {
+  ContentCard,
+  RecordPage,
+  TableCard,
+  useNavigation,
+} from "@handijitcom/app-kit/react";
 import {
   COVERAGE_TYPE_OPTIONS,
   invoiceStatus,
@@ -640,16 +645,50 @@ const WorkOrderPage = ({
             id: "lines",
             label: "Kalemler",
             count: lines.length,
+            frame: "cards",
             content: (
-              <>
-                {isLocked ? null : (
-                  <Button
-                    variant={UIVariant.SECONDARY}
-                    onClick={() => setDialog({ kind: "line" })}
-                  >
-                    Kalem ekle
-                  </Button>
-                )}
+              <TableCard
+                {...(isLocked
+                  ? {}
+                  : {
+                      toolbar: (
+                        <Button
+                          variant={UIVariant.SECONDARY}
+                          onClick={() => setDialog({ kind: "line" })}
+                        >
+                          Kalem ekle
+                        </Button>
+                      ),
+                    })}
+                totals={
+                  <TotalsList
+                    items={[
+                      {
+                        term: "Ara toplam",
+                        description: formatMoney(data?.lines.total.net ?? 0),
+                      },
+                      {
+                        term: "KDV",
+                        description: formatMoney(data?.lines.total.vat ?? 0),
+                      },
+                      {
+                        term: "Genel toplam",
+                        description: formatMoney(data?.lines.total.gross ?? 0),
+                      },
+                      ...((data?.lines.total.pendingNet ?? 0) > 0
+                        ? [
+                            {
+                              term: "Onay bekleyen (toplama girmez)",
+                              description: formatMoney(
+                                data?.lines.total.pendingNet ?? 0
+                              ),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
+                }
+              >
                 <DataTable<Line>
                   label="Kalemler"
                   columns={lineColumns}
@@ -663,33 +702,7 @@ const WorkOrderPage = ({
                       })}
                   emptyMessage={`Henüz kalem yok. İşçilik ve parçaları Kalem ekle ile yazın.`}
                 />
-                <TotalsList
-                  items={[
-                    {
-                      term: "Ara toplam",
-                      description: formatMoney(data?.lines.total.net ?? 0),
-                    },
-                    {
-                      term: "KDV",
-                      description: formatMoney(data?.lines.total.vat ?? 0),
-                    },
-                    {
-                      term: "Genel toplam",
-                      description: formatMoney(data?.lines.total.gross ?? 0),
-                    },
-                    ...((data?.lines.total.pendingNet ?? 0) > 0
-                      ? [
-                          {
-                            term: "Onay bekleyen (toplama girmez)",
-                            description: formatMoney(
-                              data?.lines.total.pendingNet ?? 0
-                            ),
-                          },
-                        ]
-                      : []),
-                  ]}
-                />
-              </>
+              </TableCard>
             ),
           },
           {
@@ -880,17 +893,22 @@ const ApprovalTab = ({
       />
     );
   return (
-    <>
-      {pending ? (
-        <Button variant={UIVariant.SECONDARY} onClick={onAnswer}>
-          Müşterinin yanıtını gir
-        </Button>
-      ) : null}
-      {pending ? (
-        <Button variant={UIVariant.SECONDARY} onClick={onPrint}>
-          Onay listesini yazdır
-        </Button>
-      ) : null}
+    <TableCard
+      {...(pending
+        ? {
+            toolbar: (
+              <>
+                <Button variant={UIVariant.SECONDARY} onClick={onAnswer}>
+                  Müşterinin yanıtını gir
+                </Button>
+                <Button variant={UIVariant.SECONDARY} onClick={onPrint}>
+                  Onay listesini yazdır
+                </Button>
+              </>
+            ),
+          }
+        : {})}
+    >
       <DataTable<Line>
         label="Onay durumu"
         rows={asked}
@@ -920,7 +938,7 @@ const ApprovalTab = ({
           },
         ]}
       />
-    </>
+    </TableCard>
   );
 };
 
@@ -982,15 +1000,18 @@ const PhotosTab = ({
   };
   const list = photos.data ?? [];
   return (
-    <>
-      {/* Opens the system's file dialog (qa does not drive a native window). */}
-      <Button
-        variant={UIVariant.SECONDARY}
-        onClick={() => void add()}
-        data-qa-native=""
-      >
-        Fotoğraf ekle
-      </Button>
+    <ContentCard
+      actions={
+        // Opens the system's file dialog (qa does not drive a native window).
+        <Button
+          variant={UIVariant.SECONDARY}
+          onClick={() => void add()}
+          data-qa-native=""
+        >
+          Fotoğraf ekle
+        </Button>
+      }
+    >
       {list.length === 0 ? (
         <EmptyState
           title="Fotoğraf yok."
@@ -1016,7 +1037,7 @@ const PhotosTab = ({
           ))}
         </FormGrid>
       )}
-    </>
+    </ContentCard>
   );
 };
 

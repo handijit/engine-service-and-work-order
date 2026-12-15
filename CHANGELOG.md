@@ -38,6 +38,15 @@ satisfaction call, no complaints.
   usta and when, R05 is the ustas' workload, and the sample has no lifts.
 - **Breaking:** Ayarlar has no "Personel ve lift / usta" section; the staff get a main-menu page
   ("Personel", the menu id `staff` and the route `{ view: "staff" }` are reserved for it).
+- The owner's order rules (TASARIM §6 R1–R4, 15 Dec 2026). Requires @handijitcom/ui ^4.4.0 and
+  @handijitcom/app-kit ^4.1.0. The work order's Kalemler is one `TableCard` (Kalem ekle, the
+  table, the totals; the tab's `frame: "cards"`); Müşteri onayı and a vehicle's kept sets are a
+  table with its buttons in one `TableCard`, Fotoğraflar a `ContentCard` with "Fotoğraf ekle" in
+  its head. Ayarlar's tables are `TableCard`s with their add button ("İş türü ekle"), and a new
+  section "Prim kuralları" (with the commission module) lists the prim rules with "Prim kuralı
+  ekle". İçe aktarma's chooser is in a card. Müşteriler draws no tab strip for a profile of one
+  tab. Every print action keeps "yazdır" in its label or the id `print`, so it stands visible
+  (R4).
 
 ### Removed
 
