@@ -429,7 +429,11 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
               status: invoiceBadge(invoice),
               meta: `${formatDate(invoice.date)} · ${formatMoney(invoice.payable)}`,
             })}
-        back={{ label: "Faturalar", onClick: () => navigation.back() }}
+        back={{
+          label: "Faturalar",
+          onClick: () =>
+            navigation.navigate({ view: "billing", tab: "invoices" }),
+        }}
         {...(isOpen
           ? { nextStep: { label: "Tahsil et", onClick: () => setPaying(true) } }
           : {})}

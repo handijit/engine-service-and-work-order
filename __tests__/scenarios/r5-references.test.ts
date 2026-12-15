@@ -127,3 +127,26 @@ describe("Personel's and the calendar's tasks (G9, G11)", () => {
     );
   });
 });
+
+// 7.2: a record's crumb opens the list it names (app-kit 4.2, the owner's crumb rule): a record
+// opens from anywhere now (R5), so "back" would land on the screen before. A balance is never a
+// bare "Bakiye" (app-kit 4.3's formatBalance: borçlu, alacaklı or "—").
+describe("the crumbs and the balance (7.2)", () => {
+  it("opens the named list, never the screen before, and words the balance", () => {
+    const pages = [
+      "billing",
+      "customers",
+      "personnel",
+      "reports",
+      "work-order",
+    ].map((name) => screen(`pages/${name}.tsx`));
+    for (const page of pages) expect(page).not.toMatch(/navigation\.back\(\)/u);
+    // The intake wizard's Vazgeç alone returns to where it was opened from.
+    expect(
+      screen("pages/intake.tsx").match(/navigation\.back\(\)/gu)
+    ).toHaveLength(1);
+    const customers = screen("pages/customers.tsx");
+    expect(customers).not.toMatch(/"Bakiye"|`Bakiye /u);
+    expect(customers.match(/formatBalance\(/gu)).toHaveLength(3);
+  });
+});

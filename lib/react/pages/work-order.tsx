@@ -544,7 +544,7 @@ const WorkOrderPage = ({
           : { currentStageId: STAGE_OF[order.status] as string })}
         back={{
           label: term("workOrder.plural"),
-          onClick: () => navigation.back(),
+          onClick: () => navigation.navigate({ view: "work-orders" }),
         }}
         {...(nextStep === undefined ? {} : { nextStep })}
         actions={actions}

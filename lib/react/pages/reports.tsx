@@ -92,7 +92,10 @@ const ReportScreen = ({ id }: { readonly id: string }): ReactElement => {
     [id]
   );
   const back = (
-    <Button variant={UIVariant.SECONDARY} onClick={() => navigation.back()}>
+    <Button
+      variant={UIVariant.SECONDARY}
+      onClick={() => navigation.navigate({ view: "reports" })}
+    >
       Raporlar
     </Button>
   );

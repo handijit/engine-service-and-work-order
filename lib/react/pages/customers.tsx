@@ -1,4 +1,5 @@
 import {
+  formatBalance,
   ListPage,
   RecordPage,
   TableCard,
@@ -324,9 +325,9 @@ const CustomersPage = ({
               },
               {
                 key: "balance",
-                label: "Bakiye",
+                label: "Kalan borç",
                 isMoney: true,
-                render: (row) => formatMoney(row.balance ?? 0),
+                render: (row) => formatBalance(row.balance ?? 0),
               },
             ]}
           />
@@ -469,12 +470,16 @@ const CustomerPage = ({ id }: { readonly id: string }): ReactElement => {
               meta: [
                 account.phone === null ? null : formatPhone(account.phone),
                 account.email,
-                `Bakiye ${formatMoney(account.balance ?? 0)}`,
+                formatBalance(account.balance ?? 0),
               ]
                 .filter(Boolean)
                 .join(" · "),
             })}
-        back={{ label: "Müşteriler", onClick: () => navigation.back() }}
+        back={{
+          label: "Müşteriler",
+          onClick: () =>
+            navigation.navigate({ view: "customers", tab: "customers" }),
+        }}
         nextStep={{
           label: profile.intake.title,
           onClick: () => navigation.navigate({ view: "intake" }),
@@ -542,8 +547,8 @@ const CustomerPage = ({ id }: { readonly id: string }): ReactElement => {
                   </FormGridItem>
                   <FormGridItem span={4}>
                     <ReadOnlyValue
-                      label="Bakiye"
-                      value={formatMoney(account.balance ?? 0)}
+                      label="Kalan borç"
+                      value={formatBalance(account.balance ?? 0)}
                     />
                   </FormGridItem>
                 </FormGrid>
@@ -688,7 +693,8 @@ const ObjectPage = ({
             })}
         back={{
           label: term("object.plural"),
-          onClick: () => navigation.back(),
+          onClick: () =>
+            navigation.navigate({ view: "customers", tab: "objects" }),
         }}
         {...(object === null
           ? {}

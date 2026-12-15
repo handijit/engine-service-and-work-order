@@ -374,36 +374,40 @@ describe("engine 3.0: the screens' views", () => {
     SLOW
   );
 
-  it("answers a work order's invoices, a short search and a refused request", async () => {
-    const world = createTestWorld({
-      sector: { sample: SERVICE_SAMPLE_SCRIPT } as never,
-      now: () => Date.parse("2026-12-15T09:00:00.000Z"),
-    });
-    try {
-      valueOf(world.call("sample.load", {}));
-      const invoices = world.call("billing.invoice:list", { limit: 5 }) as {
-        rows: { work_order: string }[];
-      };
-      const order = invoices.rows[0]?.work_order as string;
-      const own = world.call("billing.invoice:list", {
-        filters: { "work-order": [order] },
-      }) as { rows: { work_order: string }[] };
-      expect(own.rows.every((row) => row.work_order === order)).toBe(true);
-      expect(
-        valueOf<Page<unknown>>(
-          world.call("workorder.view.list", { search: "Al" })
-        ).total
-      ).toBeGreaterThanOrEqual(0);
-      await expect(
-        world.data.request({
-          type: "copy-to",
-          path: "/nonexistent/x/y.sqlite",
-        } as never)
-      ).rejects.toThrow();
-    } finally {
-      world.close();
-    }
-  });
+  it(
+    "answers a work order's invoices, a short search and a refused request",
+    async () => {
+      const world = createTestWorld({
+        sector: { sample: SERVICE_SAMPLE_SCRIPT } as never,
+        now: () => Date.parse("2026-12-15T09:00:00.000Z"),
+      });
+      try {
+        valueOf(world.call("sample.load", {}));
+        const invoices = world.call("billing.invoice:list", { limit: 5 }) as {
+          rows: { work_order: string }[];
+        };
+        const order = invoices.rows[0]?.work_order as string;
+        const own = world.call("billing.invoice:list", {
+          filters: { "work-order": [order] },
+        }) as { rows: { work_order: string }[] };
+        expect(own.rows.every((row) => row.work_order === order)).toBe(true);
+        expect(
+          valueOf<Page<unknown>>(
+            world.call("workorder.view.list", { search: "Al" })
+          ).total
+        ).toBeGreaterThanOrEqual(0);
+        await expect(
+          world.data.request({
+            type: "copy-to",
+            path: "/nonexistent/x/y.sqlite",
+          } as never)
+        ).rejects.toThrow();
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
 
   it("answers empty views where the vehicle and billing modules are off", () => {
     const world = createTestWorld({

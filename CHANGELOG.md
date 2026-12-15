@@ -7,6 +7,20 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [7.2.0] - 2026-12-15
+
+### Changed
+
+- Requires @handijitcom/app-kit ^4.3.0.
+- A record's crumb opens the list it names (app-kit 4.2's `RecordPage` `back`), never the
+  screen before: an invoice's "Faturalar" opens Kasa ve faturalar > Faturalar, a customer's
+  "Müşteriler" the customers, a vehicle's "Araçlar" the vehicles, a work order's "İş emirleri"
+  the work orders and a report's "Raporlar" the reports. With every reference a link (7.1) a
+  record opens from anywhere, and "back" landed on the screen it was opened from.
+- A customer's balance reads "X TL borçlu", "X TL alacaklı" or "—" (app-kit 4.3's
+  `formatBalance`) under "Kalan borç" in the customers' list, the customer's header line and
+  Özet; there is no bare "Bakiye".
+
 ## [7.1.0] - 2026-12-15
 
 The owner's R5 (TASARIM §6, 15 Dec 2026): every reference is a link.
