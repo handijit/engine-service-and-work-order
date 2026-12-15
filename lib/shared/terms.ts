@@ -2,7 +2,7 @@
  * The engine's words a sector renames (engine document section 8, `terms`): the record names the
  * screens and menus use, each with its plural (`<key>.plural`) and its accusative (`<key>.acc`,
  * "İlk iş emrini ekleyin"). A sector package gives its own
- * through `defineSector({ terms })` (oto servis: nesne → Araç, kaynak → Lift / Usta, emanet →
+ * through `defineSector({ terms })` (oto servis: nesne → Araç, emanet →
  * Lastik oteli).
  */
 const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({

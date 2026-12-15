@@ -20,8 +20,8 @@ describe("sample: the frame of a program's sample data", () => {
       });
       try {
         const loaded = valueOf<{ rows: number }>(world.call("sample.load"));
-        // FAZ4 section 1's workshop: 25 vehicles, 40 work orders, 3 lifts, 4 technicians, 60
-        // parts, 6 deferred jobs, 8 tyre sets.
+        // FAZ4 section 1's workshop: 25 vehicles, 40 work orders, 4 technicians (each an usta of
+        // the plan; 7.0: no lifts), 60 parts, 6 deferred jobs, 8 tyre sets, no satisfaction score.
         const count = (sql: string): number =>
           world.read<{ n: number }>(`SELECT COUNT(*) AS n FROM ${sql}`)[0]
             ?.n as number;
@@ -29,7 +29,9 @@ describe("sample: the frame of a program's sample data", () => {
           vehicles: count("vehicle_profile"),
           workOrders: count("workorder_work_order"),
           delivered: count("workorder_work_order WHERE status = 'delivered'"),
-          lifts: count("scheduling_resource WHERE kind = 'lift'"),
+          resources: count("scheduling_resource"),
+          ustas: count("scheduling_resource WHERE kind = 'person'"),
+          scores: count("communication_satisfaction"),
           technicians: count("employee_staff"),
           parts: count("product_product WHERE kind = 'stock'"),
           deferred: count("workorder_line WHERE deferred_outcome = 'open'"),
@@ -38,7 +40,9 @@ describe("sample: the frame of a program's sample data", () => {
           vehicles: 25,
           workOrders: 40,
           delivered: 34,
-          lifts: 3,
+          resources: 4,
+          ustas: 4,
+          scores: 0,
           technicians: 4,
           parts: 60,
           deferred: 6,
@@ -93,7 +97,7 @@ describe("sample: the frame of a program's sample data", () => {
           recalls: 4,
         });
         // Audit N05: the past's moments are the past's too. The history, the tyre sets' intake,
-        // the satisfaction calls (made) and the reminders (a few due, not every plan overdue)
+        // the calls (none: no satisfaction call) and the reminders (a few due, not every plan overdue)
         // follow the moment each was written at; the six deferred jobs are each their own.
         expect({
           historyToday: count(
@@ -112,9 +116,7 @@ describe("sample: the frame of a program's sample data", () => {
           complaintsToday: count(
             `service_complaint WHERE opened_at >= '${today}'`
           ),
-          openCalls: count(
-            "reminder_task WHERE kind = 'feedback.call' AND status = 'open'"
-          ),
+          calls: count("reminder_task WHERE kind = 'feedback.call'"),
           overdueRecalls: count(`service_recall WHERE due_on < '${today}'`),
           deferredJobs: world.read<{ n: number }>(
             "SELECT COUNT(DISTINCT description) AS n FROM workorder_line WHERE deferred_outcome = 'open'"
@@ -125,7 +127,7 @@ describe("sample: the frame of a program's sample data", () => {
           startedLater: 0,
           keptToday: 0,
           complaintsToday: 0,
-          openCalls: 0,
+          calls: 0,
           overdueRecalls: 1,
           deferredJobs: 6,
         });

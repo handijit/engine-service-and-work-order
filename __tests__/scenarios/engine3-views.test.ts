@@ -2,6 +2,7 @@ import {
   appointmentStatus,
   approvalStatus,
   defineServiceProgram,
+  hasModule,
   invoiceStatus,
   lineApprovalStatus,
   partWaitStatus,
@@ -10,6 +11,7 @@ import {
   safekeepingStatus,
   SERVICE_BRIDGE_EXTRA,
   SERVICE_EXTENSION_CHANNELS,
+  SERVICE_PROFILE_MODULES,
   serviceShell,
   workOrderStatus,
   workOrderTransitions,
@@ -35,29 +37,28 @@ const PROFILE = {
     finishLabel: "Servis fişini aç",
   },
   customerTabs: ["customers"] as const,
-  features: [],
+  modules: [],
 };
 
 // Engine 3.0's pure surface: the profile's checks and the status colours by meaning.
 describe("engine 3.0: the program's profile and the status colours", () => {
-  it("keeps the menu at eight, Bugün first and Raporlar last, no item twice", () => {
+  it("keeps Bugün first and Raporlar last, no item twice, and no limit on the items", () => {
     expect(
       defineServiceProgram({ ...PROFILE, menu: [...PROFILE.menu] }).menu
     ).toEqual(PROFILE.menu);
+    // Guard (7.0): the sidebar has no limit; nine items and more are a valid menu.
     const nine = [
       "today",
       "intake",
-      "calls",
       "work-orders",
       "workshop",
-      "storage",
+      "day-plan",
       "customers",
       "parts",
+      "billing",
       "reports",
-    ];
-    expect(() =>
-      defineServiceProgram({ ...PROFILE, menu: nine as never })
-    ).toThrow(/at most 8/);
+    ] as const;
+    expect(defineServiceProgram({ ...PROFILE, menu: nine }).menu).toEqual(nine);
     expect(() =>
       defineServiceProgram({ ...PROFILE, menu: ["reports", "today"] })
     ).toThrow(/first menu item/);
@@ -70,6 +71,46 @@ describe("engine 3.0: the program's profile and the status colours", () => {
         menu: ["today", "parts", "parts", "reports"],
       })
     ).toThrow(/twice/);
+  });
+
+  it("fixes the modules at build time: no switch, a module's menu item only with it", () => {
+    // Guard (7.0): no feature switches; a profile names its modules and the screens ask `has`.
+    const profile = defineServiceProgram({
+      ...PROFILE,
+      modules: ["commission"],
+    });
+    expect(hasModule(profile, "commission")).toBe(true);
+    expect(hasModule(profile, "safekeeping")).toBe(false);
+    expect(Object.isFrozen(profile.modules)).toBe(true);
+    expect(SERVICE_PROFILE_MODULES).toEqual(["safekeeping", "commission"]);
+    expect("features" in profile).toBe(false);
+    expect(() =>
+      defineServiceProgram({ ...PROFILE, modules: ["feedback" as never] })
+    ).toThrow(/no module "feedback"/);
+    expect(() =>
+      defineServiceProgram({
+        ...PROFILE,
+        modules: ["commission", "commission"],
+      })
+    ).toThrow(/a module twice/);
+    // Rafta bekleyenler belongs to safekeeping: without the module the program has no such item.
+    expect(() =>
+      defineServiceProgram({
+        ...PROFILE,
+        menu: ["today", "storage", "reports"],
+      })
+    ).toThrow(/storage needs the module safekeeping/);
+    // A reserved route without its screen never reaches a menu (Personel's page comes next).
+    expect(() =>
+      defineServiceProgram({
+        ...PROFILE,
+        modules: ["safekeeping"],
+        menu: ["today", "storage", "reports"],
+      })
+    ).toThrow(/storage has no screen yet/);
+    expect(() =>
+      defineServiceProgram({ ...PROFILE, menu: ["today", "staff", "reports"] })
+    ).toThrow(/staff has no screen yet/);
   });
 
   it("colours every status by its meaning and says an unknown one as it is", () => {

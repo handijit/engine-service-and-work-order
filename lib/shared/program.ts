@@ -1,8 +1,9 @@
 /**
  * A service program as the engine's screens draw it (engine 3.0; program-docs `ux/oto-servis.md`
- * and `ux/service-and-work-order.md`): its menu of at most eight work items, the wizard that
- * receives an object, its optional features and the status colours of every record. Pure data: a
- * program's sector file builds its profile with `defineServiceProgram`, the screens read it.
+ * and `ux/service-and-work-order.md`): its menu of work items, the wizard that receives an object,
+ * the modules it has and the status colours of every record. Pure data: a program's sector file
+ * builds its profile with `defineServiceProgram`, the screens read it. There are no feature
+ * switches (7.0): the profile decides at build time what the program has.
  */
 
 /** A work item of the sidebar (Bugün first, Raporlar last; Ayarlar and Yardım are the frame's). */
@@ -18,19 +19,41 @@ type ServiceMenuId =
   | "parts"
   | "shipments"
   | "billing"
+  | "staff"
   | "reports";
 
 /** A tab of the Müşteriler page (the customer's list, the objects', the follow-ups'). */
 type CustomerTabId =
   "customers" | "objects" | "recalls" | "quotes" | "contracts" | "complaints";
 
-/** An optional feature (Ayarlar > Özellikler): off by default unless `isDefaultOn`. */
-type ServiceFeature = {
-  readonly id: string;
-  readonly label: string;
-  readonly description: string;
-  readonly isDefaultOn: boolean;
-};
+/**
+ * A module a program has or does not have (7.0): fixed by its profile at build time, never
+ * switched by the user. A module the profile leaves out has no screens, tabs, menu items or
+ * reports.
+ */
+type ServiceModuleId = "safekeeping" | "commission";
+
+/** Every module a profile may name. */
+const SERVICE_PROFILE_MODULES: readonly ServiceModuleId[] = Object.freeze([
+  "safekeeping",
+  "commission",
+]);
+
+/** The menu items that belong to a module: the profile has to have it. */
+const MENU_MODULE: Readonly<Partial<Record<ServiceMenuId, ServiceModuleId>>> =
+  Object.freeze({ storage: "safekeeping" });
+
+/**
+ * The menu items whose route the engine reserves but draws no screen for yet: a profile cannot
+ * put them in its menu (a menu item that opens nothing is a defect). `staff` (Personel) gets its
+ * page in a later release.
+ */
+const MENU_WITHOUT_SCREEN: readonly ServiceMenuId[] = Object.freeze([
+  "calls",
+  "storage",
+  "shipments",
+  "staff",
+]);
 
 /** The identity of the object a program receives: a plate, an IMEI, a serial number. */
 type ServiceIntake = {
@@ -51,45 +74,56 @@ type ServiceProgramProfile = {
   readonly sector: string;
   /** The sector's words over the engine's (`defineSector({ terms })`). */
   readonly terms: Readonly<Record<string, string>>;
-  /** The sidebar, in order: "today" first, "reports" last, at most eight. */
+  /** The sidebar, in order: "today" first, "reports" last, each item once. */
   readonly menu: readonly ServiceMenuId[];
   /** A menu item's own name in this program ("Müşteriler ve araçlar", "Lastik deposu"). */
   readonly labels?: Readonly<Partial<Record<ServiceMenuId, string>>>;
   readonly intake: ServiceIntake;
   /** The Müşteriler page's tabs, in order. */
   readonly customerTabs: readonly CustomerTabId[];
-  /** The optional features of Ayarlar > Özellikler. */
-  readonly features: readonly ServiceFeature[];
-  /** The page or tab an optional feature opens: hidden while it is off. */
-  readonly featureOf?: Readonly<Partial<Record<string, string>>>;
+  /** The modules the program has (`has(module)` in the screens); the others it does not have. */
+  readonly modules: readonly ServiceModuleId[];
 };
 
-/** The sidebar's limit (TASARIM section 2). */
-const MENU_LIMIT = 8;
-
-/** The features a new company starts with (main holds them: `startProgram({ defaultFeatures })`). */
-const defaultFeaturesOf = (
-  profile: Pick<ServiceProgramProfile, "features">
-): string[] =>
-  profile.features.filter((each) => each.isDefaultOn).map((each) => each.id);
-
-/** A profile, checked: the menu's order and size (a broken one fails the program's tests). */
+/**
+ * A profile, checked: the menu's order, no item twice, every module known and named once, and a
+ * menu item only with its module (a broken profile fails the program's tests). The sidebar has no
+ * limit (7.0): its items scroll inside it.
+ */
 const defineServiceProgram = (
   profile: ServiceProgramProfile
 ): ServiceProgramProfile => {
-  const { menu } = profile;
-  if (menu.length > MENU_LIMIT)
-    throw new Error(
-      `defineServiceProgram: ${String(menu.length)} menu items (at most ${String(MENU_LIMIT)})`
-    );
+  const { menu, modules } = profile;
+  for (const module of modules)
+    if (!SERVICE_PROFILE_MODULES.includes(module))
+      throw new Error(`defineServiceProgram: no module "${String(module)}"`);
+  if (new Set(modules).size !== modules.length)
+    throw new Error("defineServiceProgram: a module twice");
+  for (const id of menu) {
+    const module = MENU_MODULE[id];
+    if (module !== undefined && !modules.includes(module))
+      throw new Error(
+        `defineServiceProgram: the menu item ${id} needs the module ${module}`
+      );
+    if (MENU_WITHOUT_SCREEN.includes(id))
+      throw new Error(
+        `defineServiceProgram: the menu item ${id} has no screen yet`
+      );
+  }
   if (menu[0] !== "today")
     throw new Error("defineServiceProgram: the first menu item is today");
   if (menu.at(-1) !== "reports")
     throw new Error("defineServiceProgram: the last menu item is reports");
   if (new Set(menu).size !== menu.length)
     throw new Error("defineServiceProgram: a menu item twice");
-  return Object.freeze({ ...profile });
+  return Object.freeze({ ...profile, modules: Object.freeze([...modules]) });
 };
+
+/** Whether a profile has a module (the screens' `has`). */
+const hasModule = (
+  profile: Pick<ServiceProgramProfile, "modules">,
+  module: ServiceModuleId
+): boolean => profile.modules.includes(module);
 
 /** A status's colour by its meaning (TASARIM section 7): never chosen by a screen. */
 type StatusTone = "info" | "warning" | "success" | "danger" | "neutral";
@@ -221,8 +255,8 @@ const SERVICE_BRIDGE_EXTRA: {
 
 export type {
   CustomerTabId,
-  ServiceFeature,
   ServiceIntake,
+  ServiceModuleId,
   ServiceMenuId,
   ServiceProgramProfile,
   Status,
@@ -231,16 +265,16 @@ export type {
 export {
   appointmentStatus,
   approvalStatus,
-  defaultFeaturesOf,
   defineServiceProgram,
+  hasModule,
   invoiceStatus,
   lineApprovalStatus,
-  MENU_LIMIT,
   partWaitStatus,
   purchaseOrderStatus,
   recallStatus,
   safekeepingStatus,
   SERVICE_BRIDGE_EXTRA,
   SERVICE_EXTENSION_CHANNELS,
+  SERVICE_PROFILE_MODULES,
   workOrderStatus,
 };

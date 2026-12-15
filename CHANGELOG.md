@@ -7,6 +7,54 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [7.0.0] - 2026-12-15
+
+The owner's decisions of 15 Dec 2026: no feature switches, no menu limit, no lift, no
+satisfaction call.
+
+### Changed
+
+- **Breaking:** Requires app-kit ^4.0.0 (no feature switches, no menu limit) and the packages'
+  patches that accept it: access ^1.3.1, doc-template ^1.3.1, report ^1.3.1, domain-asset ^1.2.1,
+  domain-attachment ^1.3.1, domain-commercial-document ^1.3.1, domain-commission ^1.3.1,
+  domain-communication ^1.3.1, domain-custom-field ^1.3.1, domain-employee ^1.3.1,
+  domain-party ^1.4.1, domain-reminder ^1.4.1, domain-treasury ^1.2.1, domain-vehicle ^1.2.1.
+- **Breaking:** a program has a module or it does not; the user switches nothing. The profile's
+  `features` and `featureOf` are replaced by `modules: readonly ServiceModuleId[]`
+  (`"safekeeping"`, `"commission"`), fixed at build time; the screens ask the kit's
+  `has(module)` (`hasModule(profile, module)` outside them). A module the profile leaves out has
+  no screens, tabs, menu items or reports. `ServiceFeature`, `defaultFeaturesOf`, the kit's
+  `isOn`, `features` and `setFeature`, `serviceProgramOptions({ profile })` and Ayarlar >
+  Özellikler are gone.
+- **Breaking:** the menu has no limit (`MENU_LIMIT` is gone; app-kit's sidebar scrolls its
+  items). `defineServiceProgram` still keeps Bugün first, Raporlar last and no item twice, and
+  now refuses an unknown or repeated module, a module's menu item without its module (`storage`
+  needs `safekeeping`) and a reserved route that has no screen yet (`calls`, `storage`,
+  `shipments`, `staff`).
+- **Breaking:** the plan and the workshop calendar book staff only. The resource record
+  (`planning.resource`) is an usta, a staff member's place in the plan: its `kind` field and
+  `RESOURCE_KIND_OPTIONS` are gone and `employee` is required. `planning.suggestResource` answers
+  `{ technicians }` (no `lifts`), `planning.board` takes no `kind`, the Planla dialog asks only the
+  usta and when, R05 is the ustas' workload, and the sample has no lifts.
+- **Breaking:** Ayarlar has no "Personel ve lift / usta" section; the staff get a main-menu page
+  ("Personel", the menu id `staff` and the route `{ view: "staff" }` are reserved for it).
+
+### Removed
+
+- **Breaking:** the satisfaction call and score: `feedback.scheduleCall` (the delivery's task and
+  the nightly job), `feedback.score.record`, the `feedback_score` message, the settings
+  `feedback.callAfterDays` and `feedback.lowScore`, the task kind `feedback.call` and the
+  complaint source `low_score`. The complaints stay (Müşteriler > Şikâyetler,
+  `feedback.complaint.*`); the module and its permissions keep the name `feedback`, now
+  "Şikâyet". R18 is the complaints' closing time only.
+
+### Migration
+
+- The `service` module's second step (the 1.0.0 step stays frozen): the lift, team and vehicle
+  resources leave every plan entry and appointment, their holdings are dropped and they are
+  deleted; the open satisfaction call tasks are cancelled; a complaint opened by a low score
+  counts as a call's; the two call settings are deleted. No table is dropped.
+
 ## [6.0.2] - 2026-12-15
 
 ### Fixed

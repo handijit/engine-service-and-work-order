@@ -97,7 +97,6 @@ export {
   APPOINTMENT,
   APPOINTMENT_STATUS_OPTIONS,
   RESOURCE,
-  RESOURCE_KIND_OPTIONS,
   RESOURCE_STATUS_OPTIONS,
 } from "./shared/records/planning";
 export {
@@ -145,8 +144,8 @@ export { SERVICE_TEXTS, serviceTexts } from "./shared/texts";
 export { SERVICE_TRIAL_COUNTERS } from "./shared/trial";
 export type {
   CustomerTabId,
-  ServiceFeature,
   ServiceIntake,
+  ServiceModuleId,
   ServiceMenuId,
   ServiceProgramProfile,
   Status as ServiceStatus,
@@ -155,16 +154,16 @@ export type {
 export {
   appointmentStatus,
   approvalStatus,
-  defaultFeaturesOf,
   defineServiceProgram,
+  hasModule,
   invoiceStatus,
   lineApprovalStatus,
-  MENU_LIMIT,
   partWaitStatus,
   purchaseOrderStatus,
   recallStatus,
   safekeepingStatus,
   SERVICE_BRIDGE_EXTRA,
   SERVICE_EXTENSION_CHANNELS,
+  SERVICE_PROFILE_MODULES,
   workOrderStatus,
 } from "./shared/program";

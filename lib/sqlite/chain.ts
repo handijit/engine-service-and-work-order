@@ -28,15 +28,19 @@ import { PRINT_MODULE } from "@handijitcom/print/sqlite";
 import { REPORT_MODULE } from "@handijitcom/report/sqlite";
 import { WORKFLOW_MODULE } from "@handijitcom/workflow/sqlite";
 
-import { SERVICE_SCHEMA_SQL, SERVICE_TABLES } from "./schema";
+import {
+  SERVICE_SCHEMA_SQL,
+  SERVICE_STEP_2_SQL,
+  SERVICE_TABLES,
+} from "./schema";
 
-/** The engine's own module: section 3.1's tables in one step. */
+/** The engine's own module: section 3.1's tables (1.0.0), then 7.0.0's step (no lift, no call). */
 const SERVICE_MODULE: EngineModule = defineEngineModule({
   name: "service",
   layer: "engine",
   tables: SERVICE_TABLES,
-  steps: [SERVICE_SCHEMA_SQL],
-  after: ["access", "party", "asset", "workorder"],
+  steps: [SERVICE_SCHEMA_SQL, SERVICE_STEP_2_SQL],
+  after: ["access", "party", "asset", "workorder", "scheduling", "reminder"],
 });
 
 /**

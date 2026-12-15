@@ -85,13 +85,13 @@ const imagesOf = (world: TestWorld, order: string) =>
 // the closed work order.
 describe("S01: the workshop end to end", () => {
   it(
-    "takes the car in, asks the customer, plans the lift, completes, delivers on the scanned label and closes",
+    "takes the car in, asks the customer, plans the usta, completes, delivers on the scanned label and closes",
     () => {
       const world = createTestWorld({
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),
       });
       try {
-        // The workshop: the car and its owner, the intake form, the cards, two lifts.
+        // The workshop: the car and its owner, the intake form, the cards, two ustas.
         const owner = save(world, "party.account", {
           name: "Ahmet Demir",
           kind: "individual",
@@ -164,11 +164,14 @@ describe("S01: the workshop end to end", () => {
           { supplier: supplier.id, product: pads.id, quantity: 20_000 },
           { supplier: supplier.id, product: disc.id, quantity: 20_000 },
         ]);
-        const lift = (name: string) =>
-          save(world, "planning.resource", { name, kind: "lift" }).id;
-        const [busy, free] = [lift("Lift 1"), lift("Lift 2")];
+        const usta = (name: string) =>
+          save(world, "planning.resource", {
+            name,
+            employee: save(world, "staff.employee", { name }).id,
+          }).id;
+        const [busy, free] = [usta("Ali Usta"), usta("Veli Usta")];
 
-        // Lift 1 is busy until noon with another car.
+        // Ali Usta is busy until noon with another car.
         const other = save(world, "workorder.work-order", {
           type: type.id,
           account: owner.id,
@@ -305,15 +308,17 @@ describe("S01: the workshop end to end", () => {
         // 2 × 500,00 labour + 600,00 pads, with 20 % VAT.
         expect(total.gross).toBe(192_000);
 
-        // The first lift to come free (V15): Lift 2, free now.
-        const suggested = valueOf<{ lifts: { resource: { id: string } }[] }>(
+        // The usta offered first: Veli Usta, with no open job.
+        const suggested = valueOf<{
+          technicians: { resource: { id: string } }[];
+        }>(
           world.call("planning.suggestResource", {
             workOrder: order,
             at: "2026-11-12T10:00",
             durationMin: 90,
           })
         );
-        expect(suggested.lifts[0]?.resource.id).toBe(free);
+        expect(suggested.technicians[0]?.resource.id).toBe(free);
         valueOf(
           world.call("planning.assign", {
             workOrder: order,
@@ -406,13 +411,13 @@ describe("S01: the workshop end to end", () => {
           rowOf(world.call("billing.invoice:get", invoice.id)).open_amount
         ).toBe(0);
 
-        // Section 6.5's reports over the day: the day summary, the lift's plan, the till, the
+        // Section 6.5's reports over the day: the day summary, the usta's plan, the till, the
         // invoice's lines and what is left to collect.
         const day = { period: { from: "2026-11-12", to: "2026-11-12" } };
         expect(reportRows(world, "R01", day)).toEqual([
           expect.objectContaining({
             day: "2026-11-12",
-            // The other car on Lift 1 came in too and is still open at the day's end.
+            // The other car on Ali Usta's plan came in too and is still open at the day's end.
             opened: 2,
             completed: 1,
             delivered: 1,

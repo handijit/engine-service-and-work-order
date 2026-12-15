@@ -88,7 +88,7 @@ const monthOf = (): { from: string; to: string } => {
 };
 
 /**
- * Usta primi (ListPage; the commission feature): the periods (computed from the work orders,
+ * Usta primi (ListPage; the commission module): the periods (computed from the work orders,
  * approved, paid) and the rules; a period opens its statement.
  */
 const CommissionPage = ({

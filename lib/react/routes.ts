@@ -14,6 +14,7 @@ type ServiceRoute =
   | { readonly view: "parts"; readonly tab?: string }
   | { readonly view: "shipments"; readonly tab?: string }
   | { readonly view: "billing"; readonly tab?: string }
+  | { readonly view: "staff"; readonly tab?: string }
   | { readonly view: "invoice"; readonly id: string }
   | { readonly view: "reports" }
   | { readonly view: "report"; readonly id: string }

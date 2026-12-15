@@ -3,7 +3,7 @@ import type { ProgramBridge } from "@handijitcom/app-kit";
 import { FirstRun } from "@handijitcom/app-kit/react";
 import { ProgramFrame } from "@handijitcom/app-kit/program-react";
 import type { HelpArticle } from "@handijitcom/app-kit/react";
-import { termOf } from "@handijitcom/engine-service-and-work-order";
+import { hasModule, termOf } from "@handijitcom/engine-service-and-work-order";
 import type {
   ServiceMenuId,
   ServiceProgramProfile,
@@ -28,6 +28,7 @@ import {
   Gear,
   House,
   People,
+  PersonBadge,
   PlusSquare,
   Telephone,
   Tools,
@@ -49,8 +50,14 @@ import { WorkOrdersPage } from "./pages/work-orders";
 import { WorkshopPage } from "./pages/workshop";
 import type { ServiceRoute } from "./routes";
 
-/** One screen per route. */
-const screenOf = (route: ServiceRoute): ReactNode => {
+/**
+ * One screen per route; a module the profile does not have has no screen (its routes fall back
+ * to the reports or Bugün).
+ */
+const screenOf = (
+  route: ServiceRoute,
+  profile: ServiceProgramProfile
+): ReactNode => {
   switch (route.view) {
     case "today":
       return <TodayPage />;
@@ -131,6 +138,7 @@ const screenOf = (route: ServiceRoute): ReactNode => {
     case "import":
       return <ImportPage />;
     case "commission":
+      if (!hasModule(profile, "commission")) return <ReportsPage />;
       return (
         <CommissionPage
           key={route.tab ?? "periods"}
@@ -138,7 +146,10 @@ const screenOf = (route: ServiceRoute): ReactNode => {
         />
       );
     case "commission-period":
+      if (!hasModule(profile, "commission")) return <ReportsPage />;
       return <CommissionPeriodPage key={route.id} id={route.id} />;
+    // The routes reserved for a screen to come (`calls`, `storage`, `shipments`, `staff`): no
+    // profile puts them in its menu (`defineServiceProgram`).
     default:
       return <TodayPage />;
   }
@@ -182,6 +193,7 @@ const MENU: Readonly<
     matches: ["invoice"],
     icon: <CashStack />,
   },
+  staff: { route: { view: "staff" }, matches: [], icon: <PersonBadge /> },
   reports: {
     route: { view: "reports" },
     matches: ["report", "commission", "commission-period"],
@@ -220,6 +232,8 @@ const labelOf = (
       return "Gönderimler";
     case "billing":
       return "Kasa ve faturalar";
+    case "staff":
+      return "Personel";
     case "reports":
       return "Raporlar";
   }
@@ -357,23 +371,16 @@ const Frame = ({
       glyph={glyph}
       bridge={bridge}
       initial={{ view: "today" }}
-      items={
-        profile.menu.map((id) => {
-          const item = MENU[id];
-          const feature = profile.featureOf?.[id];
-          return {
-            id,
-            label: labelOf(id, profile, term),
-            route: item.route,
-            icon: item.icon,
-            ...(item.matches.length === 0
-              ? {}
-              : { matches: [...item.matches] }),
-            ...(feature === undefined ? {} : { feature }),
-          };
-          // `defineServiceProgram` keeps the menu at eight items at most (the shell's tuple).
-        }) as never
-      }
+      items={profile.menu.map((id) => {
+        const item = MENU[id];
+        return {
+          id,
+          label: labelOf(id, profile, term),
+          route: item.route,
+          icon: item.icon,
+          ...(item.matches.length === 0 ? {} : { matches: [...item.matches] }),
+        };
+      })}
       settings={{
         id: "settings",
         route: { view: "settings" },
@@ -395,7 +402,7 @@ const Frame = ({
     >
       {(route) => (
         <ServiceProvider bridge={bridge} profile={profile}>
-          {screenOf(route)}
+          {screenOf(route, profile)}
         </ServiceProvider>
       )}
     </ProgramFrame>
@@ -548,7 +555,7 @@ const FirstStartGate = ({
 
 /**
  * A service program's page (engine 3.0): app-kit's `ProgramFrame` (the first start drawn by
- * its `firstRun` until done) with the profile's menu (at most eight work items, Ayarlar and Yardım) and the
+ * its `firstRun` until done) with the profile's menu (its work items, Ayarlar and Yardım) and the
  * engine's screens on app-kit's page templates. A program mounts it with its bridge, its name,
  * its logo's pictogram and its profile; it draws nothing of its own.
  */

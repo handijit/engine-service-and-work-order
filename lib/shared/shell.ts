@@ -13,7 +13,7 @@ type ServiceNavItem = {
 
 /**
  * The engine's sidebar (engine document section 6.1, the screens built in M1 to M4): the
- * dashboard and the day's work, the follow-up (recalls, satisfaction, prim), the records, then
+ * dashboard and the day's work, the follow-up (recalls, complaints, prim), the records, then
  * Settings (the shell's: the company, the backup, the lists). A screen of a module that is off is
  * left out.
  */
@@ -78,7 +78,7 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
         module: "recall",
         term: "recall.plural",
       },
-      { id: "feedback", label: "Memnuniyet ve şikâyet", module: "feedback" },
+      { id: "feedback", label: "Şikâyetler", module: "feedback" },
       { id: "commission", label: "Prim", module: "commission" },
     ],
   },
@@ -115,12 +115,6 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
         label: "Personel",
         module: "staff",
         term: "employee.plural",
-      },
-      {
-        id: "resources",
-        label: "Kaynaklar",
-        module: "planning",
-        term: "resource.plural",
       },
       {
         id: "appointments",
@@ -175,7 +169,7 @@ const SERVICE_TOUR: readonly ServiceTourStop[] = Object.freeze([
     screen: "workshop-board",
     module: "planning",
     title: "Atölye panosu",
-    text: "İşler durumlarına ya da liftlere göre dizilir; kartı sürükleyerek ilerletin.",
+    text: "İşler durumlarına ya da ustalara göre dizilir; kartı sürükleyerek ilerletin.",
   },
   {
     id: "approvals",

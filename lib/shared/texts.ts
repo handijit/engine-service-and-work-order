@@ -76,7 +76,7 @@ const SERVICE_TEXTS = Object.freeze({
     "Örnek veri zaten yüklü; yeniden yüklemek için önce örnek veriyi silin.",
   sampleRefused: "Örnek veri yüklenemedi; hiçbir satır eklenmedi.",
   noResource:
-    "Bu personelin planlama kaynağı yok; önce Kaynaklar'da ona bir teknisyen kaynağı açın.",
+    "Bu personel planda usta olarak yok; önce Personel sayfasında onu plana ekleyin.",
   appointmentRemoved: "Randevu silindi.",
   unassigned: "Atanmamış",
   autoApproved: "Eşik altı otomatik onay",
@@ -105,9 +105,6 @@ const SERVICE_TEXTS = Object.freeze({
   recallMaintenance: "{plan} ({object})",
   recallDeferred: "Ertelenen iş: {line}",
   recallAudience: "Hatırlatma listesi",
-  feedbackCall: "Memnuniyet araması: {code}",
-  feedbackScored: "Bu iş emrinin puanı zaten girildi.",
-  feedbackNotDelivered: "Puan teslim edilmiş iş emrine girilir.",
   complaintTask: "Şikâyet: {account}",
   complaintClosed: "Şikâyet kapanmış; değiştirilemez.",
   complaintResolution: "Şikâyeti kapatmak için çözümü yazın.",

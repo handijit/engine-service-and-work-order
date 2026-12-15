@@ -217,6 +217,44 @@ const ref = (references: string) =>
 const requiredRef = (references: string) =>
   ({ type: "id", references }) as const;
 
+/** A moment as the data layer writes one (`2026-12-15T10:00:00.000Z`). */
+const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+/** The resources of the kinds the engine no longer has (lift, team, vehicle). */
+const RETIRED_RESOURCES_SQL =
+  "SELECT id FROM scheduling_resource WHERE kind IN ('lift', 'team', 'vehicle')";
+/** A record's resource uses without the retired resources (a JSON array of `{ resourceId }`). */
+const keptUsesSql = (table: string): string =>
+  `UPDATE ${table} SET resources = (SELECT json_group_array(json(u.value))
+      FROM json_each(${table}.resources) u
+      WHERE json_extract(u.value, '$.resourceId') NOT IN (${RETIRED_RESOURCES_SQL})),
+    version = version + 1, updated_at = ${NOW_SQL}
+  WHERE EXISTS (SELECT 1 FROM json_each(${table}.resources) u
+    WHERE json_extract(u.value, '$.resourceId') IN (${RETIRED_RESOURCES_SQL}))`;
+
+/**
+ * The engine's second step (7.0.0, the owner's decisions of 15 Dec 2026): no lift and no
+ * satisfaction call. The plan books staff only, so the lift, team and vehicle resources leave
+ * every plan entry and appointment, their holdings go and they are deleted; the satisfaction
+ * call's open tasks are cancelled, a complaint a low score opened counts as a call's, and the
+ * call's two settings go. The tables are kept (the 1.0.0 step is frozen).
+ */
+const SERVICE_STEP_2_SQL = `
+DELETE FROM scheduling_allocation WHERE resource_id IN (${RETIRED_RESOURCES_SQL});
+${keptUsesSql("scheduling_plan")};
+${keptUsesSql("scheduling_appointment")};
+UPDATE scheduling_resource SET deleted_at = ${NOW_SQL}, updated_at = ${NOW_SQL},
+  version = version + 1
+WHERE kind IN ('lift', 'team', 'vehicle') AND deleted_at IS NULL;
+UPDATE reminder_task SET status = 'cancelled', closed_at = ${NOW_SQL}, updated_at = ${NOW_SQL},
+  version = version + 1
+WHERE kind = 'feedback.call' AND status = 'open' AND deleted_at IS NULL;
+UPDATE service_complaint SET source = 'call', updated_at = ${NOW_SQL}, version = version + 1
+WHERE source = 'low_score';
+UPDATE service_setting SET deleted_at = ${NOW_SQL}, updated_at = ${NOW_SQL},
+  version = version + 1
+WHERE key IN ('feedback.callAfterDays', 'feedback.lowScore') AND deleted_at IS NULL;
+`;
+
 /** The declarations of the engine's tables (`defineTable`), in the step's order. */
 const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
   table("service_setting", {
@@ -419,4 +457,9 @@ const SERVICE_TABLE = Object.freeze(
 ) as Readonly<Record<ServiceTableName, TableDefinition>>;
 
 export type { ServiceTableName };
-export { SERVICE_SCHEMA_SQL, SERVICE_TABLE, SERVICE_TABLES };
+export {
+  SERVICE_SCHEMA_SQL,
+  SERVICE_STEP_2_SQL,
+  SERVICE_TABLE,
+  SERVICE_TABLES,
+};

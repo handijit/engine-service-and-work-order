@@ -3,12 +3,14 @@ import type { ProgramBridge, ProgramClient } from "@handijitcom/app-kit";
 import { DocumentPreview } from "@handijitcom/app-kit/react";
 import {
   useDocumentActions,
-  useFeatures,
   useLoad,
   useProgramClient,
 } from "@handijitcom/app-kit/program-react";
-import { termOf } from "@handijitcom/engine-service-and-work-order";
-import type { ServiceProgramProfile } from "@handijitcom/engine-service-and-work-order";
+import { hasModule, termOf } from "@handijitcom/engine-service-and-work-order";
+import type {
+  ServiceModuleId,
+  ServiceProgramProfile,
+} from "@handijitcom/engine-service-and-work-order";
 import { toast } from "@handijitcom/ui";
 import type { ReactElement, ReactNode } from "react";
 import { createContext, useContext, useMemo, useState } from "react";
@@ -27,7 +29,7 @@ type OutputItem = {
   readonly params?: Readonly<Record<string, unknown>>;
 };
 
-/** What every screen reaches: the calls, the words, the profile and the features. */
+/** What every screen reaches: the calls, the words, the profile and its modules. */
 type Service = {
   readonly bridge: ProgramBridge;
   readonly program: ProgramClient;
@@ -38,10 +40,8 @@ type Service = {
   /** The same word inside a sentence ("iş emri", "aracı"). */
   readonly lower: (key: string) => string;
   readonly profile: ServiceProgramProfile;
-  /** Whether an optional feature is on (Ayarlar > Özellikler). */
-  readonly isOn: (feature: string) => boolean;
-  readonly features: readonly string[];
-  readonly setFeature: (feature: string, isOn: boolean) => Promise<void>;
+  /** Whether the program has a module (its profile's `modules`, fixed at build time). */
+  readonly has: (module: ServiceModuleId) => boolean;
   /** Shows a document as it prints (Yazdır, PDF kaydet, Kapat: app-kit's `DocumentPreview`). */
   readonly print: (item: OutputItem) => Promise<void>;
   /** Shows several documents one after the other (a receipt, then its label). */
@@ -58,7 +58,7 @@ const ServiceContext = createContext<Service | null>(null);
 
 /**
  * The engine's screens' context under app-kit's `ProgramFrame`: the program's client (its calls
- * throw `ProgramRefusalError`), the sector's words, the profile and the features.
+ * throw `ProgramRefusalError`), the sector's words, the profile and its modules.
  */
 const ServiceProvider = ({
   bridge,
@@ -70,7 +70,6 @@ const ServiceProvider = ({
   readonly children: ReactNode;
 }): ReactElement => {
   const program = useProgramClient();
-  const features = useFeatures();
   const documentActions = useDocumentActions();
   // The documents to show, one after the other (a receipt and a label print on their own papers).
   const [queue, setQueue] = useState<
@@ -117,9 +116,7 @@ const ServiceProvider = ({
       term,
       lower: (key) => term(key).toLocaleLowerCase("tr-TR"),
       profile,
-      features: features.enabled,
-      isOn: features.isOn,
-      setFeature: features.set,
+      has: (module) => hasModule(profile, module),
       print: (item) => show([item]),
       printAll: (items) => show(items),
       excel: async (item) => {
@@ -136,7 +133,7 @@ const ServiceProvider = ({
         }
       },
     };
-  }, [bridge, program, profile, features.enabled, features.isOn, features.set]);
+  }, [bridge, program, profile]);
   return (
     <ServiceContext.Provider value={value}>
       {children}

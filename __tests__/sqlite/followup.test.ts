@@ -69,97 +69,34 @@ const tasks = (world: TestWorld): Task[] =>
   world.call<Page>("messaging.task:list", { limit: 100 })
     .rows as unknown as Task[];
 
-describe("feedback: the satisfaction call, the score and the complaints", () => {
+describe("feedback: the complaints, and no satisfaction call", () => {
   it(
-    "opens the call's task at the delivery, keeps one score, opens a complaint for a low one, closes with the resolution",
+    "opens no call at the delivery, keeps no score, opens complaints and closes them with the resolution",
     () => {
       const world = createTestWorld({ now: () => NOW });
       try {
         const { account, open, move } = setup(world);
         const order = open();
-        expect(
-          refusalOf(
-            world.call("feedback.score.record", {
-              workOrder: order.id,
-              score: 5,
-              channel: "phone",
-            })
-          )
-        ).toMatchObject({ code: "WRONG_STATUS", reason: "notDelivered" });
+        // Guard (7.0, the owner's decision): a delivery opens no satisfaction call, no score is
+        // taken and a low score is no complaint source.
         move(order.id, "start", "complete", "deliver");
-        expect(tasks(world)).toMatchObject([
-          {
-            kind: "feedback.call",
-            title: "Memnuniyet araması: IE000001",
-            due_on: "2026-11-15",
-          },
-        ]);
-        const high = valueOf<{ task: string | null }>(
+        expect(tasks(world)).toEqual([]);
+        expect(() =>
           world.call("feedback.score.record", {
             workOrder: order.id,
-            score: 4,
-            note: " ",
+            score: 5,
             channel: "phone",
           })
-        );
-        expect(high.task).toBeNull();
-        // The call is made: its task closes with the score (audit N05).
-        expect(
-          tasks(world).find((task) => task.kind === "feedback.call")
-        ).toMatchObject({ status: "done" });
+        ).toThrow(/Unknown channel/);
         expect(
           refusalOf(
-            world.call("feedback.score.record", {
-              workOrder: order.id,
-              score: 1,
-              channel: "phone",
+            world.call("feedback.complaint.open", {
+              account: account.id,
+              source: "low_score",
+              description: "x",
             })
-          )
-        ).toMatchObject({ code: "CONFLICT", reason: "alreadyRated" });
-        expect(
-          refusalOf(
-            world.call("feedback.score.record", {
-              workOrder: "yok",
-              score: 1,
-              channel: "phone",
-            })
-          )
-        ).toMatchObject({ code: "NOT_FOUND", reason: "workOrderNotFound" });
-
-        // A low score: a complaint of its own with its task.
-        const second = open();
-        move(second.id, "start", "complete", "deliver");
-        const low = valueOf<{ task: string }>(
-          world.call("feedback.score.record", {
-            workOrder: second.id,
-            score: 2,
-            note: "Araç kirli teslim edildi",
-            channel: "phone",
-          })
-        );
-        const third = open();
-        move(third.id, "start", "complete", "deliver");
-        valueOf(
-          world.call("feedback.score.record", {
-            workOrder: third.id,
-            score: 1,
-            channel: "sms",
-          })
-        );
-        const complaints = world.call<Page>("feedback.complaint:list", {
-          filters: { source: ["low_score"], open: true },
-        });
-        expect(complaints.total).toBe(2);
-        expect(complaints.rows.map((row) => row.description)).toEqual(
-          expect.arrayContaining([
-            "Düşük memnuniyet: 2/5: Araç kirli teslim edildi",
-            "Düşük memnuniyet: 1/5",
-          ])
-        );
-        expect(tasks(world).map((task) => task.kind)).toContain(
-          "feedback.complaint"
-        );
-        expect(low.task).toEqual(expect.any(String));
+          ).code
+        ).toBe("INVALID");
 
         // A complaint by hand, changed, closed only with its resolution.
         const opened = valueOf<{ id: string; task: string }>(
@@ -253,7 +190,7 @@ describe("feedback: the satisfaction call, the score and the complaints", () => 
             filters: { open: false },
           }).total
         ).toBe(1);
-        expect(world.call<Page>("feedback.complaint:list", {}).total).toBe(4);
+        expect(world.call<Page>("feedback.complaint:list", {}).total).toBe(2);
         // Its task done first (with its note): the close leaves the task as it is.
         const [{ task_id: taskId }] = world.read<{ task_id: string }>(
           "SELECT task_id FROM service_complaint WHERE id = ?",
@@ -285,14 +222,10 @@ describe("feedback: the satisfaction call, the score and the complaints", () => 
           refusalOf(world.call("feedback.complaint:get", changed.id)).code
         ).toBe("NOT_FOUND");
 
-        // R18: the three scores (two at or below the low mark) and the complaints left, those
-        // closed on the same morning in 0 hours.
-        const scores = reportPage(world, "R18", { kind: "score" });
-        expect(scores.rows.map((row) => row.values.score).sort()).toEqual([
-          1, 2, 4,
-        ]);
-        expect(scores.totals).toMatchObject({ low_score: { value: 2 } });
-        const filed = reportPage(world, "R18", { kind: "complaint" });
+        // R18: the complaints left, those closed on the same morning in 0 hours; no scores.
+        const filed = reportPage(world, "R18", {});
+        expect(filed.rows.length).toBeGreaterThan(0);
+        expect(filed.rows.every((row) => !("score" in row.values))).toBe(true);
         expect(filed.total).toBe(
           world.call<Page>("feedback.complaint:list", {}).total
         );
@@ -315,7 +248,7 @@ describe("feedback: the satisfaction call, the score and the complaints", () => 
   );
 
   it(
-    "asks for the score by message when the add-on is on",
+    "asks for no score by message, even with the add-on and a score template",
     () => {
       const addon = createFakeMessageAddon();
       const world = createTestWorld({ now: () => NOW, addons: addon.on });
@@ -334,7 +267,7 @@ describe("feedback: the satisfaction call, the score and the complaints", () => 
           world.read<{ to_address: string }>(
             "SELECT to_address FROM communication_send"
           )
-        ).toHaveLength(1);
+        ).toEqual([]);
       } finally {
         world.close();
       }
@@ -917,7 +850,6 @@ describe("staff: the working hours", () => {
         const technician = save(world, "staff.employee", { name: "Usta" });
         save(world, "planning.resource", {
           name: "Usta",
-          kind: "technician",
           employee: technician.id,
         });
         const week = [1, 2, 3, 4, 5].map((weekday) => ({

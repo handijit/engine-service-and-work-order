@@ -147,9 +147,9 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
           old.label,
         ]);
         expect(entry.openWorkOrders).toHaveLength(1);
-        const lift = save(world, "planning.resource", {
-          name: "Lift",
-          kind: "lift",
+        const usta = save(world, "planning.resource", {
+          name: "Usta",
+          employee: save(world, "staff.employee", { name: "Usta" }).id,
         }).id;
         // An intake form found by its kind, with a signature field.
         form(world, "KABUL", [
@@ -204,7 +204,7 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
             deferred: [{ id: deferred, version: entry.deferred[0]?.version }],
             safekeeping: { type: "tire_set", tire: { size: "205/55 r16" } },
             plan: {
-              resources: [lift],
+              resources: [usta],
               startsAt: "2026-11-12T13:00",
               durationMin: 60,
             },

@@ -67,11 +67,10 @@ const MESSAGE_TEMPLATE = defineRecord({
 });
 
 /**
- * A task's kind (section 4.2, Görev): a complaint's and a satisfaction call's task closes only
- * with a result note (domain-reminder's `resultNoteRequired`, E17).
+ * A task's kind (section 4.2, Görev): a complaint's task closes only with a result note
+ * (domain-reminder's `resultNoteRequired`, E17).
  */
 const TASK_KIND_OPTIONS = Object.freeze([
-  { value: "feedback.call", label: "Memnuniyet araması" },
   { value: "feedback.complaint", label: "Şikâyet" },
   { value: "follow_up", label: "Takip" },
   { value: "contract.renewal", label: "Yenileme" },
@@ -81,7 +80,6 @@ const TASK_KIND_OPTIONS = Object.freeze([
 
 /** The kinds whose task closes only with a result note. */
 const NOTE_REQUIRED_TASK_KINDS: readonly string[] = Object.freeze([
-  "feedback.call",
   "feedback.complaint",
 ]);
 

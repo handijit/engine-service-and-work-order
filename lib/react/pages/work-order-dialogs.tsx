@@ -988,8 +988,8 @@ const wallText = (wall: string): string => {
 };
 
 /**
- * Planla (FormDialog 640): the lift and the technician the job goes to and when; the first free
- * lift and the technician with the fewest open jobs are offered.
+ * Planla (FormDialog 640): the usta the job goes to and when (7.0: the plan books staff only); the
+ * usta with the fewest open jobs is offered, from the time they come free.
  */
 const PlanDialog = ({
   workOrder,
@@ -1001,40 +1001,32 @@ const PlanDialog = ({
   readonly onPlanned: () => void;
 }): ReactElement => {
   const { call, term } = useService();
-  const [lifts, setLifts] = useState<readonly Free[] | null>(null);
-  const [technicians, setTechnicians] = useState<readonly Free[]>([]);
-  const [lift, setLift] = useState<string | null>(null);
+  const [technicians, setTechnicians] = useState<readonly Free[] | null>(null);
   const [technician, setTechnician] = useState<string | null>(null);
   const [startsAt, setStartsAt] = useState("");
   const [minutes, setMinutes] = useState("60");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
+  const usta = term("resource");
   useEffect(() => {
-    void call<{ lifts: Free[]; technicians: Free[] }>(
-      "planning.suggestResource",
-      {
-        workOrder,
-      }
-    ).then(
+    void call<{ technicians: Free[] }>("planning.suggestResource", {
+      workOrder,
+    }).then(
       (found) => {
-        setLifts(found.lifts);
         setTechnicians(found.technicians);
-        setLift(found.lifts[0]?.resource.id ?? null);
         setTechnician(found.technicians[0]?.resource.id ?? null);
-        setStartsAt(
-          found.lifts[0]?.freeAt ?? found.technicians[0]?.freeAt ?? ""
-        );
+        setStartsAt(found.technicians[0]?.freeAt ?? "");
       },
       (cause: unknown) => {
-        setLifts([]);
+        setTechnicians([]);
         setError(sayError(cause));
       }
     );
   }, [call, workOrder]);
   const submit = async (): Promise<void> => {
     const durationMin = Number(minutes);
-    if (lift === null && technician === null) {
-      setError(`Bir ${term("resource").toLocaleLowerCase("tr-TR")} seçin.`);
+    if (technician === null) {
+      setError(`Bir ${usta.toLocaleLowerCase("tr-TR")} seçin.`);
       return;
     }
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(startsAt)) {
@@ -1049,9 +1041,7 @@ const PlanDialog = ({
     try {
       await call("planning.assign", {
         workOrder,
-        resources: [lift, technician].filter(
-          (each): each is string => each !== null
-        ),
+        resources: [technician],
         startsAt,
         durationMin,
       });
@@ -1062,11 +1052,6 @@ const PlanDialog = ({
       setSaving(false);
     }
   };
-  const options = (rows: readonly Free[]) =>
-    rows.map((row) => ({
-      value: row.resource.id,
-      label: `${row.resource.name} · ${wallText(row.freeAt)} boş`,
-    }));
   return (
     <FormDialog
       isOpen
@@ -1075,44 +1060,36 @@ const PlanDialog = ({
       submitLabel="Planla"
       onSubmit={submit}
       isSubmitting={isSaving}
-      isSubmitDisabled={lifts === null}
-      submitDisabledReason="Boş zamanlar okunuyor."
+      isSubmitDisabled={technicians === null || technicians.length === 0}
+      submitDisabledReason={
+        technicians === null
+          ? "Boş zamanlar okunuyor."
+          : `Planlanacak ${usta.toLocaleLowerCase("tr-TR")} yok; Personel sayfasından ekleyin.`
+      }
       error={error}
       size="standard"
       testId="plan-dialog"
     >
       <FormGrid>
-        {(lifts ?? []).length === 0 ? null : (
-          <FormGridItem span={6}>
-            <Field label="Lift">
-              {(props) => (
-                <Select<string>
-                  id={props.id}
-                  label="Lift"
-                  options={options(lifts ?? [])}
-                  value={lift}
-                  onChange={(value) => {
-                    setLift(value);
-                    const free = lifts?.find(
-                      (row) => row.resource.id === value
-                    );
-                    if (free !== undefined) setStartsAt(free.freeAt);
-                  }}
-                />
-              )}
-            </Field>
-          </FormGridItem>
-        )}
-        <FormGridItem span={6}>
-          <Field label={term("employee")}>
+        <FormGridItem span={12}>
+          <Field label={usta}>
             {(props) => (
               <Select<string>
                 id={props.id}
-                label={term("employee")}
+                label={usta}
                 placeholder="Seçilmedi"
-                options={options(technicians)}
+                options={(technicians ?? []).map((row) => ({
+                  value: row.resource.id,
+                  label: `${row.resource.name} · ${wallText(row.freeAt)} boş`,
+                }))}
                 value={technician}
-                onChange={setTechnician}
+                onChange={(value) => {
+                  setTechnician(value);
+                  const free = technicians?.find(
+                    (row) => row.resource.id === value
+                  );
+                  if (free !== undefined) setStartsAt(free.freeAt);
+                }}
               />
             )}
           </Field>

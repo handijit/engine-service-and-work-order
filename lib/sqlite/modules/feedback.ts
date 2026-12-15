@@ -1,9 +1,4 @@
-import { addDays } from "@handijitcom/date";
 import { createStore } from "@handijitcom/data/sqlite";
-import { SCORE_RANGE } from "@handijitcom/domain-communication";
-import { PARTY_RECORD_TYPES } from "@handijitcom/domain-party";
-import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
-import type { WorkOrderEvent } from "@handijitcom/domain-work-order";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import {
   COMPLAINT,
@@ -47,25 +42,17 @@ type ComplaintInput = {
 
 const id = z.string().min(1);
 const version = z.number().int().min(1);
-const SOURCES = ["call", "low_score", "walk_in", "message"] as const;
-
-/** The task type domain-communication keeps with a low score (domain-reminder's task). */
-const TASK_TYPE = "reminder.task";
-
-/** The satisfaction call's task kind: one a work order. */
-const CALL_KIND = "feedback.call";
+/** Where a complaint comes from; `low_score` (a satisfaction score's, before 7.0) is gone. */
+const SOURCES = ["call", "walk_in", "message"] as const;
 
 /**
- * The feedback module (`feedback`, section 5.2): a delivered work order gets its satisfaction
- * call's task `feedback.callAfterDays` days later (`feedback.scheduleCall`, in the delivery's
- * write; with the message add-on the `feedback_score` template also goes to the customer), a score
- * is recorded once per work order (domain-communication's `communication_satisfaction`), and a
- * score at or below `feedback.lowScore` opens a complaint (`low_score`) with its task. A complaint
+ * The complaints module (`feedback` by its frozen name, section 5.2): a complaint
  * (`service_complaint`) opens its task to the one responsible and closes only with its resolution,
- * which closes the task with the same note.
+ * which closes the task with the same note. There is no satisfaction call or score (7.0, the
+ * owner's decision of 15 Dec 2026).
  */
 const feedbackOperations = (world: ServiceWorld): ModuleOps => {
-  const { communication, party } = world.services;
+  const { party } = world.services;
   const db = world.engine.context.db;
   const complaints = createStore<ComplaintRaw>(
     world.engine.context.data,
@@ -182,84 +169,7 @@ const feedbackOperations = (world: ServiceWorld): ModuleOps => {
     },
   });
 
-  /**
-   * The satisfaction call's task of a delivered work order, `feedback.callAfterDays` days on (with
-   * the message add-on the `feedback_score` template goes to the customer too, once a work order).
-   */
-  const scheduleCall = (order: {
-    id: string;
-    code: string;
-    account: string;
-  }): void => {
-    tasks.add({
-      title: world.texts.feedbackCall.replace("{code}", order.code),
-      kind: CALL_KIND,
-      subjectType: WORK_ORDER_TYPE,
-      subjectId: order.id,
-      assignee: world.actor() ?? "system",
-      due: addDays(
-        world.today(),
-        Number(world.setting("feedback.callAfterDays"))
-      ),
-    });
-    if (world.addons.messageSender !== undefined)
-      communication.send({
-        templateCode: "feedback_score",
-        recipients: [
-          (
-            world.registry.recipient.of as NonNullable<
-              typeof world.registry.recipient.of
-            >
-          )(order.account),
-        ],
-        data: (
-          world.registry.subjects.get(WORK_ORDER_TYPE) as (
-            id: string
-          ) => Readonly<Record<string, unknown>>
-        )(order.id),
-        sourceType: WORK_ORDER_TYPE,
-        sourceId: order.id,
-        idempotencyKey: `feedback.score:${order.id}`,
-      });
-  };
-
-  if (world.isModuleOn("feedback")) {
-    // A low score: a complaint of its own (`low_score`), whose task the score keeps.
-    world.registry.feedback.lowScore = (request) => {
-      if (request.score > Number(world.setting("feedback.lowScore")))
-        return null;
-      const order = db
-        .prepare(
-          "SELECT customer_account_id AS account FROM workorder_work_order WHERE id = ?"
-        )
-        .get(request.targetId) as { account: string };
-      const complaint = open({
-        account: order.account,
-        workOrder: request.targetId,
-        source: "low_score",
-        description:
-          request.note === null
-            ? request.title
-            : `${request.title}: ${request.note}`,
-      });
-      return { type: TASK_TYPE, id: complaint.task_id as string };
-    };
-    // `feedback.scheduleCall`: the delivery's write opens the call's task.
-    world.engine.context.events.on(
-      "workorder.work_order.transitioned",
-      (raised) => {
-        const event = raised as unknown as Extract<
-          WorkOrderEvent,
-          { type: "workorder.work_order.transitioned" }
-        >;
-        if (event.transition !== "deliver") return;
-        scheduleCall({
-          id: event.workOrderId,
-          code: event.code,
-          account: event.customerAccountId as string,
-        });
-      }
-    );
+  if (world.isModuleOn("feedback"))
     world.registry.tiles.push({
       id: "feedback.open",
       module: "feedback",
@@ -281,85 +191,8 @@ const feedbackOperations = (world: ServiceWorld): ModuleOps => {
       ],
       link: "feedback",
     });
-  }
 
   const handwritten = operationTable(world, "feedback", {
-    // The nightly run of `feedback.scheduleCall` (section 5.3): a delivered work order without
-    // its call's task (delivered while the module was off, or by an import) gets it once.
-    "feedback.scheduleCall": operation({
-      input: z.object({}).optional(),
-      write: true,
-      run: () => {
-        const missing = db
-          .prepare(
-            `SELECT w.id AS id, w.code AS code, w.customer_account_id AS account
-               FROM workorder_work_order w
-              WHERE w.deleted_at IS NULL AND w.status = 'delivered'
-                AND NOT EXISTS (SELECT 1 FROM reminder_task t
-                  WHERE t.target_type = ? AND t.target_id = w.id AND t.kind = ?
-                    AND t.deleted_at IS NULL)
-              ORDER BY w.code`
-          )
-          .all(WORK_ORDER_TYPE, CALL_KIND) as {
-          id: string;
-          code: string;
-          account: string;
-        }[];
-        for (const order of missing) scheduleCall(order);
-        return { opened: missing.length };
-      },
-    }),
-    "feedback.score.record": operation({
-      input: z.object({
-        workOrder: id,
-        score: z.number().int().min(SCORE_RANGE.min).max(SCORE_RANGE.max),
-        note: z.string().optional(),
-        channel: z.enum(["phone", "sms", "whatsapp", "email", "visit"]),
-      }),
-      undo: "Memnuniyet puanı girildi",
-      run: ({ workOrder, score, note, channel }) => {
-        const order =
-          (db
-            .prepare(
-              `SELECT customer_account_id AS account, status FROM workorder_work_order
-                WHERE id = ? AND deleted_at IS NULL`
-            )
-            .get(workOrder) as
-            { account: string; status: string } | undefined) ??
-          notFound(world, "workOrder", "workOrderNotFound");
-        if (!["delivered", "closed"].includes(order.status))
-          throw serviceError("WRONG_STATUS", world.texts.feedbackNotDelivered, {
-            details: { reason: "notDelivered" },
-          });
-        if (communication.satisfactionFor(WORK_ORDER_TYPE, workOrder) !== null)
-          throw serviceError("CONFLICT", world.texts.feedbackScored, {
-            details: { reason: "alreadyRated" },
-          });
-        const recorded = communication.recordSatisfaction({
-          subjectType: WORK_ORDER_TYPE,
-          subjectId: workOrder,
-          // The engine opens a work order for an account only.
-          partyType: PARTY_RECORD_TYPES.account,
-          partyId: order.account,
-          score,
-          note: note === undefined || note.trim() === "" ? null : note.trim(),
-          channel,
-        });
-        // The satisfaction call is made: its task closes with the score (audit N05; the
-        // dashboard's overdue calls are the ones nobody has made yet).
-        const call = db
-          .prepare(
-            `SELECT id FROM reminder_task
-              WHERE target_type = ? AND target_id = ? AND kind = ? AND status = 'open'
-                AND deleted_at IS NULL`
-          )
-          .get(WORK_ORDER_TYPE, workOrder, CALL_KIND) as
-          { id: string } | undefined;
-        if (call !== undefined)
-          tasks.complete(call.id, `Puan: ${String(score)}`);
-        return { id: recorded.id, task: recorded.taskId };
-      },
-    }),
     "feedback.complaint.open": operation({
       input: z.object({
         account: id,

@@ -76,7 +76,7 @@ const TABS = [
 
 /**
  * Atölye (ListPage with views): Pano (the open jobs by stage, a card opens its work order),
- * Takvim (lifts and technicians by day; an unplanned job dropped on an hour is planned there) and
+ * Takvim (the ustas by day; an unplanned job dropped on an hour is planned there) and
  * Randevular; the page's action books an appointment.
  */
 const WorkshopPage = ({

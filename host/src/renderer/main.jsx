@@ -29,14 +29,7 @@ const PROFILE = defineServiceProgram({
     finishLabel: "Servis fişini aç",
   },
   customerTabs: ["customers", "objects", "recalls"],
-  features: [
-    {
-      id: "safekeeping",
-      label: "Raf",
-      description: "Rafta bekleyenler.",
-      isDefaultOn: true,
-    },
-  ],
+  modules: ["safekeeping", "commission"],
 });
 
 createRoot(document.getElementById("root")).render(

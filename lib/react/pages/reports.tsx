@@ -37,7 +37,7 @@ type Opened = {
 
 /** Raporlar (ReportsList): the reports of the modules that are on, by name, grouped by subject. */
 const ReportsPage = (): ReactElement => {
-  const { call, isOn, term } = useService();
+  const { call, has, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const load = useLoad(() => call<Group[]>("dashboard.report.list", {}), []);
   if (load.data === null)
@@ -53,8 +53,8 @@ const ReportsPage = (): ReactElement => {
   return (
     <ReportsList
       groups={[
-        // The technicians' commission (an optional feature): its periods and statements.
-        ...(isOn("commission")
+        // The technicians' commission (a module the program may have): its periods and statements.
+        ...(has("commission")
           ? [
               {
                 id: "commission",

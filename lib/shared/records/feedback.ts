@@ -5,7 +5,6 @@ import { modulePermissions } from "../permissions";
 /** Where a complaint came from (section 3.1 `service_complaint.source`). */
 const COMPLAINT_SOURCE_OPTIONS = Object.freeze([
   { value: "call", label: "Arama" },
-  { value: "low_score", label: "Düşük puan" },
   { value: "walk_in", label: "Gelen müşteri" },
   { value: "message", label: "Mesaj" },
 ] as const);

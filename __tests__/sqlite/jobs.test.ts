@@ -8,16 +8,15 @@ import {
   save,
   SLOW,
   valueOf,
-  writer,
 } from "../support/world";
 
 const DAY = 86_400_000;
 
 // The scheduler's jobs of section 5.3 (M5) as the data process runs them, and R05 over the staff's
 // working hours.
-describe("the nightly scans: uncollected goods and the satisfaction call", () => {
+describe("the nightly scans: uncollected goods, no satisfaction call", () => {
   it(
-    "opens one task a notice step and one call a delivered work order",
+    "opens one task a notice step and no call for a delivered work order",
     () => {
       let now = Date.parse("2026-11-12T09:00:00.000Z");
       const world = createTestWorld({ now: () => now });
@@ -91,26 +90,17 @@ describe("the nightly scans: uncollected goods and the satisfaction call", () =>
           },
         ]);
 
-        // A delivered work order has its call from the delivery; the nightly run opens a missing
-        // one once.
+        // Guard (7.0): a delivery opens no satisfaction call and there is no nightly call job.
         const delivered = order();
         move(delivered.id, ["start", "complete", "deliver"]);
-        const calls = () =>
+        expect(
           world.read(
-            `SELECT id FROM reminder_task WHERE kind = 'feedback.call' AND deleted_at IS NULL`
-          ).length;
-        expect(calls()).toBe(1);
-        const file = writer(world);
-        file.exec(
-          `UPDATE reminder_task SET deleted_at = updated_at WHERE kind = 'feedback.call'`
+            `SELECT id FROM reminder_task WHERE kind = 'feedback.call'`
+          )
+        ).toEqual([]);
+        expect(() => world.call("feedback.scheduleCall")).toThrow(
+          /Unknown channel/
         );
-        file.close();
-        const schedule = () =>
-          valueOf<{ opened: number }>(world.call("feedback.scheduleCall"))
-            .opened;
-        expect(schedule()).toBe(1);
-        expect(schedule()).toBe(0);
-        expect(calls()).toBe(1);
 
         // A closed work order keeps nothing new (S29).
         move(delivered.id, ["close"]);
@@ -132,7 +122,7 @@ describe("the nightly scans: uncollected goods and the satisfaction call", () =>
 
 describe("R05: the occupancy over the working hours", () => {
   it(
-    "counts a technician's weekly hours less the days away, a lift's daily capacity",
+    "counts an usta's weekly hours less the days away, another's daily capacity",
     () => {
       const world = createTestWorld({
         now: () => Date.parse("2026-11-16T09:00:00.000Z"),
@@ -141,12 +131,11 @@ describe("R05: the occupancy over the working hours", () => {
         const technician = save(world, "staff.employee", { name: "Usta" });
         save(world, "planning.resource", {
           name: "Usta",
-          kind: "technician",
           employee: technician.id,
         });
         save(world, "planning.resource", {
-          name: "Lift 1",
-          kind: "lift",
+          name: "Kalfa",
+          employee: save(world, "staff.employee", { name: "Kalfa" }).id,
           daily_capacity_min: 600,
         });
         valueOf(
@@ -169,10 +158,10 @@ describe("R05: the occupancy over the working hours", () => {
         const rows = reportRows(world, "R05", {
           period: { from: "2026-11-09", to: "2026-11-15" },
         });
-        // Monday to Friday, 570 minutes a day, Thursday away; the lift 600 a day of the seven.
+        // Monday to Friday, 570 minutes a day, Thursday away; the kalfa 600 a day of the seven.
         expect(
           Object.fromEntries(rows.map((row) => [row.name, row.capacity_min]))
-        ).toEqual({ Usta: 4 * 570, "Lift 1": 7 * 600 });
+        ).toEqual({ Usta: 4 * 570, Kalfa: 7 * 600 });
       } finally {
         world.close();
       }

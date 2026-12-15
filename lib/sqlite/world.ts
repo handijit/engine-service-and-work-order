@@ -14,12 +14,10 @@ import type { AttachmentStore } from "@handijitcom/domain-attachment/sqlite";
 import { createCommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
 import { createCustomerApprovalService } from "@handijitcom/domain-customer-approval/sqlite";
 import type { CommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
-import { SCORE_RANGE } from "@handijitcom/domain-communication";
 import type {
   ConsentPort,
   MessageSender,
   RecipientInput,
-  TaskRequest,
 } from "@handijitcom/domain-communication";
 import { createCommunicationService } from "@handijitcom/domain-communication/sqlite";
 import type { CommunicationService } from "@handijitcom/domain-communication/sqlite";
@@ -222,14 +220,6 @@ type ServiceRegistry = {
   readonly recipient: {
     of: ((account: string) => RecipientInput) | null;
   };
-  /**
-   * A low satisfaction score's task (`feedback` registers it): domain-communication's tasks
-   * port opens it through here.
-   */
-  readonly feedback: {
-    lowScore:
-      ((request: TaskRequest) => { type: string; id: string } | null) | null;
-  };
 };
 
 /** A dashboard tile a module registers: report's tile, where it goes, its order there. */
@@ -407,7 +397,6 @@ const createServiceWorld = (
     planning: { assign: null },
     tiles: [],
     recall: { audience: null },
-    feedback: { lowScore: null },
     consent: { of: null },
     recipient: { of: null },
   };
@@ -499,8 +488,7 @@ const createServiceWorld = (
       isPeriodLocked: (day) => access.periods.isLocked("stock", day),
     },
     onEvent: (event: WorkOrderEvent) => {
-      // The whole event goes on (a transition's states and stages, which the triggers and the
-      // satisfaction call read), with the record's id as every event's.
+      // The whole event goes on (a transition's states and stages, which the triggers read), with the record's id as every event's.
       emit({
         ...event,
         id:
@@ -592,18 +580,6 @@ const createServiceWorld = (
             )(filter.ids as string[]),
         },
       },
-      // `feedback` decides by its setting (`feedback.lowScore`) whether a score opens a task, so
-      // every score is offered to the port.
-      lowScore: SCORE_RANGE.max,
-      // Only `feedback` records a score, so its port is there whenever one is asked.
-      tasks: {
-        open: (request) =>
-          (
-            registry.feedback.lowScore as NonNullable<
-              ServiceRegistry["feedback"]["lowScore"]
-            >
-          )(request),
-      },
     }),
     reminders: createSqliteReminderStore({ context: data }),
     workOrders,
@@ -617,9 +593,8 @@ const createServiceWorld = (
       timeZone,
     }),
     scheduling: createSchedulingService(data, {
-      // Section 4.2 Kaynak: a technician is scheduling's person; the lift, the team and the
-      // vehicle are the engine's own kinds, each holding one record at a time.
-      resources: { lift: {}, team: {}, vehicle: {} },
+      // Section 4.2: the plan books staff only, scheduling's person (7.0: no lift, team or
+      // vehicle kind of the engine's own).
       timeZone,
     }),
     safekeeping: safekeeping(),

@@ -605,14 +605,14 @@ const ObjectPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term, isOn, profile, print } = useService();
+  const { call, term, has, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [isStoring, setStoring] = useState(false);
   const [releasing, setReleasing] = useState<KeptItem | null>(null);
   const [round, setRound] = useState(0);
   const orderColumns = useOrderColumns();
-  const hasStorage = isOn("safekeeping");
+  const hasStorage = has("safekeeping");
   const load = useLoad(async () => {
     const [objects, orders, kept] = await Promise.all([
       call<Page<ObjectRow>>("workorder.view.objects", { limit: 500 }),

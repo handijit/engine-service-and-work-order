@@ -2,14 +2,6 @@ import { defineRecord } from "@handijitcom/engine-kit";
 
 import { modulePermissions } from "../permissions";
 
-/** A resource's kind (section 4.2 Kaynak). */
-const RESOURCE_KIND_OPTIONS = Object.freeze([
-  { value: "technician", label: "Teknisyen" },
-  { value: "team", label: "Ekip" },
-  { value: "vehicle", label: "Araç" },
-  { value: "lift", label: "Lift" },
-] as const);
-
 /** A resource's state: a broken one leaves the suggestions (V15). */
 const RESOURCE_STATUS_OPTIONS = Object.freeze([
   { value: "in_service", label: "Hizmette" },
@@ -26,9 +18,10 @@ const APPOINTMENT_STATUS_OPTIONS = Object.freeze([
 ] as const);
 
 /**
- * Kaynak (`planning.resource`, section 4.2; the sector names it "Lift / Usta"): domain-
- * scheduling's resource. A technician is a staff member's (`employee`), the planning's
- * suggestion matches its skills; the daily capacity bounds the day plan.
+ * Usta (`planning.resource`, section 4.2): a staff member's place in the plan, domain-scheduling's
+ * person resource. The plan and the workshop calendar book staff only (7.0: no lift, team or
+ * vehicle kinds); the planning's suggestion matches its skills, the daily capacity bounds the day
+ * plan.
  */
 const RESOURCE = defineRecord({
   id: "resource",
@@ -38,19 +31,13 @@ const RESOURCE = defineRecord({
   terms: { one: "resource", many: "resource.plural" },
   fields: {
     name: { kind: "text", label: "Ad", required: true, search: true },
-    kind: {
-      kind: "choice",
-      label: "Tür",
-      required: true,
-      default: "lift",
-      options: RESOURCE_KIND_OPTIONS,
-    },
     employee: {
       kind: "ref",
       label: { term: "employee" },
       record: "employee",
       display: "name",
       table: "employee_staff",
+      required: true,
     },
     skills: {
       kind: "ref-list",
@@ -78,13 +65,12 @@ const RESOURCE = defineRecord({
   list: {
     columns: [
       { field: "name" },
-      { field: "kind" },
+      { field: "employee", sortable: false },
       { field: "daily_capacity_min" },
       { field: "status" },
     ],
     defaultSort: { field: "name", direction: "asc" },
     filters: [
-      { id: "kind", label: "Tür", field: "kind", kind: "choice" },
       { id: "status", label: "Durum", field: "status", kind: "choice" },
     ],
   },
@@ -176,6 +162,5 @@ export {
   APPOINTMENT,
   APPOINTMENT_STATUS_OPTIONS,
   RESOURCE,
-  RESOURCE_KIND_OPTIONS,
   RESOURCE_STATUS_OPTIONS,
 };

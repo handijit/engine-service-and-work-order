@@ -33,12 +33,6 @@ const SERVICE_JOBS: readonly JobSpec[] = Object.freeze([
     label: "Yanıtsız onaylar",
     schedule: { kind: "every", minutes: 60 },
   },
-  {
-    module: "feedback",
-    channel: "feedback.scheduleCall",
-    label: "Memnuniyet aramaları",
-    schedule: { kind: "daily", at: "02:00" },
-  },
 ]);
 
 /**

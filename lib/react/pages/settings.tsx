@@ -42,7 +42,6 @@ import type { ServiceRoute } from "../routes";
 type SectionId =
   | "company"
   | typeof SUBSCRIPTION_SECTION
-  | "staff"
   | "work-types"
   | "backup"
   | "import"
@@ -97,144 +96,11 @@ const CompanySection = ({
   </FormGrid>
 );
 
-type Employee = {
-  readonly id: string;
-  readonly version: number;
-  readonly name: string;
-  readonly title: string | null;
-  readonly phone: string | null;
-};
-type Resource = {
-  readonly id: string;
-  readonly version: number;
-  readonly name: string;
-  readonly kind: string;
-};
 type WorkType = {
   readonly id: string;
   readonly version: number;
   readonly name: string;
   readonly code: string;
-};
-
-const RESOURCE_KINDS: Readonly<Record<string, string>> = {
-  technician: "Usta",
-  team: "Ekip",
-  vehicle: "Araç",
-  lift: "Lift",
-};
-
-/** Ayarlar > Personel ve lift: the staff and the lifts the plan books. */
-const StaffSection = (): ReactElement => {
-  const { call, term } = useService();
-  const [dialog, setDialog] = useState<
-    | { kind: "employee"; row?: Employee }
-    | { kind: "resource"; row?: Resource }
-    | null
-  >(null);
-  const [round, setRound] = useState(0);
-  const staff = useLoad(
-    () => call<Page<Employee>>("staff.employee:list", { limit: 200 }),
-    [round]
-  );
-  const resources = useLoad(
-    () => call<Page<Resource>>("planning.resource:list", { limit: 200 }),
-    [round]
-  );
-  const saved = (): void => {
-    setDialog(null);
-    setRound((value) => value + 1);
-  };
-  return (
-    <>
-      <SettingsGroup title={term("employee.plural")}>
-        <DataTable<Employee>
-          label={term("employee.plural")}
-          rows={staff.data?.rows ?? []}
-          getRowKey={(row) => row.id}
-          onRowActivate={(row) => setDialog({ kind: "employee", row })}
-          emptyMessage="Henüz personel yok."
-          columns={[
-            {
-              key: "name",
-              label: "Ad soyad",
-              isAlwaysVisible: true,
-              render: (row) => row.name,
-            },
-            {
-              key: "title",
-              label: "Görevi",
-              render: (row) => row.title ?? "–",
-            },
-            {
-              key: "phone",
-              label: "Telefon",
-              render: (row) =>
-                row.phone === null ? "–" : formatPhone(row.phone),
-            },
-          ]}
-        />
-        <Button
-          variant={UIVariant.SECONDARY}
-          onClick={() => setDialog({ kind: "employee" })}
-        >
-          Personel ekle
-        </Button>
-      </SettingsGroup>
-      <SettingsGroup title={term("resource.plural")}>
-        <DataTable<Resource>
-          label={term("resource.plural")}
-          rows={resources.data?.rows ?? []}
-          getRowKey={(row) => row.id}
-          onRowActivate={(row) => setDialog({ kind: "resource", row })}
-          emptyMessage="Henüz kayıt yok."
-          columns={[
-            {
-              key: "name",
-              label: "Ad",
-              isAlwaysVisible: true,
-              render: (row) => row.name,
-            },
-            {
-              key: "kind",
-              label: "Türü",
-              render: (row) => RESOURCE_KINDS[row.kind] ?? "–",
-            },
-          ]}
-        />
-        <Button
-          variant={UIVariant.SECONDARY}
-          onClick={() => setDialog({ kind: "resource" })}
-        >
-          {`${term("resource")} ekle`}
-        </Button>
-      </SettingsGroup>
-      {dialog?.kind === "employee" ? (
-        <ServiceRecordDialog
-          record="employee"
-          fields={["name", "title", "phone"]}
-          {...(dialog.row === undefined ? {} : { row: dialog.row })}
-          title={dialog.row === undefined ? "Personel ekle" : dialog.row.name}
-          onClose={() => setDialog(null)}
-          onSaved={saved}
-        />
-      ) : null}
-      {dialog?.kind === "resource" ? (
-        <ServiceRecordDialog
-          record="resource"
-          fields={["name", "kind", "employee"]}
-          {...(dialog.row === undefined ? {} : { row: dialog.row })}
-          title={
-            dialog.row === undefined
-              ? `${term("resource")} ekle`
-              : dialog.row.name
-          }
-          onClose={() => setDialog(null)}
-          onSaved={saved}
-        />
-      ) : null}
-    </>
-  );
 };
 
 /** Ayarlar > İş türleri: the work types the intake offers. */
@@ -435,15 +301,16 @@ const SampleSection = (): ReactElement => {
 };
 
 /**
- * Ayarlar (SettingsPage): Firma, Personel ve lift, İş türleri, Yedekleme, İçe aktarma, Örnek veri
- * and Özellikler (the optional features, off by default unless the program turns them on).
+ * Ayarlar (SettingsPage): Firma, Abonelik, İş türleri, Yedekleme, İçe aktarma and Örnek veri. No
+ * feature switches (7.0): the program's profile decides its modules; the staff are a page of the
+ * menu (Personel), not a section here.
  */
 const ServiceSettingsPage = ({
   section: initial,
 }: {
   readonly section?: string;
 }): ReactElement => {
-  const { call, bridge, term, profile, isOn, setFeature } = useService();
+  const { call, bridge } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [section, setSection] = useState<string>(initial ?? "company");
   const [company, setCompany] = useState<Readonly<Record<string, string>>>({});
@@ -509,20 +376,6 @@ const ServiceSettingsPage = ({
         navigation.replace({ view: "settings", section: id });
       }}
       nothingToSave="Değişiklik yok."
-      features={profile.features.map((feature) => ({
-        id: feature.id,
-        label: feature.label,
-        description: feature.description,
-        isOn: isOn(feature.id),
-        onChange: (value) =>
-          void setFeature(feature.id, value).then(
-            () =>
-              toast.success(
-                value ? `${feature.label} açıldı.` : `${feature.label} kapandı.`
-              ),
-            (error: unknown) => toast.error(sayError(error))
-          ),
-      }))}
       sections={[
         {
           id: "company",
@@ -537,11 +390,6 @@ const ServiceSettingsPage = ({
           id: SUBSCRIPTION_SECTION,
           label: "Abonelik",
           content: <SubscriptionSettings />,
-        },
-        {
-          id: "staff",
-          label: `Personel ve ${term("resource").toLocaleLowerCase("tr-TR")}`,
-          content: <StaffSection />,
         },
         {
           id: "work-types",

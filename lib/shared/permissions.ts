@@ -150,7 +150,7 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   },
   {
     key: "service.planning.write",
-    label: "Randevu, atama ve kaynak değiştirme",
+    label: "Randevu, atama ve usta değiştirme",
     group: "Planlama",
   },
   {
@@ -195,13 +195,13 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   },
   {
     key: "service.feedback.read",
-    label: "Memnuniyet ve şikâyetleri görme",
-    group: "Memnuniyet ve şikâyet",
+    label: "Şikâyetleri görme",
+    group: "Şikâyet",
   },
   {
     key: "service.feedback.write",
-    label: "Puan girme, şikâyet açma ve kapatma",
-    group: "Memnuniyet ve şikâyet",
+    label: "Şikâyet açma ve kapatma",
+    group: "Şikâyet",
   },
   {
     key: "service.commission.read",

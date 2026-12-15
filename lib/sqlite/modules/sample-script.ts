@@ -54,7 +54,7 @@ type SampleVehicle = {
 
 /**
  * What a workshop's sample is made of (section 10, oto servis: 25 vehicles, 40 past work orders,
- * 3 lifts, 4 technicians, 60 part cards, 6 deferred jobs, 8 tyre sets). A sector gives its own
+ * 4 technicians, 60 part cards, 6 deferred jobs, 8 tyre sets). A sector gives its own
  * words and lists; the counts are the document's.
  */
 type WorkshopSampleData = {
@@ -128,13 +128,12 @@ const workshopSampleScript =
 
     let technicians: string[] = [];
     let resources: string[] = [];
-    let lifts: string[] = [];
     let cards: string[] = [];
     let labour = "";
     let supplier = "";
     const vehicles: { owner: string; object: string; plate: string }[] = [];
     on(start, () => {
-      // Four technicians, each a planning resource, and three lifts.
+      // Four technicians, each an usta in the plan (7.0: the plan books staff only).
       technicians = data.technicians.map(
         (name) =>
           save("staff.employee", { name: `${name}${MARK}`, title: "Usta" }).id
@@ -143,15 +142,7 @@ const workshopSampleScript =
         (employee, index) =>
           save("planning.resource", {
             name: `${data.technicians[index] as string}${MARK}`,
-            kind: "technician",
             employee,
-          }).id
-      );
-      lifts = [1, 2, 3].map(
-        (lift) =>
-          save("planning.resource", {
-            name: `Lift ${String(lift)}${MARK}`,
-            kind: "lift",
           }).id
       );
 
@@ -267,8 +258,7 @@ const workshopSampleScript =
     // each with its labour and a part from the stock; six keep a job the customer deferred, each
     // its own. Each is opened in the morning, started before noon and done in the afternoon of
     // its day (its history, its board times are those moments, audit N05). The first 34 are
-    // invoiced, paid and delivered the next morning and their satisfaction call made three days
-    // on; of the last six two are open, two in work and two done, waiting to be delivered.
+    // invoiced, paid and delivered the next morning; of the last six two are open, two in work and two done, waiting to be delivered.
     const deferredJobs = data.deferred ?? DEFERRED_JOBS;
     const move = (orderId: string, transition: string): void => {
       const { version } = get("workorder.work-order", orderId);
@@ -353,16 +343,6 @@ const workshopSampleScript =
           move(order, "deliver");
         },
         "10:00"
-      );
-      on(
-        addDays(opened, 4),
-        () =>
-          call("feedback.score.record", {
-            workOrder: order,
-            score: index % 4 === 1 ? 4 : 5,
-            channel: "phone",
-          }),
-        "11:00"
       );
     }
 
@@ -450,7 +430,7 @@ const workshopSampleScript =
       save("planning.appointment", {
         starts_at: `${addDays(today, day)}T09:00`,
         ends_at: `${addDays(today, day)}T10:30`,
-        resources: [lifts[day % lifts.length], resources[day]],
+        resources: [resources[day]],
         account: vehicle.owner,
         object: vehicle.object,
         title: vehicle.plate,

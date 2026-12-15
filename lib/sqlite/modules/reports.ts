@@ -93,7 +93,7 @@ const APPROVAL_CHANNEL_OPTIONS = [
   { value: "phone", label: "Telefon" },
   { value: "in_person", label: "Yüz yüze" },
 ] as const;
-/** The rows of R37 and R08, R18: what each row is. */
+/** The rows of R37 and R08: what each row is. */
 const STOCK_ROW_OPTIONS = [
   { value: "count", label: "Sayım farkı" },
   { value: "negative", label: "Eksiye düşen stok" },
@@ -103,10 +103,6 @@ const REPEAT_ROW_OPTIONS = [
   { value: "repeat", label: "Tekrarlayan arıza" },
   { value: "complaint", label: "Şikâyet" },
 ] as const;
-const FEEDBACK_ROW_OPTIONS = [
-  { value: "score", label: "Memnuniyet puanı" },
-  { value: "complaint", label: "Şikâyet" },
-] as const;
 
 /** The work order states that are done (no longer open work). */
 const DONE = `('completed', 'delivered', 'closed', 'cancelled')`;
@@ -114,7 +110,7 @@ const COMPLETED = `('completed', 'delivered', 'closed')`;
 /** A line that counts in a work order's totals. */
 const COUNTED = `('not_required', 'approved')`;
 
-// --- Filters every report shares (section 6.5: tarih, kaynak, iş türü, hesap) ---------------------
+// --- Filters every report shares (section 6.5: tarih, usta, iş türü, hesap) ---------------------
 const period = (
   column: string,
   label = "Dönem",
@@ -160,7 +156,7 @@ const TYPE_SOURCE: ReportFilter = {
   label: "İş türü",
   type: "choice",
 };
-/** A work order's resource (lift, technician): its plan holds it; the source reads the filter. */
+/** A work order's usta: its plan holds it; the source reads the filter. */
 const RESOURCE: ReportFilter = {
   key: "resource",
   label: RESOURCE_TERM,
@@ -318,13 +314,10 @@ const ORDER_VIEW = [
  * guarded by that module's read key. `R0n` is the document's code, in the keywords.
  */
 const serviceReports = ({
-  lowScore,
   stages,
 }: {
   /** The stage sets' stages as `<set>|<stage>` and their labels (the sector's flows). */
   readonly stages: () => readonly { value: string; label: string }[];
-  /** The score at or below which a satisfaction score is low (`feedback.lowScore`). */
-  readonly lowScore: () => number;
 }): readonly (ReportDefinition & {
   readonly module: string;
 })[] => {
@@ -545,15 +538,14 @@ const serviceReports = ({
     report("planning", "R05", {
       title: `${RESOURCE_TERM} iş yükü ve tamamlanan iş`,
       description:
-        "Lift ve ustaların dönemdeki planlı süresi, çalışma saatlerine (yoksa günlük kapasiteye) göre doluluğu ve tamamlanan iş emirleri.",
-      keywords: "doluluk lift usta",
+        "Ustaların dönemdeki planlı süresi, çalışma saatlerine (yoksa günlük kapasiteye) göre doluluğu ve tamamlanan iş emirleri.",
+      keywords: "doluluk usta personel",
       source: (values) => {
         const [from, to] = daysOf(values);
         return {
           sql: `SELECT q.*, CASE WHEN q.capacity_min IS NULL OR q.capacity_min = 0 THEN NULL
                 ELSE CAST(q.planned_min * 10000 / q.capacity_min AS INTEGER) END AS occupancy
             FROM (SELECT r.id AS id, r.name AS name, r.name_sort AS name_sort,
-                r.kind AS kind,
                 CASE WHEN EXISTS (SELECT 1 FROM scheduling_availability a
                     WHERE a.resource_id = r.id AND a.deleted_at IS NULL AND a.weekday IS NOT NULL
                       AND a.available = 1)
@@ -583,7 +575,8 @@ const serviceReports = ({
                   WHERE sa.resource_id = r.id AND sp.deleted_at IS NULL AND w.deleted_at IS NULL
                     AND w.status IN ${COMPLETED} AND w.completed_on BETWEEN ? AND ?
                     AND (? IS NULL OR w.type_id = ?)) AS completed
-              FROM scheduling_resource r WHERE r.deleted_at IS NULL) q`,
+              FROM scheduling_resource r
+              WHERE r.deleted_at IS NULL AND r.kind = 'person') q`,
           params: [
             from,
             to,
@@ -861,54 +854,31 @@ const serviceReports = ({
       sort: { key: "completed_on", direction: "desc" },
     }),
     report("feedback", "R18", {
-      title: "Memnuniyet puanları ve şikâyet kapanış süresi",
+      title: "Şikâyet kapanış süresi",
       description:
-        "Teslimden sonraki memnuniyet puanları ve şikâyetlerin açılıştan kapanışa geçen saati.",
-      keywords: "memnuniyet puan şikayet",
-      source: () => {
-        const low = lowScore();
-        return {
-          sql: `SELECT 's:' || s.id AS id, 'score' AS kind,
-              '${FEEDBACK_ROW_OPTIONS[0].label}' AS kind_label, service_day(s.recorded_at) AS day,
-              COALESCE(w.code, '') AS code, COALESCE(a.name, '') AS account,
-              COALESCE(a.search, '') AS account_search, w.type_id AS type_id, s.score AS score,
-              CASE WHEN s.score <= ? THEN 1 ELSE 0 END AS low_score, NULL AS closing_hours,
-              0 AS open, 1 AS count
-            FROM communication_satisfaction s
-            LEFT JOIN workorder_work_order w ON s.subject_type = ? AND w.id = s.subject_id
-            LEFT JOIN party_account a ON a.id = COALESCE(s.party_id, w.customer_account_id)
-            WHERE s.deleted_at IS NULL
-            UNION ALL
-            SELECT 'c:' || c.id, 'complaint', '${FEEDBACK_ROW_OPTIONS[1].label}',
-              service_day(c.opened_at), COALESCE(w.code, ''), a.name, a.search, w.type_id, NULL, 0,
-              CASE WHEN c.closed_at IS NULL THEN NULL
-                ELSE CAST(round((julianday(c.closed_at) - julianday(c.opened_at)) * 24) AS INTEGER)
-              END, CASE WHEN c.closed_at IS NULL THEN 1 ELSE 0 END, 1
-            FROM service_complaint c JOIN party_account a ON a.id = c.account_id
-            LEFT JOIN workorder_work_order w ON w.id = c.work_order_id
-            WHERE c.deleted_at IS NULL`,
-          params: [low, WORK_ORDER_TYPE],
-        };
-      },
+        "Açılan şikâyetler ve açılıştan kapanışa geçen saat; açık olanlar ayrıca sayılır.",
+      keywords: "şikayet kapanış süre",
+      source: () => ({
+        sql: `SELECT c.id AS id, service_day(c.opened_at) AS day, COALESCE(w.code, '') AS code,
+            a.name AS account, a.search AS account_search, w.type_id AS type_id,
+            CASE WHEN c.closed_at IS NULL THEN NULL
+              ELSE CAST(round((julianday(c.closed_at) - julianday(c.opened_at)) * 24) AS INTEGER)
+            END AS closing_hours, CASE WHEN c.closed_at IS NULL THEN 1 ELSE 0 END AS open, 1 AS count
+          FROM service_complaint c JOIN party_account a ON a.id = c.account_id
+          LEFT JOIN workorder_work_order w ON w.id = c.work_order_id
+          WHERE c.deleted_at IS NULL`,
+        params: [],
+      }),
       rowKey: "id",
       columns: [
-        text("kind_label", "Tür"),
-        day("day", "Gün"),
+        day("day", "Açılış"),
         code("code", "İş emri"),
         text("account", "Müşteri", 28),
-        integer("score", "Puan", "min"),
-        integer("low_score", "Düşük puan", "sum"),
         integer("closing_hours", "Kapanış (saat)", "max"),
         integer("open", "Açık şikâyet", "sum"),
         COUNT,
       ],
-      filters: [
-        period("day"),
-        choice("kind", "Tür", "kind", FEEDBACK_ROW_OPTIONS),
-        TYPE,
-        ACCOUNT,
-      ],
-      groupings: [{ key: "kind", label: "Türe göre", columns: ["kind_label"] }],
+      filters: [period("day"), TYPE, ACCOUNT],
       sort: { key: "day", direction: "desc" },
     }),
     report("billing", "R20", {
@@ -1427,7 +1397,6 @@ const reportOperations = (
             }))
           )
       ),
-    lowScore: () => Number(world.setting("feedback.lowScore")),
   });
   const on = () => {
     const known = reportWords(world);

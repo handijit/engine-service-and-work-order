@@ -29,20 +29,6 @@ const id = z.string().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const wall = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 
-/** The record's kind and domain-scheduling's: a technician is its person. */
-const KIND_TO_SCHEDULING: Readonly<Record<string, string>> = {
-  technician: PERSON,
-  team: "team",
-  vehicle: "vehicle",
-  lift: "lift",
-};
-const KIND_OF_SCHEDULING: Readonly<Record<string, string>> = {
-  [PERSON]: "technician",
-  team: "team",
-  vehicle: "vehicle",
-  lift: "lift",
-};
-
 /** The states that leave the workshop board: the delivered, closed and cancelled work. */
 const OFF_BOARD: readonly string[] = ["delivered", "closed", "cancelled"];
 
@@ -99,12 +85,12 @@ const STAFF = "employee.staff";
 const PLAN_TYPE = "scheduling.plan";
 
 /**
- * The planning module (`planning`, section 5.2): domain-scheduling's resources (a lift, a
- * technician, a team, a vehicle) and appointments as records, the day plan and its pool of
- * unplanned work, a work order's assignment (its plan entry, its planned times and the `plan`
- * step of its flow), the workshop board by state or by resource with the time spent in each, a
- * card moved to a stage or a resource, the first resource to come free (V15: the free lift first,
- * a broken one never) and the candidates for the work of someone who could not come.
+ * The planning module (`planning`, section 5.2): the staff's places in the plan (domain-
+ * scheduling's person resources, one a staff member; 7.0: no lift, team or vehicle) and the
+ * appointments as records, the day plan and its pool of unplanned work, a work order's assignment
+ * (its plan entry, its planned times and the `plan` step of its flow), the workshop board by state
+ * or by usta with the time spent in each, a card moved to a stage or an usta, the ustas who come
+ * free first (a broken one never) and the candidates for the work of someone who could not come.
  */
 const planningOperations = (world: ServiceWorld): ModuleOps => {
   const { scheduling, employees, workOrders, workflow } = world.services;
@@ -139,7 +125,6 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     updated_at: resource.updatedAt,
     deleted_at: null,
     name: resource.name,
-    kind: KIND_OF_SCHEDULING[resource.kind] as string,
     employee: resource.subjectType === STAFF ? resource.subjectId : null,
     skills: idsOf(resource.skills),
     daily_capacity_min: resource.dailyCapacityMin,
@@ -155,19 +140,15 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
   };
   const resourceOps = world.bridge(RESOURCE as never, {
     list: ({ search, filters, offset, limit }) => {
-      const kinds = Array.isArray(filters.kind)
-        ? (filters.kind as string[])
-        : [];
       const statuses = Array.isArray(filters.status)
         ? (filters.status as string[])
         : [];
       const rows = scheduling.resources
-        .list(search === "" ? {} : { search })
+        .list({ kind: PERSON, ...(search === "" ? {} : { search }) })
         .map(resourceRow)
         .filter(
           (row) =>
-            (kinds.length === 0 || kinds.includes(row.kind as string)) &&
-            (statuses.length === 0 || statuses.includes(row.status as string))
+            statuses.length === 0 || statuses.includes(row.status as string)
         );
       return { rows: rows.slice(offset, offset + limit), total: rows.length };
     },
@@ -177,16 +158,15 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     },
     save: ({ values, version }, previous) => {
       const value = fieldOf(values, previous);
-      const employee = value("employee") as string | null;
       const phone = textOf(value("phone"));
       return scheduling.resources.save({
         ...(previous === null
           ? {}
           : { id: previous.id, version: version as number }),
-        kind: KIND_TO_SCHEDULING[textOf(value("kind"))] as string,
+        kind: PERSON,
         name: textOf(value("name")),
-        subjectType: employee === null ? null : STAFF,
-        subjectId: employee,
+        subjectType: STAFF,
+        subjectId: value("employee") as string,
         skills: codesOf((value("skills") as string[] | null) ?? []),
         dailyCapacityMin: value("daily_capacity_min") as number | null,
         status: value("status") as Resource["status"],
@@ -441,16 +421,13 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({
         from: day,
         to: day,
-        kind: z.enum(["technician", "team", "vehicle", "lift"]).optional(),
         resources: z.array(id).optional(),
       }),
-      run: ({ from, to, kind, resources }) => {
+      run: ({ from, to, resources }) => {
         const board = scheduling.plan.board({
           from: `${from}T00:00`,
           to: `${addDays(to, 1)}T00:00`,
-          ...(kind === undefined
-            ? {}
-            : { kind: KIND_TO_SCHEDULING[kind] as string }),
+          kind: PERSON,
           ...(resources === undefined ? {} : { resourceIds: resources }),
         });
         return {
@@ -509,7 +486,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
             })),
           };
         }
-        const resources = scheduling.resources.list();
+        const resources = scheduling.resources.list({ kind: PERSON });
         return {
           columns: [
             { key: "", label: world.texts.unassigned },
@@ -584,10 +561,6 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
             resource: { id: row.resource.id, name: row.resource.name },
             freeAt: row.freeAt,
           }));
-        // V15: the lift free now first, then by when each comes free; a broken one is left out.
-        const lifts = free(
-          scheduling.resources.firstFree({ ...query, kind: "lift" })
-        );
         // The technicians whose skills fit, the one with the fewest open jobs first.
         const openJobs = db.prepare(
           `SELECT COUNT(DISTINCT w.id) AS n FROM scheduling_allocation a
@@ -610,7 +583,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
             ).n,
           }))
           .sort((a, b) => a.openJobs - b.openJobs);
-        return { lifts, technicians };
+        return { technicians };
       },
     }),
     "planning.reschedule.suggest": operation({

@@ -1,3 +1,4 @@
+import { RESOURCE } from "@handijitcom/engine-service-and-work-order";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -157,14 +158,12 @@ describe("staff and planning: people, resources, the day plan and the board", ()
       const staff = save(world, "staff.employee", { name: "Mehmet Usta" });
       const technician = save(world, "planning.resource", {
         name: "Mehmet",
-        kind: "technician",
         employee: staff.id,
         skills: [skill.id],
         phone: "0532 000 00 03",
         daily_capacity_min: 480,
       });
       expect(technician).toMatchObject({
-        kind: "technician",
         employee: staff.id,
         skills: [skill.id],
         phone: "+905320000003",
@@ -174,35 +173,42 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         refusalOf(
           world.call("planning.resource:save", {
             name: "X",
-            kind: "technician",
+            employee: staff.id,
             skills: [MISSING],
           })
         ).reason
       ).toBe("skillNotFound");
-      const lift = save(world, "planning.resource", {
-        name: "Lift A",
-        kind: "lift",
+      // Guard (7.0): an usta in the plan is a staff member's; there is no lift, team or vehicle.
+      expect(
+        refusalOf(world.call("planning.resource:save", { name: "Lift A" }))
+          .fields
+      ).toEqual(["employee"]);
+      expect(RESOURCE.fields).not.toHaveProperty("kind");
+      const other = save(world, "staff.employee", { name: "Kerem Usta" });
+      const kerem = save(world, "planning.resource", {
+        name: "Kerem",
+        employee: other.id,
       });
       expect(
-        list("planning.resource", { search: "lift" }).rows.map((row) => row.id)
-      ).toEqual([lift.id]);
-      expect(
-        list("planning.resource", {
-          filters: { kind: ["technician"], status: ["in_service"] },
-        }).rows.map((row) => row.id)
-      ).toEqual([technician.id]);
+        list("planning.resource", { search: "kerem" }).rows.map((row) => row.id)
+      ).toEqual([kerem.id]);
       const broken = save(world, "planning.resource", {
-        id: lift.id,
-        version: lift.version,
+        id: kerem.id,
+        version: kerem.version,
         status: "broken",
       });
       expect(broken.status).toBe("broken");
+      expect(
+        list("planning.resource", {
+          filters: { status: ["in_service"] },
+        }).rows.map((row) => row.id)
+      ).toEqual([technician.id]);
       expect(world.call("planning.resource:get", MISSING)).toMatchObject({
         ok: false,
       });
       const spare = save(world, "planning.resource", {
         name: "Yedek",
-        kind: "team",
+        employee: other.id,
       });
       valueOf(
         world.call("planning.resource:remove", {
@@ -304,16 +310,15 @@ describe("staff and planning: people, resources, the day plan and the board", ()
       const person = (staff: Row, name: string) =>
         save(world, "planning.resource", {
           name,
-          kind: "technician",
           employee: staff.id,
           skills: [skill.id],
         }).id;
       const ahmetResource = person(ahmet, "Ahmet");
       const veliResource = person(veli, "Veli");
-      const bay = save(world, "planning.resource", {
-        name: "Lift B",
-        kind: "lift",
-      }).id;
+      const bay = person(
+        save(world, "staff.employee", { name: "Kemal Usta" }),
+        "Kemal"
+      );
       const first = order();
       const second = order();
       const pooled = order();
@@ -370,7 +375,6 @@ describe("staff and planning: people, resources, the day plan and the board", ()
           world.call("planning.board", {
             from: "2026-11-12",
             to: "2026-11-12",
-            kind: "lift",
             resources: [bay],
           })
         ).resources.map((row) => row.id)
@@ -446,25 +450,28 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         ).reason
       ).toBe("workOrderNotFound");
 
-      const suggested = valueOf<{
-        lifts: { resource: { id: string } }[];
-        technicians: { resource: { id: string }; openJobs: number }[];
-      }>(
+      const suggested = valueOf<Record<string, unknown>>(
         world.call("planning.suggestResource", {
           workOrder: pooled.id,
           skills: [skill.id],
         })
       );
-      expect(suggested.lifts.map((row) => row.resource.id)).toContain(bay);
-      expect(suggested.technicians[0]?.openJobs).toBe(0);
+      // Guard (7.0): the suggestion is the ustas only, no lift.
+      expect(Object.keys(suggested)).toEqual(["technicians"]);
+      const technicians = suggested.technicians as {
+        resource: { id: string };
+        openJobs: number;
+      }[];
+      expect(technicians.map((row) => row.resource.id)).toContain(veliResource);
+      expect(technicians[0]?.openJobs).toBe(0);
       expect(
-        valueOf<{ lifts: unknown[] }>(
+        valueOf<{ technicians: unknown[] }>(
           world.call("planning.suggestResource", {
             workOrder: pooled.id,
             at: "2026-11-12T11:30",
             durationMin: 30,
           })
-        ).lifts
+        ).technicians
       ).toBeDefined();
 
       // Veli could not come: Ahmet, free then and with this customer's work before, is offered.
@@ -542,8 +549,8 @@ describe("staff and planning: people, resources, the day plan and the board", ()
   );
   it("keeps today's plan to the work still in the workshop (audit N22)", () => {
     const lift = save(world, "planning.resource", {
-      name: "Lift Bugün",
-      kind: "lift",
+      name: "Usta Bugün",
+      employee: save(world, "staff.employee", { name: "Usta Bugün" }).id,
     }).id;
     const done = order();
     const going = order();

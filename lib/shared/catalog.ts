@@ -225,7 +225,7 @@ const SERVICE_MODULE_LIST: readonly ServiceModuleSpec[] = Object.freeze([
   },
   {
     code: "feedback",
-    label: "Memnuniyet ve şikâyet",
+    label: "Şikâyet",
     requires: ["core", "workorder", "messaging", "party"],
     optional: [],
     wave: 1,
