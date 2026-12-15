@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { SERVICE_OUTPUTS } from "@handijitcom/engine-service-and-work-order";
+
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
@@ -156,6 +158,7 @@ describe("the crumbs and the balance (7.2)", () => {
     const personnel = screen("pages/personnel.tsx");
     expect(personnel).toMatch(/Math\.abs\(row\.signed\)/u);
     expect(personnel).not.toMatch(/formatMoney\(row\.signed\)|Hesap özeti/u);
+    expect(SERVICE_OUTPUTS["staff-statement"]?.name).toBe("Hesap dökümü");
     expect(customers).toMatch(
       /label: "Kalan borç",\s*\/\/[^\n]*\n\s*isNumeric: true/u
     );

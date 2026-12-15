@@ -7,6 +7,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [7.3.1] - 2026-12-15
+
+### Fixed
+
+- Requires @handijitcom/app-kit ^4.3.2: a Bugün row's line (the vehicle and customer links and
+  the phone and amount) carries its full text as its tooltip when it is cut, with " · " between
+  the links and the rest.
+- The staff statement's name is "Hesap dökümü" (the owner's cari words; it was "Personel hesap
+  dökümü"), as the document preview and the printer list it.
+
 ## [7.3.0] - 2026-12-15
 
 ### Added

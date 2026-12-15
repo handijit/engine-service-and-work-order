@@ -110,7 +110,7 @@ const SERVICE_OUTPUTS = Object.freeze({
     layouts: ["A4"],
   },
   "staff-statement": {
-    name: "Personel hesap dökümü",
+    name: "Hesap dökümü",
     module: "personnel",
     record: "employee.staff",
     layouts: ["A4"],
@@ -451,7 +451,7 @@ const CALL_LIST_TEMPLATE: TemplateDefinition = Object.freeze({
  */
 const STAFF_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
   key: "service.staff-statement",
-  name: "Personel hesap dökümü",
+  name: "Hesap dökümü",
   kind: "report",
   paper: "A4",
   source: `{{> letterhead}}
