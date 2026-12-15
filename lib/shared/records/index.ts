@@ -5,7 +5,6 @@ import { DOCUMENT_SERIES, INVOICE, TILL } from "./billing";
 import { BRAND, FAULT_CODE, PRODUCT } from "./catalog";
 import { FORM_TEMPLATE } from "./forms";
 import { COMMISSION_RULE } from "./commission";
-import { COMPLAINT } from "./feedback";
 import { MESSAGE_TEMPLATE, MESSAGE_TRIGGER, TASK } from "./messaging";
 import { ACCOUNT, CONTACT_PERSON, LOCATION, TAG } from "./party";
 import { PART_WAIT, PURCHASE_ORDER } from "./parts";
@@ -51,7 +50,6 @@ const SERVICE_RECORDS: readonly RecordDefinition[] = Object.freeze([
   APPOINTMENT,
   SAFEKEEPING_ITEM,
   RECALL,
-  COMPLAINT,
   COMMISSION_RULE,
 ] as unknown as readonly RecordDefinition[]);
 

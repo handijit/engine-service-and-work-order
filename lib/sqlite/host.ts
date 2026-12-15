@@ -29,7 +29,6 @@ import { catalogOperations } from "./modules/catalog";
 import { commissionOperations } from "./modules/commission";
 import { coreOperations, SERVICE_TRIAL_COUNTS } from "./modules/core";
 import { dashboardOperations } from "./modules/dashboard";
-import { feedbackOperations } from "./modules/feedback";
 import { formsOperations } from "./modules/forms";
 import { intakeOperations } from "./modules/intake";
 import { messagingOperations } from "./modules/messaging";
@@ -122,7 +121,6 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   approval: approvalOperations,
   safekeeping: safekeepingOperations,
   recall: recallOperations,
-  feedback: feedbackOperations,
   commission: commissionOperations,
   dashboard: dashboardOperations,
 };

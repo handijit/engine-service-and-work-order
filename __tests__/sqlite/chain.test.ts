@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
 import {
@@ -10,7 +11,21 @@ import {
   SERVICE_MIGRATION_CHAIN,
   SERVICE_MODULE,
 } from "../../lib/sqlite/chain";
-import { SERVICE_SCHEMA_SQL } from "../../lib/sqlite/schema";
+import {
+  SERVICE_SCHEMA_SQL,
+  SERVICE_STEP_2_SQL,
+  SERVICE_TABLE,
+} from "../../lib/sqlite/schema";
+
+/** The engine's module with only its first steps: a file as an earlier version left it. */
+const chainUpTo = (steps: readonly string[]) =>
+  SERVICE_MIGRATION_CHAIN.map((module) =>
+    module === SERVICE_MODULE
+      ? defineEngineModule({ ...SERVICE_MODULE, steps })
+      : module
+  );
+const sha256 = (text: string): string =>
+  createHash("sha256").update(text).digest("hex");
 
 describe("the migration chain", () => {
   it("migrates every wave-1 package and the engine in the contract's order", () => {
@@ -71,12 +86,7 @@ describe("the engine's second step (7.0.0: no lift, no satisfaction call)", () =
   it("takes the retired resources out of the plan and ends the call's leftovers", () => {
     const db = new DatabaseSync(":memory:");
     // A file as 6.x left it: the 1.0.0 step only.
-    const before = SERVICE_MIGRATION_CHAIN.map((module) =>
-      module === SERVICE_MODULE
-        ? defineEngineModule({ ...SERVICE_MODULE, steps: [SERVICE_SCHEMA_SQL] })
-        : module
-    );
-    migrateModules(db, before);
+    migrateModules(db, chainUpTo([SERVICE_SCHEMA_SQL]));
     db.exec("PRAGMA foreign_keys = OFF");
     const id = (n: number): string =>
       `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -111,7 +121,7 @@ describe("the engine's second step (7.0.0: no lift, no satisfaction call)", () =
         VALUES ('${id(10)}', ${common}, 'feedback.lowScore', '3'),
                ('${id(11)}', ${common}, 'intake.angles', '[]');
     `);
-    migrateModules(db, SERVICE_MIGRATION_CHAIN);
+    migrateModules(db, chainUpTo([SERVICE_SCHEMA_SQL, SERVICE_STEP_2_SQL]));
     const all = (sql: string): unknown[] =>
       db
         .prepare(sql)
@@ -148,5 +158,59 @@ describe("the engine's second step (7.0.0: no lift, no satisfaction call)", () =
     expect(
       all("SELECT key FROM service_setting WHERE deleted_at IS NULL")
     ).toEqual([{ key: "intake.angles" }]);
+  }, 60_000);
+});
+
+describe("the engine's third step (7.0.0: no complaints)", () => {
+  it("keeps the earlier steps as they were released", () => {
+    expect(SERVICE_MODULE.steps).toHaveLength(3);
+    expect(SERVICE_MODULE.steps.slice(0, 2)).toEqual([
+      SERVICE_SCHEMA_SQL,
+      SERVICE_STEP_2_SQL,
+    ]);
+    expect([sha256(SERVICE_SCHEMA_SQL), sha256(SERVICE_STEP_2_SQL)]).toEqual([
+      "9ccbf91e1e8282526fc9c7e9a850717e7f09dc0853445d0b62ba5b6f68acae8b",
+      "f428fde2d9cab8322f91f757c387ded15a6fc4e7fb7104decfeb508ccfa95752",
+    ]);
+  });
+
+  it("cancels the complaints' open tasks and keeps the complaints' rows", () => {
+    const db = new DatabaseSync(":memory:");
+    // A file as 7.0.0's second step left it.
+    migrateModules(db, chainUpTo([SERVICE_SCHEMA_SQL, SERVICE_STEP_2_SQL]));
+    db.exec("PRAGMA foreign_keys = OFF");
+    const id = (n: number): string =>
+      `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+    const at = "2026-12-01T09:00:00.000Z";
+    const common = `'${at}', '${at}'`;
+    db.exec(`
+      INSERT INTO reminder_task (id, created_at, updated_at, title, kind, status)
+        VALUES ('${id(1)}', ${common}, 'Şikâyet', 'feedback.complaint', 'open'),
+               ('${id(2)}', ${common}, 'Şikâyet', 'feedback.complaint', 'done'),
+               ('${id(3)}', ${common}, 'Parça gelince ara', 'follow_up', 'open');
+      INSERT INTO service_complaint (id, created_at, updated_at, account_id, source, description,
+          opened_at)
+        VALUES ('${id(4)}', ${common}, '${id(5)}', 'call', 'Motor ışığı', '${at}');
+    `);
+    migrateModules(db, SERVICE_MIGRATION_CHAIN);
+    const all = (sql: string): unknown[] =>
+      db
+        .prepare(sql)
+        .all()
+        .map((row) => ({ ...row }));
+    expect(
+      all(
+        "SELECT id, status, version, closed_at IS NOT NULL AS closed FROM reminder_task ORDER BY id"
+      )
+    ).toEqual([
+      { id: id(1), status: "cancelled", version: 2, closed: 1 },
+      { id: id(2), status: "done", version: 1, closed: 0 },
+      { id: id(3), status: "open", version: 1, closed: 0 },
+    ]);
+    // The table and its rows stay (retired, never dropped without the owner's approval).
+    expect(SERVICE_TABLE.service_complaint.name).toBe("service_complaint");
+    expect(
+      all("SELECT description, deleted_at FROM service_complaint")
+    ).toEqual([{ description: "Motor ışığı", deleted_at: null }]);
   }, 60_000);
 });

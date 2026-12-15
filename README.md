@@ -10,7 +10,7 @@ and FAZ4; this README says what the package has.
 > Wave 1 is built (milestones M1 to M5): `core`, `party`, `attachments`, `catalog`, `asset`,
 > `vehicle`, `forms`, `workorder`, `parts`, `billing`, `messaging` (ready texts, tasks, triggers;
 > sending through the message add-on only), `staff`, `planning`, `approval`, `safekeeping`,
-> `recall`, `feedback`, `commission` (with the stage share), `dashboard` (with the Reports
+> `recall`, `commission` (with the stage share), `dashboard` (with the Reports
 > screen: section 6.5's wave 1 reports), `intake`, `outputs`, `transfer` (backup and restore,
 > Excel export, the records' imports), `sample` (the frame and the workshop's set) and the tour,
 > `shell` (the company, the first start, the search), the scheduler's jobs, the `/main` entry
@@ -24,7 +24,8 @@ and FAZ4; this README says what the package has.
 >
 > 7.0: no feature switches, no menu limit, no lift, no satisfaction call. A profile names its
 > `modules` at build time (`"safekeeping"`, `"commission"`; the screens ask `has(module)`); the
-> plan and the workshop calendar book staff (ustas) only; complaints stay.
+> plan and the workshop calendar book staff (ustas) only; no complaints module (the work
+> order's "Şikâyet", the customer's stated problem, stays).
 
 ## Entries
 
@@ -104,7 +105,7 @@ refused `NOT_ENTITLED` (`details.reason: readOnly`); reading, reports, backups a
 open. During the trial a new work order, vehicle, kept item or part card is refused
 `LIMIT_REACHED` (`details.reason: trialLimit`) once the licence's limit (`is_emri`, `arac`, …) is
 reached, and an import commit adds at most what is left. The trial's corner is `ProgramFrame`'s. The scheduler runs
-`recall.scan`, `safekeeping.uncollected.scan`, `feedback.scheduleCall` (nightly and at start),
+`recall.scan`, `safekeeping.uncollected.scan` (nightly and at start),
 `approval.remind` (hourly) and `transfer.backup.auto`, outside the trial's guard.
 
 Every screen speaks the sector's words: the profile's `terms` over the engine's (a record's

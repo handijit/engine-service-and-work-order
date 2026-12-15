@@ -170,8 +170,6 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "recall.markInvited": op("recall", "write"),
     "recall.markBooked": op("recall", "write"),
     "recall.conversion": op("recall", "read"),
-    "feedback.complaint.open": op("feedback", "write"),
-    "feedback.complaint.close": op("feedback", "write"),
     "commission.period.list": op("commission", "read"),
     "commission.period.compute": op("commission", "write"),
     "commission.period.approve": op(

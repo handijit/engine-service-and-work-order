@@ -93,15 +93,11 @@ const APPROVAL_CHANNEL_OPTIONS = [
   { value: "phone", label: "Telefon" },
   { value: "in_person", label: "Yüz yüze" },
 ] as const;
-/** The rows of R37 and R08: what each row is. */
+/** The rows of R37: what each row is. */
 const STOCK_ROW_OPTIONS = [
   { value: "count", label: "Sayım farkı" },
   { value: "negative", label: "Eksiye düşen stok" },
   { value: "usage", label: "Eksik parçanın kullanıldığı iş emri" },
-] as const;
-const REPEAT_ROW_OPTIONS = [
-  { value: "repeat", label: "Tekrarlayan arıza" },
-  { value: "complaint", label: "Şikâyet" },
 ] as const;
 
 /** The work order states that are done (no longer open work). */
@@ -613,59 +609,34 @@ const serviceReports = ({
       sort: { key: "name", direction: "asc" },
     }),
     report("workorder", "R08", {
-      title: "Tekrarlayan arızalar ve şikâyetler",
+      title: "Tekrarlayan arızalar",
       description:
-        "Önceki işe bağlanan tekrar işleri (geri dönüş onayıyla) ve açılan şikâyetler.",
-      keywords: "geri dönüş tekrar şikayet",
+        "Önceki işe bağlanan tekrar işleri, aradaki gün ve geri dönüş onayı.",
+      keywords: "geri dönüş tekrar arıza",
       source: (values) => {
         const resource = resourceOf(values);
         return {
-          sql: `SELECT 'r:' || w.id AS id, 'repeat' AS kind,
-              '${REPEAT_ROW_OPTIONS[0].label}' AS kind_label, w.opened_on AS day, ${ORDER_COLUMNS},
+          sql: `SELECT w.id AS id, w.opened_on AS day, ${ORDER_COLUMNS},
               e.code AS related, CAST(julianday(w.opened_on) - julianday(e.completed_on) AS INTEGER)
                 AS days, w.return_job AS settled, w.complaint AS detail, 1 AS count
             FROM workorder_work_order w ${ORDER_JOINS}
             JOIN workorder_work_order e ON e.id = w.repeat_of_id
-            WHERE w.deleted_at IS NULL AND ${resource.sql}
-            UNION ALL
-            SELECT 'c:' || c.id, 'complaint', '${REPEAT_ROW_OPTIONS[1].label}',
-              service_day(c.opened_at), COALESCE(w.code, ''), a.name, a.search,
-              COALESCE(service_object_code(o.id, o.code), ''), COALESCE(t.name, ''), w.type_id, '',
-              CASE WHEN c.closed_at IS NULL THEN NULL
-                ELSE CAST(julianday(c.closed_at) - julianday(c.opened_at) AS INTEGER) END,
-              CASE WHEN c.closed_at IS NULL THEN 0 ELSE 1 END, c.description, 1
-            FROM service_complaint c JOIN party_account a ON a.id = c.account_id
-            LEFT JOIN workorder_work_order w ON w.id = c.work_order_id
-            LEFT JOIN workorder_type t ON t.id = w.type_id
-            LEFT JOIN asset_object o ON o.id = w.object_id
-            WHERE c.deleted_at IS NULL AND (? IS NULL OR w.id IS NOT NULL AND ${resource.sql})`,
-          params: [
-            ...resource.params,
-            (values.resource as string | undefined) ?? null,
-            ...resource.params,
-          ],
+            WHERE w.deleted_at IS NULL AND ${resource.sql}`,
+          params: resource.params,
         };
       },
       rowKey: "id",
       columns: [
-        text("kind_label", "Tür"),
         day("day", "Gün"),
         ...ORDER_VIEW,
         code("related", "Önceki iş emri"),
         integer("days", "Gün farkı", "max"),
-        { key: "settled", label: "Onaylandı / kapandı", kind: "boolean" },
-        text("detail", "Açıklama", 40),
+        { key: "settled", label: "Geri dönüş onaylı", kind: "boolean" },
+        text("detail", "Şikâyet", 40),
         COUNT,
       ],
-      filters: [
-        period("day"),
-        choice("kind", "Tür", "kind", REPEAT_ROW_OPTIONS),
-        TYPE,
-        RESOURCE,
-        ACCOUNT,
-      ],
+      filters: [period("day"), TYPE, RESOURCE, ACCOUNT],
       groupings: [
-        { key: "kind", label: "Türe göre", columns: ["kind_label"] },
         { key: "object", label: "Plakaya göre", columns: ["object"] },
       ],
       sort: { key: "day", direction: "desc" },
@@ -852,34 +823,6 @@ const serviceReports = ({
         { key: "type", label: "İş türüne göre", columns: ["type_name"] },
       ],
       sort: { key: "completed_on", direction: "desc" },
-    }),
-    report("feedback", "R18", {
-      title: "Şikâyet kapanış süresi",
-      description:
-        "Açılan şikâyetler ve açılıştan kapanışa geçen saat; açık olanlar ayrıca sayılır.",
-      keywords: "şikayet kapanış süre",
-      source: () => ({
-        sql: `SELECT c.id AS id, service_day(c.opened_at) AS day, COALESCE(w.code, '') AS code,
-            a.name AS account, a.search AS account_search, w.type_id AS type_id,
-            CASE WHEN c.closed_at IS NULL THEN NULL
-              ELSE CAST(round((julianday(c.closed_at) - julianday(c.opened_at)) * 24) AS INTEGER)
-            END AS closing_hours, CASE WHEN c.closed_at IS NULL THEN 1 ELSE 0 END AS open, 1 AS count
-          FROM service_complaint c JOIN party_account a ON a.id = c.account_id
-          LEFT JOIN workorder_work_order w ON w.id = c.work_order_id
-          WHERE c.deleted_at IS NULL`,
-        params: [],
-      }),
-      rowKey: "id",
-      columns: [
-        day("day", "Açılış"),
-        code("code", "İş emri"),
-        text("account", "Müşteri", 28),
-        integer("closing_hours", "Kapanış (saat)", "max"),
-        integer("open", "Açık şikâyet", "sum"),
-        COUNT,
-      ],
-      filters: [period("day"), TYPE, ACCOUNT],
-      sort: { key: "day", direction: "desc" },
     }),
     report("billing", "R20", {
       title: "Ödeme şekline göre iş dağılımı",

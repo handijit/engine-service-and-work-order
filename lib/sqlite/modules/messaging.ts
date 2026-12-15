@@ -13,7 +13,6 @@ import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import {
   MESSAGE_TEMPLATE,
   MESSAGE_TRIGGER,
-  NOTE_REQUIRED_TASK_KINDS,
   serviceError,
   TASK,
   TASK_KIND_OPTIONS,
@@ -62,9 +61,7 @@ type WaitEventRow = {
  */
 const messagingOperations = (world: ServiceWorld): ModuleOps => {
   const { communication, reminders } = world.services;
-  // domain-reminder's synchronous task service, in the operation's own transaction. The
-  // result-note rule of a kind (E17) is the engine's (`NOTE_REQUIRED_TASK_KINDS`), checked by
-  // `messaging.task.complete` with the engine's refusal.
+  // domain-reminder's synchronous task service, in the operation's own transaction.
   const tasks = createTaskService({
     store: reminders,
     now: world.engine.context.now,
@@ -571,14 +568,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
       undo: "Görev tamamlandı",
       run: ({ id: taskId, version: stored, note = "" }) => {
         const task = openTask(taskId);
-        if (
-          NOTE_REQUIRED_TASK_KINDS.includes(task.kind as string) &&
-          note.trim() === ""
-        )
-          throw serviceError("INVALID", world.texts.taskNoteRequired, {
-            fields: [{ field: "note", message: world.texts.taskNoteRequired }],
-            details: { reason: "resultNoteRequired" },
-          });
         tasks.completeTask(task.id, stored, note.trim());
         return {};
       },

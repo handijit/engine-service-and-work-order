@@ -355,7 +355,7 @@ describe("S15: a prim period from the work orders", () => {
         });
         expect(of("Usta C")).toMatchObject({ jobs: 2, prim: 23_333 });
         // R08: both return jobs, each with its earlier job and the days between.
-        const repeats = reportRows(world, "R08", { kind: "repeat" });
+        const repeats = reportRows(world, "R08", {});
         expect(
           repeats.map((row) => [row.day, row.days, row.settled]).sort()
         ).toEqual([

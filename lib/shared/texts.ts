@@ -68,7 +68,6 @@ const SERVICE_TEXTS = Object.freeze({
   collectAccount: "Tahsilat için bir hesap ya da fatura seçin.",
   addonOff: "Bu işlem mesaj eklentisiyle çalışır; eklenti açık değil.",
   taskClosed: "Görev kapanmış; değiştirilemez.",
-  taskNoteRequired: "Bu görev sonuç notu yazılmadan kapanmaz.",
   outputUnknown: "Bu belge çıktısı tanımlı değil.",
   layoutUnknown: "Bu belge bu düzende basılmaz.",
   transferKindUnknown: "Bu kayıt türü dışa ya da içe aktarılmaz.",
@@ -105,9 +104,6 @@ const SERVICE_TEXTS = Object.freeze({
   recallMaintenance: "{plan} ({object})",
   recallDeferred: "Ertelenen iş: {line}",
   recallAudience: "Hatırlatma listesi",
-  complaintTask: "Şikâyet: {account}",
-  complaintClosed: "Şikâyet kapanmış; değiştirilemez.",
-  complaintResolution: "Şikâyeti kapatmak için çözümü yazın.",
   commissionValue:
     "Yüzde kuralında oranı, iş başı ve saatlik kuralda tutarı yazın.",
   commissionPeriodDays: "Dönemin başlangıç ve bitiş gününü yazın.",

@@ -31,15 +31,19 @@ import { WORKFLOW_MODULE } from "@handijitcom/workflow/sqlite";
 import {
   SERVICE_SCHEMA_SQL,
   SERVICE_STEP_2_SQL,
+  SERVICE_STEP_3_SQL,
   SERVICE_TABLES,
 } from "./schema";
 
-/** The engine's own module: section 3.1's tables (1.0.0), then 7.0.0's step (no lift, no call). */
+/**
+ * The engine's own module: section 3.1's tables (1.0.0), then 7.0.0's steps (no lift, no call;
+ * no complaints).
+ */
 const SERVICE_MODULE: EngineModule = defineEngineModule({
   name: "service",
   layer: "engine",
   tables: SERVICE_TABLES,
-  steps: [SERVICE_SCHEMA_SQL, SERVICE_STEP_2_SQL],
+  steps: [SERVICE_SCHEMA_SQL, SERVICE_STEP_2_SQL, SERVICE_STEP_3_SQL],
   after: ["access", "party", "asset", "workorder", "scheduling", "reminder"],
 });
 

@@ -255,6 +255,17 @@ UPDATE service_setting SET deleted_at = ${NOW_SQL}, updated_at = ${NOW_SQL},
 WHERE key IN ('feedback.callAfterDays', 'feedback.lowScore') AND deleted_at IS NULL;
 `;
 
+/**
+ * The engine's third step (7.0.0, the owner's decision of 15 Dec 2026): no complaints. The
+ * complaints' open tasks are cancelled. `service_complaint` and its rows are kept (the 1.0.0 step
+ * is frozen and no user data is dropped without the owner's approval); nothing reads or writes it.
+ */
+const SERVICE_STEP_3_SQL = `
+UPDATE reminder_task SET status = 'cancelled', closed_at = ${NOW_SQL}, updated_at = ${NOW_SQL},
+  version = version + 1
+WHERE kind = 'feedback.complaint' AND status = 'open' AND deleted_at IS NULL;
+`;
+
 /** The declarations of the engine's tables (`defineTable`), in the step's order. */
 const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
   table("service_setting", {
@@ -409,6 +420,7 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
       work_order_id: ref("workorder_work_order"),
     },
   }),
+  // Retired since 7.0.0 (no complaints): kept with its rows; nothing reads or writes it.
   table("service_complaint", {
     class: "main",
     columns: {
@@ -460,6 +472,7 @@ export type { ServiceTableName };
 export {
   SERVICE_SCHEMA_SQL,
   SERVICE_STEP_2_SQL,
+  SERVICE_STEP_3_SQL,
   SERVICE_TABLE,
   SERVICE_TABLES,
 };

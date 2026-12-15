@@ -10,7 +10,7 @@ All notable changes to this package are documented here. The format follows
 ## [7.0.0] - 2026-12-15
 
 The owner's decisions of 15 Dec 2026: no feature switches, no menu limit, no lift, no
-satisfaction call.
+satisfaction call, no complaints.
 
 ### Changed
 
@@ -43,10 +43,14 @@ satisfaction call.
 
 - **Breaking:** the satisfaction call and score: `feedback.scheduleCall` (the delivery's task and
   the nightly job), `feedback.score.record`, the `feedback_score` message, the settings
-  `feedback.callAfterDays` and `feedback.lowScore`, the task kind `feedback.call` and the
-  complaint source `low_score`. The complaints stay (Müşteriler > Şikâyetler,
-  `feedback.complaint.*`); the module and its permissions keep the name `feedback`, now
-  "Şikâyet". R18 is the complaints' closing time only.
+  `feedback.callAfterDays` and `feedback.lowScore` and the task kind `feedback.call`.
+- **Breaking:** the complaints, the whole `feedback` module: `COMPLAINT`,
+  `COMPLAINT_SOURCE_OPTIONS`, the `feedback.complaint.*` channels, the `service.feedback.*`
+  permissions, the menu's "Şikâyetler", the Bugün tile "Açık şikâyetler", R18, the task kind
+  `feedback.complaint` with its result-note rule (`NOTE_REQUIRED_TASK_KINDS`, the only kind it
+  had), the `complaint*` terms and texts, the customer tab id `"complaints"` and the sample's
+  complaint. R08 is "Tekrarlayan arızalar", the repeat work orders only. The work order's own
+  "Şikâyet" (the customer's stated problem at intake) stays.
 
 ### Migration
 
@@ -54,6 +58,8 @@ satisfaction call.
   resources leave every plan entry and appointment, their holdings are dropped and they are
   deleted; the open satisfaction call tasks are cancelled; a complaint opened by a low score
   counts as a call's; the two call settings are deleted. No table is dropped.
+- The `service` module's third step: the complaints' open tasks (`feedback.complaint`) are
+  cancelled. `service_complaint` and its rows are kept, retired: nothing reads or writes it.
 
 ## [6.0.2] - 2026-12-15
 

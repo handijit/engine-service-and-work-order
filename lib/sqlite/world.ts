@@ -298,7 +298,7 @@ type ServiceWorld = OperationWorld & {
   readonly today: () => string;
   /**
    * The company's moment now (ISO 8601 UTC): the file's clock, moved while a sample load writes
-   * its past. A moment kept as a business fact (a complaint opened, a recall invited) is this.
+   * its past. A moment kept as a business fact (a recall invited) is this.
    */
   readonly moment: () => string;
   /** The signed-in user, or null for the system. */

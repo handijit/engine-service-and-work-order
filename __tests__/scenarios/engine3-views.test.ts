@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import {
   appointmentStatus,
   approvalStatus,
@@ -11,6 +13,7 @@ import {
   safekeepingStatus,
   SERVICE_BRIDGE_EXTRA,
   SERVICE_EXTENSION_CHANNELS,
+  SERVICE_NAV,
   SERVICE_PROFILE_MODULES,
   serviceShell,
   workOrderStatus,
@@ -24,6 +27,10 @@ import { orderSetup, partCard, partLine } from "../support/parts";
 import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
 
 type Page<T> = { rows: T[]; total: number };
+
+/** A screen's source (lib/react is measured in a built program; its shape is guarded here). */
+const screen = (name: string): string =>
+  readFileSync(new URL(`../../lib/react/${name}`, import.meta.url), "utf8");
 
 const PROFILE = {
   sector: "test",
@@ -149,6 +156,18 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       label: "X",
       module: "shell",
     });
+  });
+});
+
+describe("no complaints (7.0.0, the owner's decision of 15 Dec 2026)", () => {
+  it("has no Şikâyetler menu item, customer tab or screen", () => {
+    expect(
+      SERVICE_NAV.flatMap((group) => group.items).filter(
+        (item) => item.id === "feedback" || item.module === "feedback"
+      )
+    ).toEqual([]);
+    expect(screen("pages/customers.tsx")).not.toMatch(/complaints|feedback/u);
+    expect(screen("program.tsx")).not.toMatch(/"feedback|feedback\./u);
   });
 });
 

@@ -13,7 +13,7 @@ type ServiceNavItem = {
 
 /**
  * The engine's sidebar (engine document section 6.1, the screens built in M1 to M4): the
- * dashboard and the day's work, the follow-up (recalls, complaints, prim), the records, then
+ * dashboard and the day's work, the follow-up (recalls, prim), the records, then
  * Settings (the shell's: the company, the backup, the lists). A screen of a module that is off is
  * left out.
  */
@@ -78,7 +78,6 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
         module: "recall",
         term: "recall.plural",
       },
-      { id: "feedback", label: "Şikâyetler", module: "feedback" },
       { id: "commission", label: "Prim", module: "commission" },
     ],
   },

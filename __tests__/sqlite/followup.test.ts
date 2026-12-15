@@ -69,16 +69,16 @@ const tasks = (world: TestWorld): Task[] =>
   world.call<Page>("messaging.task:list", { limit: 100 })
     .rows as unknown as Task[];
 
-describe("feedback: the complaints, and no satisfaction call", () => {
+describe("no complaints and no satisfaction call (7.0.0)", () => {
   it(
-    "opens no call at the delivery, keeps no score, opens complaints and closes them with the resolution",
+    "opens no call or complaint at the delivery and has no complaint channel or report",
     () => {
       const world = createTestWorld({ now: () => NOW });
       try {
         const { account, open, move } = setup(world);
         const order = open();
-        // Guard (7.0, the owner's decision): a delivery opens no satisfaction call, no score is
-        // taken and a low score is no complaint source.
+        // Guard (7.0, the owner's decisions): a delivery opens no task, no score is taken and
+        // there are no complaints to open.
         move(order.id, "start", "complete", "deliver");
         expect(tasks(world)).toEqual([]);
         expect(() =>
@@ -88,158 +88,31 @@ describe("feedback: the complaints, and no satisfaction call", () => {
             channel: "phone",
           })
         ).toThrow(/Unknown channel/);
+        expect(() =>
+          world.call("feedback.complaint.open", {
+            account: account.id,
+            source: "call",
+            description: "x",
+          })
+        ).toThrow(/Unknown channel/);
+        expect(() => world.call("feedback.complaint:list", {})).toThrow(
+          /Unknown channel/
+        );
         expect(
           refusalOf(
-            world.call("feedback.complaint.open", {
-              account: account.id,
-              source: "low_score",
-              description: "x",
+            world.call("messaging.task.create", {
+              about: { type: "party.account", id: account.id },
+              kind: "feedback.complaint",
+              assignee: "system",
+              due: "2026-11-20",
             })
           ).code
         ).toBe("INVALID");
-
-        // A complaint by hand, changed, closed only with its resolution.
-        const opened = valueOf<{ id: string; task: string }>(
-          world.call("feedback.complaint.open", {
-            account: account.id,
-            workOrder: order.id,
-            source: "walk_in",
-            description: "Fatura yanlış",
-          })
-        );
-        const byRecord = save(world, "feedback.complaint", {
-          account: account.id,
-          source: "call",
-          description: "Randevu kaçtı",
-          assignee: "",
-        });
-        expect(byRecord).toMatchObject({ open: true, assignee: null });
-        const changed = save(world, "feedback.complaint", {
-          id: byRecord.id,
-          version: byRecord.version,
-          description: "Randevu iki kez kaçtı",
-        });
-        expect(changed.description).toBe("Randevu iki kez kaçtı");
+        // The work order's own "Şikâyet" (the stated problem at intake) stays.
         expect(
-          refusalOf(
-            world.call("feedback.complaint.open", {
-              account: "yok",
-              source: "call",
-              description: "x",
-            })
-          )
-        ).toMatchObject({ code: "NOT_FOUND", reason: "accountNotFound" });
-        const current = rowOf(world.call("feedback.complaint:get", opened.id));
-        expect(
-          refusalOf(
-            world.call("feedback.complaint.close", {
-              id: opened.id,
-              version: current.version,
-              resolution: "  ",
-            })
-          )
-        ).toMatchObject({ code: "INVALID", reason: "resolutionRequired" });
-        valueOf(
-          world.call("feedback.complaint.close", {
-            id: opened.id,
-            version: current.version,
-            resolution: "Fatura düzeltildi",
-          })
-        );
-        const closed = rowOf(world.call("feedback.complaint:get", opened.id));
-        expect(closed).toMatchObject({
-          open: false,
-          resolution: "Fatura düzeltildi",
-        });
-        expect(
-          world.read<{ status: string; result_note: string }>(
-            "SELECT status, result_note FROM reminder_task WHERE id = ?",
-            opened.task
-          )
-        ).toEqual([{ status: "done", result_note: "Fatura düzeltildi" }]);
-        expect(
-          refusalOf(
-            world.call("feedback.complaint.close", {
-              id: opened.id,
-              version: closed.version,
-              resolution: "Tekrar",
-            })
-          )
-        ).toMatchObject({ code: "WRONG_STATUS", reason: "complaintClosed" });
-        expect(
-          refusalOf(
-            world.call("feedback.complaint:save", {
-              id: opened.id,
-              version: closed.version,
-              description: "Değişmez",
-            })
-          )
-        ).toMatchObject({ code: "WRONG_STATUS", reason: "complaintClosed" });
-        expect(
-          refusalOf(
-            world.call("feedback.complaint.close", {
-              id: "yok",
-              version: 1,
-              resolution: "x",
-            })
-          )
-        ).toMatchObject({ code: "NOT_FOUND", reason: "complaintNotFound" });
-        expect(
-          world.call<Page>("feedback.complaint:list", {
-            search: "deniz",
-            filters: { open: false },
-          }).total
-        ).toBe(1);
-        expect(world.call<Page>("feedback.complaint:list", {}).total).toBe(2);
-        // Its task done first (with its note): the close leaves the task as it is.
-        const [{ task_id: taskId }] = world.read<{ task_id: string }>(
-          "SELECT task_id FROM service_complaint WHERE id = ?",
-          changed.id
-        ) as [{ task_id: string }];
-        const taskRow = rowOf(world.call("messaging.task:get", taskId));
-        valueOf(
-          world.call("messaging.task.complete", {
-            id: taskRow.id,
-            version: taskRow.version,
-            note: "Arandı",
-          })
-        );
-        valueOf(
-          world.call("feedback.complaint.close", {
-            id: changed.id,
-            version: changed.version,
-            resolution: "Randevu verildi",
-          })
-        );
-        rowOf(
-          world.call("feedback.complaint:remove", {
-            id: changed.id,
-            version: rowOf(world.call("feedback.complaint:get", changed.id))
-              .version,
-          })
-        );
-        expect(
-          refusalOf(world.call("feedback.complaint:get", changed.id)).code
-        ).toBe("NOT_FOUND");
-
-        // R18: the complaints left, those closed on the same morning in 0 hours; no scores.
-        const filed = reportPage(world, "R18", {});
-        expect(filed.rows.length).toBeGreaterThan(0);
-        expect(filed.rows.every((row) => !("score" in row.values))).toBe(true);
-        expect(filed.total).toBe(
-          world.call<Page>("feedback.complaint:list", {}).total
-        );
-        expect(filed.totals).toMatchObject({
-          open: {
-            value: world.call<Page>("feedback.complaint:list", {
-              filters: { open: true },
-            }).total,
-          },
-        });
-        for (const row of filed.rows)
-          expect(row.values.closing_hours).toBe(
-            row.values.open === 1 ? null : 0
-          );
+          rowOf(world.call("workorder.work-order:get", order.id))
+        ).toHaveProperty("complaint");
+        expect(() => reportPage(world, "R18", {})).toThrow();
       } finally {
         world.close();
       }
@@ -425,14 +298,6 @@ describe("dashboard: the four figures, today's plan, the attention list", () => 
             due: "2026-11-01",
           })
         );
-        valueOf(
-          world.call("feedback.complaint.open", {
-            account: rowOf(world.call("workorder.work-order:get", order.id))
-              .account,
-            source: "call",
-            description: "Gecikme",
-          })
-        );
         type Card = {
           id: string;
           result: {
@@ -452,10 +317,9 @@ describe("dashboard: the four figures, today's plan, the attention list", () => 
         expect(tiles.today.map((card) => card.id)).toEqual(["planning.today"]);
         expect(tiles.attention.map((card) => card.id)).toEqual([
           "messaging.overdue",
-          "feedback.open",
         ]);
         expect(tiles.attention.map((card) => card.result.rows.length)).toEqual([
-          1, 1,
+          1,
         ]);
 
         // With users on, a role without keys sees no tile; nobody signed in sees all.
@@ -486,14 +350,6 @@ describe("dashboard: the four figures, today's plan, the attention list", () => 
           secret: "4826",
         }).id;
         db.close();
-        const assigned = save(world, "feedback.complaint", {
-          account: rowOf(world.call("workorder.work-order:get", order.id))
-            .account,
-          source: "walk_in",
-          description: "Bekleme uzun",
-          assignee: clerk,
-        });
-        expect(assigned.assignee).toBe(clerk);
         const seen = valueOf<Tiles>(world.call("dashboard.tiles", {}, clerk));
         expect(seen.figures.map((card) => card.id)).toEqual([
           "billing.collected",

@@ -114,7 +114,7 @@ const METHODS = ["card", "wire_transfer", "card"] as const;
  * A workshop's sample script from its lists (section 10). Its dates lie in the past: the cards,
  * the stock and the customers 150 days back, the 40 work orders over the last four months (34
  * delivered, invoiced and paid the next day; the last six still open), the tyre sets on their
- * bins, an open purchase order, a complaint and three appointments of the coming days. The
+ * bins, an open purchase order and three appointments of the coming days. The
  * maintenance plans are scanned into the reminder list. Every row is the sample's (`data_sample`).
  */
 const workshopSampleScript =
@@ -404,7 +404,7 @@ const workshopSampleScript =
         `${two(11 + (index % 5))}:20`
       );
 
-    // An order still on its way, a customer's complaint and the coming days' appointments.
+    // An order still on its way and the coming days' appointments.
     on(addDays(today, -2), () => {
       const [order] = call<string[]>("parts.purchaseOrder.draft", {
         items: cards.slice(0, 3).map((product) => ({
@@ -417,12 +417,6 @@ const workshopSampleScript =
       call("parts.purchaseOrder.issue", {
         id: order,
         version: get("parts.purchase-order", order).version,
-      });
-      const unhappy = vehicles[5] as (typeof vehicles)[number];
-      call("feedback.complaint.open", {
-        account: unhappy.owner,
-        source: "call",
-        description: "Bakımdan sonra motor ışığı yandı (örnek).",
       });
     });
     for (let day = 1; day <= 3; day += 1) {

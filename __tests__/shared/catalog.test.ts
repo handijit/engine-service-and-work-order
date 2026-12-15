@@ -9,12 +9,14 @@ import {
   SERVICE_MODULE_CODES,
   SERVICE_MODULES,
   SERVICE_OPERATIONS,
+  SERVICE_PERMISSION_SPECS,
   SERVICE_PERMISSIONS,
   SERVICE_RECORDS,
   SERVICE_REFUSAL_CODES,
   SERVICE_TERMS,
   SERVICE_TEXTS,
   SERVICE_TRIAL_COUNTERS,
+  TASK_KIND_OPTIONS,
   serviceChannelRules,
   serviceChannels,
   serviceError,
@@ -30,8 +32,8 @@ import { assertChannelCoverage } from "@handijitcom/access";
 import { describe, expect, it } from "vitest";
 
 describe("the module catalog (engine document section 2)", () => {
-  it("has the 29 modules with their waves, the edges pointing only at known modules", () => {
-    expect(SERVICE_MODULE_CODES).toHaveLength(29);
+  it("has the 28 modules with their waves, the edges pointing only at known modules", () => {
+    expect(SERVICE_MODULE_CODES).toHaveLength(28);
     expect(
       SERVICE_MODULE_CODES.filter((code) => SERVICE_MODULES[code]?.wave === 2)
     ).toEqual(["request", "warranty", "contract", "sales", "field"]);
@@ -40,7 +42,7 @@ describe("the module catalog (engine document section 2)", () => {
       for (const edge of [...(spec?.requires ?? []), ...(spec?.optional ?? [])])
         expect(SERVICE_MODULE_CODES).toContain(edge);
     }
-    expect(SERVICE_MODULES.sample?.optional).toHaveLength(25);
+    expect(SERVICE_MODULES.sample?.optional).toHaveLength(24);
   });
 
   it("is acyclic along the required edges", () => {
@@ -57,12 +59,12 @@ describe("the module catalog (engine document section 2)", () => {
     SERVICE_MODULE_CODES.forEach(visit);
   });
 
-  it("finds a set closed (every module on, oto servis's 24) or names each gap (S31)", () => {
+  it("finds a set closed (every module on, oto servis's 23) or names each gap (S31)", () => {
     expect(moduleSetGaps(SERVICE_MODULE_CODES)).toEqual([]);
     const otoServis = SERVICE_MODULE_CODES.filter(
       (code) => SERVICE_MODULES[code]?.wave === 1
     );
-    expect(otoServis).toHaveLength(24);
+    expect(otoServis).toHaveLength(23);
     expect(moduleSetGaps(otoServis)).toEqual([]);
     expect(moduleSetGaps(["core", "vehicle", "lift"])).toEqual([
       { module: "vehicle", missing: ["asset"] },
@@ -71,6 +73,38 @@ describe("the module catalog (engine document section 2)", () => {
     expect(() => assertModuleSet(SERVICE_BUILT_MODULES)).not.toThrow();
     expect(() => assertModuleSet(["core", "workorder"])).toThrow(
       'the module set is not closed: workorder needs "party", "asset", "forms", "catalog", "attachments", "messaging"'
+    );
+  });
+});
+
+describe("no complaints (7.0.0, the owner's decision of 15 Dec 2026)", () => {
+  it("has no feedback module, channel, permission, term, record or task kind", () => {
+    expect(SERVICE_MODULE_CODES).not.toContain("feedback");
+    expect(SERVICE_BUILT_MODULES).not.toContain("feedback");
+    expect(SERVICE_MODULES.feedback).toBeUndefined();
+    expect(
+      Object.keys(SERVICE_OPERATIONS).filter((name) =>
+        name.startsWith("feedback.")
+      )
+    ).toEqual([]);
+    expect(
+      serviceChannels().filter((name) => name.startsWith("feedback."))
+    ).toEqual([]);
+    expect(
+      SERVICE_PERMISSION_SPECS.filter((spec) =>
+        spec.key.startsWith("service.feedback.")
+      )
+    ).toEqual([]);
+    expect(SERVICE_PERMISSIONS.has("service.feedback.read")).toBe(false);
+    expect(SERVICE_RECORDS.map((record) => record.module)).not.toContain(
+      "feedback"
+    );
+    expect(serviceRecord("complaint")).toBeUndefined();
+    expect(
+      Object.keys(SERVICE_TERMS).filter((key) => key.startsWith("complaint"))
+    ).toEqual([]);
+    expect(TASK_KIND_OPTIONS.map((kind) => kind.value)).not.toContain(
+      "feedback.complaint"
     );
   });
 });
@@ -183,7 +217,6 @@ describe("the pure surface", () => {
       "appointment",
       "safekeeping_item",
       "recall",
-      "complaint",
       "commission_rule",
     ]);
     expect(serviceRecord("brand")?.channel).toBe("catalog.brand");

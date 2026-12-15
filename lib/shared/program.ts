@@ -24,7 +24,7 @@ type ServiceMenuId =
 
 /** A tab of the Müşteriler page (the customer's list, the objects', the follow-ups'). */
 type CustomerTabId =
-  "customers" | "objects" | "recalls" | "quotes" | "contracts" | "complaints";
+  "customers" | "objects" | "recalls" | "quotes" | "contracts";
 
 /**
  * A module a program has or does not have (7.0): fixed by its profile at build time, never

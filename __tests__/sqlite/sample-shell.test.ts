@@ -82,7 +82,6 @@ describe("sample: the frame of a program's sample data", () => {
           appointments: count(
             `scheduling_appointment WHERE starts_at > '${today}'`
           ),
-          complaints: count("service_complaint"),
           recalls: count("service_recall"),
         }).toEqual({
           invoices: 34,
@@ -93,7 +92,6 @@ describe("sample: the frame of a program's sample data", () => {
           withoutMake: 0,
           placedSets: 8,
           appointments: 3,
-          complaints: 1,
           recalls: 4,
         });
         // Audit N05: the past's moments are the past's too. The history, the tyre sets' intake,
@@ -113,9 +111,6 @@ describe("sample: the frame of a program's sample data", () => {
           keptToday: count(
             `safekeeping_position WHERE received_at >= '${today}'`
           ),
-          complaintsToday: count(
-            `service_complaint WHERE opened_at >= '${today}'`
-          ),
           calls: count("reminder_task WHERE kind = 'feedback.call'"),
           overdueRecalls: count(`service_recall WHERE due_on < '${today}'`),
           deferredJobs: world.read<{ n: number }>(
@@ -126,7 +121,6 @@ describe("sample: the frame of a program's sample data", () => {
           deliveredDays: 34,
           startedLater: 0,
           keptToday: 0,
-          complaintsToday: 0,
           calls: 0,
           overdueRecalls: 1,
           deferredJobs: 6,

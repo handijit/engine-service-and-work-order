@@ -194,16 +194,6 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
     group: "Hatırlatma",
   },
   {
-    key: "service.feedback.read",
-    label: "Şikâyetleri görme",
-    group: "Şikâyet",
-  },
-  {
-    key: "service.feedback.write",
-    label: "Şikâyet açma ve kapatma",
-    group: "Şikâyet",
-  },
-  {
     key: "service.commission.read",
     label: "Prim dönemlerini ve dökümü görme",
     group: "Prim",

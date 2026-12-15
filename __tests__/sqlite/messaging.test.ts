@@ -193,7 +193,7 @@ describe("messaging: templates as ready texts", () => {
 
 describe("messaging: tasks", () => {
   it(
-    "opens, changes, completes and removes tasks; a complaint's task closes only with a note",
+    "opens, changes, completes and removes tasks, with or without a result note",
     () => {
       world = createTestWorld();
       const about = {
@@ -203,7 +203,7 @@ describe("messaging: tasks", () => {
       const call = valueOf<string>(
         world.call("messaging.task.create", {
           about,
-          kind: "feedback.complaint",
+          kind: "messaging.inform",
           assignee: "ayse",
           due: "2026-11-20",
         })
@@ -226,7 +226,7 @@ describe("messaging: tasks", () => {
         due_on: "2026-12-01",
       });
       expect(rowOf(world.call("messaging.task:get", call))).toMatchObject({
-        title: "Şikâyet",
+        title: "Müşteriye bilgi ver",
         status: "open",
         result_note: null,
       });
@@ -244,11 +244,6 @@ describe("messaging: tasks", () => {
         due_on: "2026-11-25",
       });
       expect(moved.due_on).toBe("2026-11-25");
-      expect(
-        refusalOf(
-          world.call("messaging.task.complete", { id: call, version: 1 })
-        )
-      ).toMatchObject({ code: "INVALID", reason: "resultNoteRequired" });
       valueOf(
         world.call("messaging.task.complete", {
           id: call,
