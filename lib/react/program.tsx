@@ -40,6 +40,7 @@ import {
 
 import { ServiceProvider } from "./kit";
 import { BillingPage, InvoicePage } from "./pages/billing";
+import { CommissionPage, CommissionPeriodPage } from "./pages/commission";
 import { CustomerPage, CustomersPage, ObjectPage } from "./pages/customers";
 import { IntakeWizard } from "./pages/intake";
 import { PartsPage } from "./pages/parts";
@@ -131,6 +132,15 @@ const screenOf = (route: ServiceRoute): ReactNode => {
       );
     case "import":
       return <ImportPage />;
+    case "commission":
+      return (
+        <CommissionPage
+          key={route.tab ?? "periods"}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "commission-period":
+      return <CommissionPeriodPage key={route.id} id={route.id} />;
     default:
       return <TodayPage />;
   }
@@ -176,7 +186,7 @@ const MENU: Readonly<
   },
   reports: {
     route: { view: "reports" },
-    matches: ["report"],
+    matches: ["report", "commission", "commission-period"],
     icon: <BarChart />,
   },
 };
@@ -231,6 +241,9 @@ const helpScreenOf = (route: ServiceRoute): string => {
       return "reports";
     case "import":
       return "settings";
+    case "commission":
+    case "commission-period":
+      return "reports";
     default:
       return route.view;
   }

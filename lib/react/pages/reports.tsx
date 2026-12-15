@@ -37,7 +37,7 @@ type Opened = {
 
 /** Raporlar (ReportsList): the reports of the modules that are on, by name, grouped by subject. */
 const ReportsPage = (): ReactElement => {
-  const { call } = useService();
+  const { call, isOn, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const load = useLoad(() => call<Group[]>("dashboard.report.list", {}), []);
   if (load.data === null)
@@ -52,16 +52,37 @@ const ReportsPage = (): ReactElement => {
     );
   return (
     <ReportsList
-      groups={load.data.map((group) => ({
-        id: group.module,
-        title: group.label,
-        reports: group.reports.map((report) => ({
-          id: report.id,
-          title: report.title,
-          description: report.description ?? "",
-          onOpen: () => navigation.navigate({ view: "report", id: report.id }),
+      groups={[
+        // The technicians' commission (an optional feature): its periods and statements.
+        ...(isOn("commission")
+          ? [
+              {
+                id: "commission",
+                title: `${term("employee")} primi`,
+                reports: [
+                  {
+                    id: "commission",
+                    title: `${term("employee")} primi`,
+                    description:
+                      "Dönem dönem ustaların işçilikten aldığı prim; onay, ödeme ve döküm.",
+                    onOpen: () => navigation.navigate({ view: "commission" }),
+                  },
+                ],
+              },
+            ]
+          : []),
+        ...load.data.map((group) => ({
+          id: group.module,
+          title: group.label,
+          reports: group.reports.map((report) => ({
+            id: report.id,
+            title: report.title,
+            description: report.description ?? "",
+            onOpen: () =>
+              navigation.navigate({ view: "report", id: report.id }),
+          })),
         })),
-      }))}
+      ]}
       testId="reports"
     />
   );

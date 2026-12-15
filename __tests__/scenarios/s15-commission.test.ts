@@ -19,7 +19,13 @@ type Line = {
   note: string;
 };
 type Computed = {
-  period: { id: string; version: number; totalAmount: number; status: string };
+  period: {
+    id: string;
+    version: number;
+    label: string;
+    totalAmount: number;
+    status: string;
+  };
   lines: Line[];
   warnings: { code: string }[];
 };
@@ -235,9 +241,10 @@ describe("S15: a prim period from the work orders", () => {
           world.call("commission.period.compute", {
             startsOn: "2026-12-01",
             endsOn: "2026-12-31",
-            label: "Aralık 2026",
           })
         );
+        // A period without a name is named in Turkish: the month, or its days.
+        expect(december.period.label).toBe("Aralık 2026");
         expect(forJob(december.lines, wire)).toEqual([15_433]);
         expect(sum(december.lines, c.id, "deduction")).toBe(-20_000);
         expect(sum(december.lines, c.id, "carry_out")).toBe(5_000);
@@ -285,7 +292,7 @@ describe("S15: a prim period from the work orders", () => {
           world.call("commission.period.list")
         );
         expect(periods.map((period) => period.label)).toEqual([
-          "2027-01-01 – 2027-01-31",
+          "Ocak 2027",
           "Aralık 2026",
           "Kasım 2026",
         ]);

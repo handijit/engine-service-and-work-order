@@ -7,6 +7,25 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [5.1.0] - 2026-12-15
+
+### Added
+
+- Parça ve stok > Stok hareketleri: every movement with its part, warehouse, in or out, quantity
+  and document (`workorder.view.stockMovements`).
+- A part line of a stocked card chooses its warehouse (what each holds) and, for a serial-tracked
+  part, its serial number in the line's dialog; a lot's source or what is missing is said.
+- Usta primi (the commission feature, from Raporlar when it is on): the periods computed from the
+  work orders, approved and marked paid, each technician's jobs, base and payable amount, the
+  statement printed (`commission-statement`), and the rules.
+- Requires ui ^4.3.1 and app-kit ^2.4.2.
+
+### Fixed
+
+- Kalemi sil asks before it removes a line from the work order.
+- A commission period computed without a name is named in Turkish ("Aralık 2026" for a whole
+  month, "01.12.2026 – 15.12.2026" otherwise), not by its ISO days.
+
 ## [5.0.1] - 2026-12-15
 
 ### Fixed

@@ -9,6 +9,7 @@ import {
   Button,
   ChipGroup,
   Combobox,
+  ConfirmDialog,
   DateField,
   Field,
   FormDialog,
@@ -41,6 +42,26 @@ type Line = {
   readonly vatRate: number;
   readonly approvalStatus: string;
   readonly net: number;
+};
+
+/** A stocked part line's stock as `parts.line.stockOptions` answers it. */
+type StockOptions = {
+  readonly tracking: "none" | "serial" | "lot";
+  readonly warehouse: string;
+  readonly serialNo: string | null;
+  readonly warehouses: readonly {
+    id: string;
+    name: string;
+    available: number;
+  }[];
+  readonly serials: readonly { serialNo: string; location: string | null }[];
+  readonly sources: readonly {
+    lot: string | null;
+    expiresOn: string | null;
+    location: string | null;
+    quantity: number;
+  }[];
+  readonly missing: number;
 };
 
 /** The kinds a counter adds (the external service is a transition's). */
@@ -103,7 +124,23 @@ const LineDialog = ({
   );
   const [error, setError] = useState<unknown>(null);
   const [isSaving, setSaving] = useState(false);
-  const [isRemoving, setRemoving] = useState(false);
+  const [isAskingRemove, setAskingRemove] = useState(false);
+  // A stocked part's warehouse and serial (`parts.line.stockOptions`).
+  const [stock, setStock] = useState<StockOptions | null>(null);
+  const [warehouse, setWarehouse] = useState<string | null>(null);
+  const [serial, setSerial] = useState<string | null>(null);
+  useEffect(() => {
+    if (line === undefined || line.kind !== "part" || line.itemId === null)
+      return;
+    void call<StockOptions>("parts.line.stockOptions", { line: line.id }).then(
+      (found) => {
+        setStock(found);
+        setWarehouse(found.warehouse);
+        setSerial(found.serialNo);
+      },
+      () => setStock(null)
+    );
+  }, [call, line]);
   const search = (text: string): void => {
     void call<Page<Product>>("catalog.product:list", {
       ...(text === "" ? {} : { search: text }),
@@ -135,6 +172,42 @@ const LineDialog = ({
   };
   const problem = (field: string): string | undefined =>
     fieldError(error, field);
+  /** The line's own fields, then its warehouse and its serial when they changed. */
+  const saveLine = async (
+    current: Line,
+    fields: Readonly<Record<string, unknown>>
+  ): Promise<void> => {
+    const versionOf = async (): Promise<number> =>
+      (
+        (
+          await call<{ lines: readonly Line[] }>("workorder.line.list", {
+            workOrder,
+          })
+        ).lines.find((each) => each.id === current.id) as Line
+      ).version;
+    const isMoved =
+      stock !== null && warehouse !== null && warehouse !== stock.warehouse;
+    const isSerialChanged = stock !== null && serial !== stock.serialNo;
+    // A serial belongs to its warehouse: it is let go before the line moves.
+    if (isMoved && stock.serialNo !== null)
+      await call("parts.serial.assign", {
+        line: current.id,
+        version: current.version,
+        serialNo: null,
+      });
+    await call("workorder.line.update", {
+      id: current.id,
+      version: await versionOf(),
+      ...fields,
+      ...(isMoved ? { warehouse } : {}),
+    });
+    if (isSerialChanged || (isMoved && serial !== null))
+      await call("parts.serial.assign", {
+        line: current.id,
+        version: await versionOf(),
+        serialNo: serial,
+      });
+  };
   const submit = async (): Promise<void> => {
     const qty = parseQuantity(quantity);
     const unitPrice = price.trim() === "" ? undefined : parsePrice(price);
@@ -158,9 +231,7 @@ const LineDialog = ({
           ...(vatRate === undefined ? {} : { vatRate }),
         });
       else
-        await call("workorder.line.update", {
-          id: line.id,
-          version: line.version,
+        await saveLine(line, {
           description: text,
           quantity: qty,
           ...(unitPrice === undefined ? {} : { unitPrice }),
@@ -179,7 +250,6 @@ const LineDialog = ({
   };
   const remove = async (): Promise<void> => {
     if (line === undefined) return;
-    setRemoving(true);
     try {
       await call("workorder.line.remove", {
         id: line.id,
@@ -189,7 +259,7 @@ const LineDialog = ({
       onSaved();
     } catch (cause) {
       setError(cause);
-      setRemoving(false);
+      setAskingRemove(false);
     }
   };
   const generalError =
@@ -210,7 +280,12 @@ const LineDialog = ({
       submitLabel={line === undefined ? "Kalem ekle" : "Kaydet"}
       onSubmit={submit}
       isSubmitting={isSaving}
-      isDirty={description !== (line?.description ?? "") || price !== ""}
+      isDirty={
+        description !== (line?.description ?? "") ||
+        price !== (line === undefined ? "" : priceText(line.unitPrice)) ||
+        warehouse !== (stock?.warehouse ?? null) ||
+        serial !== (stock?.serialNo ?? null)
+      }
       error={generalError}
       size="standard"
       testId="line-dialog"
@@ -348,18 +423,98 @@ const LineDialog = ({
             </Field>
           </FormGridItem>
         )}
+        {stock === null ? null : (
+          <>
+            <FormGridItem span={6}>
+              <Field label="Depo">
+                {(props) => (
+                  <Select<string>
+                    id={props.id}
+                    label="Depo"
+                    options={stock.warehouses.map((each) => ({
+                      value: each.id,
+                      label: `${each.name} · ${formatQuantity(each.available as never, 2)} var`,
+                    }))}
+                    value={warehouse}
+                    onChange={setWarehouse}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            {stock.tracking === "serial" ? (
+              <FormGridItem span={6}>
+                <Field label="Seri no">
+                  {(props) => (
+                    <Select<string>
+                      id={props.id}
+                      label="Seri no"
+                      placeholder={
+                        stock.serials.length === 0 && stock.serialNo === null
+                          ? "Bu depoda seri yok"
+                          : "Seri seçin"
+                      }
+                      options={[
+                        ...(stock.serialNo === null
+                          ? []
+                          : [{ value: stock.serialNo, label: stock.serialNo }]),
+                        ...stock.serials.map((each) => ({
+                          value: each.serialNo,
+                          label:
+                            each.location === null
+                              ? each.serialNo
+                              : `${each.serialNo} · ${each.location}`,
+                        })),
+                      ]}
+                      value={serial}
+                      onChange={setSerial}
+                    />
+                  )}
+                </Field>
+              </FormGridItem>
+            ) : (
+              <FormGridItem span={6}>
+                <ReadOnlyValue
+                  label="Nereden"
+                  value={
+                    stock.missing > 0
+                      ? `${formatQuantity(stock.missing as never, 2)} eksik; sipariş edilecekler listesinde`
+                      : stock.sources
+                          .map((each) =>
+                            [
+                              each.lot === null ? null : `Parti ${each.lot}`,
+                              each.location,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
+                          )
+                          .filter((text) => text !== "")
+                          .join(", ") || "Depodan"
+                  }
+                />
+              </FormGridItem>
+            )}
+          </>
+        )}
         {line === undefined ? null : (
           <FormGridItem span={12}>
             <Button
               variant={UIVariant.SECONDARY}
-              onClick={() => void remove()}
-              isLoading={isRemoving}
+              onClick={() => setAskingRemove(true)}
             >
               Kalemi sil
             </Button>
           </FormGridItem>
         )}
       </FormGrid>
+      <ConfirmDialog
+        isOpen={isAskingRemove}
+        title="Kalem silinsin mi?"
+        description={`${line?.description ?? ""} iş emrinden çıkarılır.`}
+        confirmLabel="Kalemi sil"
+        variant="destructive"
+        onClose={() => setAskingRemove(false)}
+        onConfirm={remove}
+      />
     </FormDialog>
   );
 };

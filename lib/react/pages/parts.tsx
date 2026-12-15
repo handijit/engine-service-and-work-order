@@ -78,8 +78,35 @@ const PRODUCT_FIELDS = [
   "brand",
 ] as const;
 
+type Movement = {
+  readonly id: string;
+  readonly date: string;
+  readonly kind: string;
+  readonly direction: number;
+  readonly quantity: number;
+  readonly product: string;
+  readonly code: string;
+  readonly warehouse: string;
+  readonly sourceType: string | null;
+  readonly workOrder: string | null;
+};
+
+/** A movement's kind in the shop's words; its direction says in or out otherwise. */
+const MOVEMENT_KINDS: Readonly<Record<string, string>> = {
+  receipt: "Mal kabul",
+  issue: "İşe verildi",
+  sale: "Satış",
+  return: "İade",
+  supplier_return: "Tedarikçiye iade",
+  transfer: "Depolar arası",
+  count: "Sayım",
+  adjustment: "Düzeltme",
+  opening: "Açılış",
+};
+
 const TABS = [
   { id: "products", label: "Parçalar" },
+  { id: "movements", label: "Stok hareketleri" },
   { id: "to-order", label: "Sipariş edilecekler" },
   { id: "orders", label: "Tedarikçi siparişleri" },
   { id: "receive", label: "Mal kabul" },
@@ -121,6 +148,14 @@ const PartsPage = ({
       }),
     [search, round]
   );
+  const movements = useLoad(
+    () =>
+      call<Page<Movement>>("workorder.view.stockMovements", {
+        ...(search === "" ? {} : { search }),
+        limit: 300,
+      }),
+    [search, round]
+  );
   const toOrder = useLoad(
     () => call<ToOrder>("parts.toOrder.list", {}).catch(() => [] as ToOrder),
     [round]
@@ -139,20 +174,29 @@ const PartsPage = ({
   );
   const counts: Readonly<Record<string, number>> = {
     products: products.data?.total ?? 0,
+    movements: movements.data?.total ?? 0,
     "to-order": toOrderLines.length,
     orders: orders.data?.total ?? 0,
     receive: toReceive.length,
   };
   const current =
-    tab === "products" ? products : tab === "to-order" ? toOrder : orders;
+    tab === "products"
+      ? products
+      : tab === "movements"
+        ? movements
+        : tab === "to-order"
+          ? toOrder
+          : orders;
   const isEmpty =
     tab === "products"
       ? (products.data?.rows.length ?? 0) === 0
-      : tab === "to-order"
-        ? toOrderLines.length === 0
-        : tab === "orders"
-          ? (orders.data?.rows.length ?? 0) === 0
-          : toReceive.length === 0;
+      : tab === "movements"
+        ? (movements.data?.rows.length ?? 0) === 0
+        : tab === "to-order"
+          ? toOrderLines.length === 0
+          : tab === "orders"
+            ? (orders.data?.rows.length ?? 0) === 0
+            : toReceive.length === 0;
   const primary =
     tab === "to-order"
       ? {
@@ -241,32 +285,38 @@ const PartsPage = ({
         isFiltered={search !== ""}
         onClearFilter={() => setSearch("")}
         empty={
-          tab === "to-order"
+          tab === "movements"
             ? {
-                title: "Sipariş edilecek parça yok.",
-                description: `Stokta olmayan parça ${term("workOrder").toLocaleLowerCase("tr-TR")}e yazılınca burada listelenir.`,
+                title: "Stok hareketi yok.",
+                description:
+                  "Mal kabul ve işe verilen parçalar burada listelenir.",
               }
-            : tab === "receive"
+            : tab === "to-order"
               ? {
-                  title: "Gelmesi beklenen sipariş yok.",
-                  description:
-                    "Verilen siparişler gelince burada teslim alınır.",
+                  title: "Sipariş edilecek parça yok.",
+                  description: `Stokta olmayan parça ${term("workOrder").toLocaleLowerCase("tr-TR")}e yazılınca burada listelenir.`,
                 }
-              : tab === "orders"
+              : tab === "receive"
                 ? {
-                    title: "Tedarikçi siparişi yok.",
+                    title: "Gelmesi beklenen sipariş yok.",
                     description:
-                      "Sipariş edilecekler sekmesinden sipariş verin.",
+                      "Verilen siparişler gelince burada teslim alınır.",
                   }
-                : {
-                    title: "Henüz parça yok.",
-                    description:
-                      "Sattığınız parça ve hizmetleri ekleyin; kalem eklerken listeden seçilir.",
-                    action: {
-                      label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
-                      onClick: () => setDialog({ kind: "product" }),
-                    },
-                  }
+                : tab === "orders"
+                  ? {
+                      title: "Tedarikçi siparişi yok.",
+                      description:
+                        "Sipariş edilecekler sekmesinden sipariş verin.",
+                    }
+                  : {
+                      title: "Henüz parça yok.",
+                      description:
+                        "Sattığınız parça ve hizmetleri ekleyin; kalem eklerken listeden seçilir.",
+                      action: {
+                        label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
+                        onClick: () => setDialog({ kind: "product" }),
+                      },
+                    }
         }
         testId="parts"
       >
@@ -299,6 +349,55 @@ const PartsPage = ({
                 label: "Satış fiyatı",
                 isMoney: true,
                 render: (row) => moneyOfPrice(row.sale_price),
+              },
+            ]}
+          />
+        ) : tab === "movements" ? (
+          <DataTable<Movement>
+            label="Stok hareketleri"
+            rows={movements.data?.rows ?? []}
+            getRowKey={(row) => row.id}
+            columns={[
+              {
+                key: "date",
+                label: "Tarih",
+                render: (row) => formatDate(row.date),
+              },
+              { key: "code", label: "Kod", render: (row) => row.code },
+              {
+                key: "product",
+                label: "Parça",
+                isAlwaysVisible: true,
+                render: (row) => row.product,
+              },
+              {
+                key: "warehouse",
+                label: "Depo",
+                render: (row) => row.warehouse || "–",
+              },
+              {
+                key: "kind",
+                label: "Hareket",
+                render: (row) =>
+                  MOVEMENT_KINDS[row.kind] ??
+                  (row.direction > 0 ? "Giriş" : "Çıkış"),
+              },
+              {
+                key: "quantity",
+                label: "Miktar",
+                isNumeric: true,
+                isAlwaysVisible: true,
+                render: (row) =>
+                  `${row.direction > 0 ? "+" : "−"}${formatQuantity(row.quantity as never, 2)}`,
+              },
+              {
+                key: "source",
+                label: "Belge",
+                render: (row) =>
+                  row.workOrder ??
+                  (row.sourceType === "commercialdocument.document"
+                    ? "Tedarikçi belgesi"
+                    : "–"),
               },
             ]}
           />

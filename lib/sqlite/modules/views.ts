@@ -191,6 +191,44 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
         });
       },
     }),
+    "workorder.view.stockMovements": operation({
+      input: z.object({ ...page }),
+      run: ({ search, limit, offset }) =>
+        readPage<{
+          id: string;
+          date: string;
+          kind: string;
+          direction: number;
+          quantity: number;
+          product: string;
+          code: string;
+          warehouse: string;
+          sourceType: string | null;
+          workOrder: string | null;
+        }>(db, {
+          select: `m.id AS id, m.date AS date, m.kind AS kind, m.direction AS direction,
+            m.quantity AS quantity, p.name AS product, p.code AS code,
+            COALESCE(w.name, '') AS warehouse, m.source_type AS sourceType,
+            COALESCE((SELECT o.code FROM workorder_work_order o WHERE o.id = m.source_id),
+              (SELECT o.code FROM workorder_line l JOIN workorder_work_order o
+                ON o.id = l.work_order_id WHERE l.id = m.source_id)) AS workOrder`,
+          from: `stock_movement m JOIN product_variant v ON v.id = m.variant_id
+            JOIN product_product p ON p.id = v.product_id
+            LEFT JOIN stock_warehouse w ON w.id = m.warehouse_id`,
+          where: allOf([
+            { sql: "m.deleted_at IS NULL", params: [] },
+            search === undefined || search.trim() === ""
+              ? { sql: "", params: [] }
+              : {
+                  sql: "(p.name LIKE ? OR p.code LIKE ?)",
+                  params: [`%${search.trim()}%`, `%${search.trim()}%`],
+                },
+          ]),
+          orderBy: "m.date DESC, m.occurred_at DESC",
+          offset,
+          limit,
+        }),
+    }),
     "workorder.view.collections": operation({
       input: z.object({ ...page }),
       run: ({ search, limit, offset }) =>

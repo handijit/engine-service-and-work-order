@@ -104,6 +104,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "workorder.view.counts": op("workorder", "read"),
     "workorder.view.objects": op("workorder", "read"),
     "workorder.view.collections": op("workorder", "read"),
+    "workorder.view.stockMovements": op("workorder", "read"),
     "parts.toOrder.list": op("parts", "read"),
     "parts.toOrder.retry": op("parts", "write"),
     "parts.purchaseOrder.draft": op("parts", "write"),

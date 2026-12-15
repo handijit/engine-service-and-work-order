@@ -33,6 +33,34 @@ const id = z.string().min(1);
 const version = z.number().int().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
+const MONTHS = [
+  "Ocak",
+  "Şubat",
+  "Mart",
+  "Nisan",
+  "Mayıs",
+  "Haziran",
+  "Temmuz",
+  "Ağustos",
+  "Eylül",
+  "Ekim",
+  "Kasım",
+  "Aralık",
+];
+
+/** A period's name when none is given: "Aralık 2026" for a whole month, else its days. */
+export const periodLabel = (startsOn: string, endsOn: string): string => {
+  const [year, month] = startsOn.split("-").map(Number) as [number, number];
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (
+    startsOn.endsWith("-01") &&
+    endsOn === `${startsOn.slice(0, 8)}${String(last)}`
+  )
+    return `${MONTHS[month - 1] as string} ${String(year)}`;
+  const day = (iso: string) => iso.split("-").reverse().join(".");
+  return `${day(startsOn)} – ${day(endsOn)}`;
+};
+
 /** A work order line's source type, as a fact names it. */
 const LINE_TYPE = "workorder.line";
 
@@ -539,7 +567,9 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
             : commission.periods.create({
                 startsOn: input.startsOn,
                 endsOn: input.endsOn,
-                ...(input.label === undefined ? {} : { label: input.label }),
+                label:
+                  input.label?.trim() ||
+                  periodLabel(input.startsOn, input.endsOn),
               });
         return commission.periods.compute(
           period.id,

@@ -210,6 +210,18 @@ describe("engine 3.0: the screens' views", () => {
               method: "cash",
             })
           );
+        const movements = valueOf<
+          Page<{ product: string; direction: number; workOrder: string | null }>
+        >(world.call("workorder.view.stockMovements", { limit: 50 }));
+        expect(movements.total).toBeGreaterThan(0);
+        // A part given to a work order names it as the movement's document.
+        expect(movements.rows.some((row) => row.workOrder !== null)).toBe(true);
+        const named = movements.rows[0]?.product.slice(0, 4) ?? "";
+        expect(
+          valueOf<Page<unknown>>(
+            world.call("workorder.view.stockMovements", { search: named })
+          ).total
+        ).toBeGreaterThan(0);
         const collections = valueOf<Page<{ customer: string }>>(
           world.call("workorder.view.collections", { limit: 50 })
         );

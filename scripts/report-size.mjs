@@ -25,7 +25,9 @@ const BUDGETS = {
   // the work order's documents, the period statement), the delivery dialog, the reports' list
   // and detail (react, measured 60.7 kB).
   // Engine 3.0 (15 Dec 2026): the screens on app-kit's templates (react measured 40.0 kB).
-  "build/react.mjs": 44_000,
+  // Engine 5.1 (15 Dec 2026): the stock movements tab, the part line's warehouse and serial,
+  // the commission screens (react measured 45.1 kB).
+  "build/react.mjs": 49_000,
   "build/testing.mjs": 3_000,
   // Engine 3.0: the engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,
