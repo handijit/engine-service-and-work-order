@@ -44,7 +44,7 @@ import { CustomerPage, CustomersPage, ObjectPage } from "./pages/customers";
 import { IntakeWizard } from "./pages/intake";
 import { PartsPage } from "./pages/parts";
 import { ReportScreen, ReportsPage } from "./pages/reports";
-import { ServiceSettingsPage } from "./pages/settings";
+import { ImportPage, ServiceSettingsPage } from "./pages/settings";
 import { TodayPage } from "./pages/today";
 import { WorkOrderPage } from "./pages/work-order";
 import { WorkOrdersPage } from "./pages/work-orders";
@@ -129,6 +129,8 @@ const screenOf = (route: ServiceRoute): ReactNode => {
           {...(route.section === undefined ? {} : { section: route.section })}
         />
       );
+    case "import":
+      return <ImportPage />;
     default:
       return <TodayPage />;
   }
@@ -227,6 +229,8 @@ const helpScreenOf = (route: ServiceRoute): string => {
       return "billing";
     case "report":
       return "reports";
+    case "import":
+      return "settings";
     default:
       return route.view;
   }

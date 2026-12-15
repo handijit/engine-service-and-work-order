@@ -68,7 +68,7 @@ const IntakeWizard = ({
 }: {
   readonly code?: string;
 }): ReactElement => {
-  const { call, bridge, term, lower, profile, printAll } = useService();
+  const { call, bridge, term, lower, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const { intake } = profile;
   const [code, setCode] = useState(initialCode ?? "");
@@ -272,7 +272,6 @@ const IntakeWizard = ({
   const done = async (): Promise<void> => {
     if (finished === null) return;
     toast.success(`${term("workOrder")} ${finished.workOrder.code} açıldı.`);
-    await printAll(finished.prints, "Kabul fişi ve etiket");
     navigation.replace({ view: "work-order", id: finished.workOrder.id });
   };
 
@@ -587,9 +586,17 @@ const IntakeWizard = ({
                 />
               </FormGridItem>
               <FormGridItem span={12}>
-                <Alert tone="info">
-                  Kabul fişi ve etiket yazıcıya gönderilecek.
-                </Alert>
+                {(finished?.prints ?? []).map((item) => (
+                  <Button
+                    key={`${item.output}:${item.record}`}
+                    variant={UIVariant.SECONDARY}
+                    onClick={() => void print(item)}
+                  >
+                    {item.output === "label"
+                      ? "Etiketi yazdır"
+                      : "Kabul fişini yazdır"}
+                  </Button>
+                ))}
               </FormGridItem>
             </FormGrid>
           ),

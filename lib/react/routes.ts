@@ -17,6 +17,7 @@ type ServiceRoute =
   | { readonly view: "invoice"; readonly id: string }
   | { readonly view: "reports" }
   | { readonly view: "report"; readonly id: string }
-  | { readonly view: "settings"; readonly section?: string };
+  | { readonly view: "settings"; readonly section?: string }
+  | { readonly view: "import" };
 
 export type { ServiceRoute };

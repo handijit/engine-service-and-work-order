@@ -7,6 +7,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [5.0.1] - 2026-12-15
+
+### Fixed
+
+- The previews: two documents on different papers (a receipt and its label) show one after the
+  other; the intake prints on demand from its summary (Kabul fişini yazdır, Etiketi yazdır); the
+  cash close offers its report from its notice; a handed-back tyre set prints its delivery slip
+  again from its row. Requires app-kit ^2.4.1 and electron ^1.7.0 (the preview's own scheme).
+- Ayarlar > İçe aktarma opens the import on a page of its own (one primary per view).
+
 ## [5.0.0] - 2026-12-15
 
 ### Changed (breaking)

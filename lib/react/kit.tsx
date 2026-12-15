@@ -23,6 +23,7 @@ const sayError = (error: unknown): string =>
 type OutputItem = {
   readonly output: string;
   readonly record: string;
+  readonly layout?: string;
   readonly params?: Readonly<Record<string, unknown>>;
 };
 
@@ -43,10 +44,11 @@ type Service = {
   readonly setFeature: (feature: string, isOn: boolean) => Promise<void>;
   /** Shows a document as it prints (Yazdır, PDF kaydet, Kapat: app-kit's `DocumentPreview`). */
   readonly print: (item: OutputItem) => Promise<void>;
-  /** Shows several documents as one ("Kabul fişi ve etiket"), printed or saved together. */
+  /** Shows several documents one after the other (a receipt, then its label). */
   readonly printAll: (
     items: readonly OutputItem[],
-    names: string
+    /** @deprecated Each document shows its own name. */
+    names?: string
   ) => Promise<void>;
   /** Writes a document's table to an Excel file and says where. */
   readonly excel: (item: OutputItem) => Promise<void>;
@@ -70,20 +72,26 @@ const ServiceProvider = ({
   const program = useProgramClient();
   const features = useFeatures();
   const documentActions = useDocumentActions();
-  const [preview, setPreview] = useState<{
-    title: string;
-    html: string;
-    widthMm: number;
-    heightMm?: number;
-  } | null>(null);
+  // The documents to show, one after the other (a receipt and a label print on their own papers).
+  const [queue, setQueue] = useState<
+    readonly {
+      title: string;
+      html: string;
+      widthMm: number;
+      heightMm?: number;
+    }[]
+  >([]);
+  const preview = queue[0] ?? null;
   const value = useMemo((): Service => {
     const term = termOf(profile.terms);
-    const show = async (
-      items: readonly OutputItem[],
-      title?: string
-    ): Promise<void> => {
+    const show = async (items: readonly OutputItem[]): Promise<void> => {
+      for (const item of items) await showOne(item);
+    };
+    const showOne = async (item: OutputItem): Promise<void> => {
       try {
-        const done = (await bridge.invoke("outputs:render", { items })) as {
+        const done = (await bridge.invoke("outputs:render", {
+          items: [item],
+        })) as {
           document: {
             html: string;
             title: string;
@@ -94,11 +102,10 @@ const ServiceProvider = ({
         };
         if (done.document === null)
           toast.error(done.error ?? "Belge hazırlanamadı. Yeniden deneyin.");
-        else
-          setPreview({
-            ...done.document,
-            title: title ?? done.document.title,
-          });
+        else {
+          const shown = done.document;
+          setQueue((current) => [...current, shown]);
+        }
       } catch {
         toast.error("Belge hazırlanamadı. Yeniden deneyin.");
       }
@@ -114,7 +121,7 @@ const ServiceProvider = ({
       isOn: features.isOn,
       setFeature: features.set,
       print: (item) => show([item]),
-      printAll: (items, names) => show(items, names),
+      printAll: (items) => show(items),
       excel: async (item) => {
         try {
           const done = (await bridge.invoke("outputs:excel", item)) as {
@@ -136,7 +143,7 @@ const ServiceProvider = ({
       {preview === null ? null : (
         <DocumentPreview
           isOpen
-          onClose={() => setPreview(null)}
+          onClose={() => setQueue((current) => current.slice(1))}
           title={preview.title}
           document={{
             html: preview.html,

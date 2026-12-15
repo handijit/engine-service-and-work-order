@@ -605,7 +605,7 @@ const ObjectPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term, isOn, profile } = useService();
+  const { call, term, isOn, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [isStoring, setStoring] = useState(false);
@@ -782,6 +782,13 @@ const ObjectPage = ({
                               row.status === "out"
                             )
                               setReleasing(row);
+                            // A set handed back: its delivery slip again.
+                            else
+                              void print({
+                                output: "safekeeping-receipt",
+                                record: row.id,
+                                layout: "A5:release",
+                              });
                           }}
                           columns={[
                             {

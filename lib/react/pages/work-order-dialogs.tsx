@@ -762,7 +762,7 @@ const DeliveryDialog = ({
         scan: scan.trim(),
         ...(handedTo.trim() === "" ? {} : { handedTo: handedTo.trim() }),
       });
-      await printAll(done.prints, "Teslim fişi");
+      await printAll(done.prints);
       toast.success(
         done.status === "closed"
           ? `Teslim edildi, ${lower("workOrder")} kapandı.`

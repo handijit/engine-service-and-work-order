@@ -6,6 +6,7 @@ import {
 import type { ImportSheet, RecordInvoke } from "@handijitcom/app-kit/records";
 import {
   BackupSettings,
+  Page as PageFrame,
   SettingsGroup,
   SettingsPage,
   SettingsRow,
@@ -276,8 +277,28 @@ const WorkTypesSection = (): ReactElement => {
 
 type Cell = string | number | boolean | null;
 
-/** Ayarlar > İçe aktarma: customers, parts or vehicles from an Excel file, checked before writing. */
+/** Ayarlar > İçe aktarma: the way to the import (its wizard is a page of its own: one primary). */
 const ImportSection = (): ReactElement => {
+  const navigation = useNavigation<ServiceRoute>();
+  return (
+    <SettingsGroup title="İçe aktarma">
+      <SettingsRow
+        label="Excel'den aktar"
+        hint="Müşterileri, parçaları ya da araçları bir Excel dosyasından alın; yazılmadan önce denetlenir."
+      >
+        <Button
+          variant={UIVariant.SECONDARY}
+          onClick={() => navigation.navigate({ view: "import" })}
+        >
+          İçe aktarmayı başlat
+        </Button>
+      </SettingsRow>
+    </SettingsGroup>
+  );
+};
+
+/** İçe aktarma: customers, parts or vehicles from an Excel file, checked before writing. */
+const ImportPage = (): ReactElement => {
   const { call, bridge, term } = useService();
   const [kinds, setKinds] = useState<
     readonly { kind: string; label: string }[]
@@ -325,7 +346,7 @@ const ImportSection = (): ReactElement => {
     (record) => record.channel === kind
   ) as RecordDefinition | undefined;
   return (
-    <SettingsGroup title="İçe aktarma">
+    <PageFrame title="İçe aktarma" layout="scroll" testId="import">
       {kinds.length < 2 ? null : (
         <SegmentedControl
           label="Ne aktarılacak?"
@@ -348,7 +369,7 @@ const ImportSection = (): ReactElement => {
           onCancel={() => setRound((value) => value + 1)}
         />
       )}
-    </SettingsGroup>
+    </PageFrame>
   );
 };
 
@@ -524,4 +545,4 @@ const ServiceSettingsPage = ({
   );
 };
 
-export { ServiceSettingsPage };
+export { ImportPage, ServiceSettingsPage };
