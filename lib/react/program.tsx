@@ -122,8 +122,9 @@ const screenOf = (route: ServiceRoute): ReactNode => {
       return <ReportScreen key={route.id} id={route.id} />;
     case "settings":
       return (
+        // Not keyed by the section: choosing one replaces the route, and a page drawn anew
+        // would lose its scroll and unsaved fields (6.0.2).
         <ServiceSettingsPage
-          key={route.section ?? "company"}
           {...(route.section === undefined ? {} : { section: route.section })}
         />
       );

@@ -7,6 +7,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [6.0.2] - 2026-12-15
+
+### Fixed
+
+- Choosing a section in Ayarlar drew the page anew (it was keyed by the section), so the pane
+  lost its scroll to the chosen card and unsaved fields were dropped; "Abone ol" marked Abonelik
+  but showed Firma. The page is kept; app-kit 3.1.3 also opens a page on its section's card.
+
 ## [6.0.1] - 2026-12-15
 
 ### Fixed
