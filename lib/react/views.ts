@@ -99,13 +99,9 @@ const objectText = (row: {
 }): string =>
   [row.objectCode, row.objectName].filter((part) => part !== "").join(" · ");
 
-/** One line of a work order's facts. */
+/** One line of a work order's facts beside its references (the customer is a link, R5). */
 const workOrderMeta = (row: WorkOrderRow): string =>
-  [
-    row.customer,
-    row.phone === "" ? "" : formatPhone(row.phone),
-    formatMoney(row.total),
-  ]
+  [row.phone === "" ? "" : formatPhone(row.phone), formatMoney(row.total)]
     .filter((part) => part !== "")
     .join(" · ");
 

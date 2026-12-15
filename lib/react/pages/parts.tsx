@@ -356,7 +356,8 @@ const PartsPage = ({
               {
                 key: "price",
                 label: "Satış fiyatı",
-                isMoney: true,
+                // "–" for a part without a price: numeric, not a bare amount.
+                isNumeric: true,
                 render: (row) => moneyOfPrice(row.sale_price),
               },
             ]}

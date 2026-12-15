@@ -151,9 +151,34 @@ const TodayPage = (): ReactElement => {
       nextUpTitle="Bekleyen işler"
       nextUp={waiting.slice(0, 10).map((row) => ({
         id: row.id,
-        title: [row.code, objectText(row)]
-          .filter((part) => part !== "")
-          .join(" · "),
+        title: row.code,
+        // R5: the vehicle and the customer open their own pages; the title the work order.
+        references: [
+          ...(row.objectId === null || objectText(row) === ""
+            ? []
+            : [
+                {
+                  label: objectText(row),
+                  onOpen: () =>
+                    navigation.navigate({
+                      view: "object",
+                      id: row.objectId as string,
+                    }),
+                },
+              ]),
+          ...(row.customerId === null || row.customer === ""
+            ? []
+            : [
+                {
+                  label: row.customer,
+                  onOpen: () =>
+                    navigation.navigate({
+                      view: "customer",
+                      id: row.customerId as string,
+                    }),
+                },
+              ]),
+        ],
         meta: workOrderMeta(row),
         status: workOrderStatus(row.status),
         onOpen: () => navigation.navigate({ view: "work-order", id: row.id }),

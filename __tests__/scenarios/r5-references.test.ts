@@ -107,6 +107,10 @@ describe("R5: every reference is a link", () => {
     expect(parts).toMatch(/open\("work-order", row\.workOrderId\)/u);
     expect(parts).toMatch(/open\("work-order", row\.workOrder\)/u);
     expect(parts).toMatch(/open\("customer", row\.account\)/u);
+    // Bugün's rows (app-kit 4.3.1's `references`): the vehicle and the customer.
+    expect(screen("pages/today.tsx")).toMatch(
+      /references: \[[\s\S]*view: "object"[\s\S]*view: "customer"/u
+    );
     // Personel: the prim's work orders, the month's ustas.
     const personnel = screen("pages/personnel.tsx");
     expect(personnel).toMatch(/open\("person", row\.staffId\)/u);
@@ -148,5 +152,12 @@ describe("the crumbs and the balance (7.2)", () => {
     const customers = screen("pages/customers.tsx");
     expect(customers).not.toMatch(/"Bakiye"|`Bakiye /u);
     expect(customers.match(/formatBalance\(/gu)).toHaveLength(3);
+    // 7.3: no amount is shown signed, and a column that may hold words is no money column.
+    const personnel = screen("pages/personnel.tsx");
+    expect(personnel).toMatch(/Math\.abs\(row\.signed\)/u);
+    expect(personnel).not.toMatch(/formatMoney\(row\.signed\)|Hesap özeti/u);
+    expect(customers).toMatch(
+      /label: "Kalan borç",\s*\/\/[^\n]*\n\s*isNumeric: true/u
+    );
   });
 });

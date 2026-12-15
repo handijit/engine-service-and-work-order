@@ -392,7 +392,8 @@ const PersonnelPage = ({
             {
               key: "salary",
               label: "Aylık net maaş",
-              isMoney: true,
+              // "–" without a salary: a numeric column, not a bare amount (qa format.money).
+              isNumeric: true,
               render: (row) =>
                 row.monthlySalary === null
                   ? "–"
@@ -413,7 +414,8 @@ const PersonnelPage = ({
             {
               key: "remaining",
               label: "Kalan alacak",
-              isMoney: true,
+              // "X TL borç" when the person owes: words, not a bare amount.
+              isNumeric: true,
               isAlwaysVisible: true,
               render: (row) => remainingText(row.remaining),
             },
@@ -1203,7 +1205,7 @@ const FiguresCard = ({
   <ContentCard title={monthLabel(figures.month)} testId="staff-figures">
     <StatStrip
       variant="page"
-      aria-label="Hesap özeti"
+      aria-label="Ayın özeti"
       items={[
         { value: formatMoney(figures.entitlement), label: "Hak edilen" },
         { value: formatMoney(figures.paid), label: "Ödenen" },
@@ -1371,7 +1373,12 @@ const PersonPage = ({
                   key: "description",
                   label: "Açıklama",
                   render: (row) =>
-                    [row.expenseType, row.paymentMethod ?? "", row.description]
+                    [
+                      row.expenseType,
+                      row.paymentMethod ?? "",
+                      row.description,
+                      row.signed === 0 ? "kalanı değiştirmez" : "",
+                    ]
                       .filter((part) => part !== "")
                       .join(" · ") || "–",
                 },
@@ -1379,15 +1386,17 @@ const PersonPage = ({
                   key: "amount",
                   label: "Tutar",
                   isMoney: true,
+                  // Never signed (the owner's rule): the movement says owed or paid, the running
+                  // remaining shows its effect.
                   render: (row) =>
-                    row.signed === 0
-                      ? `${formatMoney(row.amount)} (kalanı değiştirmez)`
-                      : formatMoney(row.signed),
+                    formatMoney(
+                      row.signed === 0 ? row.amount : Math.abs(row.signed)
+                    ),
                 },
                 {
                   key: "remaining",
                   label: "Kalan alacak",
-                  isMoney: true,
+                  isNumeric: true,
                   isAlwaysVisible: true,
                   render: (row) => remainingText(row.remaining),
                 },

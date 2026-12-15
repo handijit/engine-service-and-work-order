@@ -326,7 +326,8 @@ const CustomersPage = ({
               {
                 key: "balance",
                 label: "Kalan borç",
-                isMoney: true,
+                // "X TL borçlu", "X TL alacaklı" or "—": the state in words, not a bare amount.
+                isNumeric: true,
                 render: (row) => formatBalance(row.balance ?? 0),
               },
             ]}
@@ -729,7 +730,12 @@ const ObjectPage = ({
             content:
               object === null ? null : (
                 <FormGrid>
-                  {/* The code is the page's title: the object's own name is no reference (R5). */}
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label={profile.intake.codeLabel}
+                      value={object.code}
+                    />
+                  </FormGridItem>
                   <FormGridItem span={4}>
                     <ReadOnlyValue
                       label={intakeNameLabel(profile.intake.isVehicle)}

@@ -366,7 +366,7 @@ const serviceHelp = (
                 Banka&apos;dan çıkar. İşletmenin kişi için yaptığı masraf
                 (yemek, yol, SGK primi) maliyete yazılır, kalan alacağı
                 değiştirmez. Kıst maaş ve açılış bakiyesi Düzelt ile girilir.
-                Bordro, SGK ve brütten nete hesap yoktur.
+                Bordro, SGK ve brütten nete hesaplama yoktur.
               </p>
             ),
             keywords: ["personel", "maaş", "avans", "masraf", "kalan alacak"],

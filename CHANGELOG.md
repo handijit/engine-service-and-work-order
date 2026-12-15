@@ -7,6 +7,26 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [7.3.0] - 2026-12-15
+
+### Added
+
+- Bugün's waiting work names its vehicle and customer as links (R5, app-kit 4.3.1's `nextUp`
+  `references`): the row's title is the work order's number and opens it; the line after the
+  links has the phone and the amount.
+
+### Changed
+
+- Requires @handijitcom/app-kit ^4.3.1 and @handijitcom/ui ^4.5.2 (the calendar drops a moved job
+  into the column under the pointer and saves it once the move has rested).
+- A person's account shows no signed amount: a movement's "Tutar" is its size (the movement says
+  owed or paid, "kalanı değiştirmez" is in its description, the running "Kalan alacak" its
+  effect). Columns that may hold words ("X TL borç", "X TL borçlu", "—", "–" for no price or
+  salary) are numeric columns, not money columns. The summary strip is "Ayın özeti", the staff
+  statement's section "Hareketler" and the help says "hesaplama" for gross-to-net.
+- The vehicle's Özet shows its plate again (qa 3.3.1 no longer reads the page's own title as a
+  reference).
+
 ## [7.2.0] - 2026-12-15
 
 ### Changed
