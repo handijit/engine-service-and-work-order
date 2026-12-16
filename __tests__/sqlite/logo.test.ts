@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { crc32, deflateSync } from "node:zlib";
 
 import { COMPANY_CHANNELS } from "@handijitcom/engine-kit";
@@ -160,10 +162,19 @@ describe("the company's logo", () => {
   it(
     "prints a wide and a tall logo in the letterhead of A4, A5 and a receipt roll",
     () => {
-      // The letterhead's image on each paper's document; its box per paper is
-      // document-theme's. TODO(package): document-theme 1.6.0's `.hd-doc img { max-width: 100% }`
-      // outranks `.hd-letterhead__logo { max-width: 45mm }` on A4, so a wide logo prints wider
-      // than 45 mm there (Chromium: 120 × 12 mm for 10 : 1); A5 and the roll keep their boxes.
+      // The letterhead's image on each paper's document; its box per paper is document-theme's,
+      // whose logo rule must win over its sheet-wide image rule (1.6.0 lost on A4: a 10 : 1 logo
+      // printed 120 mm wide). The rule is as specific as `.hd-doc img` and comes after it.
+      const css = readFileSync(
+        createRequire(import.meta.url).resolve(
+          "@handijitcom/document-theme/styles.css"
+        ),
+        "utf8"
+      );
+      expect(css.indexOf(".hd-doc .hd-letterhead__logo {")).toBeGreaterThan(
+        css.indexOf(".hd-doc img {")
+      );
+      expect(css.indexOf(".hd-doc img {")).toBeGreaterThanOrEqual(0);
       const world = createTestWorld();
       try {
         companyOf(world);

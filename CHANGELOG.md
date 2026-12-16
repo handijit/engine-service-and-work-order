@@ -7,6 +7,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [8.4.1] - 2026-12-16
+
+### Fixed
+
+- The logo fits its box on A4 too: document-theme ^1.6.1 (a wide logo printed 120 mm wide under
+  1.6.0); a guard test holds its logo rule after the sheet's image rule. app-kit ^4.5.1 (the logo
+  field's spacing in Ayarlar › Firma).
+
 ## [8.4.0] - 2026-12-16
 
 ### Breaking
