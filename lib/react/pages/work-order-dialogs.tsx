@@ -84,6 +84,12 @@ const KINDS = [
 /** The card kinds that keep no stock (domain-product's `STOCKLESS_KINDS`). */
 const STOCKLESS = new Set(["service", "labor"]);
 
+/** The line kind a card from the list makes: a service is a service, labour labour, else a part. */
+const KIND_OF_CARD: Readonly<Record<string, string>> = {
+  service: "service",
+  labor: "labour",
+};
+
 /** An amount typed as people write it ("1.250,50") as kuruş × 100 (`Price4`). */
 const priceText = (price: number): string =>
   formatMoney(Math.round(price / 100)).replace(/\s*TL$/, "");
@@ -198,6 +204,8 @@ const LineDialog = ({
     const card = products.find((each) => each.id === id);
     setCard(card ?? null);
     if (card === undefined) return;
+    // The card says what the line is: a part from the list is a part line (its stock follows).
+    setKind(KIND_OF_CARD[card.kind] ?? "part");
     if (description.trim() === "") setDescription(card.name);
     if (card.sale_price !== null) setPrice(priceText(card.sale_price));
     if (card.vat_rate !== null)

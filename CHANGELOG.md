@@ -7,6 +7,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [8.2.1] - 2026-12-16
+
+### Fixed
+
+- The line dialog: a card picked from the list sets the line's kind (a service a service, labour
+  labour, any other card a part). A part picked while "İşçilik" was selected became a labour line
+  with no stock and no "Stoktan düş"; now one pick is enough.
+
 ## [8.2.0] - 2026-12-16
 
 "Stoktan düş" on a part line (ux/oto-servis.md 1.4, the owner's decision of 16 Dec 2026).
