@@ -2,7 +2,7 @@ import { createProgramClient } from "@handijitcom/app-kit";
 import type { ProgramBridge } from "@handijitcom/app-kit";
 import { FirstRun } from "@handijitcom/app-kit/react";
 import { ProgramFrame } from "@handijitcom/app-kit/program-react";
-import type { HelpArticle } from "@handijitcom/app-kit/react";
+import type { GuidedTour, HelpArticle } from "@handijitcom/app-kit/react";
 import { hasModule, termOf } from "@handijitcom/engine-service-and-work-order";
 import type {
   ServiceMenuId,
@@ -451,12 +451,14 @@ const Frame = ({
   name,
   glyph,
   help,
+  tours,
 }: {
   readonly bridge: ProgramBridge;
   readonly profile: ServiceProgramProfile;
   readonly name: string;
   readonly glyph: GlyphName;
   readonly help?: readonly HelpArticle<ServiceRoute>[];
+  readonly tours?: readonly GuidedTour<ServiceRoute>[];
 }): ReactElement => {
   const term = termOf(profile.terms);
   return (
@@ -493,6 +495,7 @@ const Frame = ({
       )}
       help={[...serviceHelp(profile, term), ...(help ?? [])]}
       helpScreenOf={helpScreenOf}
+      {...(tours === undefined ? {} : { tours })}
     >
       {(route) => (
         <ServiceProvider bridge={bridge} profile={profile}>
@@ -659,6 +662,7 @@ const ServiceProgram = ({
   name,
   glyph,
   help,
+  tours,
 }: {
   readonly bridge: ProgramBridge;
   readonly profile: ServiceProgramProfile;
@@ -666,6 +670,8 @@ const ServiceProgram = ({
   readonly glyph: GlyphName;
   /** The program's own help articles beside the engine's. */
   readonly help?: readonly HelpArticle<ServiceRoute>[];
+  /** The program's guided tours (TASARIM §11), the general one first; Yardım lists them. */
+  readonly tours?: readonly GuidedTour<ServiceRoute>[];
 }): ReactElement => (
   <Frame
     bridge={bridge}
@@ -673,6 +679,7 @@ const ServiceProgram = ({
     name={name}
     glyph={glyph}
     {...(help === undefined ? {} : { help })}
+    {...(tours === undefined ? {} : { tours })}
   />
 );
 

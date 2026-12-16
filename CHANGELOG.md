@@ -7,6 +7,18 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [8.3.0] - 2026-12-16
+
+### Added
+
+- `ServiceProgram` takes `tours` (app-kit's `GuidedTour<ServiceRoute>[]`, TASARIM §11) and hands
+  them to `ProgramFrame`: Yardım lists them and the first start offers the general one. The tours'
+  text lives in the program.
+
+### Changed
+
+- app-kit ^4.4.1, ui ^4.7.0, engine-kit ^1.10.0, data ^2.4.0, document-theme ^1.6.0.
+
 ## [8.2.1] - 2026-12-16
 
 ### Fixed
