@@ -146,7 +146,7 @@ describe("billing: deposits, the till's session and the day end", () => {
         world.call("outputs.render", { output: "invoice", record: draftId })
       ).html;
       expect(invoice).toContain("Onarım");
-      expect(invoice).toContain("Önceki bakiye + Bu belge = Toplam borcunuz");
+      expect(invoice).toContain("Önceki borcunuz + Bu belge = Toplam borcunuz");
       expect(invoice).toContain("1.130,00 TL borçlu");
     },
     SLOW

@@ -7,6 +7,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [8.1.1] - 2026-12-16
+
+### Fixed
+
+- The closing line of the invoice, delivery slip and work order printouts reads "Önceki borcunuz
+  - Bu belge = Toplam borcunuz" (TASARIM §9); "Önceki bakiye" is gone.
+- app-kit ^4.3.3 (Bugün's tiles in one row).
+
 ## [8.1.0] - 2026-12-16
 
 The part page and the proforma (ux/oto-servis.md 1.2 "Proforma fatura" and 1.3, the owner's

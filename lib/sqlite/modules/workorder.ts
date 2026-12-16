@@ -489,7 +489,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       data: (orderId, company) => ({
         company,
         ...orderData(orderId),
-        // Önceki bakiye + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
+        // Önceki borcunuz + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
         account: world.registry.debts.port?.orderLine(requiredOrder(orderId)),
       }),
     });

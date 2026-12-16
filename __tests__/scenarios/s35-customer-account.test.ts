@@ -168,7 +168,7 @@ describe("S35: Güncel borç and the collection (ORTAK §17, D40)", () => {
       const slip = valueOf<Printed>(
         world.call("outputs.render", delivered.prints[0])
       ).html;
-      expect(slip).toContain("Önceki bakiye + Bu belge = Toplam borcunuz");
+      expect(slip).toContain("Önceki borcunuz + Bu belge = Toplam borcunuz");
       expect(slip).toContain("1.000,00 TL borçlu");
       expect(
         valueOf<Printed>(

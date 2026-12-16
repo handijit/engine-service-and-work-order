@@ -84,7 +84,7 @@ type LiveDebt = {
   readonly dueOn: string | null;
 };
 
-/** A printout's account line: "Önceki bakiye + Bu belge = Toplam borcunuz", each in words. */
+/** A printout's account line: "Önceki borcunuz + Bu belge = Toplam borcunuz", each in words. */
 type AccountLine = {
   readonly previous: string;
   readonly document: string;
@@ -458,7 +458,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   };
 
   /**
-   * "Önceki bakiye + Bu belge = Toplam borcunuz" of a document given to the customer (ORTAK §17):
+   * "Önceki borcunuz + Bu belge = Toplam borcunuz" of a document given to the customer (ORTAK §17):
    * the account's balance now is the total, the document's amount its own part.
    */
   const accountLine = (accountId: string, document: number): AccountLine => {

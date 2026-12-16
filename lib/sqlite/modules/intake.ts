@@ -210,7 +210,7 @@ const intakeOperations = (
           handedTo: delivered?.reason ?? null,
           deliveredAt: delivered?.occurredAt ?? null,
           signature: signatureOf(params, "delivery"),
-          // Önceki bakiye + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
+          // Önceki borcunuz + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
           account: debts().orderLine(order),
         };
       },
