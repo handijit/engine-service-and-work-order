@@ -9,6 +9,15 @@ All notable changes to this package are documented here. The format follows
 
 ## [8.4.0] - 2026-12-16
 
+### Breaking
+
+- The page channels `shell.company.logo.*` are removed; the logo is read and saved over
+  engine-kit's shared `core.company.logo` / `core.company.logo.save`.
+- An unchecked "Stoktan düş" part line now counts its average stock cost in every cost and
+  profit figure (it counted nothing), so margins change.
+- By semver these make a major; 8.4.0 is not republished (no released program used the removed
+  channels). Later changes like these get a major.
+
 ### Added
 
 - Ayarlar › Firma has app-kit's `CompanyLogoSettings` (ORTAK D30): the company's logo, printed
