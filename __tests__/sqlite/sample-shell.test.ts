@@ -3,8 +3,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { DataReply } from "@handijitcom/data";
-import { serveServiceDataProcess } from "@handijitcom/engine-service-and-work-order/sqlite";
-import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import {
+  SERVICE_SAMPLE_DATA,
+  serveServiceDataProcess,
+  workshopSampleScript,
+} from "@handijitcom/engine-service-and-work-order/sqlite";
+import type { WorkshopSampleData } from "@handijitcom/engine-service-and-work-order/sqlite";
+import {
+  createTestWorld,
+  HOST_MODULES,
+} from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it, vi } from "vitest";
 
 import { refusalOf, save, SLOW, valueOf, writer } from "../support/world";
@@ -158,6 +166,57 @@ describe("sample: the frame of a program's sample data", () => {
         ]);
       } finally {
         world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "keeps no tyre set in a program without the tyre hotel",
+    () => {
+      // Oto servis (the owner, 16 Dec 2026): no tyre hotel. The sample's sets come only with
+      // `safekeeping`, also when the sector's lists name tyres.
+      const world = createTestWorld({
+        modules: HOST_MODULES.filter((module) => module !== "safekeeping"),
+        now: () => Date.parse("2026-12-14T09:00:00.000Z"),
+      });
+      try {
+        valueOf(world.call("sample.load"));
+        expect(
+          world.read<{ n: number }>(
+            "SELECT (SELECT COUNT(*) FROM safekeeping_item) + (SELECT COUNT(*) FROM safekeeping_position) + (SELECT COUNT(*) FROM stock_location l JOIN stock_warehouse w ON w.id = l.warehouse_id WHERE w.code = 'EMANET') AS n"
+          )
+        ).toEqual([{ n: 0 }]);
+        expect(
+          world.read<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM workorder_work_order"
+          )[0]?.n
+        ).toBe(40);
+      } finally {
+        world.close();
+      }
+      // With the tyre hotel but a sector that names no tyres: no set either.
+      const untyred = createTestWorld({
+        now: () => Date.parse("2026-12-14T09:00:00.000Z"),
+        sector: {
+          sample: workshopSampleScript(
+            Object.fromEntries(
+              Object.entries(SERVICE_SAMPLE_DATA).filter(
+                ([key]) => key !== "tyres"
+              )
+            ) as unknown as WorkshopSampleData
+          ),
+        },
+      });
+      try {
+        valueOf(untyred.call("sample.load"));
+        expect(
+          untyred.read<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM safekeeping_item"
+          )
+        ).toEqual([{ n: 0 }]);
+      } finally {
+        untyred.close();
       }
     },
     SLOW

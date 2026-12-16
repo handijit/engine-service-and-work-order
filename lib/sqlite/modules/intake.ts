@@ -537,6 +537,12 @@ const intakeOperations = (
             details: { reason: "labelMismatch" },
           });
         const port = world.registry.safekeeping;
+        // Kept goods are `safekeeping`'s: a program without it has none to hand back.
+        if (port === null && labels.length > 0)
+          throw serviceError("INVALID", world.texts.labelMismatch, {
+            fields: [{ field: "labels", message: world.texts.labelMismatch }],
+            details: { reason: "labelMismatch" },
+          });
         for (const label of [
           ...(checked.kind === "item" ? [scan] : []),
           ...labels,

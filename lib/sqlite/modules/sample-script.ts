@@ -78,8 +78,11 @@ type WorkshopSampleData = {
   readonly vehicles: readonly SampleVehicle[];
   /** The plates' prefix: `34 ORN` gives `34 ORN 100` to `34 ORN 124`. */
   readonly platePrefix: string;
-  /** A tyre set's size and brand, the eight sets take in turn. */
-  readonly tyres: readonly { readonly size: string; readonly brand: string }[];
+  /**
+   * A tyre set's size and brand, the eight sets take in turn: the tyre hotel's sample, loaded only
+   * when the program has `safekeeping`. Left out or empty, the sample keeps no tyre set.
+   */
+  readonly tyres?: readonly { readonly size: string; readonly brand: string }[];
   /** The six jobs the customers deferred, one each (default: a general workshop's). */
   readonly deferred?: readonly string[];
 };
@@ -415,22 +418,25 @@ const workshopSampleScript =
     });
 
     // Eight tyre sets of four, each on its bin of the tyre hotel's two racks, taken in on days
-    // of their own over the last two months.
+    // of their own over the last two months: only a program with the tyre hotel (`safekeeping`)
+    // and a sector that gives the sets keeps them.
+    const tyres = has("safekeeping") ? (data.tyres ?? []) : [];
     let bins: string[] = [];
-    on(addDays(today, -62), () => {
-      bins = Array.from({ length: 12 }, (_, index) => {
-        const rack = index < 6 ? "A" : "B";
-        const code = `${rack}-${two((index % 6) + 1)}`;
-        call("safekeeping.bin.save", { code, zone: rack, pickOrder: index });
-        return code;
+    if (tyres.length > 0)
+      on(addDays(today, -62), () => {
+        bins = Array.from({ length: 12 }, (_, index) => {
+          const rack = index < 6 ? "A" : "B";
+          const code = `${rack}-${two((index % 6) + 1)}`;
+          call("safekeeping.bin.save", { code, zone: rack, pickOrder: index });
+          return code;
+        });
       });
-    });
-    for (let index = 0; index < 8; index += 1)
+    for (let index = 0; tyres.length > 0 && index < 8; index += 1)
       on(
         addDays(today, -60 + index * 6),
         () => {
           const vehicle = vehicles[index] as (typeof vehicles)[number];
-          const tyre = data.tyres[index % data.tyres.length] as {
+          const tyre = tyres[index % tyres.length] as {
             size: string;
             brand: string;
           };

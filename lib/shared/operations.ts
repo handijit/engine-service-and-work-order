@@ -1,6 +1,6 @@
 import { defineChannelRules, read, write } from "@handijitcom/access";
 import type { ChannelRules } from "@handijitcom/access";
-import { recordChannelRules } from "@handijitcom/engine-kit";
+import { COMPANY_CHANNELS, recordChannelRules } from "@handijitcom/engine-kit";
 
 import { SERVICE_PERMISSIONS } from "./permissions";
 import { SERVICE_RECORDS } from "./records";
@@ -252,8 +252,10 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "shell.firstRun.done": op("shell", "write", "service.core.settings.write"),
     "shell.company.get": op("shell", "read"),
     "shell.company.save": op("shell", "write", "service.core.settings.write"),
-    "shell.company.logo.get": op("shell", "read"),
-    "shell.company.logo.save": op(
+    // The company's logo (ORTAK D30), engine-kit's shared channels every program's Ayarlar ›
+    // Firma uses (app-kit's `CompanyLogoSettings`); printed only, never on a screen.
+    [COMPANY_CHANNELS.logo]: op("shell", "read"),
+    [COMPANY_CHANNELS.saveLogo]: op(
       "shell",
       "write",
       "service.core.settings.write"

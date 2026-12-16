@@ -15,6 +15,7 @@ import {
 } from "@handijitcom/app-kit/react";
 import {
   BackupSettings,
+  CompanyLogoSettings,
   SUBSCRIPTION_SECTION,
   SubscriptionSettings,
 } from "@handijitcom/app-kit/program-react";
@@ -72,7 +73,7 @@ const COMPANY_FIELDS: readonly (readonly [keyof Company & string, string])[] = [
   ["address", "Adres"],
 ];
 
-/** Ayarlar > Firma: the company that heads every printout. */
+/** Ayarlar > Firma: the company and its logo (app-kit's, printed only) that head every printout. */
 const CompanySection = ({
   company,
   onChange,
@@ -97,6 +98,10 @@ const CompanySection = ({
         </Field>
       </FormGridItem>
     ))}
+    <FormGridItem span={12}>
+      {/* Printed only (ORTAK D30): its own save, at once; not part of this form. */}
+      <CompanyLogoSettings />
+    </FormGridItem>
   </FormGrid>
 );
 

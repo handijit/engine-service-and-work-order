@@ -104,12 +104,111 @@ describe("S36: a part line with Stoktan düş off", () => {
         expect(lineOf(world, order, missing).stock).toMatchObject({
           toOrder: true,
         });
-        // The profit report reads the issues; the off line has no cost of its own.
+        // The profit report reads the issue (one disc) and what the off line would have cost
+        // on "Hazır" (three discs at their average, the owner's rule of 16 Dec 2026).
         const [profit] = valueOf<{ partCost: number; uncostedLines: number }[]>(
           world.call("workorder.profitability", { workOrders: [order] })
         );
-        expect(profit).toMatchObject({ partCost: 40_000, uncostedLines: 1 });
+        expect(profit).toMatchObject({ partCost: 160_000, uncostedLines: 0 });
         expect(reportRows(world, "R16")).toBeDefined();
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "costs what its issue would have: the same cost and margin in R16 as a checked line",
+    () => {
+      // The owner's rule (16 Dec 2026): the box changes only the part's stock. Every cost and
+      // profit figure counts the line at the part's average stock cost on "Hazır", never 0.
+      const world = createTestWorld({
+        now: () => Date.parse("2026-11-12T09:00:00.000Z"),
+      });
+      try {
+        const { type, account } = orderSetup(world);
+        const supplier = save(world, "party.account", {
+          name: "Yedek Parça A",
+          kind: "corporate",
+        });
+        const disc = partCard(world, "DISK", { purchase: 4_000_000 });
+        orderAndReceive(world, [
+          { supplier: supplier.id, product: disc.id, quantity: 50_000 },
+        ]);
+        const orderWith = (deductStock: boolean): string => {
+          const order = save(world, "workorder.work-order", {
+            type: type.id,
+            account: account.id,
+          }).id;
+          valueOf<string>(
+            world.call("workorder.line.add", {
+              workOrder: order,
+              kind: "part",
+              product: disc.id,
+              quantity: 20_000,
+              deductStock,
+            })
+          );
+          return order;
+        };
+        const checked = orderWith(true);
+        const unchecked = orderWith(false);
+        for (const order of [checked, unchecked]) {
+          step(world, order, "start");
+          step(world, order, "complete");
+        }
+        type Profit = {
+          workOrderId: string;
+          partCost: number;
+          cost: number;
+          margin: number;
+          uncostedLines: number;
+        };
+        const profits = valueOf<Profit[]>(
+          world.call("workorder.profitability", {
+            workOrders: [checked, unchecked],
+          })
+        );
+        const of = (order: string) => {
+          const found = profits.find(
+            (profit) => profit.workOrderId === order
+          ) as Profit;
+          return {
+            partCost: found.partCost,
+            cost: found.cost,
+            margin: found.margin,
+            uncostedLines: found.uncostedLines,
+          };
+        };
+        // Two discs at the 400 TL they came in at, against 1.200 TL of sale.
+        expect(of(unchecked)).toEqual(of(checked));
+        expect(of(unchecked)).toMatchObject({
+          partCost: 80_000,
+          cost: 80_000,
+          margin: 40_000,
+          uncostedLines: 0,
+        });
+        // R16 "İş emri kârlılığı" reads the same.
+        const codeOf = (order: string): string =>
+          world.read<{ code: string }>(
+            "SELECT code FROM workorder_work_order WHERE id = ?",
+            order
+          )[0]?.code as string;
+        const rows = reportRows(world, "R16");
+        const row = (order: string) => {
+          const found = rows.find((each) => each.code === codeOf(order));
+          return { cost: found?.cost, margin: found?.margin };
+        };
+        expect(row(unchecked)).toEqual(row(checked));
+        expect(row(unchecked)).toEqual({ cost: 80_000, margin: 40_000 });
+        // Only the checked line moved the stock.
+        expect(
+          world.read<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM stock_movement WHERE source_id = ?",
+            unchecked
+          )
+        ).toEqual([{ n: 0 }]);
       } finally {
         world.close();
       }

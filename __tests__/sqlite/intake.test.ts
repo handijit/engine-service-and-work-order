@@ -565,6 +565,18 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
               transition,
             })
           );
+        // No kept goods without `safekeeping`: a label of goods is refused, not handed back.
+        expect(
+          refusalOf(
+            bare.call("intake.delivery.complete", {
+              workOrder: order,
+              version: rowOf(bare.call("workorder.work-order:get", order))
+                .version,
+              scan: done.workOrder.code,
+              labels: ["EMN-1"],
+            })
+          )
+        ).toMatchObject({ code: "INVALID", reason: "labelMismatch" });
         expect(
           valueOf<{ status: string }>(
             bare.call("intake.delivery.complete", {

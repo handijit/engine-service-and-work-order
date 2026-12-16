@@ -7,6 +7,33 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [8.4.0] - 2026-12-16
+
+### Added
+
+- Ayarlar › Firma has app-kit's `CompanyLogoSettings` (ORTAK D30): the company's logo, printed
+  only. Every printout but a label heads with it on the letterhead, which document-theme 1.6
+  fits to A4, A5 and the 80 mm roll whatever the logo's shape (tested with a wide and a tall
+  logo).
+- Page channels `core.company.logo` (read) and `core.company.logo.save` (a write, Ayarlar's key):
+  engine-kit's `COMPANY_CHANNELS.logo` and `.saveLogo`, which main's guard now lets through.
+
+### Changed
+
+- An unchecked "Stoktan düş" part line costs what its issue would have (the owner, 16 Dec 2026):
+  domain-work-order ^1.4.0 records the part's average stock cost when the order becomes "Hazır",
+  so R16 "İş emri kârlılığı" and `workorder.profitability` give it the same cost and margin as a
+  checked line of the same part. Nothing on a screen or a printout shows it.
+- The workshop sample keeps tyre sets only in a program with `safekeeping`
+  (`WorkshopSampleData.tyres` is optional): a program without the tyre hotel loads its sample
+  without them.
+- The letterhead's logo comes from engine-kit's `companyLogoUrl`.
+
+### Removed
+
+- The engine's own logo channels `shell.company.logo.get` and `shell.company.logo.save`: the
+  shared `core.company.logo` channels replace them (no screen called them).
+
 ## [8.3.0] - 2026-12-16
 
 ### Added

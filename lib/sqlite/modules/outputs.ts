@@ -1,4 +1,5 @@
 import { readCompany } from "@handijitcom/data/sqlite";
+import { companyLogoUrl } from "@handijitcom/engine-kit/sqlite";
 import type { DocumentCompany } from "@handijitcom/document-theme";
 import {
   LABEL_TEMPLATES,
@@ -9,7 +10,7 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { readablePhone, logoUrl } from "../company";
+import { readablePhone } from "../company";
 import { objectCard } from "../object-card";
 import type { OutputProvider, ServiceWorld } from "../world";
 
@@ -28,8 +29,9 @@ const text = (value: string | null): string | null =>
  * identity at its head (D30), and a template's change published as its next revision. A PDF and a
  * printer are main's (`@handijitcom/print`, M1b-2).
  *
- * The letterhead is the company's identity from `data_company` and its logo (data's
- * `readCompanyLogo`, a `data:` URL; D30, owner's decision, 13 Dec 2026).
+ * The letterhead is the company's identity from `data_company` and its logo (engine-kit's
+ * `companyLogoUrl`, a `data:` URL; ORTAK D30), which `@handijitcom/document-theme` fits to every
+ * paper (A4, A5, a receipt roll) whatever its shape.
  */
 const outputsOperations = (world: ServiceWorld): ModuleOps => {
   const { templates } = world.services;
@@ -71,7 +73,8 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           taxNumber: text(company.tax_number),
           phone: readablePhone(company.phone),
           email: text(company.email),
-          logo: logoUrl(world),
+          // Ayarlar › Firma's logo (ORTAK D30), fitted to each paper by the theme.
+          logo: companyLogoUrl(data),
         };
   };
   /**
