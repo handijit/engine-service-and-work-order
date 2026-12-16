@@ -7,6 +7,17 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [9.0.0] - 2026-12-16
+
+### Changed (breaking)
+
+- Peers `@handijitcom/subscription` ^2.0.0 and `@handijitcom/app-kit` ^5.0.0 (D41: the trial
+  starts with a handijit account; Eklentiler is a main menu item the frame adds).
+- Every `@handijitcom` peer and development range starts at the version the tests ran on
+  (the peer-widened domain packages, `@handijitcom/electron` ^1.9.0).
+- `testLicense().subscription.isLocal`: the host's test license runs without an account, as a
+  local build's does (subscription 2's `sign-in-required` would hold it back otherwise).
+
 ## [8.4.1] - 2026-12-16
 
 ### Fixed

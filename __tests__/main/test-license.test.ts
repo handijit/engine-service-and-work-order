@@ -21,6 +21,8 @@ describe("the test license of /testing (the host's and a local build's)", () => 
       now,
     });
     expect(verified.ok).toBe(true);
+    // D41: the host's trial needs no account.
+    expect(local.subscription.isLocal).toBe(true);
     expect(verified).toMatchObject({
       license: {
         claims: {

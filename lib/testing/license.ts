@@ -37,6 +37,8 @@ type TestLicense = {
       readonly set: (patch: Partial<TestLicenseRecord>) => Promise<void>;
     };
     readonly fetch: () => Promise<never>;
+    /** The subscription's state says `isLocal`: the trial needs no account (D41). */
+    readonly isLocal: true;
   };
   readonly secretStore: {
     readonly isAvailable: () => Promise<boolean>;
@@ -105,6 +107,7 @@ const testLicense = ({
         },
       },
       fetch: () => Promise.reject(new Error("A test license runs offline.")),
+      isLocal: true,
     },
     secretStore: {
       isAvailable: async () => true,

@@ -9,9 +9,11 @@ const stateOf = (
   ({
     status: "subscribed",
     plan: "monthly",
+    endsAt: null,
     licenseExpiresAt: Date.parse("2030-01-01T00:00:00.000Z"),
     revision: 1,
     isSignedIn: true,
+    isLocal: false,
     isOffline: false,
     isRefreshing: false,
     checkedAt: null,
