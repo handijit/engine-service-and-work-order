@@ -40,7 +40,9 @@ import { ServiceProvider } from "./kit";
 import { BillingPage, InvoicePage } from "./pages/billing";
 import { CustomerPage, CustomersPage, ObjectPage } from "./pages/customers";
 import { IntakeWizard } from "./pages/intake";
+import { PartPage } from "./pages/part";
 import { PartsPage } from "./pages/parts";
+import { PurchaseOrderPage } from "./pages/purchase-order";
 import {
   CommissionMonthWizard,
   PersonnelPage,
@@ -121,6 +123,22 @@ const screenOf = (
       return (
         <PartsPage
           key={route.tab ?? "products"}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "part":
+      return (
+        <PartPage
+          key={route.id}
+          id={route.id}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "purchase-order":
+      return (
+        <PurchaseOrderPage
+          key={`${route.id}:${route.tab ?? ""}`}
+          id={route.id}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
@@ -205,7 +223,11 @@ const MENU: Readonly<
     matches: ["customer", "object"],
     icon: <People />,
   },
-  parts: { route: { view: "parts" }, matches: [], icon: <BoxSeam /> },
+  parts: {
+    route: { view: "parts" },
+    matches: ["part", "purchase-order"],
+    icon: <BoxSeam />,
+  },
   shipments: { route: { view: "shipments" }, matches: [], icon: <Truck /> },
   billing: {
     route: { view: "billing" },
@@ -272,6 +294,9 @@ const helpScreenOf = (route: ServiceRoute): string => {
       return "customers";
     case "invoice":
       return "billing";
+    case "part":
+    case "purchase-order":
+      return "parts";
     case "report":
       return "reports";
     case "import":

@@ -99,6 +99,17 @@ const SERVICE_TEXTS = Object.freeze({
   signatureClear: "Temizle",
   signatureUndo: "Geri al",
   labelKindUnknown: "Bu etiket türü tanımlı değil.",
+  notProforma: "Bu belge proforma fatura değil.",
+  proformaClosed: "Kapanmış ya da iptal edilmiş işin proforması yazdırılmaz.",
+  proformaNoLines:
+    "Proformaya yazılacak kalem yok; önce işçilik ya da parça ekleyin.",
+  partNotStocked: "Hizmet ve işçilik stok tutmaz; stok yalnız parçada olur.",
+  partTracked:
+    "Seri ya da lot izlenen parça stoğa mal kabulle girer; tedarikçi siparişinden teslim alın.",
+  shelfMissing:
+    "Parçanın raf yeri yok; önce Stok ayarları'ndan raf yerini yazın.",
+  labelCode:
+    "Parça no ya da barkod etikete basılamıyor: yalnız Latin harf, rakam ve işaret olabilir.",
   // E25: the object in the sector's word ("Araç", "Cihaz"), never a fixed one.
   intakeDeclaration:
     "{term:object} yukarıda yazılı durumda servise teslim edildi. Onayım alınmadan ek iş yapılmaz; içinde bırakılan eşyadan servis sorumlu değildir.",

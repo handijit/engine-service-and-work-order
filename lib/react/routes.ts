@@ -12,6 +12,12 @@ type ServiceRoute =
   | { readonly view: "customer"; readonly id: string; readonly tab?: string }
   | { readonly view: "object"; readonly id: string; readonly tab?: string }
   | { readonly view: "parts"; readonly tab?: string }
+  | { readonly view: "part"; readonly id: string; readonly tab?: string }
+  | {
+      readonly view: "purchase-order";
+      readonly id: string;
+      readonly tab?: string;
+    }
   | { readonly view: "shipments"; readonly tab?: string }
   | { readonly view: "billing"; readonly tab?: string }
   | { readonly view: "staff"; readonly tab?: string }

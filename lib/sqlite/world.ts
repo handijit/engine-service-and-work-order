@@ -580,7 +580,8 @@ const createServiceWorld = (
     ledger,
     // D40 (ORTAK §17): a work order's lines are the customer's debt; its invoice is a document
     // of that work and posts nothing again.
-    unpostedTypes: ["sales_invoice"],
+    // A proforma is an offer of those lines (ux/oto-servis.md 1.2): it never posts either.
+    unpostedTypes: ["sales_invoice", "proforma"],
     // Who an invoice is issued to: the account's card as it is now (a snapshot on the document).
     // The engine drafts for a live account only (a work order's customer).
     partyOf: (accountId) => {

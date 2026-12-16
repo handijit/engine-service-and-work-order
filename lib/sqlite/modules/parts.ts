@@ -35,6 +35,7 @@ import { allOf, inClause, readPage } from "../read";
 import { SERVICE_TABLE } from "../schema";
 import { fieldOf } from "../values";
 import { notFound, SYSTEM_ACTOR } from "../world";
+import { partPageOperations } from "./part-page";
 import type { ServiceWorld } from "../world";
 
 const id = z.string().min(1);
@@ -515,6 +516,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       );
 
   const handwritten = operationTable(world, "parts", {
+    ...partPageOperations(world, mainWarehouse),
     "parts.toOrder.list": operation({
       input: z.object({}).optional(),
       run: () => {
@@ -663,16 +665,35 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
           version: order.version,
           number: order.number,
           status: order.status,
-          lines: order.lines.map((line) => ({
-            id: line.id,
-            position: line.position,
-            code: line.itemCode,
-            description: line.description,
-            quantity: line.quantity,
-            received: (received.get(line.id) as { quantity: number }).quantity,
+          // Its goods receipts (Mal kabul), each with what it brought in.
+          receipts: db
+            .prepare(
+              `SELECT d.id AS id, d.number AS number, d.date AS date,
+                 d.external_ref AS supplierDocument, SUM(l.quantity) AS quantity
+               FROM commercialdocument_document d
+               JOIN commercialdocument_line l ON l.document_id = d.id
+               JOIN commercialdocument_line ol ON ol.id = l.source_line_id
+               WHERE ol.document_id = ? AND d.deleted_at IS NULL AND l.deleted_at IS NULL
+                 AND d.status <> 'cancelled'
+               GROUP BY d.id, d.number, d.date, d.external_ref
+               ORDER BY d.date, d.number`
+            )
+            .all(order.id),
+          lines: order.lines.map((line) => {
             // Every line of an order the engine drafts names its part's variant.
-            tracking: cardOfVariant((line.item as { id: string }).id).tracking,
-          })),
+            const card = cardOfVariant((line.item as { id: string }).id);
+            return {
+              id: line.id,
+              position: line.position,
+              code: line.itemCode,
+              description: line.description,
+              product: card.id,
+              quantity: line.quantity,
+              received: (received.get(line.id) as { quantity: number })
+                .quantity,
+              tracking: card.tracking,
+            };
+          }),
         };
       },
     }),
@@ -791,9 +812,15 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
               index
             ] as (typeof dispatch.lines)[number];
             const variantId = (source.item as { id: string }).id;
+            const warehouseId = (source.warehouse as { id: string }).id;
             const base = {
               variantId,
-              warehouseId: (source.warehouse as { id: string }).id,
+              warehouseId,
+              // The goods go onto the part's shelf (its stock settings, 8.1).
+              locationId: stock.policies.defaultLocation(
+                variantId as never,
+                warehouseId as never
+              ),
               direction: 1 as const,
               kind: "receipt",
               unitCost: source.unitPrice,

@@ -1,5 +1,6 @@
 import { uniqueKey } from "@handijitcom/data";
 import { createStore } from "@handijitcom/data/sqlite";
+import { STOCKLESS_KINDS } from "@handijitcom/domain-product";
 import { systemUnitId } from "@handijitcom/domain-product/sqlite";
 import { ENGINE_KIT_TEXTS } from "@handijitcom/engine-kit";
 import type { ProductDetail } from "@handijitcom/domain-product";
@@ -107,6 +108,11 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       tracking: card.tracking,
       quality_class: card.qualityClass,
       support_days: card.supportDays,
+      // The part page's codes (ux/oto-servis.md 1.3): the first barcode, OEM and equivalent no.
+      barcode: card.barcodes[0]?.code ?? null,
+      oem_code: card.codes.find((each) => each.kind === "oem")?.code ?? null,
+      equivalent_code:
+        card.codes.find((each) => each.kind === "equivalent")?.code ?? null,
     };
   };
   const getProduct = (id: string): RecordServiceRow | null => {
@@ -126,6 +132,62 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         code: card.barcodes[0]?.code ?? card.code,
       };
     });
+  /**
+   * The card's barcodes with the form's in front: a changed one replaces the first, an emptied
+   * one removes it, the same one keeps the card's as they are.
+   */
+  const barcodesOf = (
+    card: Pick<ProductDetail, "barcodes">,
+    variantKey: string,
+    given: unknown
+  ) => {
+    const kept = card.barcodes.map(
+      ({ code: barcode, variantKey, unitId, kind, supplierId }) => ({
+        code: barcode,
+        variantKey,
+        unitId,
+        kind,
+        supplierId,
+      })
+    );
+    const code = text(given).trim();
+    if (code === (kept[0]?.code ?? "")) return kept;
+    const rest = kept.slice(1);
+    return code === ""
+      ? rest
+      : [
+          {
+            code,
+            variantKey,
+            unitId: null,
+            kind: "manufacturer" as const,
+            supplierId: null,
+          },
+          ...rest,
+        ];
+  };
+  /** The card's codes with the form's OEM and equivalent no as the first of their kind. */
+  const codesOf = (
+    card: Pick<ProductDetail, "codes">,
+    value: (field: string) => unknown
+  ): ProductDetail["codes"] =>
+    (
+      [
+        ["oem", "oem_code"],
+        ["equivalent", "equivalent_code"],
+      ] as const
+    ).reduce<ProductDetail["codes"]>((codes, [kind, field]) => {
+      const code = text(value(field)).trim();
+      const mine = codes.filter((each) => each.kind === kind);
+      if (code === (mine[0]?.code ?? "")) return codes;
+      // The others kept, the old first of the kind replaced.
+      const rest = codes.filter(
+        (each) => each.kind !== kind || each !== mine[0]
+      );
+      return code === ""
+        ? rest
+        : [{ kind, code, note: "", accountId: null }, ...rest];
+    }, card.codes);
   const saveProduct = (
     { values, version }: RecordServiceSave,
     previous: RecordServiceRow | null
@@ -152,6 +214,8 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         id: null,
         ...fields,
         variants: [{ id: null, key: "default", sku: code, ...prices }],
+        barcodes: barcodesOf({ barcodes: [] }, "default", value("barcode")),
+        codes: codesOf({ codes: [] }, value),
       });
     // A card is written whole (domain-product): the rest of it goes back as it is.
     const card = product.products.get(previous.id) as ProductDetail;
@@ -182,16 +246,12 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
               purchasePrice: variant.purchasePrice,
             }),
       })),
-      barcodes: card.barcodes.map(
-        ({ code: barcode, variantKey, unitId, kind, supplierId }) => ({
-          code: barcode,
-          variantKey,
-          unitId,
-          kind,
-          supplierId,
-        })
+      barcodes: barcodesOf(
+        card,
+        (card.variants[0] as { key: string }).key,
+        value("barcode")
       ),
-      codes: card.codes,
+      codes: codesOf(card, value),
     });
   };
   const productOps = world.bridge(PRODUCT, {
@@ -205,8 +265,24 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         offset,
         limit,
       });
+      // The parts list shows what the shop holds of each (ux/oto-servis.md 1: "stok
+      // miktarıyla"), its real warehouses summed; a card that keeps no stock has none.
+      const held = db.prepare(
+        `SELECT COALESCE(SUM(s.quantity), 0) AS quantity FROM stock_summary s
+         JOIN product_variant v ON v.id = s.variant_id
+         JOIN stock_warehouse w ON w.id = s.warehouse_id
+         WHERE v.product_id = ? AND w.kind <> 'virtual'`
+      );
       return {
-        rows: page.rows.map((row) => getProduct(row.id) as RecordServiceRow),
+        rows: page.rows.map((row) => {
+          const card = getProduct(row.id) as RecordServiceRow;
+          return {
+            ...card,
+            on_hand: (STOCKLESS_KINDS as readonly unknown[]).includes(card.kind)
+              ? null
+              : (held.get(row.id) as { quantity: number }).quantity,
+          };
+        }),
         total: page.total,
       };
     },

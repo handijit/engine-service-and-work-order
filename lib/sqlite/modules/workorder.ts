@@ -662,10 +662,23 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({ workOrder: id }),
       run: ({ workOrder }) => {
         requiredOrder(workOrder);
+        // A part line names its card too: its name opens the part page (R5, engine 8.1).
+        const productOf = db.prepare(
+          "SELECT product_id AS id FROM product_variant WHERE id = ?"
+        );
         return {
-          lines: workOrders.listLines({
-            workOrderId: workOrder,
-          }) as readonly LineView[],
+          lines: (
+            workOrders.listLines({
+              workOrderId: workOrder,
+            }) as readonly LineView[]
+          ).map((line) => ({
+            ...line,
+            productId:
+              // A variant row is never removed, its card only marked.
+              line.itemType === "product.variant" && line.itemId !== null
+                ? (productOf.get(line.itemId) as { id: string }).id
+                : null,
+          })),
           total: workOrders.getTotal({ workOrderId: workOrder }),
         };
       },

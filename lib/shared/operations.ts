@@ -56,6 +56,14 @@ const COLLECT = "service.billing.collect";
  * `billing.receivables` Bugün's "Ödenmemiş alacaklar". A work order's debt is set again inside
  * its own writes; `billing.deposit.apply` is gone (a deposit closes the oldest debt).
  *
+ * 8.1 (the part page and the proforma, ux/oto-servis.md 1.2 and 1.3): `parts.part.view` is a
+ * part's card and stock (on hand, reserved, on order, available, per shelf), `parts.part.movements`
+ * its movements with their documents, `parts.part.settings` its shelf, critical level and
+ * supplier, `parts.stock.enter` a stock entry onto its shelf, and `parts.label.render` its part
+ * or shelf label (`@handijitcom/barcode`'s documents, printed through app-kit's document channel).
+ * `billing.proforma.fromWorkOrder` makes a work order's proforma (no debt) for the `proforma`
+ * output, `billing.proforma.list` lists them on its Fatura ve tahsilat tab.
+ *
  * M5: the scheduler's jobs (section 5.3) call `recall.scan`, `approval.remind`
  * and `safekeeping.uncollected.scan` (main's `serviceJobs`).
  *
@@ -130,8 +138,15 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "parts.supplierReturn": op("parts", "write"),
     "parts.supplierReturn.list": op("parts", "read"),
     "parts.countVariance.usage": op("parts", "read"),
+    "parts.part.view": op("parts", "read"),
+    "parts.part.movements": op("parts", "read"),
+    "parts.part.settings": op("parts", "write"),
+    "parts.stock.enter": op("parts", "write"),
+    "parts.label.render": op("parts", "read"),
     "billing.invoice.fromWorkOrder": op("billing", "write"),
     "billing.invoice.periodic": op("billing", "write"),
+    "billing.proforma.fromWorkOrder": op("billing", "write"),
+    "billing.proforma.list": op("billing", "read"),
     "billing.invoice.issue": op("billing", "write", "service.billing.issue"),
     "billing.payment.collect": op("billing", "write", COLLECT),
     "billing.deposit.take": op("billing", "write", COLLECT),

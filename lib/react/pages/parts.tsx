@@ -33,6 +33,8 @@ type Product = {
   readonly unit: string;
   readonly sale_price: number | null;
   readonly brand: string | null;
+  /** What the shop holds of it (`Qty4`); null for a card that keeps no stock. */
+  readonly on_hand: number | null;
 };
 
 type ToOrder = readonly {
@@ -42,6 +44,7 @@ type ToOrder = readonly {
     readonly workOrder: string;
     readonly workOrderCode: string;
     readonly description: string;
+    readonly product: string;
     readonly quantity: number;
   }[];
 }[];
@@ -63,10 +66,20 @@ type OrderLines = {
   readonly number: string | null;
   readonly lines: readonly {
     readonly id: string;
+    readonly code: string | null;
     readonly description: string;
+    readonly product: string;
     readonly quantity: number;
     readonly received: number;
     readonly tracking: string;
+  }[];
+  /** The order's goods receipts (Mal kabul). */
+  readonly receipts: readonly {
+    readonly id: string;
+    readonly number: string | null;
+    readonly date: string;
+    readonly supplierDocument: string | null;
+    readonly quantity: number;
   }[];
 };
 
@@ -75,9 +88,12 @@ const PRODUCT_FIELDS = [
   "name",
   "kind",
   "unit",
+  "purchase_price",
   "sale_price",
   "vat_rate",
   "brand",
+  "barcode",
+  "oem_code",
 ] as const;
 
 type Movement = {
@@ -87,6 +103,7 @@ type Movement = {
   readonly direction: number;
   readonly quantity: number;
   readonly product: string;
+  readonly productId: string;
   readonly code: string;
   readonly warehouse: string;
   readonly sourceType: string | null;
@@ -334,7 +351,10 @@ const PartsPage = ({
             label="Parçalar"
             rows={products.data?.rows ?? []}
             getRowKey={(row) => row.id}
-            onRowActivate={(row) => setDialog({ kind: "product", row })}
+            // A part opens its page (ux/oto-servis.md 1.3), not a dialog.
+            onRowActivate={(row) =>
+              navigation.navigate({ view: "part", id: row.id })
+            }
             columns={[
               { key: "code", label: "Kod", render: (row) => row.code },
               {
@@ -352,6 +372,15 @@ const PartsPage = ({
                 key: "kind",
                 label: "Tür",
                 render: (row) => (row.kind === "service" ? "Hizmet" : "Parça"),
+              },
+              {
+                key: "stock",
+                label: "Stok",
+                isNumeric: true,
+                render: (row) =>
+                  row.on_hand === null
+                    ? "–"
+                    : formatQuantity(row.on_hand as never, 2, row.unit),
               },
               {
                 key: "price",
@@ -378,7 +407,12 @@ const PartsPage = ({
                 key: "product",
                 label: "Parça",
                 isAlwaysVisible: true,
-                render: (row) => row.product,
+                render: (row) => (
+                  <Reference
+                    text={row.product}
+                    onOpen={open("part", row.productId)}
+                  />
+                ),
               },
               {
                 key: "warehouse",
@@ -440,7 +474,12 @@ const PartsPage = ({
                 key: "description",
                 label: "Parça",
                 isAlwaysVisible: true,
-                render: (row) => row.description,
+                render: (row) => (
+                  <Reference
+                    text={row.description}
+                    onOpen={open("part", row.product)}
+                  />
+                ),
               },
               {
                 key: "quantity",
@@ -455,9 +494,11 @@ const PartsPage = ({
             label={tab === "receive" ? "Mal kabul" : "Tedarikçi siparişleri"}
             rows={tab === "receive" ? toReceive : (orders.data?.rows ?? [])}
             getRowKey={(row) => row.id}
+            // An order opens its page; on Mal kabul, a row is received at once.
             onRowActivate={(row) => {
-              if (row.status === "final" || row.status === "approved")
-                setDialog({ kind: "receive", order: row });
+              if (tab === "orders")
+                navigation.navigate({ view: "purchase-order", id: row.id });
+              else setDialog({ kind: "receive", order: row });
             }}
             columns={orderColumns}
           />
@@ -512,6 +553,7 @@ const OrderDialog = ({
   readonly onOrdered: () => void;
 }): ReactElement => {
   const { call } = useService();
+  const open = useOpen();
   const [suppliers, setSuppliers] = useState<
     readonly { value: string; label: string }[]
   >([]);
@@ -586,7 +628,16 @@ const OrderDialog = ({
         {lines.map((line) => (
           <FormGridItem span={12} key={line.line}>
             <Field
-              label={`${line.workOrderCode} · ${line.description} · ${formatQuantity(line.quantity as never, 2)}`}
+              label={
+                <>
+                  {line.workOrderCode} ·{" "}
+                  <Reference
+                    text={line.description}
+                    onOpen={open("part", line.product)}
+                  />{" "}
+                  · {formatQuantity(line.quantity as never, 2)}
+                </>
+              }
             >
               {(props) => (
                 <Select<string>
@@ -619,6 +670,7 @@ const ReceiveDialog = ({
   readonly onReceived: () => void;
 }): ReactElement => {
   const { call, print, excel } = useService();
+  const open = useOpen();
   const [lines, setLines] = useState<OrderLines["lines"] | null>(null);
   const [quantities, setQuantities] = useState<
     Readonly<Record<string, string>>
@@ -700,7 +752,17 @@ const ReceiveDialog = ({
       <FormGrid>
         {(lines ?? []).map((line) => (
           <FormGridItem span={12} key={line.id}>
-            <Field label={`${line.description} (gelen miktar)`}>
+            <Field
+              label={
+                <>
+                  <Reference
+                    text={line.description}
+                    onOpen={open("part", line.product)}
+                  />{" "}
+                  (gelen miktar)
+                </>
+              }
+            >
               {(props) => (
                 <Input
                   {...props}
@@ -768,4 +830,5 @@ const ReceiveDialog = ({
   );
 };
 
-export { PartsPage };
+export type { OrderLines, PurchaseOrder };
+export { PartsPage, ReceiveDialog };

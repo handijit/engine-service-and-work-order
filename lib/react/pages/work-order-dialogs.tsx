@@ -39,6 +39,8 @@ type Line = {
   readonly kind: string;
   readonly description: string;
   readonly itemId: string | null;
+  /** The part's card (its page, R5); null for labour and free text. */
+  readonly productId: string | null;
   readonly employeeId: string | null;
   readonly quantity: number;
   readonly unitPrice: number;

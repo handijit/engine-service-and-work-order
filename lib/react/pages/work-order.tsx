@@ -32,7 +32,14 @@ import type { DataTableColumn, MenuItem, NextStep } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { sayError, todayIso, useLoad, useOpen, useService } from "../kit";
+import {
+  Reference,
+  sayError,
+  todayIso,
+  useLoad,
+  useOpen,
+  useService,
+} from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { CollectFor } from "./account";
@@ -94,6 +101,16 @@ type Invoice = {
   readonly status: string;
   readonly payable: number;
   readonly open_amount: number;
+};
+
+/** A proforma of the work order as `billing.proforma.list` answers it. */
+type Proforma = {
+  readonly id: string;
+  readonly number: string | null;
+  readonly date: string;
+  readonly validUntil: string | null;
+  readonly party: string;
+  readonly payable: number;
 };
 
 type Step = {
@@ -167,7 +184,7 @@ const WorkOrderPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, bridge, term, lower, print } = useService();
+  const { call, bridge, term, lower, print, printAll } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initialTab ?? "summary");
@@ -186,25 +203,29 @@ const WorkOrderPage = ({
   const [isBusy, setBusy] = useState(false);
   const load = useLoad(async () => {
     const order = await call<Order>("workorder.work-order:get", id);
-    const [head, lines, timeline, invoices, pending, type] = await Promise.all([
-      call<Head>("workorder.head", { id }),
-      call<{ lines: readonly Line[]; total: Totals }>("workorder.line.list", {
-        workOrder: id,
-      }),
-      call<{ history: readonly Step[] }>("workorder.timeline", { id }),
-      call<Page<Invoice>>("billing.invoice:list", {
-        filters: { "work-order": [id] },
-        limit: 20,
-      }).catch(() => ({ rows: [] as Invoice[], total: 0 })),
-      call<Page<Queued>>("approval.queue", {
-        workOrder: id,
-        status: "pending",
-        limit: 5,
-      }).catch(() => ({ rows: [] as Queued[], total: 0 })),
-      call<{ name: string }>("workorder.type:get", order.type).catch(() => ({
-        name: "",
-      })),
-    ]);
+    const [head, lines, timeline, invoices, pending, type, proformas] =
+      await Promise.all([
+        call<Head>("workorder.head", { id }),
+        call<{ lines: readonly Line[]; total: Totals }>("workorder.line.list", {
+          workOrder: id,
+        }),
+        call<{ history: readonly Step[] }>("workorder.timeline", { id }),
+        call<Page<Invoice>>("billing.invoice:list", {
+          filters: { "work-order": [id] },
+          limit: 20,
+        }).catch(() => ({ rows: [] as Invoice[], total: 0 })),
+        call<Page<Queued>>("approval.queue", {
+          workOrder: id,
+          status: "pending",
+          limit: 5,
+        }).catch(() => ({ rows: [] as Queued[], total: 0 })),
+        call<{ name: string }>("workorder.type:get", order.type).catch(() => ({
+          name: "",
+        })),
+        call<readonly Proforma[]>("billing.proforma.list", {
+          workOrder: id,
+        }).catch(() => [] as readonly Proforma[]),
+      ]);
     // The customer's Güncel borç (ORTAK §17): the side card's and the collection's.
     const account =
       head.customer.id === ""
@@ -221,6 +242,7 @@ const WorkOrderPage = ({
       pending: pending.rows,
       type,
       account,
+      proformas,
     };
   }, [id, round]);
   const reload = (): void => {
@@ -231,6 +253,7 @@ const WorkOrderPage = ({
   const order = data?.order ?? null;
   const lines = data?.lines.lines ?? [];
   const issued = (data?.invoices ?? []).filter(isIssued);
+  const proformas = data?.proformas ?? [];
   const openInvoice = issued.find((invoice) => invoice.open_amount > 0);
   const askable = lines.filter(isAskable);
 
@@ -287,6 +310,20 @@ const WorkOrderPage = ({
     setBusy(false);
     setTab("billing");
     reload();
+  };
+
+  /** Proforma yazdır (ux/oto-servis.md 1.2): made of the lines now, printed, listed on its tab. */
+  const proforma = async (): Promise<void> => {
+    if (order === null) return;
+    try {
+      const made = await call<string[]>("billing.proforma.fromWorkOrder", {
+        workOrder: order.id,
+      });
+      await printAll(made.map((record) => ({ output: "proforma", record })));
+    } catch (error) {
+      toast.error(sayError(error));
+    }
+    setRound((value) => value + 1);
   };
 
   const answer = async (): Promise<void> => {
@@ -409,6 +446,18 @@ const WorkOrderPage = ({
             onSelect: () =>
               void print({ output: "work-order", record: order.id }),
           },
+          // Visible beside the work order's own printout (ux/oto-servis.md 1.2; R4 keeps two
+          // prints in view, the first two of this list): while there is work to offer.
+          ...(lines.length > 0 &&
+          !["closed", "cancelled"].includes(order.status)
+            ? [
+                {
+                  id: "proforma",
+                  label: "Proforma yazdır",
+                  onSelect: () => void proforma(),
+                },
+              ]
+            : []),
           {
             id: "comparison",
             label: "Öncesi ve sonrası yazdır",
@@ -496,7 +545,13 @@ const WorkOrderPage = ({
       key: "description",
       label: "Açıklama",
       isAlwaysVisible: true,
-      render: (line) => line.description,
+      // A part's name opens its page (R5); the row itself opens the line.
+      render: (line) => (
+        <Reference
+          text={line.description}
+          onOpen={open("part", line.productId)}
+        />
+      ),
     },
     {
       key: "approval",
@@ -793,23 +848,77 @@ const WorkOrderPage = ({
           {
             id: "billing",
             label: "Fatura ve tahsilat",
-            count: issued.length,
+            count: issued.length + proformas.length,
+            frame:
+              issued.length + proformas.length === 0
+                ? ("card" as const)
+                : ("cards" as const),
             content:
-              issued.length === 0 ? (
+              issued.length + proformas.length === 0 ? (
                 <EmptyState
                   title="Henüz fatura yok."
-                  description={`${term("workOrder")} tamamlanınca Fatura kes ile kesilir.`}
+                  description={`${term("workOrder")} tamamlanınca Fatura kes ile kesilir; öncesinde Proforma yazdır ile teklif verilir.`}
                 />
               ) : (
-                <DataTable<Invoice>
-                  label="Faturalar"
-                  columns={invoiceColumns}
-                  rows={issued}
-                  getRowKey={(row) => row.id}
-                  onRowActivate={(row) =>
-                    navigation.navigate({ view: "invoice", id: row.id })
-                  }
-                />
+                <>
+                  {issued.length === 0 ? null : (
+                    <TableCard title="Faturalar">
+                      <DataTable<Invoice>
+                        label="Faturalar"
+                        columns={invoiceColumns}
+                        rows={issued}
+                        getRowKey={(row) => row.id}
+                        onRowActivate={(row) =>
+                          navigation.navigate({ view: "invoice", id: row.id })
+                        }
+                      />
+                    </TableCard>
+                  )}
+                  {proformas.length === 0 ? null : (
+                    <TableCard
+                      title="Proformalar"
+                      footer="Proforma fatura değildir ve borç yazmaz; borç işin kalemlerinden doğar."
+                    >
+                      <DataTable<Proforma>
+                        label="Proformalar"
+                        rows={proformas}
+                        getRowKey={(row) => row.id}
+                        // A proforma has no page: its row shows it as it prints.
+                        onRowActivate={(row) =>
+                          void print({ output: "proforma", record: row.id })
+                        }
+                        columns={[
+                          {
+                            key: "number",
+                            label: "Proforma no",
+                            isAlwaysVisible: true,
+                            render: (row) => row.number ?? "–",
+                          },
+                          {
+                            key: "date",
+                            label: "Tarih",
+                            render: (row) => formatDate(row.date),
+                          },
+                          {
+                            key: "valid",
+                            label: "Geçerlilik",
+                            render: (row) =>
+                              row.validUntil === null
+                                ? "–"
+                                : formatDate(row.validUntil),
+                          },
+                          {
+                            key: "payable",
+                            label: "Tutar (KDV dahil)",
+                            isMoney: true,
+                            isAlwaysVisible: true,
+                            render: (row) => formatMoney(row.payable),
+                          },
+                        ]}
+                      />
+                    </TableCard>
+                  )}
+                </>
               ),
           },
           {

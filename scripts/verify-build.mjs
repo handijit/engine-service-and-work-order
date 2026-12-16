@@ -49,6 +49,8 @@ const ALLOWED = {
   sqlite: [
     ...SQLITE,
     "@handijitcom/access",
+    // 8.1: the part and shelf labels (pure, no dependency of their own).
+    "@handijitcom/barcode",
     "@handijitcom/data",
     "@handijitcom/data/sqlite",
     "@handijitcom/data/electron",
@@ -63,6 +65,8 @@ const ALLOWED = {
     "@handijitcom/domain-dynamic-form",
     "@handijitcom/domain-employee",
     "@handijitcom/domain-party",
+    // 8.1: the cards that keep no stock (`STOCKLESS_KINDS`, its pure entry).
+    "@handijitcom/domain-product",
     "@handijitcom/domain-safekeeping",
     "@handijitcom/domain-scheduling",
     "@handijitcom/domain-stock",

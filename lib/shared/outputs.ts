@@ -128,6 +128,12 @@ const SERVICE_OUTPUTS = Object.freeze({
     record: "params.filter",
     layouts: ["A4"],
   },
+  proforma: {
+    name: "Proforma fatura",
+    module: "billing",
+    record: "commercialdocument.document",
+    layouts: ["A4"],
+  },
 } as const);
 
 type ServiceOutputCode = keyof typeof SERVICE_OUTPUTS;
@@ -547,6 +553,50 @@ const ACCOUNT_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
 {{> footer}}`,
 });
 
+/**
+ * Proforma fatura (`proforma`, A4; ux/oto-servis.md 1.2): a work order's counted lines offered to
+ * its customer before the work is invoiced, domain-commercial-document's `proforma` (it posts no
+ * debt: the debt is the work order's lines). The customer, the object, the lines, the totals with
+ * VAT, the day it is valid until and "Bu belge fatura değildir". Its data is the package's print
+ * data with the work order's code and its object.
+ */
+const PROFORMA_TEMPLATE: TemplateDefinition = Object.freeze({
+  key: "service.proforma",
+  name: "Proforma fatura",
+  kind: "offer",
+  paper: "A4",
+  source: `{{> letterhead}}
+<div class="hd-section">01 · MÜŞTERİ</div>
+<div class="hd-boxes">
+<div class="hd-field hd-field--key"><div class="hd-field__label">Proforma no</div><div class="hd-field__value">{{facts.number | default:"–"}}</div></div>
+<div class="hd-field"><div class="hd-field__label">Tarih</div><div class="hd-field__value">{{facts.date | day}}</div></div>
+<div class="hd-field"><div class="hd-field__label">Geçerlilik</div><div class="hd-field__value">{{facts.validUntil | day}}</div></div>
+<div class="hd-field"><div class="hd-field__label">{{workOrder.term}} no</div><div class="hd-field__value">{{workOrder.code}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{party.name}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{party.phone | phone | default:"–"}}</div></div>
+</div>
+{{#if object}}
+<div class="hd-section">02 · {{terms.object | upper}}</div>
+${OBJECT_BOXES}
+{{/if}}
+<div class="hd-section">03 · KALEMLER</div>
+<table class="hd-table">
+<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Birim fiyat</th><th class="num">KDV</th><th class="num">Tutar</th></tr></thead>
+<tbody>
+{{#each lines as line}}
+<tr><td>{{line.number}}</td><td>{{line.name}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num">{{line.vatRate | pct}}</td><td class="num">{{line.amount | money}}</td></tr>
+{{/each}}
+</tbody>
+</table>
+<table class="hd-totals">
+<tr><td>Ara toplam</td><td class="num">{{totals.subtotal | money}}</td></tr>
+<tr><td>KDV</td><td class="num">{{totals.vatTotal | money}}</td></tr>
+<tr><td>Genel toplam (KDV dahil)</td><td class="num">{{totals.grandTotal | money}}</td></tr>
+</table>
+<p class="hd-note">Bu belge fatura değildir. {{facts.validUntil | day}} tarihine kadar geçerlidir; borç yazmaz.</p>
+{{> footer}}`,
+});
+
 export type { ServiceOutputCode };
 export {
   ACCOUNT_LINE,
@@ -557,6 +607,7 @@ export {
   DELIVERY_RECEIPT_TEMPLATES,
   INTAKE_RECEIPT_TEMPLATES,
   LABEL_TEMPLATES,
+  PROFORMA_TEMPLATE,
   SERVICE_OUTPUTS,
   SERVICE_REPORT_TEMPLATE,
   STAFF_STATEMENT_TEMPLATE,

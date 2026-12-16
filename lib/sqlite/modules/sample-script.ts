@@ -182,6 +182,9 @@ const workshopSampleScript =
               sale_price: lira * 10_000,
               purchase_price: lira * 6_000,
               vat_rate: 2000,
+              // The part page's codes (8.1): a barcode and the maker's OEM no.
+              barcode: `8690000${String(round * data.parts.length + index + 1).padStart(6, "0")}`,
+              oem_code: `OE${String((round * data.parts.length + index + 1) * 7919).padStart(7, "0")}`,
             }).id
         )
       );
@@ -219,6 +222,16 @@ const workshopSampleScript =
         id: order,
         version: get("parts.purchase-order", order).version,
       });
+      // Each card's shelf (ten to a shelf; the goods come in onto it), its supplier and its
+      // critical level; every ninth is below it (amber on its page).
+      cards.forEach((product, index) =>
+        call("parts.part.settings", {
+          product,
+          shelf: `A-${two(Math.floor(index / 10) + 1)}`,
+          critical: (index % 9 === 0 ? 15 : 2) * PIECE,
+          supplier,
+        })
+      );
       call("parts.receive", {
         order,
         lines: documentLines(order).map((line) => ({

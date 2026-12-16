@@ -54,6 +54,19 @@ type Service = {
   ) => Promise<void>;
   /** Writes a document's table to an Excel file and says where. */
   readonly excel: (item: OutputItem) => Promise<void>;
+  /**
+   * Shows a document the data process laid out itself (a part or shelf label of
+   * `@handijitcom/barcode`, `parts.label.render`), in the same preview.
+   */
+  readonly show: (document: ShownDocument) => void;
+};
+
+/** A printable document as the preview shows it. */
+type ShownDocument = {
+  readonly title: string;
+  readonly html: string;
+  readonly widthMm: number;
+  readonly heightMm?: number;
 };
 
 const ServiceContext = createContext<Service | null>(null);
@@ -74,14 +87,7 @@ const ServiceProvider = ({
   const program = useProgramClient();
   const documentActions = useDocumentActions();
   // The documents to show, one after the other (a receipt and a label print on their own papers).
-  const [queue, setQueue] = useState<
-    readonly {
-      title: string;
-      html: string;
-      widthMm: number;
-      heightMm?: number;
-    }[]
-  >([]);
+  const [queue, setQueue] = useState<readonly ShownDocument[]>([]);
   const preview = queue[0] ?? null;
   const value = useMemo((): Service => {
     const term = termOf(profile.terms);
@@ -121,6 +127,7 @@ const ServiceProvider = ({
       has: (module) => hasModule(profile, module),
       print: (item) => show([item]),
       printAll: (items) => show(items),
+      show: (document) => setQueue((current) => [...current, document]),
       excel: async (item) => {
         try {
           const done = (await bridge.invoke("outputs:excel", item)) as {
@@ -227,7 +234,14 @@ const Reference = ({
   );
 
 /** A record page another record's name opens (R5). */
-type RecordView = "customer" | "object" | "work-order" | "invoice" | "person";
+type RecordView =
+  | "customer"
+  | "object"
+  | "work-order"
+  | "invoice"
+  | "person"
+  | "part"
+  | "purchase-order";
 
 /**
  * `open(view, id)`: what opens that record's page, for a `Reference`; nothing without an id.
@@ -244,7 +258,7 @@ const useOpen = (): ((
 };
 
 export type { Load } from "@handijitcom/app-kit/program-react";
-export type { OutputItem, Page, Service };
+export type { OutputItem, Page, Service, ShownDocument };
 export {
   fieldError,
   readSetting,

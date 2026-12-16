@@ -39,8 +39,9 @@ const UNIT_OPTIONS = Object.freeze(
  * Ürün ve hizmet (`catalog.product`): a domain-product card with one variant (`default`), its
  * sale and purchase prices, its VAT rate and its serial or lot tracking (a serial-tracked part's
  * work order line holds one unit and its stock serial, `parts.serial.assign`; a lot-tracked
- * part short of its lots stops the completion, `BLOCKED`). Barcodes, supplier codes and the
- * critical level come with the screens that use them.
+ * part short of its lots stops the completion, `BLOCKED`). Its first barcode, OEM no and
+ * equivalent no (8.1, the part page); the shelf, critical level and supplier are its stock
+ * settings (`parts.part.settings`).
  */
 const PRODUCT = defineRecord({
   id: "product",
@@ -105,6 +106,10 @@ const PRODUCT = defineRecord({
       min: 0,
       max: 36_500,
     },
+    // The part page's codes (ux/oto-servis.md 1.3, engine 8.1).
+    barcode: { kind: "code", label: "Barkod" },
+    oem_code: { kind: "code", label: "OEM no" },
+    equivalent_code: { kind: "code", label: "Muadil no" },
   },
   title: "name",
   list: {
@@ -133,6 +138,9 @@ const PRODUCT = defineRecord({
       "tracking",
       "quality_class",
       "support_days",
+      "barcode",
+      "oem_code",
+      "equivalent_code",
     ],
   },
   print: false,
@@ -163,7 +171,7 @@ const BRAND = defineRecord({
     },
     account: {
       kind: "ref",
-      label: "Hakediş carisi",
+      label: "Güvence işlerini ödeyen firma",
       record: "account",
       display: "name",
       table: "party_account",

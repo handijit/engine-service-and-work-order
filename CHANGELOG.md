@@ -7,6 +7,56 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [8.1.0] - 2026-12-16
+
+The part page and the proforma (ux/oto-servis.md 1.2 "Proforma fatura" and 1.3, the owner's
+decisions of 15 Dec 2026).
+
+### Added
+
+- **The part page** (`part` route, RecordPage): the part's name, part no and brand, "Stokta X
+  adet" (amber below its critical level); "Stok girişi" its next step, "Parça etiketi yazdır"
+  and "Raf etiketi yazdır" visible beside it, "Stok ayarları" and "Düzenle" under "Diğer
+  işlemler"; the tabs Özet (part no, OEM and equivalent no, brand, unit, purchase and sale price,
+  KDV, barcode, shelf, critical level, the supplier as a link), Stok (on hand, reserved for work
+  orders, on order, available; on hand per shelf) and Hareketler (each movement's document a
+  link: the work order, the goods receipt on its order's "Mal kabul" tab, the supplier of a
+  return). A part's name opens it in the parts list, the stock movements, the work order's lines,
+  the parts to order and the order and receipt dialogs (R5).
+- **A supplier's order page** (`purchase-order` route): Özet (the supplier as a link, the days,
+  the amount), Kalemler (each part a link, ordered and received) and Mal kabul (its goods
+  receipts); "Teslim al" while goods are to come, "Siparişi yazdır" beside it. The parts list's
+  Tedarikçi siparişleri rows open it.
+- `parts.part.view`, `parts.part.movements`, `parts.part.settings` (the shelf, made when new, the
+  critical level and the supplier: domain-stock's location and item policy in the main
+  warehouse), `parts.stock.enter` (stock onto a shelf at the purchase price, the waiting lines
+  reserving it) and `parts.label.render` (a part label of a size and count, a shelf label of the
+  part or of every part on its shelf: `@handijitcom/barcode` 1.2's `partLabelDocument` and
+  `shelfLabelDocument`; the engine keeps no copy of the templates). The page shows the document
+  in the same preview (`Service.show`).
+- The product record's `barcode`, `oem_code` and `equivalent_code` (the card's first of each);
+  the parts list's "Stok" column (`catalog.product:list`'s `on_hand`); `workorder.line.list`'s
+  `productId`; `parts.purchaseOrder.lines`' `product` per line and its `receipts`;
+  `workorder.view.stockMovements`' `productId`.
+- **Proforma yazdır** on the work order (visible beside its own printout, R4):
+  `billing.proforma.fromWorkOrder` makes domain-commercial-document's `proforma` of the counted
+  lines per payer, final at once (series `PRF`, valid 15 days); the same lines while it is valid
+  print the same one again. It posts no debt (`unpostedTypes` holds `proforma` too). The
+  `proforma` output (A4): the customer, the vehicle, the lines, the totals with KDV, the validity
+  day and "Bu belge fatura değildir". `billing.proforma.list` lists them on the Fatura ve
+  tahsilat tab.
+- The sample: every part on a shelf (ten to a shelf) with its supplier, critical level (every
+  ninth below it), barcode and OEM no.
+
+### Changed
+
+- A goods receipt puts the goods onto the part's shelf (its default location).
+- The work order's visible prints are its own and "Proforma yazdır"; "Öncesi ve sonrası yazdır"
+  is under "Diğer işlemler".
+- The brand's account field reads "Güvence işlerini ödeyen firma" (no "cari": every customer is
+  one, ux/oto-servis.md 1.2).
+- Requires @handijitcom/barcode ^1.2.0 (a peer).
+
 ## [8.0.0] - 2026-12-16
 
 The customer account (cari; the owner's decision of 15 Dec 2026, ORTAK §17, D40, UX.md items

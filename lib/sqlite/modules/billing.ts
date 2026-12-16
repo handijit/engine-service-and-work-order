@@ -1,3 +1,4 @@
+import { addDays } from "@handijitcom/date";
 import { formatLira } from "@handijitcom/tr";
 import {
   commercialDocumentPrintData,
@@ -32,6 +33,7 @@ import {
   ACCOUNT_STATEMENT_TEMPLATE,
   DOCUMENT_SERIES,
   INVOICE,
+  PROFORMA_TEMPLATE,
   serviceError,
   TILL,
 } from "@handijitcom/engine-service-and-work-order";
@@ -72,6 +74,35 @@ const kurus = z.number().int().min(0);
 const LINE_TYPE = "workorder.line";
 /** The work order states an invoice is made in (owner's decision, 13 Dec 2026). */
 const INVOICED_STATES = ["completed", "delivered", "closed"] as const;
+
+/**
+ * domain-commercial-document's proforma (ux/oto-servis.md 1.2, the owner's decision of 15 Dec
+ * 2026): an offer of the work order's lines; it posts no debt (`unpostedTypes`).
+ */
+const PROFORMA = "proforma";
+
+/** How long a proforma is valid from its day (days). */
+const PROFORMA_VALID_DAYS = 15;
+
+/** A work order's states a proforma is not printed in: the work is over or given up. */
+const NO_PROFORMA_STATES = ["cancelled", "closed"] as const;
+
+/** A line as a proforma compares it with the work order's line it was made of. */
+const lineKey = (line: {
+  readonly description?: string | undefined;
+  readonly quantity?: number | undefined;
+  readonly unitPrice?: number | undefined;
+  readonly discountRates?: readonly number[] | undefined;
+  readonly vatRate?: number | undefined;
+}): string =>
+  // A planned line names every one of these (`invoiceLine`), as a document line does.
+  [
+    line.description,
+    line.quantity,
+    line.unitPrice,
+    (line.discountRates as readonly number[]).join(","),
+    line.vatRate,
+  ].join("|");
 
 /** The payment methods a collection takes (section 5.2: nakit, kart, havale). */
 const COLLECT_METHODS = ["cash", "card", "wire_transfer"] as const;
@@ -224,6 +255,12 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       prefix: "SFT",
       name: "Satış faturası",
       type: SALES_INVOICE,
+    });
+  if (world.isModuleOn("billing"))
+    ensureSeries(world, {
+      prefix: "PRF",
+      name: "Proforma fatura",
+      type: PROFORMA,
     });
   if (world.isModuleOn("billing")) defaultTill(world);
   const tillOf = (till: string | undefined): TreasuryAccountId =>
@@ -480,6 +517,31 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         };
       },
     });
+    world.registry.outputs.set("proforma", {
+      code: "proforma",
+      module: "billing",
+      layouts: { A4: PROFORMA_TEMPLATE },
+      data: (proformaId, company) => {
+        const proforma = requiredDocument(world, proformaId, PROFORMA, {
+          message: world.texts.notProforma,
+          reason: "notProforma",
+          missing: ["proforma", "proformaNotFound"],
+        });
+        // The engine makes a proforma of a work order only (`billing.proforma.fromWorkOrder`).
+        const order = requiredOrder((proforma.origin as { id: string }).id);
+        const object =
+          order.objectId === null
+            ? null
+            : (world.services.asset.objects.get(order.objectId) as {
+                code: string;
+              });
+        return {
+          ...commercialDocumentPrintData(proforma, { company }),
+          workOrder: { code: order.code, term: world.term("workOrder") },
+          object: object === null ? null : { code: object.code },
+        };
+      },
+    });
     world.registry.outputs.set("account-statement", {
       code: "account-statement",
       module: "billing",
@@ -639,6 +701,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           unitCode: "C62",
           // One unit at the share: Price4 is the kuruş amount × 100.
           unitPrice: (line.amount * 100) as never,
+          discountRates: [],
           vatRate: line.vatRate as never,
           origin: { type: WORK_ORDER_TYPE, id: order.id },
         };
@@ -725,6 +788,73 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             }).id
         );
       },
+    }),
+    // Proforma yazdır (ux/oto-servis.md 1.2): the work order's counted lines as a proforma per
+    // payer, final at once; the one made before is printed again while it still says the same
+    // and is valid. It posts no debt (`unpostedTypes`).
+    "billing.proforma.fromWorkOrder": operation({
+      input: z.object({ workOrder: id }),
+      write: true,
+      run: ({ workOrder: orderId }) => {
+        const order = requiredOrder(orderId);
+        if ((NO_PROFORMA_STATES as readonly string[]).includes(order.status))
+          throw serviceError("WRONG_STATUS", world.texts.proformaClosed, {
+            details: { reason: "proformaClosed" },
+          });
+        const plans = plansOf(order).filter(
+          ({ plan }) => plan.lines.length > 0
+        );
+        if (plans.length === 0)
+          throw serviceError("INVALID", world.texts.proformaNoLines, {
+            details: { reason: "proformaNoLines" },
+          });
+        const today = world.today();
+        return plans.map(({ account, plan }) => {
+          const lines = plan.lines.map((line) => invoiceLine(order, line));
+          const wanted = lines.map(lineKey).join("\n");
+          const same = documents
+            .list({
+              types: [PROFORMA],
+              origin: { type: WORK_ORDER_TYPE, id: order.id },
+              accountId: account,
+              status: ["final"],
+            })
+            // Every proforma the engine makes has its day.
+            .rows.filter((row) => (row.validUntil as string) >= today)
+            .map((row) => documents.get(row.id) as CommercialDocument)
+            .find((made) => made.lines.map(lineKey).join("\n") === wanted);
+          if (same !== undefined) return same.id;
+          const draft = documents.createDraft({
+            type: PROFORMA,
+            date: today,
+            validUntil: addDays(today, PROFORMA_VALID_DAYS),
+            accountId: account,
+            origin: { type: WORK_ORDER_TYPE, id: order.id },
+            note: orderNote(order),
+            lines,
+          });
+          return documents.finalize(draft.id, draft.version).id;
+        });
+      },
+    }),
+    "billing.proforma.list": operation({
+      input: z.object({ workOrder: id }),
+      run: ({ workOrder: orderId }) =>
+        documents
+          .list({
+            types: [PROFORMA],
+            origin: { type: WORK_ORDER_TYPE, id: requiredOrder(orderId).id },
+            status: ["final"],
+          })
+          .rows.map((row) => ({
+            id: row.id,
+            number: row.number,
+            date: row.date,
+            validUntil: row.validUntil,
+            // A proforma is made for an account, so it names its party.
+            party: (row.party as { name: string }).name,
+            payable: row.totals.payable,
+          })),
     }),
     "billing.invoice.periodic": operation({
       input: z.object({ account: id, from: day, to: day }),

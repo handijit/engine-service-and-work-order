@@ -51,6 +51,19 @@ and FAZ4; this README says what the package has.
 > customer's state, Tahsil et and Hesap tab, the work order's customer side card, the delivery's
 > check and Bugün's "Ödenmemiş alacaklar". A file from before 8.0 posts its work orders' debts
 > once at its first start (`billing.debtsPosted`).
+>
+> 8.1: the part page and the proforma (ux/oto-servis.md 1.2, 1.3). A part opens its page
+> (`part`: its stock state, amber below its critical level; "Stok girişi"; "Parça etiketi
+> yazdır" and "Raf etiketi yazdır"; the tabs Özet, Stok, Hareketler) wherever its name is shown:
+> the parts list, the stock movements, the work order's lines, the parts to order, a supplier's
+> order (`purchase-order`: Özet, Kalemler, Mal kabul) and its receipt. The stock is
+> domain-stock's (a shelf is a `stock_location` of the main warehouse; the critical level and the
+> supplier its item policy; a receipt goes onto the part's shelf) and the labels are
+> `@handijitcom/barcode`'s documents (`partLabelDocument`, `shelfLabelDocument`), filled by
+> `parts.label.render` and printed through app-kit's document channel. A work order's "Proforma
+> yazdır" makes domain-commercial-document's `proforma` of its counted lines
+> (`billing.proforma.fromWorkOrder`, the `proforma` output); it posts no debt (`unpostedTypes`) and
+> is listed on its Fatura ve tahsilat tab.
 
 ## Entries
 

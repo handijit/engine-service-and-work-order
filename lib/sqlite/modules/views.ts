@@ -227,6 +227,7 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           direction: number;
           quantity: number;
           product: string;
+          productId: string;
           code: string;
           warehouse: string;
           sourceType: string | null;
@@ -234,7 +235,7 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           workOrderId: string | null;
         }>(db, {
           select: `m.id AS id, m.date AS date, m.kind AS kind, m.direction AS direction,
-            m.quantity AS quantity, p.name AS product, p.code AS code,
+            m.quantity AS quantity, p.name AS product, p.id AS productId, p.code AS code,
             COALESCE(w.name, '') AS warehouse, m.source_type AS sourceType,
             COALESCE((SELECT o.code FROM workorder_work_order o WHERE o.id = m.source_id),
               (SELECT o.code FROM workorder_line l JOIN workorder_work_order o
