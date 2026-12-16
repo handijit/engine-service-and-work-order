@@ -159,14 +159,15 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
   const requiredLine = (lineId: string) =>
     workOrders.getLine({ id: lineId }) ??
     notFound(world, "line", "lineNotFound");
-  /** A stocked part line: its card's variant and its warehouse. */
+  /** A stocked part line: its card's variant and its warehouse, "Stoktan düş" on. */
   const stockedLine = (lineId: string) => {
     const line = requiredLine(lineId);
     if (
       line.kind !== "part" ||
       line.itemType !== VARIANT_TYPE ||
       line.itemId === null ||
-      line.warehouseId === null
+      line.warehouseId === null ||
+      !line.deductStock
     )
       throw serviceError("WRONG_STATUS", world.texts.lineNotStocked, {
         fields: [{ field: "line", message: world.texts.lineNotStocked }],
@@ -380,7 +381,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
          JOIN workorder_work_order w ON w.id = l.work_order_id
          WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.kind = 'part'
            AND l.item_type = ? AND l.item_id IS NOT NULL AND l.warehouse_id IS NOT NULL
-           AND l.approval_status IN ('not_required', 'pending', 'approved')
+           AND l.deduct_stock = 1 AND l.approval_status IN ('not_required', 'pending', 'approved')
            AND w.status NOT IN ('completed', 'delivered', 'closed', 'cancelled')
            AND (? IS NULL OR w.id = ?)
          ORDER BY l.created_at, l.id`

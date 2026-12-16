@@ -8,6 +8,7 @@ import {
 import {
   Alert,
   Button,
+  Checkbox,
   ChipGroup,
   Combobox,
   ConfirmDialog,
@@ -41,6 +42,10 @@ type Line = {
   readonly itemId: string | null;
   /** The part's card (its page, R5); null for labour and free text. */
   readonly productId: string | null;
+  /** Set on a part line of a card that keeps stock. */
+  readonly warehouseId: string | null;
+  /** "Stoktan düş" (ux/oto-servis.md 1.4). */
+  readonly deductStock: boolean;
   readonly employeeId: string | null;
   readonly quantity: number;
   readonly unitPrice: number;
@@ -76,6 +81,9 @@ const KINDS = [
   { value: "service", label: "Hizmet" },
 ] as const;
 
+/** The card kinds that keep no stock (domain-product's `STOCKLESS_KINDS`). */
+const STOCKLESS = new Set(["service", "labor"]);
+
 /** An amount typed as people write it ("1.250,50") as kuruş × 100 (`Price4`). */
 const priceText = (price: number): string =>
   formatMoney(Math.round(price / 100)).replace(/\s*TL$/, "");
@@ -84,6 +92,8 @@ type Product = {
   readonly id: string;
   readonly name: string;
   readonly code: string;
+  /** domain-product's kind: a service and labour keep no stock. */
+  readonly kind: string;
   readonly sale_price: number | null;
   readonly vat_rate: number | null;
 };
@@ -91,7 +101,8 @@ type Product = {
 /**
  * Kalem ekle / Kalemi düzenle (FormDialog 640): the kind, the part or service from the list or
  * none, its description, quantity, unit price and VAT (the list's when left empty), the staff
- * member who does it. A line already added is changed here, or deleted.
+ * member who does it; a part of a card that keeps stock has "Stoktan düş" (ux/oto-servis.md 1.4,
+ * on for a new line), its only trace. A line already added is changed here, or deleted.
  */
 const LineDialog = ({
   workOrder,
@@ -109,6 +120,9 @@ const LineDialog = ({
   const [kind, setKind] = useState<string>(line?.kind ?? "labour");
   const [product, setProduct] = useState<string | null>(line?.itemId ?? null);
   const [products, setProducts] = useState<readonly Product[]>([]);
+  // The picked card, kept apart from the list a later search replaces.
+  const [card, setCard] = useState<Product | null>(null);
+  const [deductStock, setDeductStock] = useState(line?.deductStock ?? true);
   const [staff, setStaff] = useState<
     readonly { value: string; label: string }[]
   >([]);
@@ -135,7 +149,12 @@ const LineDialog = ({
   const [warehouse, setWarehouse] = useState<string | null>(null);
   const [serial, setSerial] = useState<string | null>(null);
   useEffect(() => {
-    if (line === undefined || line.kind !== "part" || line.itemId === null)
+    if (
+      line === undefined ||
+      line.kind !== "part" ||
+      line.itemId === null ||
+      !line.deductStock
+    )
       return;
     void call<StockOptions>("parts.line.stockOptions", { line: line.id }).then(
       (found) => {
@@ -166,9 +185,18 @@ const LineDialog = ({
     );
   }, [call]);
   const chosen = products.find((each) => each.id === product);
+  /** A part line of a card that keeps stock: the only lines "Stoktan düş" is shown on. */
+  const isStockedPart =
+    line === undefined
+      ? kind === "part" && card !== null && !STOCKLESS.has(card.kind)
+      : line.kind === "part" &&
+        line.itemId !== null &&
+        line.warehouseId !== null;
+  const deducts = !isStockedPart || deductStock;
   const pick = (id: string | null): void => {
     setProduct(id);
     const card = products.find((each) => each.id === id);
+    setCard(card ?? null);
     if (card === undefined) return;
     if (description.trim() === "") setDescription(card.name);
     if (card.sale_price !== null) setPrice(priceText(card.sale_price));
@@ -190,9 +218,14 @@ const LineDialog = ({
           })
         ).lines.find((each) => each.id === current.id) as Line
       ).version;
+    // Off, the line's warehouse and serial are the stock's business no more.
     const isMoved =
-      stock !== null && warehouse !== null && warehouse !== stock.warehouse;
-    const isSerialChanged = stock !== null && serial !== stock.serialNo;
+      deducts &&
+      stock !== null &&
+      warehouse !== null &&
+      warehouse !== stock.warehouse;
+    const isSerialChanged =
+      deducts && stock !== null && serial !== stock.serialNo;
     // A serial belongs to its warehouse: it is let go before the line moves.
     if (isMoved && stock.serialNo !== null)
       await call("parts.serial.assign", {
@@ -234,6 +267,7 @@ const LineDialog = ({
           ...(text === "" ? {} : { description: text }),
           ...(unitPrice === undefined ? {} : { unitPrice }),
           ...(vatRate === undefined ? {} : { vatRate }),
+          ...(isStockedPart ? { deductStock } : {}),
         });
       else
         await saveLine(line, {
@@ -242,6 +276,9 @@ const LineDialog = ({
           ...(unitPrice === undefined ? {} : { unitPrice }),
           ...(vatRate === undefined ? {} : { vatRate }),
           employee,
+          ...(isStockedPart && deductStock !== line.deductStock
+            ? { deductStock }
+            : {}),
         });
       toast.success(
         line === undefined ? "Kalem eklendi." : "Kalem değiştirildi."
@@ -289,7 +326,8 @@ const LineDialog = ({
         description !== (line?.description ?? "") ||
         price !== (line === undefined ? "" : priceText(line.unitPrice)) ||
         warehouse !== (stock?.warehouse ?? null) ||
-        serial !== (stock?.serialNo ?? null)
+        serial !== (stock?.serialNo ?? null) ||
+        deductStock !== (line?.deductStock ?? true)
       }
       error={generalError}
       size="standard"
@@ -428,7 +466,17 @@ const LineDialog = ({
             </Field>
           </FormGridItem>
         )}
-        {stock === null ? null : (
+        {isStockedPart ? (
+          <FormGridItem span={12}>
+            <Checkbox
+              label="Stoktan düş"
+              checked={deductStock}
+              onChange={(event) => setDeductStock(event.target.checked)}
+              testId="line-deduct-stock"
+            />
+          </FormGridItem>
+        ) : null}
+        {stock === null || !deducts ? null : (
           <>
             <FormGridItem span={6}>
               <Field label="Depo">

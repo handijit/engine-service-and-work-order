@@ -61,6 +61,8 @@ const LINE_FIELDS = {
   serialNo: z.string().nullable().optional(),
   employee: id.nullable().optional(),
   coverageIncluded: z.boolean().optional(),
+  /** "Stoktan düş" (ux/oto-servis.md 1.4): off, the stock never follows the line. */
+  deductStock: z.boolean().optional(),
   partClass: z.string().nullable().optional(),
   note: z.string().optional(),
 };

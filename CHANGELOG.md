@@ -7,6 +7,25 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [8.2.0] - 2026-12-16
+
+"Stoktan düş" on a part line (ux/oto-servis.md 1.4, the owner's decision of 16 Dec 2026).
+
+### Added
+
+- The line dialog ("Kalem ekle", "Kalemi düzenle") has the checkbox "Stoktan düş" on a part of a
+  card that keeps stock, checked on a new line. Unchecked, the line's warehouse and "Nereden" are
+  not shown. `workorder.line.add` and `workorder.line.update` take `deductStock`
+  (domain-work-order 1.3's line flag; its schema step 2 turns every line from before on).
+- Off, the line never touches the stock: no reservation, no issue on "Hazır", never in "Sipariş
+  edilecekler" (`parts.toOrder.list`) nor a part wait, no "awaiting parts" or below-zero
+  warning; an order or the stock options from it are refused `lineNotStocked`. Its amount counts
+  in the total, the debt and the invoice as before. Nothing else shows the choice.
+
+### Changed
+
+- domain-work-order ^1.3.0.
+
 ## [8.1.1] - 2026-12-16
 
 ### Fixed
