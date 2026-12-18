@@ -16,7 +16,6 @@ import {
   formatMoney,
   Input,
   ReadOnlyValue,
-  SegmentedControl,
   Select,
   toast,
 } from "@handijitcom/ui";
@@ -116,19 +115,8 @@ const MOVEMENT_WORDS: Readonly<Record<string, string>> = {
   adjustment_out: "Çıkış",
 };
 
-/** The label sizes a part or a shelf label takes (`@handijitcom/barcode`'s, in mm). */
-const LABEL_SIZE_OPTIONS = [
-  { value: "40x30", label: "40 × 30 mm" },
-  { value: "50x30", label: "50 × 30 mm" },
-  { value: "60x40", label: "60 × 40 mm" },
-  { value: "100x50", label: "100 × 50 mm" },
-  { value: "100x100", label: "100 × 100 mm" },
-  { value: "100x150", label: "100 × 150 mm" },
-];
-
 /** The fields of a part's card in its form (Düzenle). */
 const PART_FIELDS = [
-  "code",
   "name",
   "brand",
   "unit",
@@ -230,7 +218,7 @@ const PartPage = ({
                 part.belowCritical && part.critical !== null
                   ? `Kritik seviye ${quantityText(part.critical, part.unit)}`
                   : null,
-                `Parça no ${part.code}`,
+                `Stok kodu ${part.code}`,
               ]
                 .filter(Boolean)
                 .join(" · "),
@@ -413,11 +401,11 @@ const PartSummary = ({
 }): ReactElement => (
   <FormGrid>
     <FormGridItem span={4}>
-      <ReadOnlyValue label="Parça no" value={part.code} />
+      <ReadOnlyValue label="Stok kodu" value={part.code} />
     </FormGridItem>
     <FormGridItem span={4}>
       <ReadOnlyValue
-        label="OEM no"
+        label="OEM / üretici parça no"
         value={part.oem.length === 0 ? "–" : part.oem.join(", ")}
       />
     </FormGridItem>
@@ -635,7 +623,6 @@ const PartLabelDialog = ({
   readonly onClose: () => void;
 }): ReactElement => {
   const { call, show } = useService();
-  const [size, setSize] = useState("50x30");
   const [count, setCount] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -651,7 +638,6 @@ const PartLabelDialog = ({
         await call<LabelDocument>("parts.label.render", {
           label: "part",
           product: part.id,
-          size,
           count: copies,
         })
       );
@@ -675,17 +661,7 @@ const PartLabelDialog = ({
     >
       <FormGrid>
         <FormGridItem span={12}>
-          <Field label="Etiket boyu" isRequired>
-            {(props) => (
-              <Select<string>
-                id={props.id}
-                label="Etiket boyu"
-                options={LABEL_SIZE_OPTIONS}
-                value={size}
-                onChange={(value) => setSize(value ?? "50x30")}
-              />
-            )}
-          </Field>
+          <ReadOnlyValue label="Etiket" value="50 × 30 mm" />
         </FormGridItem>
         <FormGridItem span={12}>
           <Field label="Adet" isRequired>
@@ -706,7 +682,7 @@ const PartLabelDialog = ({
 
 /**
  * Raf etiketi (FormDialog 480): the part's shelf (asked and kept when it has none), this part or
- * every part on the shelf, and the size; printed in the document preview.
+ * one label for the shelf (its code, where it is, its group and part count); printed in the document preview.
  */
 const ShelfLabelDialog = ({
   part,
@@ -719,8 +695,6 @@ const ShelfLabelDialog = ({
 }): ReactElement => {
   const { call, show } = useService();
   const [shelf, setShelf] = useState("");
-  const [whole, setWhole] = useState("one");
-  const [size, setSize] = useState("100x50");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const submit = async (): Promise<void> => {
@@ -743,8 +717,6 @@ const ShelfLabelDialog = ({
         await call<LabelDocument>("parts.label.render", {
           label: "shelf",
           product: part.id,
-          size,
-          whole: whole === "all",
         })
       );
       onClose();
@@ -790,36 +762,10 @@ const ShelfLabelDialog = ({
             <FormGridItem span={12}>
               <ReadOnlyValue label="Raf yeri" value={part.shelf.code} />
             </FormGridItem>
-            {part.shelfParts > 1 ? (
-              <FormGridItem span={12}>
-                <SegmentedControl
-                  label="Etiketler"
-                  value={whole}
-                  onChange={setWhole}
-                  options={[
-                    { value: "one", label: "Yalnız bu parça" },
-                    {
-                      value: "all",
-                      label: `Raftaki bütün parçalar (${String(part.shelfParts)})`,
-                    },
-                  ]}
-                />
-              </FormGridItem>
-            ) : null}
           </>
         )}
         <FormGridItem span={12}>
-          <Field label="Etiket boyu" isRequired>
-            {(props) => (
-              <Select<string>
-                id={props.id}
-                label="Etiket boyu"
-                options={LABEL_SIZE_OPTIONS}
-                value={size}
-                onChange={(value) => setSize(value ?? "100x50")}
-              />
-            )}
-          </Field>
+          <ReadOnlyValue label="Etiket" value="100 × 50 mm" />
         </FormGridItem>
       </FormGrid>
     </FormDialog>

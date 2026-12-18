@@ -14,6 +14,7 @@ import {
 import {
   SERVICE_SCHEMA_SQL,
   SERVICE_STEP_2_SQL,
+  SERVICE_STEP_3_SQL,
   SERVICE_TABLE,
 } from "../../lib/sqlite/schema";
 
@@ -163,7 +164,7 @@ describe("the engine's second step (7.0.0: no lift, no satisfaction call)", () =
 
 describe("the engine's third step (7.0.0: no complaints)", () => {
   it("keeps the earlier steps as they were released", () => {
-    expect(SERVICE_MODULE.steps).toHaveLength(3);
+    expect(SERVICE_MODULE.steps).toHaveLength(4);
     expect(SERVICE_MODULE.steps.slice(0, 2)).toEqual([
       SERVICE_SCHEMA_SQL,
       SERVICE_STEP_2_SQL,
@@ -212,5 +213,93 @@ describe("the engine's third step (7.0.0: no complaints)", () => {
     expect(
       all("SELECT description, deleted_at FROM service_complaint")
     ).toEqual([{ description: "Motor ışığı", deleted_at: null }]);
+  }, 60_000);
+});
+
+describe("the engine's fourth step (10.0.0: the owner's brief of 18 Dec 2026)", () => {
+  it("makes Hizmet lines İşçilik, removes signatures and intake forms, adds the postponement", () => {
+    const db = new DatabaseSync(":memory:");
+    // A file as 9.0.0 left it (the first three steps).
+    migrateModules(
+      db,
+      chainUpTo([SERVICE_SCHEMA_SQL, SERVICE_STEP_2_SQL, SERVICE_STEP_3_SQL])
+    );
+    db.exec("PRAGMA foreign_keys = OFF");
+    const id = (n: number): string =>
+      `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+    const at = "2026-12-01T09:00:00.000Z";
+    const common = `'${at}', '${at}'`;
+    const columns = (table: string): string[] =>
+      (
+        db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+      ).map((column) => column.name);
+    expect(columns("service_recall")).not.toContain("postponed_until");
+    db.exec(`
+      INSERT INTO workorder_line (id, created_at, updated_at, work_order_id, kind, description,
+          quantity, approval_status)
+        VALUES ('${id(1)}', ${common}, '${id(9)}', 'service', 'Yıkama', 10000, 'not_required'),
+               ('${id(2)}', ${common}, '${id(9)}', 'part', 'Filtre', 10000, 'not_required');
+      INSERT INTO attachment_document (id, created_at, updated_at, entity_type, entity_id, title,
+          tag, angle, file_name)
+        VALUES ('${id(3)}', ${common}, 'workorder.work_order', '${id(9)}', 'Ali', 'signature',
+                'intake', 'ali.png'),
+               ('${id(4)}', ${common}, 'workorder.work_order', '${id(9)}', 'Ön', 'intake',
+                'front', 'on.jpg');
+      INSERT INTO dynamicform_template (id, created_at, updated_at, code, code_key, name,
+          name_sort, kind)
+        VALUES ('${id(5)}', ${common}, 'ARAC-KABUL', 'arac-kabul', 'Araç kabul formu',
+                'arac kabul formu', 'intake'),
+               ('${id(6)}', ${common}, 'BAKIM', 'bakim', 'Bakım formu', 'bakim formu', '');
+      INSERT INTO dynamicform_response (id, created_at, updated_at, template_id, revision_id,
+          filled_at)
+        VALUES ('${id(7)}', ${common}, '${id(5)}', '${id(5)}', '${at}'),
+               ('${id(8)}', ${common}, '${id(6)}', '${id(6)}', '${at}');
+      INSERT INTO dynamicform_answer (id, created_at, updated_at, response_id, field_code, kind,
+          value_text)
+        VALUES ('${id(10)}', ${common}, '${id(7)}', 'fuel', 'choice', 'half'),
+               ('${id(11)}', ${common}, '${id(8)}', 'imza', 'signature', null),
+               ('${id(12)}', ${common}, '${id(8)}', 'not', 'text', 'Tamam');
+    `);
+    migrateModules(db, SERVICE_MIGRATION_CHAIN);
+    const all = (sql: string): unknown[] =>
+      db
+        .prepare(sql)
+        .all()
+        .map((row) => ({ ...row }));
+    expect(columns("service_recall")).toContain("postponed_until");
+    expect(all("SELECT kind, version FROM workorder_line ORDER BY id")).toEqual(
+      [
+        { kind: "labour", version: 2 },
+        { kind: "part", version: 1 },
+      ]
+    );
+    expect(
+      all(
+        "SELECT tag, deleted_at IS NOT NULL AS gone FROM attachment_document ORDER BY id"
+      )
+    ).toEqual([
+      { tag: "signature", gone: 1 },
+      { tag: "intake", gone: 0 },
+    ]);
+    expect(
+      all(
+        "SELECT field_code, deleted_at IS NOT NULL AS gone FROM dynamicform_answer ORDER BY id"
+      )
+    ).toEqual([
+      { field_code: "fuel", gone: 1 },
+      { field_code: "imza", gone: 1 },
+      { field_code: "not", gone: 0 },
+    ]);
+    expect(
+      all(
+        "SELECT deleted_at IS NOT NULL AS gone FROM dynamicform_response ORDER BY id"
+      )
+    ).toEqual([{ gone: 1 }, { gone: 0 }]);
+    expect(
+      all("SELECT code, status FROM dynamicform_template ORDER BY id")
+    ).toEqual([
+      { code: "ARAC-KABUL", status: "passive" },
+      { code: "BAKIM", status: "active" },
+    ]);
   }, 60_000);
 });

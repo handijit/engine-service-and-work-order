@@ -368,7 +368,7 @@ describe("main's handlers of a service program", () => {
     ).toBe(false);
   });
 
-  it("hands a printout its record's images and keeps a signature as the order's attachment", async () => {
+  it("hands a printout its record's images and keeps a drop zone's photos with their tags", async () => {
     const { call, request, attachments } = setup();
     const printed = {
       ok: true,
@@ -412,74 +412,51 @@ describe("main's handlers of a service program", () => {
       maxSide: 1200,
     });
 
+    // S5 / O3: the photos of the intake's drop zone, each attached with its tag as its angle.
     const png = new Uint8Array([137, 80, 78, 71]);
-    const signature = { workOrder: "w1", png, signer: "Ahmet Demir" };
-    expect(
-      await call("intake:signature", { ...signature, stage: "intake" })
-    ).toEqual({
-      document: "doc1",
-      error: null,
-    });
-    expect(attachments.attachBytes).toHaveBeenLastCalledWith({
-      entity: { type: "workorder.work_order", id: "w1" },
-      files: [{ name: "Ahmet Demir.png", bytes: png }],
-      tag: "signature",
-      angle: "intake",
-    });
-    expect(request).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        channel: "intake.signature.capture",
-        input: { workOrder: "w1", document: "doc1", signer: "Ahmet Demir" },
-      })
-    );
-    request.mockResolvedValueOnce({
-      ok: false,
-      message: "Kayıt bulunamadı.",
-    } as never);
-    expect(
-      await call("intake:signature", { ...signature, stage: "intake" })
-    ).toEqual({
-      document: null,
-      error: "Kayıt bulunamadı.",
-    });
-    request.mockResolvedValueOnce({ ok: false } as never);
-    expect(
-      await call("intake:signature", { ...signature, stage: "intake" })
-    ).toEqual({
-      document: null,
-      error: null,
-    });
-    const calls = request.mock.calls.length;
-    expect(
-      await call("intake:signature", { ...signature, stage: "delivery" })
-    ).toEqual({
-      document: "doc1",
-      error: null,
-    });
-    expect(request.mock.calls.length).toBe(calls);
+    attachments.attachBytes.mockResolvedValueOnce([
+      { status: "added", document: { id: "doc1" } },
+    ]);
     attachments.attachBytes.mockResolvedValueOnce([
       { status: "rejected", message: "Dosya çok büyük." },
     ]);
     expect(
-      await call("intake:signature", { ...signature, stage: "intake" })
+      await call("attachments:photos", {
+        entity: { type: "workorder.work_order", id: "w1" },
+        tag: "intake",
+        photos: [
+          { name: "on.jpg", bytes: png, angle: "front" },
+          { name: "ic.jpg", bytes: png },
+        ],
+      })
     ).toEqual({
-      document: null,
-      error: "Dosya çok büyük.",
+      outcomes: [
+        { status: "added", document: { id: "doc1" } },
+        { status: "rejected", message: "Dosya çok büyük." },
+      ],
     });
-    attachments.attachBytes.mockResolvedValueOnce([{ status: "rejected" }]);
-    expect(
-      await call("intake:signature", { ...signature, stage: "intake" })
-    ).toEqual({
-      document: null,
-      error: null,
+    expect(attachments.attachBytes).toHaveBeenNthCalledWith(1, {
+      entity: { type: "workorder.work_order", id: "w1" },
+      files: [{ name: "on.jpg", bytes: png }],
+      tag: "intake",
+      angle: "front",
+    });
+    expect(attachments.attachBytes).toHaveBeenLastCalledWith({
+      entity: { type: "workorder.work_order", id: "w1" },
+      files: [{ name: "ic.jpg", bytes: png }],
+      tag: "intake",
     });
     expect(
-      SERVICE_CONTRACT.invoke["intake:signature"].input.safeParse({
-        ...signature,
-        stage: "intake",
-        png: "not bytes",
+      SERVICE_CONTRACT.invoke["attachments:photos"].input.safeParse({
+        entity: { type: "workorder.work_order", id: "w1" },
+        tag: "intake",
+        photos: [{ name: "x.jpg", bytes: "not bytes" }],
       }).success
     ).toBe(false);
+    // No signature anywhere (O3): the channel is gone.
+    expect(Object.keys(SERVICE_CONTRACT.invoke)).not.toContain(
+      "intake:signature"
+    );
   });
 
   it("names in the bridge exactly the contract's channels", () => {
@@ -526,13 +503,22 @@ describe("main's handlers of a service program", () => {
       ],
     });
     await expect(
-      call("intake:signature", {
-        workOrder: "w",
-        png: new Uint8Array([1]),
-        signer: "A",
-        stage: "intake",
+      call("attachments:photos", {
+        entity: { type: "x", id: "1" },
+        tag: "intake",
+        photos: [{ name: "a.jpg", bytes: new Uint8Array([1]) }],
       })
-    ).resolves.toEqual({ document: null, error: "Abonelik gerekiyor." });
+    ).resolves.toEqual({
+      outcomes: [
+        {
+          status: "rejected",
+          fileName: "",
+          code: "NOT_ENTITLED",
+          reason: "readOnly",
+          message: "Abonelik gerekiyor.",
+        },
+      ],
+    });
     expect(attachments.attachFiles).not.toHaveBeenCalled();
     expect(attachments.attachBytes).not.toHaveBeenCalled();
   });

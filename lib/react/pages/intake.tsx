@@ -1,5 +1,9 @@
-import { useNavigation, Wizard } from "@handijitcom/app-kit/react";
-import { SERVICE_TEXTS } from "@handijitcom/engine-service-and-work-order";
+import {
+  PhotoDropZone,
+  useNavigation,
+  Wizard,
+} from "@handijitcom/app-kit/react";
+import type { PhotoItem } from "@handijitcom/app-kit/react";
 import {
   Alert,
   Button,
@@ -10,17 +14,13 @@ import {
   Input,
   ReadOnlyValue,
   Select,
-  SignaturePad,
   Textarea,
   toast,
   UIVariant,
 } from "@handijitcom/ui";
-import type { SignaturePadHandle } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { FormAnswers } from "../form-answers";
-import type { Answers, MatchedForm } from "../form-answers";
 import { fieldError, readSetting, sayError, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
@@ -44,26 +44,30 @@ type Finished = {
     params?: Record<string, unknown>;
   }[];
 };
-type Angle = { readonly code: string; readonly label: string };
+/** A complaint category of the setting's list (`intake.complaintCategories`). */
+type Category = { readonly code: string; readonly label: string };
+
 type WorkType = {
   readonly id: string;
   readonly name: string;
   readonly code: string;
 };
 
-const SIGNATURE_LABELS = {
-  label: SERVICE_TEXTS.signatureLabel,
-  hint: SERVICE_TEXTS.signatureHint,
-  clear: SERVICE_TEXTS.signatureClear,
-  undo: SERVICE_TEXTS.signatureUndo,
-};
-
 /**
  * Araç kabul / Cihaz kabul (Wizard, four steps): the plate or code (a new one is registered with
- * its owner on the spot), the complaint with the work type's intake form, the photos and the
- * signature, then the summary; the last step opens the work order and prints the intake slip and
- * the label.
+ * its owner on the spot), Şikâyet ve kabul (İş türü, Kilometre, Şikâyet kategorisi and Şikâyet
+ * only, O2), the photos (several at once, no required angle, no signature, O3; owner 18 Dec 2026),
+ * then the summary; the last step opens the work order and prints the intake slip and the label.
  */
+/** A `data:` URL's bytes. */
+const bytesOf = (dataUrl: string): Uint8Array => {
+  const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1)
+    bytes[index] = binary.charCodeAt(index);
+  return bytes;
+};
+
 const IntakeWizard = ({
   code: initialCode,
 }: {
@@ -86,14 +90,13 @@ const IntakeWizard = ({
   const [type, setType] = useState<string | null>(null);
   const [meter, setMeter] = useState("");
   const [complaint, setComplaint] = useState("");
-  const [form, setForm] = useState<MatchedForm | null>(null);
-  const [answers, setAnswers] = useState<Answers>({});
-  const [angles, setAngles] = useState<readonly Angle[]>([]);
-  const [shots, setShots] = useState<Readonly<Record<string, string>>>({});
+  const [categories, setCategories] = useState<readonly Category[]>([]);
+  const [category, setCategory] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<readonly PhotoItem[]>([]);
+  // The drop zone's photos already attached to the work order (by the zone's id).
+  const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
   const [finished, setFinished] = useState<Finished | null>(null);
-  const [signer, setSigner] = useState("");
   const [error, setError] = useState<unknown>(null);
-  const pad = useRef<SignaturePadHandle>(null);
 
   useEffect(() => {
     void call<Page<WorkType>>("workorder.type:list", { limit: 100 }).then(
@@ -103,9 +106,9 @@ const IntakeWizard = ({
       },
       () => setTypes([])
     );
-    void readSetting<Angle[]>(call, "intake.angles").then(
-      (value) => setAngles(value ?? []),
-      () => setAngles([])
+    void readSetting<Category[]>(call, "intake.complaintCategories").then(
+      (value) => setCategories(value ?? []),
+      () => setCategories([])
     );
   }, [call]);
   useEffect(() => {
@@ -122,14 +125,6 @@ const IntakeWizard = ({
       () => setObjectTypes([])
     );
   }, [call, intake.isVehicle, isUnknown]);
-  useEffect(() => {
-    const chosen = types.find((each) => each.id === type);
-    void call<MatchedForm | null>("forms.template.match", {
-      kind: "intake",
-      ...(chosen === undefined ? {} : { workOrderType: chosen.code }),
-    }).then(setForm, () => setForm(null));
-  }, [call, type, types]);
-
   /** A new object and, unless its phone finds one, its owner. */
   const register = async (): Promise<void> => {
     const phone = owner.phone.trim();
@@ -204,10 +199,8 @@ const IntakeWizard = ({
           object: (found as FoundObject).object.id,
           type,
           ...(complaint.trim() === "" ? {} : { complaint: complaint.trim() }),
+          ...(category === null ? {} : { complaintCategory: category }),
           ...(meter === "" ? {} : { meter: Number(meter.replace(/\./g, "")) }),
-          ...(form === null
-            ? {}
-            : { form: { template: form.template, values: answers } }),
         })
       );
       return null;
@@ -217,57 +210,35 @@ const IntakeWizard = ({
     }
   };
 
-  const addPhoto = async (angle: Angle): Promise<void> => {
-    if (finished === null) return;
+  /**
+   * The photo step's İleri: the drop zone's new photos attached to the work order, each with its
+   * tag (Ön, Arka … Hasar) as its angle (S5, O3; owner 18 Dec 2026).
+   */
+  const savePhotos = async (): Promise<string | null> => {
+    if (finished === null) return null;
+    const fresh = photos.filter((photo) => !saved.has(photo.id));
+    if (fresh.length === 0) return null;
     try {
-      const added = (await bridge.invoke("attachments:add", {
+      const added = (await bridge.invoke("attachments:photos", {
         entity: { type: "workorder.work_order", id: finished.workOrder.id },
         tag: "intake",
-        angle: angle.code,
+        photos: fresh.map((photo) => ({
+          name: photo.name,
+          bytes: bytesOf(photo.dataUrl),
+          ...(photo.tag === undefined ? {} : { angle: photo.tag }),
+        })),
       })) as {
-        outcomes: (
-          | { status: "added" | "existing"; document: { id: string } }
-          | { status: "rejected"; message: string }
-        )[];
+        outcomes: { status: string; message?: string }[];
       };
-      const last = added.outcomes.at(-1);
-      if (last === undefined) {
-        toast.info("Fotoğraf seçilmedi.");
-        return;
-      }
-      if (last.status === "rejected") {
-        toast.error(last.message);
-        return;
-      }
-      const preview = (await bridge.invoke("attachments:preview", {
-        documentId: last.document.id,
-      })) as {
-        thumbnail: string | null;
-        image: string | null;
-      };
-      const source = preview.thumbnail ?? preview.image;
-      if (source !== null)
-        setShots((current) => ({ ...current, [angle.code]: source }));
+      const refused = added.outcomes.find(
+        (outcome) => outcome.status === "rejected"
+      );
+      setSaved(new Set([...saved, ...fresh.map((photo) => photo.id)]));
+      return refused === undefined
+        ? null
+        : (refused.message ?? "Bir fotoğraf eklenemedi.");
     } catch {
-      toast.error("Fotoğraf eklenemedi. Dosyayı denetleyip yeniden deneyin.");
-    }
-  };
-
-  const sign = async (): Promise<string | null> => {
-    if (finished === null || pad.current === null) return null;
-    const blob = await pad.current.toBlob({ background: "#ffffff" });
-    if (blob === null) return null;
-    if (signer.trim() === "") return "İmzalayanın adını yazın.";
-    try {
-      const saved = (await bridge.invoke("intake:signature", {
-        workOrder: finished.workOrder.id,
-        png: new Uint8Array(await blob.arrayBuffer()),
-        signer: signer.trim(),
-        stage: "intake",
-      })) as { error: string | null };
-      return saved.error;
-    } catch {
-      return "İmza kaydedilemedi. Yeniden deneyin.";
+      return "Fotoğraflar eklenemedi. Dosyaları denetleyip yeniden deneyin.";
     }
   };
 
@@ -278,6 +249,8 @@ const IntakeWizard = ({
   };
 
   const typeName = types.find((each) => each.id === type)?.name ?? "–";
+  const categoryName =
+    categories.find((each) => each.code === category)?.label ?? "–";
   return (
     <Wizard
       title={intake.title}
@@ -437,7 +410,7 @@ const IntakeWizard = ({
         },
         {
           id: "complaint",
-          label: "Şikâyet ve kabul formu",
+          label: "Şikâyet ve kabul",
           validate: open,
           render: () => (
             <FormGrid>
@@ -476,6 +449,26 @@ const IntakeWizard = ({
                   )}
                 </Field>
               </FormGridItem>
+              {categories.length === 0 ? null : (
+                <FormGridItem span={6}>
+                  <Field label="Şikâyet kategorisi">
+                    {(props) => (
+                      <Select<string>
+                        id={props.id}
+                        label="Şikâyet kategorisi"
+                        placeholder="Seçin"
+                        options={categories.map((each) => ({
+                          value: each.code,
+                          label: each.label,
+                        }))}
+                        value={category}
+                        onChange={setCategory}
+                        isDisabled={finished !== null}
+                      />
+                    )}
+                  </Field>
+                </FormGridItem>
+              )}
               <FormGridItem span={12}>
                 <Field label="Şikâyet">
                   {(props) => (
@@ -489,60 +482,33 @@ const IntakeWizard = ({
                   )}
                 </Field>
               </FormGridItem>
-              {form === null ? null : (
-                <FormGridItem span={12}>
-                  <FormAnswers
-                    form={form}
-                    answers={answers}
-                    onChange={setAnswers}
-                  />
-                </FormGridItem>
-              )}
             </FormGrid>
           ),
         },
         {
           id: "photos",
-          label: "Fotoğraf ve imza",
+          label: "Fotoğraf",
+          description:
+            "Fotoğrafları sürükleyip bırakın ya da seçin; birden çok fotoğraf birlikte eklenir. Etiket isteğe bağlıdır.",
           isOptional: true,
-          validate: sign,
+          validate: savePhotos,
           render: () => (
             <FormGrid>
-              {angles.map((angle) => (
-                <FormGridItem span={3} key={angle.code}>
-                  {shots[angle.code] === undefined ? (
-                    <Button
-                      variant={UIVariant.SECONDARY}
-                      onClick={() => void addPhoto(angle)}
-                      data-qa-native=""
-                    >
-                      {angle.label}
-                    </Button>
-                  ) : (
-                    <img
-                      src={shots[angle.code]}
-                      alt={angle.label}
-                      style={{
-                        width: "100%",
-                        borderRadius: "var(--hd-radius-md)",
-                      }}
-                    />
-                  )}
-                </FormGridItem>
-              ))}
               <FormGridItem span={12}>
-                <SignaturePad ref={pad} labels={SIGNATURE_LABELS} />
-              </FormGridItem>
-              <FormGridItem span={6}>
-                <Field label="İmzalayan">
-                  {(props) => (
-                    <Input
-                      {...props}
-                      value={signer}
-                      onChange={(event) => setSigner(event.target.value)}
-                    />
-                  )}
-                </Field>
+                <PhotoDropZone
+                  photos={photos}
+                  onChange={(next) =>
+                    // A photo already attached stays: the zone only adds and tags the new ones.
+                    setPhotos(
+                      next.filter(
+                        (photo) =>
+                          !saved.has(photo.id) ||
+                          photos.some((each) => each.id === photo.id)
+                      )
+                    )
+                  }
+                  testId="intake-photos"
+                />
               </FormGridItem>
             </FormGrid>
           ),
@@ -584,6 +550,22 @@ const IntakeWizard = ({
               <FormGridItem span={6}>
                 <ReadOnlyValue label="İş türü" value={typeName} />
               </FormGridItem>
+              <FormGridItem span={6}>
+                <ReadOnlyValue
+                  label="Kilometre"
+                  value={
+                    meter === ""
+                      ? "–"
+                      : `${Number(meter.replace(/\./g, "")).toLocaleString("tr-TR")} km`
+                  }
+                />
+              </FormGridItem>
+              <FormGridItem span={6}>
+                <ReadOnlyValue
+                  label="Şikâyet kategorisi"
+                  value={categoryName}
+                />
+              </FormGridItem>
               <FormGridItem span={12}>
                 <ReadOnlyValue
                   label="Şikâyet"
@@ -598,8 +580,8 @@ const IntakeWizard = ({
                     onClick={() => void print(item)}
                   >
                     {item.output === "label"
-                      ? "Etiketi yazdır"
-                      : "Kabul fişini yazdır"}
+                      ? "Araç kabul etiketini yazdır"
+                      : "Araç kabul fişini yazdır"}
                   </Button>
                 ))}
               </FormGridItem>

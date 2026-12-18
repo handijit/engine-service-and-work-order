@@ -565,27 +565,16 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       }),
       write: true,
       run: ({ id: subjectId, version: seen, transition, reason }) => {
-        let result = workflow.transition(actor(), {
+        const result = workflow.transition(actor(), {
           subjectType: WORK_ORDER_TYPE,
           subjectId,
           transition,
           version: seen,
           ...(reason === undefined ? {} : { reason }),
         });
-        // A job does not start without its parts: a part line that holds no stock takes the
-        // started order on to waiting for its parts (`parts.receive` resumes it, S07).
+        // O10 (owner, 18 Dec 2026): a part the shop does not hold never moves the order; the
+        // start only says so, and the user puts the order into "Parça bekliyor" with its button.
         const short = transition === "start" ? shortParts(subjectId) : [];
-        if (short.length > 0)
-          result = workflow.transition(actor(), {
-            subjectType: WORK_ORDER_TYPE,
-            subjectId,
-            transition: "await_parts",
-            version: result.version,
-            reason: world.texts.partsShort.replace(
-              "{parts}",
-              short.map((line) => line.description).join(", ")
-            ),
-          });
         syncParts(subjectId);
         return {
           status: result.state,

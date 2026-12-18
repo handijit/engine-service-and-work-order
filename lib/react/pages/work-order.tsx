@@ -42,6 +42,7 @@ import {
 } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
+import { useIsMaintenanceType, usePrintCard } from "./maintenance";
 import { CollectFor } from "./account";
 import type { AccountStateRow } from "./account";
 import {
@@ -152,7 +153,8 @@ const STAGE_OF: Readonly<Record<string, string>> = {
 const LINE_KINDS: Readonly<Record<string, string>> = {
   labour: "İşçilik",
   part: "Parça",
-  service: "Hizmet",
+  // An older file's Hizmet line reads as İşçilik (O8).
+  service: "İşçilik",
   surcharge: "Ek ücret",
   external_service: "Dış servis",
 };
@@ -337,6 +339,9 @@ const WorkOrderPage = ({
     }
   };
 
+  const isMaintenance = useIsMaintenanceType(order?.type ?? null);
+  const printCard = usePrintCard();
+
   const nextStep = ((): NextStep | undefined => {
     if (order === null) return undefined;
     const step = (label: string, onClick: () => void): NextStep => ({
@@ -356,7 +361,9 @@ const WorkOrderPage = ({
         return step("Tamamla", () => void transit("complete"));
       case "awaiting_approval":
         return step("Onayı kaydet", () => void answer());
+      // O10 (owner, 18 Dec 2026): the user takes the order out of waiting for its parts.
       case "awaiting_parts":
+        return step("Parça geldi, devam", () => void transit("resume"));
       case "at_external_service":
         return step("İşe devam et", () => void transit("resume"));
       case "completed":
@@ -377,6 +384,21 @@ const WorkOrderPage = ({
     order === null
       ? []
       : [
+          // O12: after a periodic maintenance job is handed over, its card is offered first, so
+          // it stands visible beside the next step (R4).
+          ...(isMaintenance &&
+          ["delivered", "closed"].includes(order.status) &&
+          data?.head?.object !== null &&
+          data?.head?.object !== undefined
+            ? [
+                {
+                  id: "maintenance-card",
+                  label: "Bakım kartı yazdır",
+                  onSelect: () =>
+                    void printCard((data.head.object as { id: string }).id),
+                },
+              ]
+            : []),
           ...(order.status === "open" || order.status === "planned"
             ? [
                 {
@@ -428,11 +450,6 @@ const WorkOrderPage = ({
                       },
                     ]
                   : []),
-                {
-                  id: "parts",
-                  label: "Parça bekliyor",
-                  onSelect: () => void transit("await_parts"),
-                },
                 {
                   id: "external",
                   label: "Dış servise gönder",
@@ -517,6 +534,18 @@ const WorkOrderPage = ({
                 },
               ]),
         ];
+
+  // O10: "Parça bekliyor" is a visible button while the job is in the workshop.
+  const secondaryActions: MenuItem[] =
+    order?.status === "in_progress"
+      ? [
+          {
+            id: "parts",
+            label: "Parça bekliyor",
+            onSelect: () => void transit("await_parts"),
+          },
+        ]
+      : [];
 
   const head = data?.head ?? null;
   const objectName =
@@ -629,6 +658,7 @@ const WorkOrderPage = ({
         }}
         {...(nextStep === undefined ? {} : { nextStep })}
         actions={actions}
+        secondaryActions={secondaryActions}
         {...(head === null || head.customer.id === ""
           ? {}
           : {

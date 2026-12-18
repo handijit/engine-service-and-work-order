@@ -623,11 +623,20 @@ describe("workorder: lines and the flow", () => {
       });
       // R2: nothing to reserve, so the line is to be ordered.
       expect(linesOf(order.id)[0]?.stock).toMatchObject({ toOrder: true });
-      // Started short of the part, the order waits for it; taken back to work by hand, it
+      // Started short of the part, the order stays at work and only says so (O10, owner
+      // 18 Dec 2026); the user puts it into "Parça bekliyor" and takes it out by hand; it
       // completes below zero and says so (K-6).
-      expect(valueOf<{ status: string }>(move(order.id, "start")).status).toBe(
-        "awaiting_parts"
-      );
+      const started = valueOf<{
+        status: string;
+        warnings: { reason: string }[];
+      }>(move(order.id, "start"));
+      expect(started.status).toBe("in_progress");
+      expect(started.warnings.map((warning) => warning.reason)).toEqual([
+        "awaitingParts",
+      ]);
+      expect(
+        valueOf<{ status: string }>(move(order.id, "await_parts")).status
+      ).toBe("awaiting_parts");
       valueOf(move(order.id, "resume"));
       expect(
         valueOf<{ warnings: { reason: string }[] }>(

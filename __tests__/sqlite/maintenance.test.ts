@@ -1,0 +1,491 @@
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { step } from "../support/parts";
+import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+
+type Due = {
+  plan: string;
+  object: string;
+  plate: string;
+  customer: string;
+  phone: string | null;
+  dueOn: string;
+  nextOn: string | null;
+  nextKm: number | null;
+  dailyKm: number | null;
+  isOverdue: boolean;
+  calledAt: string | null;
+  isBooked: boolean;
+};
+
+const DAY = 86_400_000;
+let clock = Date.parse("2026-12-18T09:00:00.000Z");
+let world: TestWorld;
+beforeEach(() => {
+  clock = Date.parse("2026-12-18T09:00:00.000Z");
+  world = createTestWorld({
+    now: () => clock,
+    // The oto servis sector's (O11): 12 ay / 10.000 km, its BAKIM jobs complete the plan.
+    sector: {
+      terms: {},
+      settings: {
+        "asset.planDefaults": [
+          {
+            name: "Periyodik bakım",
+            interval_unit: "month",
+            interval_every: 12,
+            meter_every: 10_000,
+          },
+        ],
+        "maintenance.workTypes": ["BAKIM"],
+      },
+    },
+  });
+});
+afterEach(() => {
+  world.close();
+});
+
+const due = (search?: string): Due[] =>
+  valueOf<{ rows: Due[] }>(
+    world.call("maintenance.due", search === undefined ? {} : { search })
+  ).rows;
+
+/** A vehicle with its owner and a reading some days ago; its object id. */
+const vehicle = (plate: string, phone: string): string => {
+  const owner = save(world, "party.account", {
+    name: `${plate} sahibi`,
+    kind: "individual",
+    phone,
+  });
+  return save(world, "vehicle.profile", { plate, owner: owner.id })
+    .object as string;
+};
+
+describe("Bakımı gelenler (O11, owner 18 Dec 2026)", () => {
+  it(
+    "gives every vehicle its plan, lists it by day or by its estimated km, logs calls, postpones and books",
+    () => {
+      const soon = vehicle("34 ABC 123", "0532 111 22 33");
+      const later = vehicle("06 ABD 456", "0533 444 55 66");
+      // Each vehicle gets its maintenance plan once (12 ay / 10.000 km).
+      expect(
+        valueOf<{ made: number }>(world.call("maintenance.plans.ensure", {}))
+      ).toEqual({ made: 2 });
+      expect(
+        valueOf<{ made: number }>(world.call("maintenance.plans.ensure", {}))
+      ).toEqual({ made: 0 });
+      const interval = valueOf<{ months: number; km: number; plan: string }>(
+        world.call("maintenance.interval.get", { object: soon })
+      );
+      expect(interval).toMatchObject({ months: 12, km: 10_000 });
+      // Nothing due a year ahead.
+      expect(due()).toEqual([]);
+      // The visits' readings: 300 km a day, so 10.000 km comes in about a month.
+      for (const [daysAgo, value] of [
+        [20, 10_000],
+        [10, 13_000],
+        [0, 16_000],
+      ] as const)
+        valueOf(
+          world.call("asset.meter.post", {
+            object: soon,
+            value,
+            at: new Date(clock - daysAgo * DAY).toISOString(),
+          })
+        );
+      // Changed on the vehicle's card: every 6 months / 10.000 km from the first reading.
+      valueOf(
+        world.call("maintenance.interval.save", {
+          object: soon,
+          months: 6,
+          km: 10_000,
+        })
+      );
+      const [row] = due();
+      expect(row).toMatchObject({
+        object: soon,
+        plate: "34 ABC 123",
+        phone: "0532 111 22 33",
+        dailyKm: 300,
+        calledAt: null,
+        isBooked: false,
+      });
+      expect(due("abc")).toHaveLength(1);
+      expect(due("abd")).toHaveLength(0);
+      expect(due().map((each) => each.object)).not.toContain(later);
+      // Aradım: logged on the row.
+      valueOf(world.call("maintenance.called", { plan: row?.plan }));
+      expect(due()[0]?.calledAt).not.toBeNull();
+      // Ertele: hidden until the day, back after it.
+      expect(
+        refusalOf(
+          world.call("maintenance.postpone", {
+            plan: row?.plan,
+            until: "2026-12-18",
+          })
+        ).reason
+      ).toBe("postponePast");
+      valueOf(
+        world.call("maintenance.postpone", {
+          plan: row?.plan,
+          until: "2026-12-25",
+        })
+      );
+      expect(due()).toEqual([]);
+      clock += 8 * DAY;
+      expect(due()).toHaveLength(1);
+      // Randevu ver: booked on the row.
+      valueOf(world.call("maintenance.booked", { plan: row?.plan }));
+      expect(due()[0]?.isBooked).toBe(true);
+    },
+    SLOW
+  );
+
+  it(
+    "takes the vehicle off the list when its periodic maintenance job is delivered, and prints its card",
+    () => {
+      const car = vehicle("34 ABC 123", "0532 111 22 33");
+      const company = valueOf<{ version: number }>(
+        world.call("shell.company.ensure", {
+          id: "00000000-0000-7000-8000-000000000001",
+          name: "Usta Oto Servis",
+        })
+      );
+      valueOf(
+        world.call("shell.company.save", {
+          version: company.version,
+          phone: "02124445566",
+        })
+      );
+      valueOf(world.call("maintenance.plans.ensure", {}));
+      // Overdue by the calendar: the plan started 13 months ago.
+      const { plan } = valueOf<{ plan: string }>(
+        world.call("maintenance.interval.get", { object: car })
+      );
+      const rule = rowOf(world.call("asset.plan:get", plan));
+      save(world, "asset.plan", {
+        id: plan,
+        version: rule.version,
+        start_on: "2025-11-01",
+      });
+      expect(due()).toMatchObject([{ object: car, isOverdue: true }]);
+      const type = save(world, "workorder.type", {
+        code: "BAKIM",
+        name: "Periyodik bakım",
+        stage_set: "standart",
+      });
+      const order = valueOf<{ workOrder: { id: string; code: string } }>(
+        world.call("intake.finish", {
+          object: car,
+          type: type.id,
+          meter: 48_250,
+        })
+      ).workOrder;
+      // Called while the car is in: the call's row goes with the job when it is handed over.
+      valueOf(world.call("maintenance.called", { plan }));
+      for (const [description, kind] of [
+        ["Motor yağı 5W-30 (4 L)", "part"],
+        ["Yağ filtresi", "part"],
+        ["Periyodik bakım işçiliği", "labour"],
+      ] as const)
+        valueOf(
+          world.call("workorder.line.add", {
+            workOrder: order.id,
+            kind,
+            description,
+            quantity: 10_000,
+            unitPrice: 1_000_000,
+            vatRate: 2000,
+          })
+        );
+      for (const transition of ["start", "complete"])
+        step(world, order.id, transition);
+      valueOf(
+        world.call("intake.delivery.complete", {
+          workOrder: order.id,
+          version: rowOf(world.call("workorder.work-order:get", order.id))
+            .version,
+          scan: order.code,
+          handedTo: "Sahibi",
+          dueOn: "2027-01-15",
+        })
+      );
+      // Delivered: the plan counts from today's job; the vehicle leaves the list.
+      expect(due()).toEqual([]);
+      const after = valueOf<{
+        lastDoneOn: string;
+        lastDoneKm: number;
+        nextOn: string;
+        nextKm: number;
+      }>(world.call("maintenance.interval.get", { object: car }));
+      expect(after).toMatchObject({
+        lastDoneOn: "2026-12-18",
+        lastDoneKm: 48_250,
+        nextOn: "2027-12-18",
+        nextKm: 58_250,
+      });
+      // Araç bakım kartı (O12): the approved 100×50 design with the plan's values.
+      const card = valueOf<{ title: string; html: string; widthMm: number }>(
+        world.call("maintenance.card.render", { object: car })
+      );
+      expect(card).toMatchObject({ title: "Araç bakım kartı", widthMm: 100 });
+      for (const text of [
+        "SONRAKİ BAKIM",
+        "18.12.2027",
+        "ya da 58.250 km",
+        "18.12.2026 · 48.250 km",
+        "Motor yağı 5W-30 (4 L), Yağ filtresi",
+        "Yağ: 5W-30",
+        "34 ABC 123",
+        "Usta Oto Servis",
+        "0212 444 55 66",
+      ])
+        expect(card.html).toContain(text);
+    },
+    SLOW
+  );
+});
+
+describe("Parça ve stok › Yeni parça (O5)", () => {
+  it(
+    "makes the stock code (P-000001…), never changes it, keeps the OEM no apart",
+    () => {
+      const first = save(world, "catalog.product", {
+        name: "Yağ filtresi",
+        oem_code: "0 451 103 316",
+      });
+      const second = save(world, "catalog.product", { name: "Hava filtresi" });
+      expect([first.code, second.code]).toEqual(["P-000001", "P-000002"]);
+      expect(first).toMatchObject({ kind: "stock", oem_code: "0 451 103 316" });
+      const changed = save(world, "catalog.product", {
+        id: first.id,
+        version: first.version,
+        code: "BASKA",
+        name: "Yağ filtresi (Mann)",
+      });
+      expect(changed).toMatchObject({
+        code: "P-000001",
+        name: "Yağ filtresi (Mann)",
+      });
+      // An import may bring its own code.
+      expect(
+        save(world, "catalog.product", { code: "ORN-1", name: "Buji" }).code
+      ).toBe("ORN-1");
+    },
+    SLOW
+  );
+});
+
+describe("Bakımı gelenler: the edges", () => {
+  it(
+    "orders by day then plate, searches the phone, hides a job in the workshop, refuses what it cannot do",
+    () => {
+      const plain = createTestWorld({ now: () => clock });
+      try {
+        // No sector preset: the engine's 12 months / 10.000 km.
+        const owner = save(plain, "party.account", {
+          name: "Telefonsuz",
+          kind: "individual",
+        });
+        const a = save(plain, "vehicle.profile", {
+          plate: "34 BBB 222",
+          owner: owner.id,
+        }).object as string;
+        const b = save(plain, "vehicle.profile", {
+          plate: "34 AAA 111",
+          owner: owner.id,
+        }).object as string;
+        const ownerless = save(plain, "vehicle.profile", {
+          plate: "06 ABC 123",
+        }).object as string;
+        const read = (object: string) =>
+          valueOf<{ plan: string | null; months: number; km: number }>(
+            plain.call("maintenance.interval.get", { object })
+          );
+        // Before its plan: the default interval, nothing to print.
+        expect(read(a)).toMatchObject({ plan: null, months: 12, km: 10_000 });
+        expect(
+          refusalOf(plain.call("maintenance.card.render", { object: a })).reason
+        ).toBe("planMissing");
+        // Saving the interval makes the plan.
+        valueOf(
+          plain.call("maintenance.interval.save", {
+            object: a,
+            months: 12,
+            km: 10_000,
+          })
+        );
+        expect(read(a).plan).not.toBeNull();
+        valueOf(plain.call("maintenance.plans.ensure", {}));
+        // All three due a year ago: overdue; the ownerless one is not listed.
+        for (const object of [a, b, ownerless]) {
+          const { plan } = read(object);
+          const rule = rowOf(plain.call("asset.plan:get", plan));
+          save(plain, "asset.plan", {
+            id: plan,
+            version: rule.version,
+            start_on: "2025-11-01",
+          });
+        }
+        const list = () =>
+          valueOf<{ rows: Due[] }>(plain.call("maintenance.due", {})).rows;
+        expect(list().map((row) => row.plate)).toEqual([
+          "34 AAA 111",
+          "34 BBB 222",
+        ]);
+        expect(list()[0]).toMatchObject({ phone: null });
+        expect(
+          valueOf<{ rows: Due[] }>(
+            plain.call("maintenance.due", { search: "0532" })
+          ).rows
+        ).toEqual([]);
+        // No owner to call; a plan id that is not one.
+        expect(
+          refusalOf(
+            plain.call("maintenance.called", { plan: read(ownerless).plan })
+          ).reason
+        ).toBe("vehicleWithoutOwner");
+        expect(
+          refusalOf(plain.call("maintenance.called", { plan: "0".repeat(36) }))
+            .reason
+        ).toBe("planNotDue");
+        // Booked (with its appointment), called after: still booked.
+        const plan = read(a).plan as string;
+        valueOf(
+          plain.call("maintenance.booked", { plan, appointment: "randevu-1" })
+        );
+        valueOf(plain.call("maintenance.called", { plan }));
+        expect(list().find((row) => row.plate === "34 BBB 222")).toMatchObject({
+          isBooked: true,
+        });
+        // The booked car comes in: its work order converts the row; it leaves the list.
+        const type = save(plain, "workorder.type", {
+          code: "ONR",
+          name: "Onarım",
+          stage_set: "standart",
+        });
+        save(plain, "workorder.work-order", {
+          type: type.id,
+          account: owner.id,
+          object: a,
+        });
+        expect(list().map((row) => row.plate)).toEqual(["34 AAA 111"]);
+        // A job of another type, or without a vehicle, completes nothing.
+        const loose = save(plain, "workorder.work-order", {
+          type: type.id,
+          account: owner.id,
+        });
+        for (const transition of ["start", "complete", "deliver"])
+          step(plain, loose.id, transition);
+        expect(list().map((row) => row.plate)).toEqual(["34 AAA 111"]);
+        // A meter-only plan without readings has no day: not listed, no card.
+        const meterOnly = read(b).plan as string;
+        const rule = rowOf(plain.call("asset.plan:get", meterOnly));
+        save(plain, "asset.plan", {
+          id: meterOnly,
+          version: rule.version,
+          interval_unit: null,
+          interval_every: null,
+        });
+        expect(list()).toEqual([]);
+        expect(read(b)).toMatchObject({ months: 12, km: 10_000 });
+        expect(
+          refusalOf(plain.call("maintenance.card.render", { object: b })).reason
+        ).toBe("planMissing");
+        // A calendar-only plan: the default km shows.
+        const calendar = rowOf(plain.call("asset.plan:get", meterOnly));
+        save(plain, "asset.plan", {
+          id: meterOnly,
+          version: calendar.version,
+          interval_unit: "month",
+          interval_every: 6,
+          meter_every: null,
+        });
+        expect(read(b)).toMatchObject({ months: 6, km: 10_000 });
+        // No company yet: the card says where to write it.
+        expect(
+          refusalOf(plain.call("maintenance.card.render", { object: b })).reason
+        ).toBe("companyMissing");
+        valueOf(
+          plain.call("shell.company.ensure", {
+            id: "00000000-0000-7000-8000-000000000002",
+            name: "Usta",
+          })
+        );
+        // Never maintained: no last maintenance, no work, no oil.
+        const card = valueOf<{ html: string }>(
+          plain.call("maintenance.card.render", { object: b })
+        ).html;
+        expect(card).not.toContain("Son bakım");
+        expect(card).not.toContain("Yapılan");
+      } finally {
+        plain.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "completes the plan from a job without a reading, prints its work and an oil without a grade",
+    () => {
+      const car = vehicle("34 ABC 123", "0532 111 22 33");
+      valueOf(
+        world.call("shell.company.ensure", {
+          id: "00000000-0000-7000-8000-000000000003",
+          name: "Usta",
+        })
+      );
+      // A BAKIM job on a vehicle with no plan yet completes nothing.
+      const type = save(world, "workorder.type", {
+        code: "BAKIM",
+        name: "Periyodik bakım",
+        stage_set: "standart",
+      });
+      const owner = rowOf(world.call("asset.object:get", car)).owner as string;
+      const job = (lines: { description: string; kind: string }[]) => {
+        const order = save(world, "workorder.work-order", {
+          type: type.id,
+          account: owner,
+          object: car,
+        });
+        for (const line of lines)
+          valueOf(
+            world.call("workorder.line.add", {
+              workOrder: order.id,
+              ...line,
+              quantity: 10_000,
+              unitPrice: 1_000_000,
+              vatRate: 2000,
+            })
+          );
+        for (const transition of ["start", "complete", "deliver"])
+          step(world, order.id, transition);
+      };
+      job([]);
+      valueOf(world.call("maintenance.plans.ensure", {}));
+      // Labour only, its oil without a grade printed as its name.
+      job([
+        { description: "Motor yağı", kind: "part" },
+        { description: "Bakım işçiliği", kind: "labour" },
+      ]);
+      const card = valueOf<{ html: string }>(
+        world.call("maintenance.card.render", { object: car })
+      ).html;
+      expect(card).toContain("Yağ: Motor yağı");
+      expect(card).toContain("Motor yağı, Bakım işçiliği");
+      // The job's completion moved the plan on: nothing due.
+      expect(due()).toEqual([]);
+      // A job of no lines: nothing printed as done.
+      job([]);
+      expect(
+        valueOf<{ html: string }>(
+          world.call("maintenance.card.render", { object: car })
+        ).html
+      ).not.toContain("Yapılan");
+    },
+    SLOW
+  );
+});

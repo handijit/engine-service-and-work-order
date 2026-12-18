@@ -1,6 +1,5 @@
 import { createDataContext } from "@handijitcom/data/sqlite";
 import { createAttachmentStore } from "@handijitcom/domain-attachment/sqlite";
-import { createDynamicFormService } from "@handijitcom/domain-dynamic-form/sqlite";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
@@ -50,29 +49,6 @@ const attach = (
   }
 };
 
-/** A published intake form of these fields; its id. */
-const form = (world: TestWorld, code: string, fields: object[]): string => {
-  const db = writer(world);
-  const template = createDynamicFormService(
-    createDataContext(db)
-  ).templates.save({
-    id: null,
-    code,
-    name: code,
-    kind: "intake",
-    fields,
-  } as never);
-  db.close();
-  valueOf(
-    world.call("forms.template.publish", {
-      id: template.id,
-      version: rowOf(world.call("forms.template:get", template.id)).version,
-      effectiveFrom: "2026-11-01",
-    })
-  );
-  return template.id;
-};
-
 const setup = (world: TestWorld) => {
   const owner = save(world, "party.account", {
     name: "Ahmet Demir",
@@ -90,7 +66,7 @@ const setup = (world: TestWorld) => {
   return { owner, car, type, object: car.object as string };
 };
 
-describe("intake: the counter's steps, the signature, the delivery and the slips", () => {
+describe("intake: the counter's steps, the delivery and the slips", () => {
   it(
     "finds the car, takes it in with its deferred work, goods and plan, and delivers it",
     () => {
@@ -151,34 +127,6 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
           name: "Usta",
           employee: save(world, "staff.employee", { name: "Usta" }).id,
         }).id;
-        // An intake form found by its kind, with a signature field.
-        form(world, "KABUL", [
-          { kind: "yes_no", code: "spare", label: "Stepne var", normal: true },
-          { kind: "yes_no", code: "jack", label: "Kriko var", normal: true },
-          { kind: "text", code: "note", label: "Not" },
-          { kind: "yes_no", code: "keys", label: "Yedek anahtar" },
-          { kind: "scale", code: "clean", label: "Temizlik", min: 1, max: 5 },
-          {
-            kind: "choice",
-            code: "lights",
-            label: "Lambalar",
-            multiple: true,
-            options: [
-              { code: "front", label: "Ön", normal: true },
-              { code: "rear", label: "Arka", normal: true },
-            ],
-          },
-          {
-            kind: "measurement",
-            code: "tread",
-            label: "Diş",
-            unit: "",
-            decimals: 1,
-            lower: 30_000,
-          },
-          { kind: "photo", code: "photo", label: "Fotoğraf" },
-          { kind: "signature", code: "sign", label: "İmza" },
-        ]);
         const finished = valueOf<{
           workOrder: { id: string; code: string };
           safekeeping: { id: string; label: string };
@@ -191,16 +139,6 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
             type: type.id,
             complaint: "Bakım",
             complaintCategory: "periyodik",
-            form: {
-              values: {
-                spare: false,
-                jack: true,
-                note: "Çizik var",
-                clean: 4,
-                lights: ["front", "rear"],
-                tread: 25_000,
-              },
-            },
             deferred: [{ id: deferred, version: entry.deferred[0]?.version }],
             safekeeping: { type: "tire_set", tire: { size: "205/55 r16" } },
             plan: {
@@ -226,42 +164,6 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
           ).lines.map((line) => line.description)
         ).toEqual(["Silecek"]);
         const entity = { type: "workorder.work_order", id: order };
-        expect(
-          refusalOf(
-            world.call("intake.signature.capture", {
-              workOrder: order,
-              document: MISSING,
-              signer: "Ahmet",
-            })
-          ).reason
-        ).toBe("documentNotFound");
-        const foreign = attach(
-          world,
-          { type: "party.account", id: owner.id },
-          "doc",
-          "",
-          "1"
-        );
-        expect(
-          refusalOf(
-            world.call("intake.signature.capture", {
-              workOrder: order,
-              document: foreign,
-              signer: "Ahmet",
-            })
-          ).reason
-        ).toBe("documentNotFound");
-        const signature = attach(world, entity, "signature", "intake", "2");
-        expect(
-          valueOf(
-            world.call("intake.signature.capture", {
-              workOrder: order,
-              document: signature,
-              signer: "Ahmet Demir",
-              signedAt: "2026-11-12T09:05:00.000Z",
-            })
-          )
-        ).toMatchObject({ answered: true });
         attach(world, entity, "intake", "front", "3");
         attach(world, entity, "delivery", "front", "4");
         expect(
@@ -278,31 +180,17 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
           { tag: "intake", angle: "", title: "Hasar", image: PNG },
           { tag: "intake", angle: "rear", title: "arka", image: null },
           { tag: "delivery", angle: "front", title: "on", image: PNG },
-          {
-            tag: "signature",
-            angle: "intake",
-            title: "Ahmet Demir",
-            image: PNG,
-            createdAt: "2026-11-12T09:05:00.000Z",
-          },
-          {
-            tag: "signature",
-            angle: "delivery",
-            title: "Ahmet Demir",
-            image: PNG,
-          },
         ];
         const render = (output: string, params: object = {}) =>
           valueOf<{ html: string }>(
             world.call("outputs.render", { output, record: order, params })
           ).html;
         const slip = render("intake-receipt", { images });
+        // O2: the work type, the complaint's category and the complaint; no fuel, no checks.
         for (const text of [
-          "Hayır",
-          "Evet",
-          "Çizik var",
-          "Ön, Arka",
-          "2,5",
+          "İş türü",
+          "Şikâyet kategorisi",
+          "periyodik",
           "Ön",
           "roof",
           "Hasar",
@@ -311,14 +199,10 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
         // Each photo whole in document-theme's photo block, never the ID card's box (N16).
         expect(slip).toContain('class="hd-photo__image"');
         expect(slip).not.toContain("hd-card__photo");
-        // A question left unanswered, with no normal answer, prints "–" (audit N01).
-        expect(slip).toMatch(
-          /Yedek anahtar<\/div><div class="hd-field__value">–</
-        );
-        expect(render("intake-receipt")).toContain("Müşteri, ad soyad, imza");
+        // O3: no signature anywhere on the slip.
+        expect(render("intake-receipt")).not.toContain("imza");
         expect(render("comparison", { images })).toContain("Ön · sonrası");
         expect(render("comparison")).toContain("Eşleşen fotoğraf yok");
-        expect(render("service-report")).toContain("Çizik var");
 
         // The moved line waits for the customer again; approved, the work goes on.
         const moved = valueOf<{ lines: { id: string; version: number }[] }>(
@@ -434,24 +318,14 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
         valueOf(world.call("asset.labels.assign", { objects: [object] }));
         const label = rowOf(world.call("asset.object:get", object))
           .label_code as string;
-        const finished = valueOf<{ workOrder: { id: string }; response: null }>(
+        const finished = valueOf<{ workOrder: { id: string } }>(
           world.call("intake.finish", {
             object,
             type: type.id,
             safekeeping: { type: "tire_set", tire: { size: "205/55 r16" } },
           })
         );
-        expect(finished.response).toBeNull();
         const order = finished.workOrder.id;
-        expect(
-          refusalOf(
-            world.call("intake.finish", {
-              object,
-              type: type.id,
-              form: { values: {} },
-            })
-          ).reason
-        ).toBe("noTemplate");
         expect(
           valueOf(
             world.call("intake.delivery.verify", {
@@ -617,6 +491,17 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
             })
           ).html
         ).toContain(loose.code as string);
+        // The approved vehicle intake label (O12, 60×40, barcode's design) with its Code 128.
+        const designed = valueOf<{ html: string; widthMm: number }>(
+          bare.call("outputs.render", {
+            output: "label",
+            record: loose.id,
+            params: { kind: "workOrder" },
+          })
+        );
+        expect(designed.widthMm).toBe(60);
+        expect(designed.html).toContain("hdl-intake");
+        expect(designed.html).toContain(`aria-label="${loose.code as string}"`);
         // The label's day as people read it (`14.12.2026`), not as it is kept.
         expect(
           valueOf<{ html: string }>(
@@ -627,33 +512,6 @@ describe("intake: the counter's steps, the signature, the delivery and the slips
             })
           ).html
         ).toContain((loose.opened_on as string).split("-").reverse().join("."));
-        // A form without a signature field keeps the image as the order's attachment only.
-        form(bare, "KM", [
-          { kind: "number", code: "km", label: "Km", unit: "km" },
-        ]);
-        const signed = valueOf<{ workOrder: { id: string } }>(
-          bare.call("intake.finish", {
-            object,
-            type: type.id,
-            form: { values: { km: 10_000 } },
-          })
-        ).workOrder.id;
-        const image = attach(
-          bare,
-          { type: "workorder.work_order", id: signed },
-          "signature",
-          "intake",
-          "5"
-        );
-        expect(
-          valueOf(
-            bare.call("intake.signature.capture", {
-              workOrder: signed,
-              document: image,
-              signer: "Ahmet",
-            })
-          )
-        ).toMatchObject({ answered: false });
       } finally {
         bare.close();
       }

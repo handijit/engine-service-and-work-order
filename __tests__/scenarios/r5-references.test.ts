@@ -23,6 +23,14 @@ describe("R5: every reference is a link", () => {
         now: () => Date.parse("2026-12-14T09:00:00.000Z"),
       });
       try {
+        // The sample makes no prim rule (O9, 18 Dec 2026): the shop's own, made first.
+        valueOf(
+          world.call("commission.rule:save", {
+            name: "Usta primi",
+            method: "percent",
+            rate: 1000,
+          })
+        );
         valueOf(world.call("sample.load"));
         const orders = valueOf<
           Page<{ id: string; customerId: string | null; objectId: string }>

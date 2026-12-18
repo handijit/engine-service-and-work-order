@@ -188,12 +188,27 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         ? rest
         : [{ kind, code, note: "", accountId: null }, ...rest];
     }, card.codes);
+  /** The next free stock code: P-000124 after the highest P- number in the file. */
+  const nextStockCode = (): string => {
+    const row = db
+      .prepare(
+        `SELECT MAX(CAST(SUBSTR(code, 3) AS INTEGER)) AS last FROM product_product
+          WHERE code GLOB 'P-[0-9]*'`
+      )
+      .get() as { last: number | null };
+    return `P-${String((row.last ?? 0) + 1).padStart(6, "0")}`;
+  };
   const saveProduct = (
     { values, version }: RecordServiceSave,
     previous: RecordServiceRow | null
   ): string => {
     const value = fieldOf(values, previous);
-    const code = text(value("code"));
+    // O5 (owner, 18 Dec 2026): the stock code is made here (P-000124) and never changes; the
+    // screens offer no kind (a new card is a part, the record's default).
+    const code =
+      previous === null
+        ? text(value("code")).trim() || nextStockCode()
+        : text(previous.code);
     const prices = {
       salePrice: (value("sale_price") ?? null) as never,
       purchasePrice: (value("purchase_price") ?? null) as never,

@@ -59,7 +59,7 @@ const SERVICE_TEXTS = Object.freeze({
   negativeStock: "{product} stoğu eksiye düştü: {quantity}.",
   partsShort: "Stokta olmayan parça: {parts}",
   awaitingParts:
-    "Stokta olmayan parça var ({parts}); iş emri parça bekliyor. Parça gelince işleme döner.",
+    "Stokta olmayan parça var ({parts}); sipariş edilecekler listesinde. İşi bekletmek için Parça bekliyor'a basın.",
   mergeMixed:
     "Tek dosyada yalnız aynı belge çıktısının aynı düzeni birleştirilir.",
   excelUnknown: "Bu belgenin Excel dosyası yok.",
@@ -94,10 +94,6 @@ const SERVICE_TEXTS = Object.freeze({
   notAnswered: "Kanıt yalnız yanıtlanmış onaya eklenir.",
   itemRemoved: "Emanet kaydı silindi.",
   labelMismatch: "Okutulan etiket bu iş emrinin değil; doğru etiketi okutun.",
-  signatureLabel: "Müşteri imzası",
-  signatureHint: "Fare, kalem ya da parmakla imzalayın.",
-  signatureClear: "Temizle",
-  signatureUndo: "Geri al",
   labelKindUnknown: "Bu etiket türü tanımlı değil.",
   notProforma: "Bu belge proforma fatura değil.",
   proformaClosed: "Kapanmış ya da iptal edilmiş işin proforması yazdırılmaz.",

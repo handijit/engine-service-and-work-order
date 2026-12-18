@@ -172,6 +172,22 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
       input: item,
       run: ({ output, record, layout, params }) => {
         const provider = providerOf(output);
+        // A label kind with an approved design prints that document whole (O12).
+        const designed =
+          output === "label"
+            ? world.registry.labelDocuments.get(String(params?.kind))
+            : undefined;
+        if (designed !== undefined) {
+          const printed = designed(record);
+          return {
+            html: printed.html,
+            paper: `label-${String(printed.widthMm)}x${String(printed.heightMm)}`,
+            widthMm: printed.widthMm,
+            heightMm: printed.heightMm,
+            missing: [],
+            revisionId: null,
+          };
+        }
         const { paper, template } = layoutOf(provider, layout);
         return printedOf(
           paper,

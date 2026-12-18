@@ -266,6 +266,36 @@ UPDATE reminder_task SET status = 'cancelled', closed_at = ${NOW_SQL}, updated_a
 WHERE kind = 'feedback.complaint' AND status = 'open' AND deleted_at IS NULL;
 `;
 
+/**
+ * The engine's fourth step (10.0.0, the owner's brief of 18 Dec 2026):
+ * - O8: a Hizmet line is an İşçilik line now (the line dialog offers İşçilik and Parça only).
+ * - O3: no signature anywhere: the signature images and the signature answers are removed
+ *   (soft-deleted; the rows stay in the file).
+ * - O2: no intake form (no fuel level, no pre-checks): the intake forms' answers and responses
+ *   are removed (soft-deleted) and the intake form templates set passive.
+ * - O11: a maintenance reminder can be postponed (`service_recall.postponed_until`).
+ */
+const SERVICE_STEP_4_SQL = `
+ALTER TABLE service_recall ADD COLUMN postponed_until TEXT;
+UPDATE workorder_line SET kind = 'labour', updated_at = ${NOW_SQL}, version = version + 1
+WHERE kind = 'service' AND deleted_at IS NULL;
+UPDATE attachment_document SET deleted_at = ${NOW_SQL}, updated_at = ${NOW_SQL},
+  version = version + 1
+WHERE tag = 'signature' AND deleted_at IS NULL;
+UPDATE dynamicform_answer SET deleted_at = ${NOW_SQL}, updated_at = ${NOW_SQL},
+  version = version + 1
+WHERE deleted_at IS NULL AND (kind = 'signature' OR response_id IN (
+  SELECT r.id FROM dynamicform_response r JOIN dynamicform_template t ON t.id = r.template_id
+  WHERE t.kind = 'intake'));
+UPDATE dynamicform_response SET deleted_at = ${NOW_SQL}, updated_at = ${NOW_SQL},
+  version = version + 1
+WHERE deleted_at IS NULL AND template_id IN (
+  SELECT id FROM dynamicform_template WHERE kind = 'intake');
+UPDATE dynamicform_template SET status = 'passive', updated_at = ${NOW_SQL},
+  version = version + 1
+WHERE kind = 'intake' AND status <> 'passive' AND deleted_at IS NULL;
+`;
+
 /** The declarations of the engine's tables (`defineTable`), in the step's order. */
 const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
   table("service_setting", {
@@ -418,6 +448,8 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
       invited_at: optionalInstant,
       appointment_id: optionalText,
       work_order_id: ref("workorder_work_order"),
+      // 10.0.0 (O11): "Ertele" on Bakımı gelenler hides the row until this day.
+      postponed_until: optionalDate,
     },
   }),
   // Retired since 7.0.0 (no complaints): kept with its rows; nothing reads or writes it.
@@ -473,6 +505,7 @@ export {
   SERVICE_SCHEMA_SQL,
   SERVICE_STEP_2_SQL,
   SERVICE_STEP_3_SQL,
+  SERVICE_STEP_4_SQL,
   SERVICE_TABLE,
   SERVICE_TABLES,
 };

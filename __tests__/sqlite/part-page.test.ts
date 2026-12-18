@@ -380,7 +380,7 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
   );
 
   it(
-    "renders the part label and the shelf label of one part or of its whole shelf",
+    "renders the approved part label (50×30) and shelf label (100×50) designs",
     () => {
       const first = save(world, "catalog.product", {
         code: "AMR-1",
@@ -389,6 +389,8 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
         unit: "adet",
         vat_rate: 2000,
         barcode: "8690000000024",
+        brand: "Sachs",
+        oem_code: "313 584",
       });
       const second = partCard(world, "AMR-2");
       const part = valueOf<Label>(
@@ -403,8 +405,11 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
         widthMm: 50,
         heightMm: 30,
       });
-      expect(part.html.match(/<section class="hd-label/g)).toHaveLength(2);
-      expect(part.html).not.toContain("Raf ");
+      expect(part.html.match(/<section class="hdl-label/g)).toHaveLength(2);
+      expect(part.html).not.toContain(">Raf ");
+      // The brand and the OEM no under the name; the bars carry the stock code (O5, O12).
+      expect(part.html).toContain("Sachs · 313 584");
+      expect(part.html).toContain('aria-label="AMR-1"');
       // No shelf yet: no shelf label.
       expect(
         refusalOf(
@@ -421,7 +426,6 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
           world.call("parts.label.render", {
             label: "part",
             product: first.id,
-            size: "40x30",
           })
         ).html
       ).toContain("Raf C-03");
@@ -433,15 +437,10 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
         widthMm: 100,
         heightMm: 50,
       });
-      expect(one.html.match(/<section class="hd-label/g)).toHaveLength(1);
-      const whole = valueOf<Label>(
-        world.call("parts.label.render", {
-          label: "shelf",
-          product: first.id,
-          whole: true,
-        })
-      );
-      expect(whole.html.match(/<section class="hd-label/g)).toHaveLength(2);
+      // One label for the shelf: its code, where it is, its part count, its Code 128.
+      expect(one.html.match(/<section class="hdl-label/g)).toHaveLength(1);
+      expect(one.html).toContain("2 parça");
+      expect(one.html).toContain('aria-label="C-03"');
       expect(view(first.id).shelfParts).toBe(2);
       // A part no the bars cannot carry is said in the user's words.
       const turkish = save(world, "catalog.product", {

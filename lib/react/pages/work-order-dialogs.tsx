@@ -74,21 +74,21 @@ type StockOptions = {
   readonly missing: number;
 };
 
-/** The kinds a counter adds (the external service is a transition's). */
+/**
+ * The kinds a counter adds (O8, owner 18 Dec 2026): İşçilik and Parça; the external service is a
+ * transition's. A Hizmet line of an older file reads as İşçilik (engine 10 migrates it).
+ */
 const KINDS = [
   { value: "labour", label: "İşçilik" },
   { value: "part", label: "Parça" },
-  { value: "service", label: "Hizmet" },
 ] as const;
 
 /** The card kinds that keep no stock (domain-product's `STOCKLESS_KINDS`). */
 const STOCKLESS = new Set(["service", "labor"]);
 
-/** The line kind a card from the list makes: a service is a service, labour labour, else a part. */
-const KIND_OF_CARD: Readonly<Record<string, string>> = {
-  service: "service",
-  labor: "labour",
-};
+/** A labour line, a Hizmet line of an older file among them (read as İşçilik, O8). */
+const isLabourLine = (line: Line): boolean =>
+  line.kind === "labour" || line.kind === "service";
 
 /** An amount typed as people write it ("1.250,50") as kuruş × 100 (`Price4`). */
 const priceText = (price: number): string =>
@@ -100,15 +100,20 @@ type Product = {
   readonly code: string;
   /** domain-product's kind: a service and labour keep no stock. */
   readonly kind: string;
+  /** What the shop holds (`Qty4`); null for a card that keeps no stock. */
+  readonly on_hand: number | null;
   readonly sale_price: number | null;
   readonly vat_rate: number | null;
 };
 
 /**
- * Kalem ekle / Kalemi düzenle (FormDialog 640): the kind, the part or service from the list or
- * none, its description, quantity, unit price and VAT (the list's when left empty), the staff
- * member who does it; a part of a card that keeps stock has "Stoktan düş" (ux/oto-servis.md 1.4,
- * on for a new line), its only trace. A line already added is changed here, or deleted.
+ * Kalem ekle / Kalemi düzenle (FormDialog 640), O8 (owner, 18 Dec 2026): İşçilik asks for the
+ * işçilik ücreti, the usta who did it and "Yapılan işler" (the line is one job: quantity 1, the
+ * fee its price; the usta's prim computes from it); Parça for the part from the list or none,
+ * its description, quantity, unit price and VAT (the list's when left empty); a part of a card
+ * that keeps stock has "Stoktan düş" (ux/oto-servis.md 1.4, on for a new line), its only trace.
+ * Adding a part the shop does not hold changes no state: the dialog only says so (O10). A line
+ * already added is changed here, or deleted.
  */
 const LineDialog = ({
   workOrder,
@@ -123,7 +128,10 @@ const LineDialog = ({
   readonly onSaved: () => void;
 }): ReactElement => {
   const { call, term } = useService();
-  const [kind, setKind] = useState<string>(line?.kind ?? "labour");
+  const [kind, setKind] = useState<string>(
+    line === undefined || line.kind === "service" ? "labour" : line.kind
+  );
+  const isLabour = kind === "labour";
   const [product, setProduct] = useState<string | null>(line?.itemId ?? null);
   const [products, setProducts] = useState<readonly Product[]>([]);
   // The picked card, kept apart from the list a later search replaces.
@@ -139,8 +147,13 @@ const LineDialog = ({
   const [quantity, setQuantity] = useState(
     line === undefined ? "1" : formatQuantity(line.quantity as never, 2)
   );
+  // A labour line's fee is its whole amount (one job); a part's price is a unit's.
   const [price, setPrice] = useState(
-    line === undefined ? "" : priceText(line.unitPrice)
+    line === undefined
+      ? ""
+      : isLabourLine(line)
+        ? priceText(Math.round((line.unitPrice * line.quantity) / 10_000))
+        : priceText(line.unitPrice)
   );
   const [vat, setVat] = useState(
     line === undefined
@@ -148,6 +161,8 @@ const LineDialog = ({
       : formatPct(line.vatRate as never).replace("%", "")
   );
   const [error, setError] = useState<unknown>(null);
+  // A labour line's own missing fields, said under them before anything is saved.
+  const [missing, setMissing] = useState<Readonly<Record<string, string>>>({});
   const [isSaving, setSaving] = useState(false);
   const [isAskingRemove, setAskingRemove] = useState(false);
   // A stocked part's warehouse and serial (`parts.line.stockOptions`).
@@ -174,6 +189,7 @@ const LineDialog = ({
   const search = (text: string): void => {
     void call<Page<Product>>("catalog.product:list", {
       ...(text === "" ? {} : { search: text }),
+      filters: { kind: ["stock"] },
       limit: 30,
     }).then(
       (page) => setProducts(page.rows),
@@ -199,20 +215,27 @@ const LineDialog = ({
         line.itemId !== null &&
         line.warehouseId !== null;
   const deducts = !isStockedPart || deductStock;
+  // O10: a new part line asks for more than the shop holds (the dialog says so, nothing else).
+  const wanted = parseQuantity(quantity);
+  const isShort =
+    card !== null &&
+    card.on_hand !== null &&
+    wanted !== null &&
+    card.on_hand < wanted;
   const pick = (id: string | null): void => {
     setProduct(id);
     const card = products.find((each) => each.id === id);
     setCard(card ?? null);
     if (card === undefined) return;
-    // The card says what the line is: a part from the list is a part line (its stock follows).
-    setKind(KIND_OF_CARD[card.kind] ?? "part");
+    // A card from the list is a part: the line is a part line (its stock follows).
+    setKind("part");
     if (description.trim() === "") setDescription(card.name);
     if (card.sale_price !== null) setPrice(priceText(card.sale_price));
     if (card.vat_rate !== null)
       setVat(formatPct(card.vat_rate as never).replace("%", ""));
   };
   const problem = (field: string): string | undefined =>
-    fieldError(error, field);
+    missing[field] ?? fieldError(error, field);
   /** The line's own fields, then its warehouse and its serial when they changed. */
   const saveLine = async (
     current: Line,
@@ -255,13 +278,32 @@ const LineDialog = ({
       });
   };
   const submit = async (): Promise<void> => {
-    const qty = parseQuantity(quantity);
+    const qty = isLabour ? 10_000 : parseQuantity(quantity);
     const unitPrice = price.trim() === "" ? undefined : parsePrice(price);
     const vatRate = vat.trim() === "" ? undefined : parsePct(vat);
-    if (qty === null || qty <= 0 || unitPrice === null || vatRate === null) {
-      setError(new Error("Miktarı, fiyatı ve KDV oranını sayı olarak yazın."));
+    if (isLabour && (description.trim() === "" || unitPrice === undefined)) {
+      setError(null);
+      setMissing({
+        ...(description.trim() === ""
+          ? { description: "Yapılan işleri yazın." }
+          : {}),
+        ...(unitPrice === undefined
+          ? { unitPrice: "İşçilik ücretini yazın." }
+          : {}),
+      });
       return;
     }
+    if (qty === null || qty <= 0 || unitPrice === null || vatRate === null) {
+      setError(
+        new Error(
+          isLabour
+            ? "İşçilik ücretini ve KDV oranını sayı olarak yazın."
+            : "Miktarı, fiyatı ve KDV oranını sayı olarak yazın."
+        )
+      );
+      return;
+    }
+    setMissing({});
     setSaving(true);
     try {
       const text = description.trim();
@@ -270,8 +312,8 @@ const LineDialog = ({
           workOrder,
           kind,
           quantity: qty,
-          ...(product === null ? {} : { product }),
-          ...(employee === null ? {} : { employee }),
+          ...(product === null || isLabour ? {} : { product }),
+          ...(employee === null || !isLabour ? {} : { employee }),
           ...(text === "" ? {} : { description: text }),
           ...(unitPrice === undefined ? {} : { unitPrice }),
           ...(vatRate === undefined ? {} : { vatRate }),
@@ -291,6 +333,11 @@ const LineDialog = ({
       toast.success(
         line === undefined ? "Kalem eklendi." : "Kalem değiştirildi."
       );
+      // O10: a part the shop does not hold changes no state; the user is only told.
+      if (line === undefined && isStockedPart && deductStock && isShort)
+        toast.info(
+          "Bu parça stokta yok; sipariş edilecekler listesine eklendi. İşi bekletmek için Parça bekliyor'a basın."
+        );
       onSaved();
     } catch (cause) {
       setError(cause);
@@ -354,7 +401,10 @@ const LineDialog = ({
                     label: each.label,
                   }))}
                   value={kind}
-                  onChange={(value) => setKind(value ?? "labour")}
+                  onChange={(value) => {
+                    setKind(value ?? "labour");
+                    setMissing({});
+                  }}
                 />
               )}
             </Field>
@@ -364,13 +414,15 @@ const LineDialog = ({
             <ReadOnlyValue
               label="Tür"
               value={
-                KINDS.find((each) => each.value === line.kind)?.label ??
-                "Dış servis"
+                isLabourLine(line)
+                  ? "İşçilik"
+                  : (KINDS.find((each) => each.value === line.kind)?.label ??
+                    "Dış servis")
               }
             />
           </FormGridItem>
         )}
-        {line === undefined ? (
+        {line === undefined && !isLabour ? (
           <FormGridItem span={12}>
             <Field
               label={`${term("product")} (listeden)`}
@@ -400,80 +452,134 @@ const LineDialog = ({
             </Field>
           </FormGridItem>
         ) : null}
-        <FormGridItem span={12}>
-          <Field
-            label="Açıklama"
-            error={problem("description")}
-            isRequired={chosen === undefined}
-          >
-            {(props) => (
-              <Input
-                {...props}
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={4}>
-          <Field
-            label={kind === "labour" ? "Süre (saat)" : "Miktar"}
-            error={problem("quantity")}
-          >
-            {(props) => (
-              <Input
-                {...props}
-                inputMode="decimal"
-                value={quantity}
-                onChange={(event) => setQuantity(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={4}>
-          <Field label="Birim fiyat (TL)" error={problem("unitPrice")}>
-            {(props) => (
-              <Input
-                {...props}
-                inputMode="decimal"
-                placeholder="Listedeki fiyat"
-                value={price}
-                onChange={(event) => setPrice(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={4}>
-          <Field label="KDV oranı (%)" error={problem("vatRate")}>
-            {(props) => (
-              <Input
-                {...props}
-                inputMode="decimal"
-                value={vat}
-                onChange={(event) => setVat(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        {staff.length === 0 ? null : (
-          <FormGridItem span={6}>
-            <Field label="Yapan">
-              {(props) => (
-                <Select<string>
-                  id={props.id}
-                  label="Yapan"
-                  placeholder="Seçilmedi"
-                  options={staff.map((each) => ({
-                    value: each.value,
-                    label: each.label,
-                  }))}
-                  value={employee}
-                  onChange={setEmployee}
-                />
-              )}
-            </Field>
-          </FormGridItem>
+        {isLabour ? (
+          <>
+            <FormGridItem span={6}>
+              <Field
+                label="İşçilik ücreti (TL)"
+                error={problem("unitPrice")}
+                isRequired
+              >
+                {(props) => (
+                  <Input
+                    {...props}
+                    inputMode="decimal"
+                    value={price}
+                    onChange={(event) => setPrice(event.target.value)}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            <FormGridItem span={6}>
+              <Field label={term("resource")}>
+                {(props) => (
+                  <Select<string>
+                    id={props.id}
+                    label={term("resource")}
+                    placeholder="Seçilmedi"
+                    options={staff.map((each) => ({
+                      value: each.value,
+                      label: each.label,
+                    }))}
+                    value={employee}
+                    onChange={setEmployee}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            <FormGridItem span={12}>
+              <Field
+                label="Yapılan işler"
+                error={problem("description")}
+                isRequired
+              >
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    rows={3}
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            <FormGridItem span={4}>
+              <Field label="KDV oranı (%)" error={problem("vatRate")}>
+                {(props) => (
+                  <Input
+                    {...props}
+                    inputMode="decimal"
+                    value={vat}
+                    onChange={(event) => setVat(event.target.value)}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+          </>
+        ) : (
+          <>
+            <FormGridItem span={12}>
+              <Field
+                label="Açıklama"
+                error={problem("description")}
+                isRequired={chosen === undefined}
+              >
+                {(props) => (
+                  <Input
+                    {...props}
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            <FormGridItem span={4}>
+              <Field label="Miktar" error={problem("quantity")}>
+                {(props) => (
+                  <Input
+                    {...props}
+                    inputMode="decimal"
+                    value={quantity}
+                    onChange={(event) => setQuantity(event.target.value)}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            <FormGridItem span={4}>
+              <Field label="Birim fiyat (TL)" error={problem("unitPrice")}>
+                {(props) => (
+                  <Input
+                    {...props}
+                    inputMode="decimal"
+                    placeholder="Listedeki fiyat"
+                    value={price}
+                    onChange={(event) => setPrice(event.target.value)}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            <FormGridItem span={4}>
+              <Field label="KDV oranı (%)" error={problem("vatRate")}>
+                {(props) => (
+                  <Input
+                    {...props}
+                    inputMode="decimal"
+                    value={vat}
+                    onChange={(event) => setVat(event.target.value)}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+          </>
         )}
+        {line === undefined && isStockedPart && deductStock && isShort ? (
+          <FormGridItem span={12}>
+            <Alert tone="info">
+              Bu parça stokta yok; eklenince sipariş edilecekler listesine
+              girer. İşin durumu değişmez.
+            </Alert>
+          </FormGridItem>
+        ) : null}
         {isStockedPart ? (
           <FormGridItem span={12}>
             <Checkbox
@@ -580,21 +686,10 @@ const LineDialog = ({
   );
 };
 
-/** How the customer is asked. */
-const CHANNELS = [
-  { value: "phone", label: "Telefon" },
-  { value: "in_person", label: "Yüz yüze" },
-  { value: "sms", label: "SMS" },
-  { value: "whatsapp", label: "WhatsApp" },
-  { value: "email", label: "E-posta" },
-] as const;
-/** A code travels in a message: only these carry one. */
-const CODE_CHANNELS = new Set(["sms", "whatsapp", "email"]);
-
 /**
- * Onaya gönder (FormDialog 480): the lines the customer has not answered, how they are asked;
- * a message carries a code the customer gives back. Under the program's threshold the lines are
- * approved without asking (the answer says so).
+ * Onaya gönder (FormDialog 480): the lines the customer has not answered, asked without a code
+ * (no "Nasıl soruldu", O7, owner 18 Dec 2026); the answer is entered with Onayı kaydet. Under the
+ * program's threshold the lines are approved without asking (the answer says so).
  */
 const ApprovalRequestDialog = ({
   workOrder,
@@ -613,7 +708,6 @@ const ApprovalRequestDialog = ({
   readonly onSent: () => void;
 }): ReactElement => {
   const { call } = useService();
-  const [channel, setChannel] = useState<string>("phone");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const total = lines.reduce((sum, line) => sum + line.net, 0);
@@ -631,8 +725,8 @@ const ApprovalRequestDialog = ({
         {
           workOrder,
           lines: lines.map((line) => line.id),
-          mode: CODE_CHANNELS.has(channel) ? "code" : "codeless",
-          channel,
+          mode: "codeless",
+          channel: "phone",
         }
       );
       toast.success(
@@ -663,20 +757,13 @@ const ApprovalRequestDialog = ({
     >
       <FormGrid>
         <FormGridItem span={12}>
-          <Field label="Nasıl soruldu">
-            {(props) => (
-              <Select<string>
-                id={props.id}
-                label="Nasıl soruldu"
-                options={CHANNELS.map((each) => ({
-                  value: each.value,
-                  label: each.label,
-                }))}
-                value={channel}
-                onChange={setChannel}
-              />
-            )}
-          </Field>
+          <ul className="hd-service-lines">
+            {lines.map((line) => (
+              <li key={line.id}>
+                {line.description} · {formatMoney(line.net)}
+              </li>
+            ))}
+          </ul>
         </FormGridItem>
       </FormGrid>
     </FormDialog>
@@ -1064,6 +1151,25 @@ const wallText = (wall: string): string => {
  * Planla (FormDialog 640): the usta the job goes to and when (7.0: the plan books staff only); the
  * usta with the fewest open jobs is offered, from the time they come free.
  */
+/**
+ * A wall time on its hour ("2026-12-18T09:40" → "2026-12-18T10:00"): İş planla works in whole
+ * hours on hour slots (O6, owner 18 Dec 2026); a time past the hour moves to the next one.
+ */
+const onTheHour = (wall: string): string => {
+  const found = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(wall);
+  if (found === null) return wall;
+  const [, day, hour, minute] = found as unknown as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  if (minute === "00") return `${day}T${hour}:00`;
+  const next = new Date(`${day}T${hour}:00:00Z`);
+  next.setUTCHours(next.getUTCHours() + 1);
+  return `${next.toISOString().slice(0, 13)}:00`;
+};
+
 const PlanDialog = ({
   workOrder,
   onClose,
@@ -1077,7 +1183,7 @@ const PlanDialog = ({
   const [technicians, setTechnicians] = useState<readonly Free[] | null>(null);
   const [technician, setTechnician] = useState<string | null>(null);
   const [startsAt, setStartsAt] = useState("");
-  const [minutes, setMinutes] = useState("60");
+  const [hours, setHours] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const usta = term("resource");
@@ -1088,7 +1194,7 @@ const PlanDialog = ({
       (found) => {
         setTechnicians(found.technicians);
         setTechnician(found.technicians[0]?.resource.id ?? null);
-        setStartsAt(found.technicians[0]?.freeAt ?? "");
+        setStartsAt(onTheHour(found.technicians[0]?.freeAt ?? ""));
       },
       (cause: unknown) => {
         setTechnicians([]);
@@ -1097,7 +1203,7 @@ const PlanDialog = ({
     );
   }, [call, workOrder]);
   const submit = async (): Promise<void> => {
-    const durationMin = Number(minutes);
+    const wholeHours = Number(hours.trim());
     if (technician === null) {
       setError(`Bir ${usta.toLocaleLowerCase("tr-TR")} seçin.`);
       return;
@@ -1106,8 +1212,8 @@ const PlanDialog = ({
       setError("Başlangıç gününü ve saatini seçin.");
       return;
     }
-    if (!Number.isInteger(durationMin) || durationMin < 1) {
-      setError("Süreyi dakika olarak yazın.");
+    if (!Number.isInteger(wholeHours) || wholeHours < 1 || wholeHours > 24) {
+      setError("Süreyi tam saat olarak yazın (1, 2, 3…).");
       return;
     }
     setSaving(true);
@@ -1116,7 +1222,7 @@ const PlanDialog = ({
         workOrder,
         resources: [technician],
         startsAt,
-        durationMin,
+        durationMin: wholeHours * 60,
       });
       toast.success(`İş planlandı: ${wallText(startsAt)}.`);
       onPlanned();
@@ -1161,7 +1267,7 @@ const PlanDialog = ({
                   const free = technicians?.find(
                     (row) => row.resource.id === value
                   );
-                  if (free !== undefined) setStartsAt(free.freeAt);
+                  if (free !== undefined) setStartsAt(onTheHour(free.freeAt));
                 }}
               />
             )}
@@ -1173,20 +1279,21 @@ const PlanDialog = ({
               <Input
                 {...props}
                 type="datetime-local"
+                step={3600}
                 value={startsAt}
-                onChange={(event) => setStartsAt(event.target.value)}
+                onChange={(event) => setStartsAt(onTheHour(event.target.value))}
               />
             )}
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="Süre (dakika)">
+          <Field label="Süre (saat)" hint="Tam saat: 1, 2, 3…">
             {(props) => (
               <Input
                 {...props}
                 inputMode="numeric"
-                value={minutes}
-                onChange={(event) => setMinutes(event.target.value)}
+                value={hours}
+                onChange={(event) => setHours(event.target.value)}
               />
             )}
           </Field>

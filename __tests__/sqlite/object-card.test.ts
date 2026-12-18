@@ -99,13 +99,13 @@ describe("an object as people read it (audit E22, E30)", () => {
         expect(textOf(render("work-order", order).html)).toContain(
           "02 · CİHAZ"
         );
-        // The delivery names who takes it once, under the customer's signature.
+        // The delivery names who takes it once; no slip has a signature (O3, 18 Dec 2026).
         const delivery = textOf(render("delivery-receipt", order).html);
         expect(delivery.match(/Teslim alan/g)).toHaveLength(1);
-        expect(delivery).toContain("Teslim eden Servis yetkilisi, imza");
+        expect(delivery).not.toContain("imza");
         const intake = textOf(render("intake-receipt", order).html);
-        expect(intake).toContain("Teslim alan Servis yetkilisi, imza");
-        expect(intake).toContain("Teslim eden Müşteri, ad soyad, imza");
+        expect(intake).not.toContain("imza");
+        expect(textOf(render("work-order", order).html)).not.toContain("imza");
         // The approval list (its record is the request) names the plate spaced too.
         const line = valueOf<string>(
           world.call("workorder.line.add", {

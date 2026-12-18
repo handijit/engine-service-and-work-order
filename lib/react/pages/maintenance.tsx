@@ -1,0 +1,553 @@
+import { ListPage } from "@handijitcom/app-kit/react";
+import {
+  Button,
+  DataTable,
+  DateField,
+  Field,
+  formatDate,
+  formatDateTime,
+  formatPhone,
+  FormDialog,
+  FormGrid,
+  FormGridItem,
+  Input,
+  ReadOnlyValue,
+  StatusBadge,
+  toast,
+  UISize,
+  UIVariant,
+} from "@handijitcom/ui";
+import type { ReactElement } from "react";
+import { useEffect, useState } from "react";
+
+import {
+  readSetting,
+  sayError,
+  todayIso,
+  useLoad,
+  useOpen,
+  useService,
+} from "../kit";
+import type { Page } from "../kit";
+import { ServiceRecordDialog } from "../record-dialog";
+
+/** A row of Bakımı gelenler (`maintenance.due`). */
+type DueRow = {
+  readonly plan: string;
+  readonly object: string;
+  readonly plate: string;
+  readonly vehicle: string;
+  readonly account: string;
+  readonly customer: string;
+  readonly phone: string | null;
+  readonly dueOn: string;
+  readonly nextOn: string | null;
+  readonly nextKm: number | null;
+  readonly forecastOn: string | null;
+  readonly currentKm: number | null;
+  readonly dailyKm: number | null;
+  readonly lastDoneOn: string | null;
+  readonly isOverdue: boolean;
+  readonly calledAt: string | null;
+  readonly isBooked: boolean;
+};
+
+/** A vehicle's maintenance interval and where it stands (`maintenance.interval.get`). */
+type Interval = {
+  readonly plan: string | null;
+  readonly months: number;
+  readonly km: number;
+  readonly nextOn: string | null;
+  readonly nextKm: number | null;
+  readonly forecastOn: string | null;
+  readonly dueOn: string | null;
+  readonly dailyKm: number | null;
+  readonly lastDoneOn: string | null;
+  readonly lastDoneKm: number | null;
+};
+
+/** A printable label document (`maintenance.card.render`). */
+type Card = {
+  readonly title: string;
+  readonly html: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+};
+
+/** Kilometres as people write them: "94.250 km". */
+const kmText = (km: number | null): string =>
+  km === null ? "–" : `${km.toLocaleString("tr-TR")} km`;
+
+/** A day seven days on (Ertele's suggestion). */
+const weekLater = (): string => {
+  const day = new Date(`${todayIso()}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 7);
+  return day.toISOString().slice(0, 10);
+};
+
+/** Bakım kartı yazdır: the vehicle's maintenance card in the document preview. */
+const usePrintCard = (): ((object: string) => Promise<void>) => {
+  const { call, show } = useService();
+  return async (object) => {
+    try {
+      show(await call<Card>("maintenance.card.render", { object }));
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+  };
+};
+
+/**
+ * Whether a work type is a periodic maintenance (setting `maintenance.workTypes`, the sector's):
+ * its job, delivered, offers the maintenance card.
+ */
+const useIsMaintenanceType = (typeId: string | null): boolean => {
+  const { call } = useService();
+  const [codes, setCodes] = useState<ReadonlyMap<string, string>>(new Map());
+  const [wanted, setWanted] = useState<readonly string[]>([]);
+  useEffect(() => {
+    void readSetting<string[]>(call, "maintenance.workTypes").then(
+      (value) => setWanted(value ?? []),
+      () => setWanted([])
+    );
+    void call<Page<{ id: string; code: string }>>("workorder.type:list", {
+      limit: 200,
+    }).then(
+      (page) => setCodes(new Map(page.rows.map((row) => [row.id, row.code]))),
+      () => setCodes(new Map())
+    );
+  }, [call]);
+  return typeId !== null && wanted.includes(codes.get(typeId) ?? "");
+};
+
+/**
+ * Bakımı gelenler (O11, owner 18 Dec 2026): the vehicles whose maintenance falls within 30 days
+ * by its day or by the kilometres the visits' readings estimate, or is overdue; the customer's
+ * phone on the row; "Randevu ver", "Aradım" (logged) and "Ertele". A vehicle leaves the list when
+ * its periodic maintenance job is delivered. SMS and WhatsApp come only with the message add-on.
+ */
+const MaintenancePage = (): ReactElement => {
+  const { call } = useService();
+  const open = useOpen();
+  const [search, setSearch] = useState("");
+  const [round, setRound] = useState(0);
+  const [postponing, setPostponing] = useState<DueRow | null>(null);
+  const [booking, setBooking] = useState<DueRow | null>(null);
+  // Every vehicle gets its plan first (a write: refused in the read-only mode, the list still reads).
+  useEffect(() => {
+    void call("maintenance.plans.ensure", {}).then(
+      () => setRound((value) => value + 1),
+      () => undefined
+    );
+  }, [call]);
+  const due = useLoad(
+    () =>
+      call<{ rows: DueRow[]; total: number }>("maintenance.due", {
+        ...(search === "" ? {} : { search }),
+      }),
+    [search, round]
+  );
+  const called = async (row: DueRow): Promise<void> => {
+    try {
+      await call("maintenance.called", { plan: row.plan });
+      toast.success(`${row.customer} arandı olarak kaydedildi.`);
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    setRound((value) => value + 1);
+  };
+  const rows = due.data?.rows ?? [];
+  return (
+    <>
+      <ListPage
+        title="Bakımı gelenler"
+        search={{
+          value: search,
+          onChange: setSearch,
+          placeholder: "Plaka, müşteri ya da telefon",
+        }}
+        isLoading={due.isLoading && due.data === null}
+        error={due.error}
+        onRetry={due.reload}
+        isEmpty={rows.length === 0}
+        isFiltered={search !== ""}
+        onClearFilter={() => setSearch("")}
+        empty={{
+          title: "Bakımı gelen araç yok.",
+          description:
+            "Bakım günü 30 gün içinde gelen ya da geçen araçlar burada listelenir.",
+        }}
+        testId="maintenance"
+      >
+        <DataTable<DueRow>
+          label="Bakımı gelenler"
+          rows={rows}
+          getRowKey={(row) => row.plan}
+          onRowActivate={(row) => open("object", row.object)?.()}
+          columns={[
+            {
+              key: "plate",
+              label: "Plaka",
+              isAlwaysVisible: true,
+              render: (row) => row.plate,
+            },
+            {
+              key: "vehicle",
+              label: "Araç",
+              render: (row) => row.vehicle || "–",
+            },
+            {
+              key: "customer",
+              label: "Müşteri",
+              render: (row) => row.customer,
+            },
+            {
+              key: "phone",
+              label: "Telefon",
+              render: (row) =>
+                row.phone === null
+                  ? "–"
+                  : (formatPhone(row.phone) ?? row.phone),
+            },
+            {
+              key: "due",
+              label: "Bakım günü",
+              render: (row) => (
+                <StatusBadge tone={row.isOverdue ? "danger" : "warning"}>
+                  {row.isOverdue
+                    ? `${formatDate(row.dueOn)} · gecikti`
+                    : formatDate(row.dueOn)}
+                </StatusBadge>
+              ),
+            },
+            {
+              key: "km",
+              label: "Bakım km",
+              render: (row) =>
+                row.nextKm === null
+                  ? "–"
+                  : row.dailyKm === null
+                    ? kmText(row.nextKm)
+                    : `${kmText(row.nextKm)} · günde ~${String(row.dailyKm)} km`,
+            },
+            {
+              key: "called",
+              label: "Son arama",
+              render: (row) =>
+                row.isBooked
+                  ? "Randevu verildi"
+                  : row.calledAt === null
+                    ? "–"
+                    : formatDateTime(row.calledAt),
+            },
+            {
+              key: "actions",
+              label: "İşlemler",
+              isPrintHidden: true,
+              render: (row) => (
+                <div className="hd-service-actions">
+                  <Button
+                    variant={UIVariant.SECONDARY}
+                    size={UISize.SMALL}
+                    onClick={() => setBooking(row)}
+                  >
+                    Randevu ver
+                  </Button>
+                  <Button
+                    variant={UIVariant.SECONDARY}
+                    size={UISize.SMALL}
+                    onClick={() => void called(row)}
+                  >
+                    Aradım
+                  </Button>
+                  <Button
+                    variant={UIVariant.SECONDARY}
+                    size={UISize.SMALL}
+                    onClick={() => setPostponing(row)}
+                  >
+                    Ertele
+                  </Button>
+                </div>
+              ),
+            },
+          ]}
+        />
+      </ListPage>
+      {postponing === null ? null : (
+        <PostponeDialog
+          row={postponing}
+          onClose={() => setPostponing(null)}
+          onSaved={() => {
+            setPostponing(null);
+            setRound((value) => value + 1);
+          }}
+        />
+      )}
+      {booking === null ? null : (
+        <ServiceRecordDialog
+          record="appointment"
+          fields={["starts_at", "ends_at", "account", "object", "title"]}
+          initial={{
+            account: booking.account,
+            object: booking.object,
+            title: "Periyodik bakım",
+          }}
+          title={`Randevu ver · ${booking.plate}`}
+          submitLabel="Randevu ver"
+          onClose={() => setBooking(null)}
+          onSaved={(saved) => {
+            const row = booking;
+            setBooking(null);
+            void call("maintenance.booked", {
+              plan: row.plan,
+              appointment: saved.id,
+            }).then(
+              () => setRound((value) => value + 1),
+              (cause: unknown) => toast.error(sayError(cause))
+            );
+          }}
+        />
+      )}
+    </>
+  );
+};
+
+/** Ertele (FormDialog 480): the day the vehicle comes back on the list. */
+const PostponeDialog = ({
+  row,
+  onClose,
+  onSaved,
+}: {
+  readonly row: DueRow;
+  readonly onClose: () => void;
+  readonly onSaved: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const [until, setUntil] = useState(weekLater());
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  const submit = async (): Promise<void> => {
+    if (until === "") {
+      setError("Erteleme gününü seçin.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await call("maintenance.postpone", { plan: row.plan, until });
+      toast.success(`${row.plate} ${formatDate(until)} gününe ertelendi.`);
+      onSaved();
+    } catch (cause) {
+      setError(sayError(cause));
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title={`Ertele · ${row.plate}`}
+      description="Araç bu güne dek listede görünmez."
+      submitLabel="Ertele"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      error={error}
+      size="compact"
+      testId="maintenance-postpone"
+    >
+      <FormGrid>
+        <FormGridItem span={12}>
+          <Field label="Erteleme günü" isRequired>
+            {(props) => (
+              <DateField
+                {...props}
+                min={todayIso()}
+                value={until}
+                onChange={(event) => setUntil(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+/**
+ * The vehicle page's maintenance block (O11): its interval (default 12 ay / 10.000 km, changed
+ * here), the next maintenance by day and by kilometres and the daily average the visits give;
+ * the page's visible "Bakım kartı yazdır" prints its card.
+ */
+const VehicleMaintenance = ({
+  object,
+}: {
+  readonly object: string;
+}): ReactElement => {
+  const { call } = useService();
+  const [round, setRound] = useState(0);
+  const [isEditing, setEditing] = useState(false);
+  const interval = useLoad(
+    () => call<Interval>("maintenance.interval.get", { object }),
+    [object, round]
+  );
+  const data = interval.data;
+  return (
+    <>
+      <FormGrid>
+        <FormGridItem span={4}>
+          <ReadOnlyValue
+            label="Bakım aralığı"
+            value={
+              data === null
+                ? "–"
+                : `${String(data.months)} ay / ${kmText(data.km)}`
+            }
+          />
+        </FormGridItem>
+        <FormGridItem span={4}>
+          <ReadOnlyValue
+            label="Sonraki bakım"
+            value={
+              data === null || data.plan === null
+                ? "–"
+                : [
+                    data.nextOn === null ? null : formatDate(data.nextOn),
+                    data.nextKm === null
+                      ? null
+                      : `ya da ${kmText(data.nextKm)}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
+            }
+          />
+        </FormGridItem>
+        <FormGridItem span={4}>
+          <ReadOnlyValue
+            label="Günlük ortalama"
+            value={
+              data?.dailyKm === null || data?.dailyKm === undefined
+                ? "–"
+                : `~${String(data.dailyKm)} km`
+            }
+          />
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <Button
+            variant={UIVariant.SECONDARY}
+            onClick={() => setEditing(true)}
+          >
+            Bakım aralığını değiştir
+          </Button>
+        </FormGridItem>
+      </FormGrid>
+      {isEditing && data !== null ? (
+        <IntervalDialog
+          object={object}
+          interval={data}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            setRound((value) => value + 1);
+          }}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/** Bakım aralığı (FormDialog 480): months and kilometres, whichever comes first. */
+const IntervalDialog = ({
+  object,
+  interval,
+  onClose,
+  onSaved,
+}: {
+  readonly object: string;
+  readonly interval: Interval;
+  readonly onClose: () => void;
+  readonly onSaved: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const [months, setMonths] = useState(String(interval.months));
+  const [km, setKm] = useState(interval.km.toLocaleString("tr-TR"));
+  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  const submit = async (): Promise<void> => {
+    const everyMonths = Number(months.trim());
+    const everyKm = Number(km.replace(/\./g, "").trim());
+    const found = {
+      ...(Number.isInteger(everyMonths) &&
+      everyMonths >= 1 &&
+      everyMonths <= 120
+        ? {}
+        : { months: "Ayı 1 ile 120 arasında bir sayı olarak yazın." }),
+      ...(Number.isInteger(everyKm) && everyKm >= 500 && everyKm <= 200_000
+        ? {}
+        : { km: "Kilometreyi 500 ile 200.000 arasında yazın." }),
+    };
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    setSaving(true);
+    try {
+      await call("maintenance.interval.save", {
+        object,
+        months: everyMonths,
+        km: everyKm,
+      });
+      toast.success("Bakım aralığı kaydedildi.");
+      onSaved();
+    } catch (cause) {
+      setError(sayError(cause));
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title="Bakım aralığı"
+      description="Hangisi önce gelirse bakım o gün gelir."
+      submitLabel="Kaydet"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      error={error}
+      size="compact"
+      testId="maintenance-interval"
+    >
+      <FormGrid>
+        <FormGridItem span={6}>
+          <Field label="Her (ay)" error={errors.months} isRequired>
+            {(props) => (
+              <Input
+                {...props}
+                inputMode="numeric"
+                value={months}
+                onChange={(event) => setMonths(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field label="Her (km)" error={errors.km} isRequired>
+            {(props) => (
+              <Input
+                {...props}
+                inputMode="numeric"
+                value={km}
+                onChange={(event) => setKm(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+export {
+  MaintenancePage,
+  useIsMaintenanceType,
+  usePrintCard,
+  VehicleMaintenance,
+};
+export type { DueRow };

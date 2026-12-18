@@ -1,3 +1,5 @@
+import { vehicleIntakeLabelDocument } from "@handijitcom/barcode";
+import { instantToZonedTime } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import { labelKey } from "@handijitcom/domain-safekeeping";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
@@ -15,9 +17,9 @@ import type { ModuleOps } from "../operation";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import type { Debts } from "../debt";
 import type { ServiceWorld } from "../world";
-import { angleLabels, formAnswers, imagesOf } from "./intake-data";
+import { labelFonts } from "../label-fonts";
+import { angleLabels, imagesOf } from "./intake-data";
 import { objectCard, shownCode } from "../object-card";
-import type { PrintedImage } from "./intake-data";
 
 const id = z.string().min(1);
 const ref = z.object({ id, version: z.number().int().min(1) });
@@ -43,9 +45,9 @@ const orderRef = (orderId: string) => ({ type: WORK_ORDER_TYPE, id: orderId });
 /**
  * The intake module (`intake`, section 5.2): the wizard's steps at the counter, written through
  * the owners' operations (rule 3 of section 2): the identity found (the object, its deferred work,
- * its open work orders and kept goods), the finish (the work order, the meter reading, the intake
- * form's answers, the deferred lines moved in, the goods kept with their bin, the plan), the
- * signature recorded in the intake form (main stores its image, `intake:signature`), the
+ * its open work orders and kept goods), the finish (the work order with its complaint and its
+ * category, the meter reading, the deferred lines moved in, the goods kept with their bin, the
+ * plan; no intake form, no fuel or pre-checks and no signature, O2 and O3, owner 18 Dec 2026), the
  * delivery (the scanned label checked first: a wrong one is `BLOCKED` `labelMismatch` and writes
  * nothing; the goods handed back, the payment collected, the order delivered and closed when
  * nothing of it is kept any more) and the before and after pairs; the `intake-receipt` and
@@ -55,7 +57,7 @@ const intakeOperations = (
   world: ServiceWorld,
   ops: Readonly<Record<string, (input?: unknown) => unknown>>
 ): ModuleOps => {
-  const { workOrders, workflow, forms, attachments, asset } = world.services;
+  const { workOrders, workflow, asset } = world.services;
 
   /** Another module's operation: its row or value, or its refusal thrown as it was. */
   const call = <T>(channel: string, input?: unknown): T => {
@@ -76,28 +78,14 @@ const intakeOperations = (
     notFound(world, "workOrder", "workOrderNotFound");
   const angleLabel = (angle: string): string =>
     angleLabels(world.setting("intake.angles"))(angle);
-  /** The customer's signature of a stage, the last captured (its image, who, when). */
-  const signatureOf = (
-    params: Readonly<Record<string, unknown>>,
-    stage: "intake" | "delivery"
-  ) => {
-    const images = (
-      Array.isArray(params.images) ? (params.images as PrintedImage[]) : []
-    ).filter(
-      (image) =>
-        image.tag === "signature" &&
-        image.angle === stage &&
-        image.image !== null
-    );
-    const last = images.at(-1);
-    return last === undefined
-      ? null
-      : {
-          image: last.image,
-          signer: last.title,
-          signedAt:
-            (last as PrintedImage & { createdAt?: string }).createdAt ?? null,
-        };
+  /** A complaint category's label from the setting's list (`intake.complaintCategories`). */
+  const categoryLabel = (code: string | null): string | null => {
+    if (code === null || code === "") return null;
+    const options = world.setting("intake.complaintCategories") as {
+      code: string;
+      label: string;
+    }[];
+    return options.find((option) => option.code === code)?.label ?? code;
   };
   /** The work order's data for its printouts (`workorder`'s), its company at the head. */
   const orderData = (orderId: string) =>
@@ -150,17 +138,18 @@ const intakeOperations = (
           title: "KABUL FİŞİ",
           subtitle: requiredOrder(orderId).code,
         },
-        answers: formAnswers(forms, orderRef(orderId)),
+        complaintCategory: categoryLabel(
+          requiredOrder(orderId).complaintCategory
+        ),
         photos: imagesOf(params, ["intake"], angleLabel),
         declaration: world.texts.intakeDeclaration,
-        signature: signatureOf(params, "intake"),
       }),
     });
     world.registry.outputs.set("delivery-receipt", {
       code: "delivery-receipt",
       module: "intake",
       layouts: DELIVERY_RECEIPT_TEMPLATES,
-      data: (orderId, company, params) => {
+      data: (orderId, company) => {
         const order = requiredOrder(orderId);
         /** The order's lines of a kind that were done: approved, or not needing approval. */
         const done = (kind: string) =>
@@ -209,26 +198,40 @@ const intakeOperations = (
             })),
           handedTo: delivered?.reason ?? null,
           deliveredAt: delivered?.occurredAt ?? null,
-          signature: signatureOf(params, "delivery"),
           // Önceki borcunuz + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
           account: debts().orderLine(order),
         };
       },
     });
-    world.registry.labels.set("workOrder", (orderId) => {
+    // Araç kabul etiketi (O12, owner 18 Dec 2026): the approved 60×40 design of
+    // `@handijitcom/barcode`, its fonts embedded.
+    world.registry.labelDocuments.set("workOrder", (orderId) => {
       const order = requiredOrder(orderId);
-      const data = orderData(orderId) as { customer: { name: string } };
-      return {
-        // The object as people read it ("34 ORN 100"), the order's number without one.
-        title:
-          order.objectType === OBJECT_ENTITY && order.objectId !== null
-            ? (objectCard(world, order.objectId)?.code ?? order.code)
-            : order.code,
-        text: data.customer.name,
-        // The opening day as the printouts write it (`14.12.2026`).
-        meta: order.openedOn.split("-").reverse().join("."),
-        code: order.code,
+      const data = orderData(orderId) as {
+        customer: { name: string };
+        workOrder: { type: string | null };
       };
+      const card =
+        order.objectType === OBJECT_ENTITY && order.objectId !== null
+          ? objectCard(world, order.objectId, orderId)
+          : null;
+      const created = world.engine.context.db
+        .prepare("SELECT created_at FROM workorder_work_order WHERE id = ?")
+        .get(orderId) as { created_at: string };
+      const at = instantToZonedTime(Date.parse(created.created_at), {
+        timeZone: world.timeZone,
+      });
+      return vehicleIntakeLabelDocument(
+        {
+          workOrderNo: order.code,
+          receivedAt: `${at.date.split("-").reverse().join(".")} · ${at.time.slice(0, 5)}`,
+          plate: card?.code ?? order.code,
+          customer: data.customer.name,
+          workType: data.workOrder.type,
+          km: card?.meter?.value ?? null,
+        },
+        { fontCss: labelFonts(world.stylesheet) }
+      );
     });
     world.registry.labels.set("object", (objectId) => {
       const object =
@@ -297,12 +300,6 @@ const intakeOperations = (
         complaint: z.string().optional(),
         complaintCategory: z.string().optional(),
         meter: z.number().int().min(0).optional(),
-        form: z
-          .object({
-            template: id.optional(),
-            values: z.record(z.string(), z.unknown()),
-          })
-          .optional(),
         deferred: z.array(ref).optional(),
         safekeeping: z
           .object({
@@ -348,24 +345,6 @@ const intakeOperations = (
             value: input.meter,
             source: orderRef(order.id),
           });
-        const response =
-          input.form === undefined
-            ? null
-            : call<string>("forms.response.start", {
-                ...(input.form.template === undefined
-                  ? { kind: "intake" }
-                  : { template: input.form.template }),
-                owner: orderRef(order.id),
-                target: { type: OBJECT_ENTITY, id: object.id },
-              });
-        if (response !== null && input.form !== undefined)
-          call("forms.response.answer", {
-            id: response,
-            version: (
-              forms.responses.get(response as never) as { version: number }
-            ).version,
-            values: input.form.values,
-          });
         if (input.deferred !== undefined && input.deferred.length > 0)
           call("workorder.deferred.move", {
             lines: input.deferred,
@@ -389,7 +368,6 @@ const intakeOperations = (
               )({ workOrder: order.id, ...input.plan });
         return {
           workOrder: { id: order.id, code: order.code },
-          response,
           safekeeping: kept,
           plan,
           prints: [
@@ -411,53 +389,6 @@ const intakeOperations = (
                 ]),
           ],
         };
-      },
-    }),
-    "intake.signature.capture": operation({
-      input: z.object({
-        workOrder: id,
-        document: id,
-        signer: z.string().trim().min(1),
-        signedAt: z.string().optional(),
-      }),
-      undo: "İmza alındı",
-      run: ({ workOrder, document, signer, signedAt }) => {
-        requiredOrder(workOrder);
-        const file = attachments.getDocument(document);
-        if (
-          file === null ||
-          file.entityType !== WORK_ORDER_TYPE ||
-          file.entityId !== workOrder
-        )
-          notFound(world, "document", "documentNotFound");
-        // The signature field of the order's intake form takes the image (dynamic-form's
-        // `signature`: the attachment, who signed and when).
-        const signed = forms.responses
-          .list({ owner: orderRef(workOrder) })
-          .flatMap((row) => {
-            const response = forms.responses.get(row.id);
-            const field = response?.revision.fields.find(
-              (candidate) => candidate.kind === "signature"
-            );
-            return response === null ||
-              response === undefined ||
-              field === undefined
-              ? []
-              : [{ response, field }];
-          })[0];
-        if (signed !== undefined)
-          call("forms.response.answer", {
-            id: signed.response.id,
-            version: signed.response.version,
-            values: {
-              [signed.field.code]: {
-                ref: document,
-                signer,
-                signedAt: signedAt ?? world.moment(),
-              },
-            },
-          });
-        return { document, answered: signed !== undefined };
       },
     }),
     "intake.delivery.verify": operation({

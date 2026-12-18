@@ -1,0 +1,495 @@
+import { maintenanceCardDocument } from "@handijitcom/barcode";
+import { addDays } from "@handijitcom/date";
+import { readCompany } from "@handijitcom/data/sqlite";
+import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
+import type { WorkOrderEvent } from "@handijitcom/domain-work-order";
+import { companyLogoUrl } from "@handijitcom/engine-kit/sqlite";
+import { serviceError } from "@handijitcom/engine-service-and-work-order";
+import { createStore } from "@handijitcom/data/sqlite";
+import type { PlanView } from "@handijitcom/domain-asset";
+import { z } from "zod";
+
+import { readablePhone } from "../company";
+import { labelFonts } from "../label-fonts";
+import { shownCode } from "../object-card";
+import { operation } from "../operation";
+import type { OperationSpec } from "../operation";
+import { SERVICE_TABLE } from "../schema";
+import type { ServiceWorld } from "../world";
+
+/** The kind of a vehicle's maintenance plan (domain-asset's plan rule `kind`). */
+const MAINTENANCE_KIND = "periyodik_bakim";
+/** The plan's name on a card, and the name a plan of an older file was given. */
+const MAINTENANCE_NAME = "Periyodik bakım";
+/** A plan rule of domain-asset, as a recall row's source (the recall module's). */
+const PLAN_SOURCE = "asset.plan_rule";
+
+/** The default interval when the sector gives none (O11: 12 ay / 10.000 km). */
+const DEFAULT_INTERVAL = { months: 12, km: 10_000 } as const;
+
+type RecallRaw = {
+  id: string;
+  version: number;
+  status: string;
+  invited_at: string | null;
+  postponed_until: string | null;
+};
+
+/** A row of Bakımı gelenler. */
+type MaintenanceDue = {
+  readonly plan: string;
+  readonly object: string;
+  readonly plate: string;
+  readonly vehicle: string;
+  readonly account: string;
+  readonly customer: string;
+  readonly phone: string | null;
+  /** The earlier of the calendar day and the day the kilometres are estimated to reach it. */
+  readonly dueOn: string;
+  readonly nextOn: string | null;
+  readonly nextKm: number | null;
+  readonly forecastOn: string | null;
+  readonly currentKm: number | null;
+  /** The daily average the estimate takes from the visits' readings; null without two. */
+  readonly dailyKm: number | null;
+  readonly lastDoneOn: string | null;
+  readonly isOverdue: boolean;
+  /** When the customer was last called about this maintenance ("Aradım"). */
+  readonly calledAt: string | null;
+  readonly isBooked: boolean;
+};
+
+const id = z.string().min(1);
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/** A plan's daily kilometres from its estimate's usage. */
+const dailyOf = (delta: number | null, days: number | null): number | null =>
+  delta === null || days === null || days <= 0
+    ? null
+    : Math.round(delta / days);
+
+/** The oil of a line's description: its grade ("5W-30"), else the line. */
+const oilOf = (description: string): string =>
+  /\b\d{1,2}W-?\d{2}\b/i.exec(description)?.[0].toUpperCase() ?? description;
+
+/**
+ * Bakımı gelenler (O11, owner 18 Dec 2026), on the recall module: each vehicle's maintenance
+ * plan (domain-asset's plan rule, default 12 ay / 10.000 km from the sector's `planDefaults`,
+ * changed on the vehicle's card), due by the calendar or by the kilometres the visits' readings
+ * estimate, whichever comes first; listed within `maintenance.dueWithinDays` days or overdue.
+ * "Aradım" logs the call and "Ertele" hides it until a day (both on its `service_recall` row);
+ * "Randevu ver" books it. A periodic maintenance work order delivered or closed completes the
+ * plan, so the vehicle leaves the list. The maintenance card prints the next maintenance.
+ */
+const maintenanceOperations = (
+  world: ServiceWorld
+): Record<string, OperationSpec> => {
+  const { asset } = world.services;
+  const db = world.engine.context.db;
+  const rows = createStore<RecallRaw & Record<string, unknown>>(
+    world.engine.context.data,
+    SERVICE_TABLE.service_recall
+  );
+
+  /** The vehicle's maintenance plan: its rule of the kind, or an older file's by its name. */
+  const planOf = (objectId: string): string | null =>
+    (
+      db
+        .prepare(
+          `SELECT id FROM asset_plan_rule WHERE object_id = ? AND deleted_at IS NULL
+             AND (kind = ? OR (kind = '' AND name = ?))
+           ORDER BY created_at, id LIMIT 1`
+        )
+        .get(objectId, MAINTENANCE_KIND, MAINTENANCE_NAME) as
+        { id: string } | undefined
+    )?.id ?? null;
+
+  /** The interval of a new plan: the sector's first preset, else 12 months / 10.000 km. */
+  const defaultInterval = (): { months: number; km: number } => {
+    const first = (
+      world.setting("asset.planDefaults") as unknown as {
+        interval_every?: number;
+        meter_every?: number;
+      }[]
+    )[0];
+    return {
+      months: first?.interval_every ?? DEFAULT_INTERVAL.months,
+      km: first?.meter_every ?? DEFAULT_INTERVAL.km,
+    };
+  };
+  const reminderDays = (): number =>
+    Number(world.setting("maintenance.dueWithinDays"));
+
+  /** Gives every vehicle without one its maintenance plan; answers how many it made. */
+  const ensurePlans = (): number => {
+    const missing = db
+      .prepare(
+        `SELECT o.id AS id FROM vehicle_profile v
+           JOIN asset_object o ON o.id = v.object_id AND o.deleted_at IS NULL
+          WHERE v.deleted_at IS NULL AND NOT EXISTS (
+            SELECT 1 FROM asset_plan_rule r WHERE r.object_id = o.id AND r.deleted_at IS NULL
+              AND (r.kind = ? OR (r.kind = '' AND r.name = ?)))`
+      )
+      .all(MAINTENANCE_KIND, MAINTENANCE_NAME) as { id: string }[];
+    const { months, km } = defaultInterval();
+    for (const { id: objectId } of missing)
+      asset.plans.save({
+        id: null,
+        objectId: objectId as never,
+        name: MAINTENANCE_NAME,
+        kind: MAINTENANCE_KIND,
+        interval: { unit: "month", every: months },
+        meterEvery: km,
+        reminderDays: reminderDays(),
+      });
+    return missing.length;
+  };
+
+  /** The recall row of a plan's due day: found, or listed now. */
+  const rowOf = (plan: string, dueOn: string, create: boolean) => {
+    const [found] = rows.list({
+      where:
+        "deleted_at IS NULL AND source_type = ? AND source_id = ? AND due_on = ?",
+      params: [PLAN_SOURCE, plan, dueOn],
+      limit: 1,
+    });
+    if (found !== undefined || !create) return found ?? null;
+    // `dueOf` found the plan first.
+    const view = asset.plans.get(plan as never) as PlanView;
+    const owner = asset.ownership.current(view.objectId).owner;
+    if (owner === null)
+      throw serviceError("WRONG_STATUS", world.texts.notFound, {
+        details: { reason: "vehicleWithoutOwner" },
+      });
+    return rows.insert({
+      source_type: PLAN_SOURCE,
+      source_id: plan,
+      account_id: owner.party.id,
+      object_id: view.objectId,
+      reason_code: "maintenance",
+      due_on: dueOn,
+      status: "listed",
+    }) as RecallRaw;
+  };
+  const dueOf = (plan: string): string => {
+    const due = asset.plans.get(plan as never, { today: world.today() })?.state
+      .dueOn;
+    if (due === null || due === undefined)
+      throw serviceError("WRONG_STATUS", world.texts.notFound, {
+        details: { reason: "planNotDue" },
+      });
+    return due;
+  };
+
+  const list = (search: string): MaintenanceDue[] => {
+    const today = world.today();
+    const until = addDays(today, reminderDays());
+    const plans = db
+      .prepare(
+        `SELECT r.id AS id FROM asset_plan_rule r
+           JOIN asset_object o ON o.id = r.object_id AND o.deleted_at IS NULL
+          WHERE r.deleted_at IS NULL AND r.active = 1
+            AND (r.kind = ? OR (r.kind = '' AND r.name = ?))`
+      )
+      .all(MAINTENANCE_KIND, MAINTENANCE_NAME) as { id: string }[];
+    const query = search.trim().toLocaleLowerCase("tr-TR");
+    return plans
+      .flatMap(({ id: plan }) => {
+        const view = asset.plans.get(plan as never, { today }) as PlanView;
+        const dueOn = view.state.dueOn;
+        if (dueOn === null || dueOn > until) return [];
+        const owner = asset.ownership.current(view.objectId).owner;
+        if (owner === null) return [];
+        const recall = rowOf(plan, dueOn, false);
+        if (recall !== null) {
+          if ((recall.postponed_until ?? "") > today) return [];
+          if (recall.status === "converted") return [];
+        }
+        const object = db
+          .prepare(
+            `SELECT o.code AS code,
+                TRIM(COALESCE(v.make, '') || ' ' || COALESCE(v.model, '')) AS vehicle
+               FROM asset_object o LEFT JOIN vehicle_profile v
+                 ON v.object_id = o.id AND v.deleted_at IS NULL
+              WHERE o.id = ?`
+          )
+          .get(view.objectId) as { code: string; vehicle: string };
+        const account = world.services.party.accounts.get(owner.party.id) as {
+          name: string;
+        };
+        const recipient = (
+          world.registry.recipient.of as
+            ((account: string) => { phone?: unknown }) | null
+        )?.(owner.party.id);
+        return [
+          {
+            plan,
+            object: view.objectId,
+            plate: shownCode(world, view.objectId, object.code),
+            vehicle: object.vehicle,
+            account: owner.party.id,
+            customer: account.name,
+            phone: readablePhone(
+              typeof recipient?.phone === "string" ? recipient.phone : null
+            ),
+            dueOn,
+            nextOn: view.state.nextOn,
+            nextKm: view.state.nextMeter,
+            forecastOn: view.state.forecastOn,
+            currentKm: view.state.currentMeter,
+            dailyKm: dailyOf(view.state.usageDelta, view.state.usageDays),
+            lastDoneOn: view.state.lastDoneOn,
+            isOverdue: dueOn < today,
+            calledAt: recall?.invited_at ?? null,
+            isBooked: recall?.status === "booked",
+          } satisfies MaintenanceDue,
+        ];
+      })
+      .filter(
+        (row) =>
+          query === "" ||
+          [row.plate, row.customer, row.phone ?? ""].some((text) =>
+            text.toLocaleLowerCase("tr-TR").includes(query)
+          )
+      )
+      .sort(
+        (a, b) =>
+          a.dueOn.localeCompare(b.dueOn) || a.plate.localeCompare(b.plate)
+      );
+  };
+
+  /** What the card prints of the last maintenance: what was done and the oil, if any. */
+  const lastWorkOf = (
+    plan: string
+  ): { done: string | null; oil: string | null } => {
+    const source = asset.plans
+      .completions(plan as never)
+      .find((each) => !each.voided && each.source?.type === WORK_ORDER_TYPE)
+      ?.source as { id: string } | undefined;
+    if (source === undefined) return { done: null, oil: null };
+    const lines = db
+      .prepare(
+        `SELECT description, kind FROM workorder_line WHERE work_order_id = ? AND deleted_at IS NULL
+           AND approval_status IN ('approved', 'not_required') ORDER BY created_at, id`
+      )
+      .all(source.id) as { description: string; kind: string }[];
+    const oil = lines.find(
+      (line) =>
+        line.kind === "part" &&
+        /yağ/iu.test(line.description) &&
+        !/filtre/iu.test(line.description)
+    );
+    return {
+      done: lines.map((line) => line.description).join(", ") || null,
+      oil: oil === undefined ? null : oilOf(oil.description),
+    };
+  };
+
+  // A periodic maintenance job handed over (or closed) completes the vehicle's plan: the next
+  // day and kilometres count from it and the vehicle leaves Bakımı gelenler.
+  if (world.isModuleOn("recall"))
+    world.engine.context.events.on(
+      "workorder.work_order.transitioned",
+      (raised) => {
+        const event = raised as unknown as Extract<
+          WorkOrderEvent,
+          { type: "workorder.work_order.transitioned" }
+        >;
+        if (event.to !== "delivered" && event.to !== "closed") return;
+        const order = db
+          .prepare(
+            `SELECT w.object_id AS object, t.code AS type FROM workorder_work_order w
+               JOIN workorder_type t ON t.id = w.type_id WHERE w.id = ?`
+          )
+          .get(event.workOrderId) as { object: string | null; type: string };
+        const types = world.setting("maintenance.workTypes") as string[];
+        if (order.object === null || !types.includes(order.type)) return;
+        const plan = planOf(order.object);
+        if (plan === null) return;
+        const reading = asset.meters
+          .history(order.object as never)
+          .find(
+            (each) => each.source?.id === event.workOrderId && !each.voided
+          );
+        asset.plans.complete({
+          ruleId: plan as never,
+          doneOn: world.today(),
+          ...(reading === undefined ? {} : { meter: reading.value }),
+          source: { type: WORK_ORDER_TYPE, id: event.workOrderId },
+        });
+        for (const recall of rows.list({
+          where:
+            "deleted_at IS NULL AND source_type = ? AND source_id = ? AND status <> 'converted'",
+          params: [PLAN_SOURCE, plan],
+        }))
+          rows.update(recall.id, recall.version, {
+            status: "converted",
+            work_order_id: event.workOrderId,
+          });
+      }
+    );
+
+  return {
+    "maintenance.plans.ensure": operation({
+      input: z.object({}).optional(),
+      write: true,
+      run: () => ({ made: ensurePlans() }),
+    }),
+    "maintenance.due": operation({
+      input: z.object({ search: z.string().optional() }).optional(),
+      run: (input) => {
+        const found = list(input?.search ?? "");
+        return { rows: found, total: found.length };
+      },
+    }),
+    "maintenance.called": operation({
+      input: z.object({ plan: id }),
+      undo: "Arandı",
+      run: ({ plan }) => {
+        const row = rowOf(plan, dueOf(plan), true) as RecallRaw;
+        const at = world.moment();
+        rows.update(row.id, row.version, {
+          status: row.status === "booked" ? "booked" : "invited",
+          invited_at: at,
+        });
+        return { calledAt: at };
+      },
+    }),
+    "maintenance.postpone": operation({
+      input: z.object({ plan: id, until: day }),
+      undo: "Ertelendi",
+      run: ({ plan, until }) => {
+        if (until <= world.today())
+          throw serviceError(
+            "INVALID",
+            "Erteleme günü bugünden sonra olmalı.",
+            {
+              fields: [
+                {
+                  field: "until",
+                  message: "Erteleme günü bugünden sonra olmalı.",
+                },
+              ],
+              details: { reason: "postponePast" },
+            }
+          );
+        const row = rowOf(plan, dueOf(plan), true) as RecallRaw;
+        rows.update(row.id, row.version, { postponed_until: until });
+        return { until };
+      },
+    }),
+    "maintenance.booked": operation({
+      input: z.object({ plan: id, appointment: id.optional() }),
+      undo: "Randevu verildi",
+      run: ({ plan, appointment }) => {
+        const row = rowOf(plan, dueOf(plan), true) as RecallRaw;
+        rows.update(row.id, row.version, {
+          status: "booked",
+          ...(appointment === undefined ? {} : { appointment_id: appointment }),
+        });
+        return { booked: true };
+      },
+    }),
+    "maintenance.interval.get": operation({
+      input: z.object({ object: id }),
+      run: ({ object }) => {
+        const plan = planOf(object);
+        const view =
+          plan === null
+            ? null
+            : asset.plans.get(plan as never, { today: world.today() });
+        const fallback = defaultInterval();
+        return {
+          plan,
+          version: view?.version ?? null,
+          months: view?.interval?.every ?? fallback.months,
+          km: view?.meterEvery ?? fallback.km,
+          nextOn: view?.state.nextOn ?? null,
+          nextKm: view?.state.nextMeter ?? null,
+          forecastOn: view?.state.forecastOn ?? null,
+          dueOn: view?.state.dueOn ?? null,
+          dailyKm:
+            view === null
+              ? null
+              : dailyOf(view.state.usageDelta, view.state.usageDays),
+          lastDoneOn: view?.state.lastDoneOn ?? null,
+          lastDoneKm: view?.state.lastDoneMeter ?? null,
+        };
+      },
+    }),
+    "maintenance.interval.save": operation({
+      input: z.object({
+        object: id,
+        months: z.number().int().min(1).max(120),
+        km: z.number().int().min(500).max(200_000),
+      }),
+      undo: "Bakım aralığı",
+      run: ({ object, months, km }) => {
+        const plan = planOf(object);
+        const view = plan === null ? null : asset.plans.get(plan as never);
+        return asset.plans.save({
+          id: (plan ?? null) as never,
+          ...(view === null ? {} : { version: view.version }),
+          objectId: object as never,
+          name: MAINTENANCE_NAME,
+          kind: MAINTENANCE_KIND,
+          interval: { unit: "month", every: months },
+          meterEvery: km,
+          ...(view === null
+            ? {}
+            : { startOn: view.startOn, startMeter: view.startMeter }),
+          reminderDays: reminderDays(),
+        });
+      },
+    }),
+    // Araç bakım kartı (O12, 100×50): the approved design of `@handijitcom/barcode`.
+    "maintenance.card.render": operation({
+      input: z.object({ object: id }),
+      run: ({ object }) => {
+        const plan = planOf(object);
+        const view =
+          plan === null
+            ? null
+            : asset.plans.get(plan as never, { today: world.today() });
+        if (view === null || view.state.nextOn === null)
+          throw serviceError(
+            "WRONG_STATUS",
+            "Bu aracın bakım aralığı yok; araç sayfasında bakım aralığını girin.",
+            { details: { reason: "planMissing" } }
+          );
+        const company = readCompany(world.engine.context.data);
+        if (company === null || company.name.trim() === "")
+          throw serviceError(
+            "WRONG_STATUS",
+            "Firma adını Ayarlar › Firma bölümünde yazın; bakım kartında basılır.",
+            { details: { reason: "companyMissing" } }
+          );
+        const card = asset.objects.get(object as never) as { code: string };
+        const printed = (value: string | null): string | null =>
+          value === null ? null : value.split("-").reverse().join(".");
+        const work = lastWorkOf(plan as string);
+        return {
+          title: "Araç bakım kartı",
+          ...maintenanceCardDocument(
+            {
+              logo: companyLogoUrl(world.engine.context.data),
+              company: company.name,
+              phone: readablePhone(company.phone),
+              plate: shownCode(world, object, card.code),
+              nextDate: printed(view.state.nextOn) as string,
+              nextKm: view.state.nextMeter,
+              lastDate: printed(view.state.lastDoneOn),
+              lastKm: view.state.lastDoneMeter,
+              done: work.done,
+              oil: work.oil,
+            },
+            { fontCss: labelFonts(world.stylesheet) }
+          ),
+        };
+      },
+    }),
+  };
+};
+
+export type { MaintenanceDue };
+export { MAINTENANCE_KIND, maintenanceOperations };

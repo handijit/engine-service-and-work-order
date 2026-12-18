@@ -1,6 +1,5 @@
 import { createDataContext } from "@handijitcom/data/sqlite";
 import { createAttachmentStore } from "@handijitcom/domain-attachment/sqlite";
-import { createDynamicFormService } from "@handijitcom/domain-dynamic-form/sqlite";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
@@ -28,7 +27,7 @@ type Print = { output: string; record: string; params?: object };
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 
-/** Photos and a signature as main's attachment service records them (domain-attachment). */
+/** Photos as main's attachment service records them (domain-attachment). */
 const attach = (
   world: TestWorld,
   order: string,
@@ -106,46 +105,6 @@ describe("S01: the workshop end to end", () => {
           name: "Periyodik bakım",
           stage_set: "standart",
         });
-        const db = writer(world);
-        const template = createDynamicFormService(
-          createDataContext(db)
-        ).templates.save({
-          id: null,
-          code: "KABUL",
-          name: "Araç kabul",
-          kind: "intake",
-          fields: [
-            {
-              kind: "number",
-              code: "km",
-              label: "Kilometre",
-              unit: "km",
-              required: true,
-            },
-            {
-              kind: "choice",
-              code: "fuel",
-              label: "Yakıt",
-              options: ["0", "1/4", "1/2", "3/4", "4/4"].map(
-                (label, index) => ({
-                  code: `f${String(index)}`,
-                  label,
-                  normal: true,
-                })
-              ),
-            },
-            { kind: "signature", code: "signature", label: "Müşteri imzası" },
-          ],
-        } as never);
-        db.close();
-        valueOf(
-          world.call("forms.template.publish", {
-            id: template.id,
-            version: rowOf(world.call("forms.template:get", template.id))
-              .version,
-            effectiveFrom: "2026-11-01",
-          })
-        );
         const labour = save(world, "catalog.product", {
           code: "ISC",
           name: "İşçilik",
@@ -185,7 +144,8 @@ describe("S01: the workshop end to end", () => {
           })
         );
 
-        // Intake by the plate: the car found, km, fuel and the complaint written.
+        // Intake by the plate: the car found, the km, the complaint's category and the complaint
+        // (no fuel, no pre-checks, no signature: O2, O3, owner 18 Dec 2026).
         const found = valueOf<{ objects: { object: { id: string } }[] }>(
           world.call("intake.start", { code: "34abc123" })
         );
@@ -200,33 +160,18 @@ describe("S01: the workshop end to end", () => {
             object: car.object,
             type: type.id,
             complaint: "Frenden ses geliyor",
+            complaintCategory: "brake",
             meter: 120_000,
-            form: {
-              template: template.id,
-              values: { km: 1_200_000_000, fuel: "f2" },
-            },
           })
         );
         const order = intake.workOrder.id;
-        // The four angle photos and the signature (main stores the files).
+        // The photos, each with its tag (main stores the files).
         attach(world, order, [
           { tag: "intake", angle: "front", name: "on.jpg" },
           { tag: "intake", angle: "rear", name: "arka.jpg" },
           { tag: "intake", angle: "left", name: "sol.jpg" },
           { tag: "intake", angle: "right", name: "sag.jpg" },
         ]);
-        const [signature] = attach(world, order, [
-          { tag: "signature", angle: "intake", name: "Ahmet Demir.png" },
-        ]);
-        expect(
-          valueOf(
-            world.call("intake.signature.capture", {
-              workOrder: order,
-              document: signature,
-              signer: "Ahmet Demir",
-            })
-          )
-        ).toMatchObject({ answered: true });
 
         // The intake slip and the key tag are printed.
         expect(intake.prints.map((print) => print.output)).toEqual([
@@ -241,9 +186,10 @@ describe("S01: the workshop end to end", () => {
         );
         expect(slip.html).toContain(intake.workOrder.code);
         expect(slip.html).toContain("Kilometre");
-        expect(slip.html).toContain("1/2");
+        expect(slip.html).toContain("Şikâyet kategorisi");
         expect(slip.html).toContain("Arka");
-        expect(slip.html).toContain("Ahmet Demir");
+        expect(slip.html).not.toContain("Yakıt");
+        expect(slip.html).not.toContain("imza");
         expect(
           valueOf<Printed>(world.call("outputs.render", intake.prints[1])).html
           // The plate as people read it (audit E22).

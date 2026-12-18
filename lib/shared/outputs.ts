@@ -4,7 +4,7 @@ import type { TemplateDefinition } from "@handijitcom/doc-template";
  * The printed outputs built so far (engine document section 6.4): each code's name, the module
  * that owns its data, the record it prints (a polymorphic type) and its layouts, the first the
  * default, and whether it also gives an Excel file (`outputs.excel`; a period report takes its
- * days as `params: { from, to }`). An output with `images` prints the record's photos and signature: main reads them
+ * days as `params: { from, to }`). An output with `images` prints the record's photos: main reads them
  * (domain-attachment's `printables`) and hands them in as `params.images`. A label's record is
  * the one its `params.kind` names (`object`, `workOrder`, `item`, `bin`, `part`); a safekeeping
  * slip's layout names its kind after the paper (`A5:release`, `receipt-80:pick`; a pick list's
@@ -165,7 +165,7 @@ const ACCOUNT_LINE = `{{#if account}}
 
 /**
  * İş emri (`work-order`, A4): the engine's own template in `@handijitcom/document-theme`'s look
- * (its letterhead, section bars, field boxes, line table, totals and signature boxes; only the
+ * (its letterhead, section bars, field boxes, line table and totals; no signature, O3; only the
  * company's identity is printed, D30). Its data is the `workorder` module's.
  */
 const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
@@ -208,10 +208,6 @@ ${OBJECT_BOXES}
 <tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
 <tr><td>Genel toplam</td><td class="num">{{totals.gross | money}}</td></tr>
 </table>
-<div class="hd-signs">
-<div><div class="hd-sign__title">Servis yetkilisi</div><div class="hd-sign__caption">Ad soyad, imza</div></div>
-<div><div class="hd-sign__title">Müşteri</div><div class="hd-sign__caption">Ad soyad, imza</div></div>
-</div>
 ${ACCOUNT_LINE}
 {{> footer}}`,
 });
@@ -237,17 +233,6 @@ const PHOTOS = `{{#if photos}}
 </div>
 {{/if}}`;
 
-/**
- * The two signatures of a hand-over (audit E30): the service's, signed by hand, and the
- * customer's, its captured image or the box to sign. At the intake the service takes the object
- * from the customer; at the delivery it hands it back to the one named.
- */
-const signatures = (service: string, customer: string, caption: string) =>
-  `<div class="hd-signs">
-<div><div class="hd-sign__title">${service}</div><div class="hd-sign__caption">Servis yetkilisi, imza</div></div>
-<div><div class="hd-sign__title">${customer}</div>{{#if signature}}<img class="hd-code" src="{{signature.image | image}}"><div class="hd-sign__caption">{{signature.signer}} · {{signature.signedAt | datetime}}</div>{{else}}<div class="hd-sign__caption">${caption}</div>{{/if}}</div>
-</div>`;
-
 /** A template for each paper of an output, one source. */
 const onPapers = (
   key: string,
@@ -272,9 +257,10 @@ const onPapers = (
   );
 
 /**
- * Kabul fişi (`intake-receipt`, A4, A5, 80 mm): the order, the customer, the object, what the
- * intake form recorded (the meter, the fuel, the checks), the angle photos, the customer's
- * declaration and signature, and the order's number as a QR code.
+ * Kabul fişi (`intake-receipt`, A4, A5, 80 mm): the order, the customer, the object with its
+ * kilometre, the work type, the complaint's category and the complaint (O2: no fuel, no
+ * pre-checks), the photos, the declaration and the order's number as a QR code; no signature
+ * (O3, owner 18 Dec 2026).
  */
 const INTAKE_RECEIPT_TEMPLATES = onPapers(
   "service.intake-receipt",
@@ -285,14 +271,12 @@ const INTAKE_RECEIPT_TEMPLATES = onPapers(
 ${CUSTOMER_BOXES}
 <div class="hd-section">ŞİKÂYET VE KABUL</div>
 <div class="hd-boxes">
+<div class="hd-field hd-field--2"><div class="hd-field__label">İş türü</div><div class="hd-field__value">{{workOrder.type | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Şikâyet kategorisi</div><div class="hd-field__value">{{complaintCategory | default:"–"}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
-{{#each answers as answer}}
-<div class="hd-field"><div class="hd-field__label">{{answer.label}}</div><div class="hd-field__value">{{answer.value}}</div></div>
-{{/each}}
 </div>
 ${PHOTOS}
 <p class="hd-note">{{declaration}}</p>
-${signatures("Teslim alan", "Teslim eden", "Müşteri, ad soyad, imza")}
 <div class="hd-center"><img class="hd-code" src="{{workOrder.code | qr}}"></div>
 {{> footer}}`
 );
@@ -300,7 +284,7 @@ ${signatures("Teslim alan", "Teslim eden", "Müşteri, ad soyad, imza")}
 /**
  * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the order's work (its own words and its labour
  * lines, audit N17), the parts changed with their support days, the totals in a block of their
- * own (not read as the parts' sum), who took the object, and the customer's signature.
+ * own (not read as the parts' sum) and who took the object; no signature (O3).
  */
 const DELIVERY_RECEIPT_TEMPLATES = onPapers(
   "service.delivery-receipt",
@@ -340,8 +324,8 @@ ${CUSTOMER_BOXES}
 </table>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">Teslim tarihi</div><div class="hd-field__value">{{deliveredAt | datetime | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Teslim alan</div><div class="hd-field__value">{{handedTo | default:"–"}}</div></div>
 </div>
-${signatures("Teslim eden", "Teslim alan", '{{handedTo | default:"Ad soyad"}}, imza')}
 ${ACCOUNT_LINE}
 {{> footer}}`
 );

@@ -163,8 +163,8 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
           })
         );
         expect(printed.paper).toBe("A4-landscape");
-        // The 36 rows' net: labour and stock parts at their card prices.
-        expect(printed.html).toContain("12.975,00 TL");
+        // The 36 rows' net: labour (one fee a job, O8) and stock parts at their card prices.
+        expect(printed.html).toContain("80.250,00 TL");
         const excel = valueOf<{ fileName: string; tables: unknown[] }>(
           world.call("outputs.excel", {
             output: "report",
@@ -197,7 +197,7 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
               record: "service.r16",
             })
           ).html
-        ).toContain("12.975,00 TL");
+        ).toContain("80.250,00 TL");
         expect(
           valueOf<{ tables: unknown[] }>(
             world.call("outputs.excel", {

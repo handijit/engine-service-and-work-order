@@ -34,7 +34,7 @@ import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage } from "../read";
 import { SERVICE_TABLE } from "../schema";
 import { fieldOf } from "../values";
-import { notFound, SYSTEM_ACTOR } from "../world";
+import { notFound } from "../world";
 import { partPageOperations } from "./part-page";
 import type { ServiceWorld } from "../world";
 
@@ -104,13 +104,12 @@ type ToOrderLine = {
  * series; `SAS` and `MKB` are proposals Settings changes.
  */
 const partsOperations = (world: ServiceWorld): ModuleOps => {
-  const { stock, workOrders, documents, product, workflow } = world.services;
+  const { stock, workOrders, documents, product } = world.services;
   const db = world.engine.context.db;
   const waits = createStore<WaitRaw>(
     world.engine.context.data,
     SERVICE_TABLE.service_part_wait
   );
-  const actor = (): string => world.actor() ?? SYSTEM_ACTOR;
 
   const mainWarehouse = (): string =>
     // The goods kept for customers have their own warehouse (`safekeeping`), never the main.
@@ -464,31 +463,6 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
     }
   };
   if (world.isModuleOn("parts")) world.registry.parts.sync = syncWaits;
-
-  /** The work orders waiting for parts that wait for none any more: resumed (S07). */
-  const resumeReady = (): string[] => {
-    const waiting = db
-      .prepare(
-        "SELECT id, version FROM workorder_work_order WHERE deleted_at IS NULL AND status = 'awaiting_parts'"
-      )
-      .all() as { id: string; version: number }[];
-    return waiting
-      .filter(
-        (order) =>
-          !workOrders
-            .listLines({ workOrderId: order.id })
-            .some((line) => line.stock?.toOrder === true)
-      )
-      .map((order) => {
-        workflow.transition(actor(), {
-          subjectType: WORK_ORDER_TYPE,
-          subjectId: order.id,
-          transition: "resume",
-          version: order.version,
-        });
-        return order.id;
-      });
-  };
 
   /** The waits whose lines hold their stock now: arrived. */
   const arriveReserved = (): string[] =>
@@ -876,7 +850,8 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
           receipt: { id: dispatch.id, number: dispatch.number },
           reserved,
           arrived: arriveReserved(),
-          resumed: resumeReady(),
+          // O10: the order stays in "Parça bekliyor" until the user says "Parça geldi, devam".
+          resumed: [],
         };
       },
     }),

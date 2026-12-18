@@ -32,19 +32,35 @@ import {
   SERVICE_SCHEMA_SQL,
   SERVICE_STEP_2_SQL,
   SERVICE_STEP_3_SQL,
+  SERVICE_STEP_4_SQL,
   SERVICE_TABLES,
 } from "./schema";
 
 /**
  * The engine's own module: section 3.1's tables (1.0.0), then 7.0.0's steps (no lift, no call;
- * no complaints).
+ * no complaints) and 10.0.0's (Hizmet lines are İşçilik; no signature, no intake form; a
+ * maintenance reminder's postponement).
  */
 const SERVICE_MODULE: EngineModule = defineEngineModule({
   name: "service",
   layer: "engine",
   tables: SERVICE_TABLES,
-  steps: [SERVICE_SCHEMA_SQL, SERVICE_STEP_2_SQL, SERVICE_STEP_3_SQL],
-  after: ["access", "party", "asset", "workorder", "scheduling", "reminder"],
+  steps: [
+    SERVICE_SCHEMA_SQL,
+    SERVICE_STEP_2_SQL,
+    SERVICE_STEP_3_SQL,
+    SERVICE_STEP_4_SQL,
+  ],
+  after: [
+    "access",
+    "party",
+    "asset",
+    "workorder",
+    "scheduling",
+    "reminder",
+    "attachment",
+    "dynamicform",
+  ],
 });
 
 /**

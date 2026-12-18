@@ -1,6 +1,7 @@
 /** Every screen of a service program; a record's page carries its id, a page its tab. */
 type ServiceRoute =
   | { readonly view: "today" }
+  | { readonly view: "maintenance" }
   | { readonly view: "intake"; readonly code?: string }
   | { readonly view: "calls"; readonly tab?: string }
   | { readonly view: "work-orders"; readonly tab?: string }

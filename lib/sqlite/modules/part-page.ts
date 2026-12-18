@@ -1,13 +1,9 @@
-import {
-  LABEL_SIZES,
-  partLabelDocument,
-  shelfLabelDocument,
-} from "@handijitcom/barcode";
-import type { LabelSize } from "@handijitcom/barcode";
+import { partLabelDocument, shelfLabelDocument } from "@handijitcom/barcode";
 import type { ProductDetail } from "@handijitcom/domain-product";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { labelFonts, shelfWords } from "../label-fonts";
 import { operation } from "../operation";
 import type { OperationSpec } from "../operation";
 import { readPage } from "../read";
@@ -16,15 +12,6 @@ import type { ServiceWorld } from "../world";
 
 const id = z.string().min(1);
 const qty = z.number().int().positive();
-
-/** A part label's and a shelf label's default size (ux/oto-servis.md 1.3). */
-const PART_LABEL_SIZE = "50x30";
-const SHELF_LABEL_SIZE = "100x50";
-
-/** The label sizes a part or a shelf takes: the barcode package's, A4 aside. */
-const LABEL_SIZE_KEYS = Object.keys(LABEL_SIZES).filter(
-  (size) => size !== "a4"
-) as [LabelSize, ...LabelSize[]];
 
 /** A stock movement's source a part page links (the document of the row). */
 type MovementDocument =
@@ -183,9 +170,6 @@ const partPageOperations = (
     ).map((row) => row.id);
   const codeCount = (card: ProductDetail, kind: string): string[] =>
     card.codes.filter((code) => code.kind === kind).map((code) => code.code);
-  /** What a label's bars carry: the first barcode, else the part no. */
-  const barsOf = (card: ProductDetail): string =>
-    card.barcodes[0]?.code ?? card.code;
   /** A label document, its encoder's refusal of a code said in the user's words. */
   const labelled = (
     title: string,
@@ -427,47 +411,57 @@ const partPageOperations = (
         z.object({
           label: z.literal("part"),
           product: id,
-          size: z.enum(LABEL_SIZE_KEYS).default(PART_LABEL_SIZE),
           count: z.number().int().min(1).max(500).default(1),
         }),
         z.object({
           label: z.literal("shelf"),
           product: id,
-          size: z.enum(LABEL_SIZE_KEYS).default(SHELF_LABEL_SIZE),
-          whole: z.boolean().default(false),
         }),
       ]),
       run: (input) => {
         const { card, variantId } = headOf(input.product);
         const shelf = shelfOf(variantId);
+        const fontCss = labelFonts(world.stylesheet);
+        // The approved designs (O12, owner 18 Dec 2026): the part label 50×30, the shelf 100×50.
         if (input.label === "part")
           return labelled("Parça etiketi", () =>
             partLabelDocument(
               {
                 name: card.name,
-                partNo: card.code,
-                code: barsOf(card),
+                brand: card.brand,
+                oemNo:
+                  card.codes.find((each) => each.kind === "oem")?.code ?? null,
+                stockCode: card.code,
                 shelf: shelf?.code ?? null,
               },
-              { size: input.size, count: input.count }
+              { count: input.count, fontCss }
             )
           );
         if (shelf === null)
           throw serviceError("WRONG_STATUS", world.texts.shelfMissing, {
             details: { reason: "shelfMissing" },
           });
-        const cards = input.whole
-          ? partsOnShelf(shelf.id).map((each) => headOf(each).card)
-          : [card];
+        const onShelf = partsOnShelf(shelf.id);
+        const groups = db
+          .prepare(
+            `SELECT g.name AS name, COUNT(*) AS n FROM product_product p
+               JOIN product_group g ON g.id = p.group_id
+              WHERE p.id IN (${onShelf.map(() => "?").join(", ")})
+              GROUP BY g.name ORDER BY n DESC, g.name LIMIT 1`
+          )
+          .all(...onShelf) as { name: string }[];
         return labelled("Raf etiketi", () =>
           shelfLabelDocument(
-            cards.map((each) => ({
-              shelf: shelf.code,
-              name: each.name,
-              partNo: each.code,
-              code: barsOf(each),
-            })),
-            { size: input.size }
+            [
+              {
+                shelf: shelf.code,
+                description: shelfWords(shelf.code),
+                group: groups[0]?.name ?? null,
+                partCount: onShelf.length,
+                code: shelf.code,
+              },
+            ],
+            { fontCss }
           )
         );
       },

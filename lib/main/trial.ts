@@ -9,10 +9,10 @@ const WORK_ORDER_COUNTERS = Object.freeze([
   "servis_kaydi",
 ]);
 
-/** Main's own channels that write (files attached, a signature): refused in read-only mode. */
+/** Main's own channels that write (files attached): refused in read-only mode. */
 const MAIN_WRITE_CHANNELS = Object.freeze([
   "attachments:add",
-  "intake:signature",
+  "attachments:photos",
 ]);
 
 const isNew = (input: unknown): boolean =>

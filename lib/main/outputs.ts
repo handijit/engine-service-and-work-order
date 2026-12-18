@@ -14,7 +14,7 @@ type OutputHandlers = Pick<
   | "outputs:excel"
   | "attachments:add"
   | "attachments:preview"
-  | "intake:signature"
+  | "attachments:photos"
 >;
 
 /** A printable document as the data process renders it (`outputs.render`, `outputs.merge`). */
@@ -29,7 +29,7 @@ type Entity = { type: string; id: string };
 
 /**
  * The part of domain-attachment's `AttachmentService` (`/node`) main uses: files the user picks
- * (`attachments:add`), a signature's image (`intake:signature`), a record's images for a
+ * (`attachments:add`), a record's images for a
  * printout and a document's preview for a page (`attachments:preview`).
  */
 type AttachmentPort = {
@@ -135,7 +135,7 @@ const createOutputHandlers = <Window>({
   const op = <T>(channel: string, input: unknown): Promise<Answer<T>> =>
     data.request<Answer<T>>({ type: "op", channel, input, actorId: null });
   /**
-   * An output's item with its record's photos and signatures (section 6.4: the intake and
+   * An output's item with its record's photos (section 6.4: the intake and
    * delivery slips, the approval list, the comparison), read here where the files are.
    */
   const withImages = async (item: Item): Promise<Item> => {
@@ -214,43 +214,27 @@ const createOutputHandlers = <Window>({
           )
       );
     },
-    // Section 5.2 `intake.signature.capture`: the image drawn on the page (a PNG) is stored as
-    // the work order's attachment here, then the intake form's signature field points at it.
-    // The page draws it with ui's `SignaturePad`.
-    "intake:signature": async ({
-      workOrder,
-      png,
-      signer,
-      stage,
+    // S5 / O3: the photos a drop zone handed over, each attached with its tag as its angle.
+    "attachments:photos": async ({
+      entity,
+      tag,
+      photos,
     }: {
-      workOrder: string;
-      png: Uint8Array;
-      signer: string;
-      stage: "intake" | "delivery";
+      entity: { type: string; id: string };
+      tag: string;
+      photos: { name: string; bytes: Uint8Array; angle?: string | undefined }[];
     }) => {
-      const [outcome] = await attachments.attachBytes({
-        entity: { type: "workorder.work_order", id: workOrder },
-        files: [{ name: `${signer}.png`, bytes: png }],
-        tag: "signature",
-        angle: stage,
-      });
-      const added = outcome as {
-        status: string;
-        document?: { id: string };
-        message?: string;
-      };
-      if (added.document === undefined)
-        return { document: null, error: added.message ?? null };
-      if (stage === "delivery")
-        return { document: added.document.id, error: null };
-      const answer = await op("intake.signature.capture", {
-        workOrder,
-        document: added.document.id,
-        signer,
-      });
-      return answer.ok
-        ? { document: added.document.id, error: null }
-        : { document: null, error: refusalOf(answer) };
+      const outcomes: unknown[] = [];
+      for (const photo of photos)
+        outcomes.push(
+          ...(await attachments.attachBytes({
+            entity,
+            files: [{ name: photo.name, bytes: photo.bytes }],
+            tag,
+            ...(photo.angle === undefined ? {} : { angle: photo.angle }),
+          }))
+        );
+      return { outcomes };
     },
     // A document's image and thumbnail as `data:` URLs (the before and after screen); a
     // document that is gone or whose file is missing comes back as its sentence.

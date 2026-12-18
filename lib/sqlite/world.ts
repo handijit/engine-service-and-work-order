@@ -125,6 +125,13 @@ type OutputProvider = {
   ) => { readonly fileName: string; readonly tables: readonly DataTable[] };
 };
 
+/** A document rendered whole (a label of `@handijitcom/barcode`): its HTML and its page. */
+type PrintedDocument = {
+  readonly html: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
+};
+
 /** A work order as another module's summary shows it (an account's, a caller's, an object's). */
 type WorkOrderSummary = {
   readonly id: string;
@@ -198,6 +205,11 @@ type ServiceRegistry = {
   safekeeping: SafekeepingPort | null;
   /** A label's fields by its kind (`object`, `workOrder`, `item`, `bin`, `part`): the owner's. */
   readonly labels: Map<string, (id: string) => LabelData>;
+  /**
+   * A label kind printed as an approved design of `@handijitcom/barcode` instead of the generic
+   * label template (O12, owner 18 Dec 2026: the vehicle intake label): its whole document.
+   */
+  readonly labelDocuments: Map<string, (id: string) => PrintedDocument>;
   /** A work order's resource plan (`planning` registers it): intake's plan step. */
   readonly planning: {
     assign: ((input: PlanAssignment) => string) | null;
@@ -443,6 +455,7 @@ const createServiceWorld = (
     tasks: { add: null },
     safekeeping: null,
     labels: new Map(),
+    labelDocuments: new Map(),
     planning: { assign: null },
     tiles: [],
     recall: { audience: null },

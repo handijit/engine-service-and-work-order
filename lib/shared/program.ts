@@ -12,6 +12,7 @@ type ServiceMenuId =
   | "intake"
   | "calls"
   | "work-orders"
+  | "maintenance"
   | "workshop"
   | "day-plan"
   | "storage"
@@ -251,7 +252,7 @@ const SERVICE_EXTENSION_CHANNELS = [
   "outputs:excel",
   "attachments:add",
   "attachments:preview",
-  "intake:signature",
+  "attachments:photos",
   "transfer:export-excel",
   "transfer:read-sheet",
 ] as const;

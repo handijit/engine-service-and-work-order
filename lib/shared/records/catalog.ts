@@ -50,7 +50,9 @@ const PRODUCT = defineRecord({
   channel: "catalog.product",
   terms: { one: "product", many: "product.plural" },
   fields: {
-    code: { kind: "code", label: "Kod", required: true, search: true },
+    // The stock code is the program's (P-000124, O5, owner 18 Dec 2026): made on the first save,
+    // never changed; an import may bring its own.
+    code: { kind: "code", label: "Stok kodu", search: true },
     name: { kind: "text", label: "Ad", required: true, search: true },
     kind: {
       kind: "choice",
@@ -108,7 +110,7 @@ const PRODUCT = defineRecord({
     },
     // The part page's codes (ux/oto-servis.md 1.3, engine 8.1).
     barcode: { kind: "code", label: "Barkod" },
-    oem_code: { kind: "code", label: "OEM no" },
+    oem_code: { kind: "code", label: "OEM / üretici parça no" },
     equivalent_code: { kind: "code", label: "Muadil no" },
   },
   title: "name",
@@ -116,10 +118,10 @@ const PRODUCT = defineRecord({
     columns: [
       { field: "code" },
       { field: "name" },
-      { field: "kind" },
       { field: "sale_price", sortable: false },
     ],
     defaultSort: { field: "name", direction: "asc" },
+    // The screens list parts only (O5); the filter stays for a list that asks.
     filters: [{ id: "kind", label: "Tür", field: "kind", kind: "choice" }],
   },
   import: { key: "code" },

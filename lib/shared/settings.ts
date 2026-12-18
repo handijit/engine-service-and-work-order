@@ -12,7 +12,14 @@ import type { JsonValue } from "@handijitcom/data";
  *   servis: bakım 12 ay / 10.000 km).
  * - `billing.debtsPosted`: 8.0.0 (D40), set by the engine once the work orders written before it
  *   posted their debts on the customer accounts; never a user's setting.
- * - `intake.angles`: the intake's photo angles (section 9 S01: four), a sector's list over them.
+ * - `intake.angles`: the tags a photo may carry (S5, owner 18 Dec 2026: Ön, Arka, Sol, Sağ, İç,
+ *   Hasar; none required), a sector's list over them.
+ * - `intake.complaintCategories`: Araç kabul's "Şikâyet kategorisi" choices (O2) as
+ *   `{ code, label }`; none by default (the field is not shown), a sector gives its own.
+ * - `maintenance.dueWithinDays`: Bakımı gelenler lists a vehicle whose maintenance (by day or by
+ *   its estimated kilometres) falls within this many days, or is overdue (O11: 30).
+ * - `maintenance.workTypes`: the work type codes whose job, delivered or closed, completes the
+ *   vehicle's maintenance plan (a sector's: oto servis `BAKIM`).
  * - `recall.deferredLeadDays`: a deferred line comes on the recall list this many days before its
  *   day. TODO(owner): the document names the plan's reminder days (S05: 15), not the deferred
  *   line's; the same 15 until it does.
@@ -25,10 +32,17 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "billing.debtsPosted": false,
   "intake.angles": [
     { code: "front", label: "Ön" },
+    { code: "back", label: "Arka" },
+    // An older file's photos say "rear".
     { code: "rear", label: "Arka" },
     { code: "left", label: "Sol" },
     { code: "right", label: "Sağ" },
+    { code: "inside", label: "İç" },
+    { code: "damage", label: "Hasar" },
   ],
+  "intake.complaintCategories": [],
+  "maintenance.dueWithinDays": 30,
+  "maintenance.workTypes": [],
   "recall.deferredLeadDays": 15,
 });
 

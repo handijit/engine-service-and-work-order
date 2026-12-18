@@ -28,7 +28,7 @@ const COLLECT = "service.billing.collect";
  * are main's `outputs:print` and `outputs:merge` over `outputs.render` and `outputs.merge` here,
  * `attachments.add` is main's `attachments:add`, `parts.purchaseOrder.print` is main's
  * `outputs:pdf` and `outputs:excel` of the `purchase-order` output, `outputs.label.print` is main's `outputs:print` of the
- * `label` output, `intake.signature.capture`'s image is main's `intake:signature`. The add-ons
+ * `label` output. The add-ons
  * list is `@handijitcom/subscription`'s channels. The scan inbox (main's watched folder) is not built yet;
  * the vehicle stock and the external service come with wave 2. `safekeeping.ready` marks an item
  * ready to be taken (the uncollected list's start); `approval.get` reads one request for the approval queue's code panel and its printed list; `parts.purchaseOrder.lines` reads a purchase order's lines with what came of each for its goods receipt; `workorder.head` reads the work order editor's head (the customer, the object, its vehicle, its last meter reading). `messaging.send` and `messaging.outbox.*` answer
@@ -203,6 +203,15 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "recall.markInvited": op("recall", "write"),
     "recall.markBooked": op("recall", "write"),
     "recall.conversion": op("recall", "read"),
+    // O11 (owner, 18 Dec 2026): Bakımı gelenler, the vehicle's maintenance interval and card.
+    "maintenance.plans.ensure": op("recall", "write"),
+    "maintenance.due": op("recall", "read"),
+    "maintenance.called": op("recall", "write"),
+    "maintenance.postpone": op("recall", "write"),
+    "maintenance.booked": op("recall", "write"),
+    "maintenance.interval.get": op("recall", "read"),
+    "maintenance.interval.save": op("recall", "write"),
+    "maintenance.card.render": op("recall", "read"),
     "commission.period.list": op("commission", "read"),
     "commission.period.compute": op("commission", "write"),
     "commission.period.approve": op(
@@ -231,7 +240,6 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "dashboard.report.get": op("dashboard", "read"),
     "dashboard.report.page": op("dashboard", "read"),
     "intake.start": op("intake", "read"),
-    "intake.signature.capture": op("intake", "write"),
     "intake.finish": op("intake", "write"),
     "intake.delivery.find": op("intake", "read"),
     "intake.delivery.verify": op("intake", "read"),

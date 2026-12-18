@@ -11,7 +11,7 @@ const SERVICE_PRELOAD_CHANNELS = Object.freeze({
     "outputs:excel": true,
     "attachments:add": true,
     "attachments:preview": true,
-    "intake:signature": true,
+    "attachments:photos": true,
     "transfer:export-excel": true,
     "transfer:read-sheet": true,
   } as const),

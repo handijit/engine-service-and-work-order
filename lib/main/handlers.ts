@@ -107,11 +107,20 @@ const createServiceExtensionHandlers = <Window>({
         ],
       };
     },
-    "intake:signature": async (input, event) => {
-      const refused = await guard.check("intake:signature");
-      return refused === null
-        ? outputs["intake:signature"](input, event)
-        : { document: null, error: refused.message };
+    "attachments:photos": async (input, event) => {
+      const refused = await guard.check("attachments:photos");
+      if (refused === null) return outputs["attachments:photos"](input, event);
+      return {
+        outcomes: [
+          {
+            status: "rejected",
+            fileName: "",
+            code: refused.code,
+            reason: refused.details?.reason,
+            message: refused.message,
+          },
+        ],
+      };
     },
     "transfer:export-excel": async ({ kinds }) => {
       const answer = await data.request<{ ok: boolean; value?: unknown[] }>({

@@ -65,6 +65,26 @@ const SERVICE_CONTRACT = {
       }),
       output: z.object({ outcomes: z.array(z.unknown()) }),
     },
+    // S5 / O3 (owner, 18 Dec 2026): the photos of a drop zone, as their bytes, each with its tag.
+    "attachments:photos": {
+      input: z.object({
+        entity: z.object({ type: z.string().min(1), id: z.string().min(1) }),
+        tag: z.string().min(1),
+        photos: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(255),
+              bytes: z.custom<Uint8Array>(
+                (value) => value instanceof Uint8Array
+              ),
+              angle: z.string().min(1).optional(),
+            })
+          )
+          .min(1)
+          .max(50),
+      }),
+      output: z.object({ outcomes: z.array(z.unknown()) }),
+    },
     "attachments:preview": {
       input: z.object({
         documentId: z.string().min(1),
@@ -73,18 +93,6 @@ const SERVICE_CONTRACT = {
       output: z.object({
         image: z.string().nullable(),
         thumbnail: z.string().nullable(),
-        error: z.string().nullable(),
-      }),
-    },
-    "intake:signature": {
-      input: z.object({
-        workOrder: z.string().min(1),
-        png: z.custom<Uint8Array>((value) => value instanceof Uint8Array),
-        signer: z.string().trim().min(1),
-        stage: z.enum(["intake", "delivery"]),
-      }),
-      output: z.object({
-        document: z.string().nullable(),
         error: z.string().nullable(),
       }),
     },

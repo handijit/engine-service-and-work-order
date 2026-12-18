@@ -17,6 +17,7 @@ import { fieldOf } from "../values";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 import { shownCode } from "../object-card";
+import { maintenanceOperations } from "./maintenance";
 
 type RecallRaw = {
   id: string;
@@ -340,6 +341,7 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
   }
 
   const handwritten = operationTable(world, "recall", {
+    ...maintenanceOperations(world),
     "recall.scan": operation({
       input: z.object({ on: day.optional() }).optional(),
       write: true,

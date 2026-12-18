@@ -7,6 +7,50 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [10.0.0] - 2026-12-18
+
+The owner's brief of 18 Dec 2026 (O1–O12; program-docs `ux/oto-servis.md` §1.5–§1.10).
+
+### Added
+
+- Bakımı gelenler (O11): the `maintenance` menu item and screen; `maintenance.plans.ensure`,
+  `maintenance.due`, `maintenance.called`, `maintenance.postpone`, `maintenance.booked`,
+  `maintenance.interval.get`/`.save` and `maintenance.card.render` on the recall module. Each
+  vehicle's plan (domain-asset, default from `asset.planDefaults`), due by day or by the
+  kilometres its readings estimate, listed within `maintenance.dueWithinDays` (30); a job of a
+  `maintenance.workTypes` type delivered or closed completes the plan. The vehicle page shows and
+  changes the interval and prints "Bakım kartı yazdır"; a delivered maintenance job offers it.
+- The approved label designs (O12) through `@handijitcom/barcode` 2: the vehicle intake label
+  (`label` of kind `workOrder`, 60×40), the part (50×30) and shelf (100×50) labels and the
+  maintenance card (100×50), fonts embedded; `registry.labelDocuments` for a designed label kind.
+- `attachments:photos` (main): the intake's drop zone photos (app-kit 6 `PhotoDropZone`), each
+  with its tag as its angle (S5, O3).
+- Settings `intake.complaintCategories` (O2), `maintenance.dueWithinDays`,
+  `maintenance.workTypes` (O11); `intake.angles` holds Ön, Arka, Sol, Sağ, İç, Hasar.
+- A new part's stock code is made (`P-000124`) and never changes (O5).
+- Migration step 4: Hizmet lines become İşçilik (O8); signature images and answers and the intake
+  forms' answers are removed (soft) and intake forms set passive (O2, O3);
+  `service_recall.postponed_until` (O11).
+
+### Changed (breaking)
+
+- No signature anywhere (O3): `intake.signature.capture`, main's `intake:signature` and the
+  signature texts are gone; the work order, intake and delivery printouts carry no signature box.
+- The intake asks for the work type, the kilometres, the complaint's category and the complaint
+  only (O2): `intake.finish` takes no `form`; the intake slip prints no form answers.
+- Kalem ekle offers İşçilik (işçilik ücreti, usta, yapılan işler; one job) and Parça only (O8).
+- A short part never moves the work order (O10): `start` no longer goes on to `await_parts`
+  and a goods receipt no longer resumes; "Parça bekliyor" is a visible button and
+  "Parça geldi, devam" the waiting order's next step.
+- Parça ve stok lists parts and its new part form has no kind and no code (O5); `parts.label.render`
+  takes no `size` and no `whole` (one shelf label a shelf).
+- İşi planla works in whole hours, the workshop calendar in hour slots (O6).
+- Müşteriye onaya gönder has no "Nasıl soruldu" (O7).
+- The sample makes no prim rule and no labour or service card (O9, O8).
+- Peers: `@handijitcom/app-kit` ^6.0.0, `@handijitcom/ui` ^4.9.0, `@handijitcom/electron`
+  ^1.12.0, `@handijitcom/subscription` ^2.4.0, `@handijitcom/barcode` ^2.0.0 and the peer-widened
+  domain packages.
+
 ## [9.0.0] - 2026-12-16
 
 ### Changed (breaking)

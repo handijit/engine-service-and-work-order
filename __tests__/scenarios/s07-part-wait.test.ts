@@ -7,11 +7,12 @@ import { reportRows, rowOf, save, SLOW, valueOf } from "../support/world";
 type Group = { supplier: string | null; lines: { line: string }[] };
 
 // S07 (engine document section 9): a part not in stock → "Sipariş edilecek" → a purchase order
-// drafted per supplier → goods receipt: the waiting lines reserve in their order and the work
-// order waiting for its parts resumes when its last part came.
+// drafted per supplier → goods receipt: the waiting lines reserve in their order. A short part
+// never moves the work order by itself (O10, owner 18 Dec 2026): the user puts it into "Parça
+// bekliyor" and takes it out with "Parça geldi, devam".
 describe("S07: a part waits, is ordered and arrives", () => {
   it(
-    "keeps no reservation while short, drafts per supplier, reserves in order and resumes",
+    "keeps no reservation while short, drafts per supplier, reserves in order; the state is the user's",
     () => {
       const world = createTestWorld({
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),
@@ -38,13 +39,17 @@ describe("S07: a part waits, is ordered and arrives", () => {
         const pumpFirst = partLine(world, first.id, pump.id, 20_000);
         const pumpSecond = partLine(world, second.id, pump.id, 10_000);
         const filterSecond = partLine(world, second.id, filter.id, 10_000);
-        // A started job short of a part waits for its parts by itself, and says why (E05).
+        // A started job short of a part only says so (E05); the user puts it into waiting.
         for (const order of [first.id, second.id]) {
           expect(
             step(world, order, "start").warnings.map(
               (warning) => warning.reason
             )
           ).toEqual(["awaitingParts"]);
+          expect(
+            rowOf(world.call("workorder.work-order:get", order)).status
+          ).toBe("in_progress");
+          step(world, order, "await_parts");
           expect(
             rowOf(world.call("workorder.work-order:get", order)).status
           ).toBe("awaiting_parts");
@@ -125,7 +130,7 @@ describe("S07: a part waits, is ordered and arrives", () => {
             )
             .map((wait) => wait.status)
         ).toEqual(["ordered", "ordered", "to_order"]);
-        // The first line's goods: the first order's line reserves, its order resumes.
+        // The first line's goods: the first order's line reserves; its order stays waiting.
         const firstReceipt = valueOf<{
           reserved: number;
           resumed: string[];
@@ -135,10 +140,7 @@ describe("S07: a part waits, is ordered and arrives", () => {
             lines: [{ line: linesA[0]?.id, quantity: 20_000 }],
           })
         );
-        expect(firstReceipt).toMatchObject({
-          reserved: 1,
-          resumed: [first.id],
-        });
+        expect(firstReceipt).toMatchObject({ reserved: 1, resumed: [] });
         // The order's lines with what came of each, for the goods receipt screen.
         expect(
           valueOf<{
@@ -157,6 +159,11 @@ describe("S07: a part waits, is ordered and arrives", () => {
           toOrder: false,
         });
         expect(lineOf(world, second.id, pumpSecond).stock?.toOrder).toBe(true);
+        expect(
+          rowOf(world.call("workorder.work-order:get", first.id)).status
+        ).toBe("awaiting_parts");
+        // "Parça geldi, devam": the user takes it back to work.
+        step(world, first.id, "resume");
         expect(
           rowOf(world.call("workorder.work-order:get", first.id)).status
         ).toBe("in_progress");
@@ -181,7 +188,10 @@ describe("S07: a part waits, is ordered and arrives", () => {
               supplierDocument: "IRS-778",
             })
           )
-        ).toMatchObject({ reserved: 1, resumed: [second.id] });
+        ).toMatchObject({ reserved: 1, resumed: [] });
+        expect(
+          rowOf(world.call("workorder.work-order:get", second.id)).status
+        ).toBe("awaiting_parts");
         expect(
           world.read("SELECT status FROM service_part_wait ORDER BY created_at")
         ).toEqual([

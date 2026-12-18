@@ -142,7 +142,6 @@ const workshopSampleScript =
     let technicians: string[] = [];
     let resources: string[] = [];
     let cards: string[] = [];
-    let labour = "";
     let supplier = "";
     const vehicles: { owner: string; object: string; plate: string }[] = [];
     on(start, () => {
@@ -172,7 +171,7 @@ const workshopSampleScript =
           }).id
       );
 
-      // The catalog: 60 part cards, the labour and a service.
+      // The catalog: 60 part cards (a card is a part, O5; labour is a line of its own, O8).
       cards = data.partBrands.flatMap((brand, round) =>
         data.parts.map(
           ({ name, lira }, index) =>
@@ -191,23 +190,6 @@ const workshopSampleScript =
             }).id
         )
       );
-      labour = save("catalog.product", {
-        code: "ORN-ISC",
-        name: `Saatlik işçilik${MARK}`,
-        kind: "labor",
-        unit: "adet",
-        sale_price: 1_500_000,
-        vat_rate: 2000,
-      }).id;
-      save("catalog.product", {
-        code: "ORN-YIK",
-        name: `Yıkama${MARK}`,
-        kind: "service",
-        unit: "adet",
-        sale_price: 250_000,
-        vat_rate: 2000,
-      });
-
       // The stock: ten of each card, ordered from the supplier and received.
       supplier = save("party.account", {
         name: `${data.supplier}${MARK}`,
@@ -336,8 +318,11 @@ const workshopSampleScript =
           call("workorder.line.add", {
             workOrder: order,
             kind: "labour",
-            product: labour,
-            quantity: PIECE + (index % 3) * 5_000,
+            description: `${(data.jobs[job] as SampleJob).name} işçiliği`,
+            // One job, its fee (O8): 1.500, 2.250 or 3.000 TL.
+            quantity: PIECE,
+            unitPrice: 15_000_000 + (index % 3) * 7_500_000,
+            vatRate: 2000,
             employee: technicians[index % technicians.length],
           });
           call("workorder.line.add", {
@@ -582,18 +567,11 @@ const staffSample = (
       "17:00"
     );
   }
-  // The prim of the month before last, approved today (a sector's own rule is used; the
-  // sample's otherwise), and last month's, computed and waiting for its approval; this month's
-  // advance: still to be settled at the month's end.
+  // The prim of the month before last, approved today, and last month's, computed and waiting
+  // for its approval (by the rules the user made: the sample makes none, O9 owner 18 Dec 2026);
+  // this month's advance: still to be settled at the month's end.
   if (hasCommission)
     on(today, () => {
-      const rules = call<{ rows: unknown[] }>("commission.rule:list", {});
-      if (rules.rows.length === 0)
-        call("commission.rule:save", {
-          name: `İşçilik %10${MARK}`,
-          method: "percent",
-          rate: 1000,
-        });
       const lastMonth = monthStart(today, -1);
       const approved = call<{ period: { id: string; version: number } }>(
         "commission.period.compute",

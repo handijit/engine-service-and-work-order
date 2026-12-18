@@ -48,6 +48,7 @@ import { listWorkOrders, objectText } from "../views";
 import type { ObjectRow, WorkOrderRow } from "../views";
 import { CollectFor } from "./account";
 import type { AccountStateRow } from "./account";
+import { usePrintCard, VehicleMaintenance } from "./maintenance";
 import { ReleaseDialog, StoreTyresDialog } from "./storage-dialogs";
 
 type Account = {
@@ -901,6 +902,7 @@ const ObjectPage = ({
   const { call, term, has, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
+  const printCard = usePrintCard();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [isStoring, setStoring] = useState(false);
   const [releasing, setReleasing] = useState<KeptItem | null>(null);
@@ -957,17 +959,27 @@ const ObjectPage = ({
                   navigation.navigate({ view: "intake", code: object.code }),
               },
             })}
-        {...(hasStorage
-          ? {
-              actions: [
+        actions={[
+          // O12: the maintenance card, a visible print beside the next step (R4).
+          ...(profile.intake.isVehicle && object !== null
+            ? [
+                {
+                  id: "maintenance-card",
+                  label: "Bakım kartı yazdır",
+                  onSelect: () => void printCard(object.id),
+                },
+              ]
+            : []),
+          ...(hasStorage
+            ? [
                 {
                   id: "store",
                   label: `${term("custody")} al`,
                   onSelect: () => setStoring(true),
                 },
-              ],
-            }
-          : {})}
+              ]
+            : []),
+        ]}
         activeTabId={tab}
         onTabChange={setTab}
         isLoading={load.isLoading && load.data === null}
@@ -1010,6 +1022,11 @@ const ObjectPage = ({
                       }
                     />
                   </FormGridItem>
+                  {profile.intake.isVehicle ? (
+                    <FormGridItem span={12}>
+                      <VehicleMaintenance object={object.id} />
+                    </FormGridItem>
+                  ) : null}
                 </FormGrid>
               ),
           },

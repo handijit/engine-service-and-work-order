@@ -22,6 +22,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   BarChart,
   BoxSeam,
+  CalendarCheck,
   CalendarWeek,
   CashStack,
   ClipboardCheck,
@@ -52,6 +53,7 @@ import { ReportScreen, ReportsPage } from "./pages/reports";
 import { ImportPage, ServiceSettingsPage } from "./pages/settings";
 import { TodayPage } from "./pages/today";
 import { WorkOrderPage } from "./pages/work-order";
+import { MaintenancePage } from "./pages/maintenance";
 import { WorkOrdersPage } from "./pages/work-orders";
 import { WorkshopPage } from "./pages/workshop";
 import type { ServiceRoute } from "./routes";
@@ -81,6 +83,8 @@ const screenOf = (
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
+    case "maintenance":
+      return <MaintenancePage />;
     case "work-order":
       return (
         <WorkOrderPage
@@ -211,6 +215,11 @@ const MENU: Readonly<
     matches: ["work-order"],
     icon: <ClipboardCheck />,
   },
+  maintenance: {
+    route: { view: "maintenance" },
+    matches: [],
+    icon: <CalendarCheck />,
+  },
   workshop: { route: { view: "workshop" }, matches: [], icon: <Tools /> },
   "day-plan": {
     route: { view: "day-plan" },
@@ -263,6 +272,8 @@ const labelOf = (
       return term("request.plural");
     case "work-orders":
       return term("workOrder.plural");
+    case "maintenance":
+      return "Bakımı gelenler";
     case "workshop":
       return "Atölye";
     case "day-plan":
@@ -325,9 +336,9 @@ const serviceHelp = (
         <p>
           Bugün sayfasındaki {profile.intake.title} düğmesine basın.{" "}
           {profile.intake.codeLabel} yazın; kayıtlı değilse sahibinin adı ve
-          telefonuyla orada kaydedilir. İş türünü ve şikâyeti yazın, istenirse
-          fotoğraf ve imza alın; son adımda {order} açılır, kabul fişi ve etiket
-          yazıcıya gider.
+          telefonuyla orada kaydedilir. İş türünü, kilometreyi, şikâyet
+          kategorisini ve şikâyeti yazın, istenirse fotoğraf ekleyin; son adımda{" "}
+          {order} açılır, kabul fişi ve etiket yazıcıya gider.
         </p>
       ),
       keywords: ["kabul", object, "plaka", "yeni"],
