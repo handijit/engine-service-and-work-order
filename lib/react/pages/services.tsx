@@ -24,7 +24,7 @@ import {
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
+import { sayError, useLoad, useService, WholeNumberInput } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 
@@ -502,12 +502,7 @@ const ServiceDialog = ({
             hint="Tam saat; İşi planla bunu önerir."
           >
             {(props) => (
-              <Input
-                {...props}
-                inputMode="numeric"
-                value={hours}
-                onChange={(event) => setHours(event.target.value)}
-              />
+              <WholeNumberInput {...props} value={hours} onChange={setHours} />
             )}
           </Field>
         </FormGridItem>

@@ -23,7 +23,14 @@ import type { MenuItem, NextStep } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
 
-import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
+import {
+  Reference,
+  sayError,
+  useLoad,
+  useOpen,
+  useService,
+  WholeNumberInput,
+} from "../kit";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
@@ -666,12 +673,7 @@ const PartLabelDialog = ({
         <FormGridItem span={12}>
           <Field label="Adet" isRequired>
             {(props) => (
-              <Input
-                {...props}
-                inputMode="numeric"
-                value={count}
-                onChange={(event) => setCount(event.target.value)}
-              />
+              <WholeNumberInput {...props} value={count} onChange={setCount} />
             )}
           </Field>
         </FormGridItem>

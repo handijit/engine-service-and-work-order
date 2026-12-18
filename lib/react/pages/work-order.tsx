@@ -40,6 +40,7 @@ import {
   useOpen,
   useService,
 } from "../kit";
+import { LINE_PRICE_LABELS } from "../line-price";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { useIsMaintenanceType, usePrintCard } from "./maintenance";
@@ -585,7 +586,7 @@ const WorkOrderPage = ({
     },
     {
       key: "net",
-      label: "Tutar",
+      label: LINE_PRICE_LABELS.amount,
       isMoney: true,
       isAlwaysVisible: true,
       render: (line) => formatMoney(line.net),

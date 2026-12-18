@@ -11,8 +11,8 @@ import type {
   ServiceModuleId,
   ServiceProgramProfile,
 } from "@handijitcom/engine-service-and-work-order";
-import { RecordLink, toast } from "@handijitcom/ui";
-import type { ReactElement, ReactNode } from "react";
+import { RecordLink, ScaledInput, toast } from "@handijitcom/ui";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { createContext, useContext, useMemo, useState } from "react";
 
 import type { ServiceRoute } from "./routes";
@@ -257,10 +257,42 @@ const useOpen = (): ((
       : () => navigation.navigate({ view, id });
 };
 
+/**
+ * A whole number the user types (owner, 18 Dec 2026): "48.250" at rest, plain while typed (ui's
+ * `ScaledInput` at scale 0), held as the text the screen already keeps ("48250"). For a quantity,
+ * never a code: a code is an `Input`.
+ */
+const WholeNumberInput = ({
+  value,
+  onChange,
+  unit,
+  ...rest
+}: Omit<
+  ComponentProps<typeof ScaledInput>,
+  "value" | "onChange" | "scaleDigits" | "suffix"
+> & {
+  value: string;
+  onChange: (value: string) => void;
+  /** After the number ("km"). */
+  unit?: string;
+}): ReactElement => {
+  const digits = value.replace(/\./g, "");
+  return (
+    <ScaledInput
+      {...rest}
+      scaleDigits={0}
+      value={/^\d+$/.test(digits) ? Number(digits) : null}
+      onChange={(next) => onChange(next === null ? "" : String(next))}
+      {...(unit === undefined ? {} : { suffix: unit })}
+    />
+  );
+};
+
 export type { Load } from "@handijitcom/app-kit/program-react";
 export type { OutputItem, Page, Service, ShownDocument };
 export {
   fieldError,
+  WholeNumberInput,
   readSetting,
   Reference,
   saveSetting,

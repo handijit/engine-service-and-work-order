@@ -29,7 +29,14 @@ import {
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { fieldError, sayError, todayIso, useService } from "../kit";
+import { grossKurusOf, LINE_PRICE_LABELS } from "../line-price";
+import {
+  fieldError,
+  sayError,
+  todayIso,
+  useService,
+  WholeNumberInput,
+} from "../kit";
 import type { Page } from "../kit";
 import { CollectFor } from "./account";
 
@@ -213,6 +220,10 @@ const LineDialog = ({
     setMissing({});
   };
   const pickedService = services.find((each) => each.id === service);
+  // The price with its VAT under the price (a line's price is without it; a Hizmet's with it).
+  const gross = grossKurusOf(price, vat);
+  const withVatHint =
+    gross === null ? undefined : `KDV dahil ${formatMoney(gross)}`;
   // A labour line's own missing fields, said under them before anything is saved.
   const [missing, setMissing] = useState<Readonly<Record<string, string>>>({});
   const [isSaving, setSaving] = useState(false);
@@ -579,8 +590,9 @@ const LineDialog = ({
             ) : null}
             <FormGridItem span={6}>
               <Field
-                label="İşçilik ücreti (TL)"
+                label={LINE_PRICE_LABELS.labour}
                 error={problem("unitPrice")}
+                hint={withVatHint}
                 isRequired
               >
                 {(props) => (
@@ -669,7 +681,11 @@ const LineDialog = ({
               </Field>
             </FormGridItem>
             <FormGridItem span={4}>
-              <Field label="Birim fiyat (TL)" error={problem("unitPrice")}>
+              <Field
+                label={LINE_PRICE_LABELS.unit}
+                error={problem("unitPrice")}
+                hint={withVatHint}
+              >
                 {(props) => (
                   <Input
                     {...props}
@@ -1422,12 +1438,7 @@ const PlanDialog = ({
         <FormGridItem span={6}>
           <Field label="Süre (saat)" hint="Tam saat: 1, 2, 3…">
             {(props) => (
-              <Input
-                {...props}
-                inputMode="numeric"
-                value={hours}
-                onChange={(event) => setHours(event.target.value)}
-              />
+              <WholeNumberInput {...props} value={hours} onChange={setHours} />
             )}
           </Field>
         </FormGridItem>

@@ -21,7 +21,14 @@ import {
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { fieldError, readSetting, sayError, useOpen, useService } from "../kit";
+import {
+  fieldError,
+  readSetting,
+  sayError,
+  useOpen,
+  useService,
+  WholeNumberInput,
+} from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 
@@ -192,7 +199,7 @@ const IntakeWizard = ({
     if (finished !== null) return null;
     if (type === null) return "İş türünü seçin.";
     if (meter !== "" && !/^\d+$/.test(meter.replace(/\./g, "")))
-      return "Kilometreyi yalnız rakamla yazın (ör. 48250).";
+      return "Kilometreyi yalnız rakamla yazın (ör. 48.250).";
     try {
       setFinished(
         await call<Finished>("intake.finish", {
@@ -438,12 +445,11 @@ const IntakeWizard = ({
                   error={fieldError(error, "meter")}
                 >
                   {(props) => (
-                    <Input
+                    <WholeNumberInput
                       {...props}
-                      inputMode="numeric"
-                      placeholder={intake.isVehicle ? "48250" : ""}
+                      unit={intake.isVehicle ? "km" : undefined}
                       value={meter}
-                      onChange={(event) => setMeter(event.target.value)}
+                      onChange={setMeter}
                       readOnly={finished !== null}
                     />
                   )}

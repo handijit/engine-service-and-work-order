@@ -7,6 +7,19 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [10.2.0] - 2026-12-19
+
+### Changed
+
+- **Every money of a line says its VAT (owner, 18 Dec 2026).** A Hizmet's price is with VAT
+  ("2.400,00 TL (KDV dahil)"), a line's without: Kalem ekle's "İşçilik ücreti (KDV hariç, TL)"
+  and "Birim fiyat (KDV hariç, TL)" show the amount with VAT under the price ("KDV dahil
+  2.400,00 TL"), and the work order's line list says "Tutar (KDV hariç)".
+- **Whole numbers are grouped** ("48.250", as "84.250 km" elsewhere): Kilometre in Araç kabul,
+  Her (ay) / Her (km) of a vehicle's maintenance, Adet (labels, storage), Süre (saat) of a
+  service and of İş planla are ui's `ScaledInput` at scale 0 through `WholeNumberInput` (plain while
+  typed). A code (Onay kodu) stays as typed. qa 3.9 `format.ungrouped-number` checks it.
+
 ## [10.1.2] - 2026-12-18
 
 ### Fixed

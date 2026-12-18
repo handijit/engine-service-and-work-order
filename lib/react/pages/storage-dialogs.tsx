@@ -10,7 +10,7 @@ import {
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useService } from "../kit";
+import { sayError, useService, WholeNumberInput } from "../kit";
 
 const SEASONS = [
   { value: "summer", label: "Yaz" },
@@ -155,11 +155,10 @@ const StoreTyresDialog = ({
         <FormGridItem span={12}>
           <Field label="Adet">
             {(props) => (
-              <Input
+              <WholeNumberInput
                 {...props}
-                inputMode="numeric"
                 value={pieces}
-                onChange={(event) => setPieces(event.target.value)}
+                onChange={setPieces}
               />
             )}
           </Field>

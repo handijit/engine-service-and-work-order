@@ -10,7 +10,6 @@ import {
   FormDialog,
   FormGrid,
   FormGridItem,
-  Input,
   ReadOnlyValue,
   StatusBadge,
   toast,
@@ -27,6 +26,7 @@ import {
   useLoad,
   useOpen,
   useService,
+  WholeNumberInput,
 } from "../kit";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
@@ -541,11 +541,10 @@ const IntervalDialog = ({
         <FormGridItem span={6}>
           <Field label="Her (ay)" error={errors.months} isRequired>
             {(props) => (
-              <Input
+              <WholeNumberInput
                 {...props}
-                inputMode="numeric"
                 value={months}
-                onChange={(event) => setMonths(event.target.value)}
+                onChange={setMonths}
               />
             )}
           </Field>
@@ -553,11 +552,11 @@ const IntervalDialog = ({
         <FormGridItem span={6}>
           <Field label="Her (km)" error={errors.km} isRequired>
             {(props) => (
-              <Input
+              <WholeNumberInput
                 {...props}
-                inputMode="numeric"
+                unit="km"
                 value={km}
-                onChange={(event) => setKm(event.target.value)}
+                onChange={setKm}
               />
             )}
           </Field>
