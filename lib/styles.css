@@ -97,3 +97,35 @@
   padding: 0;
   list-style: none;
 }
+
+/* Bakımı gelenler (O11): the plate on one line, the make and model under it. */
+.hd-service-vehicle {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+}
+
+.hd-service-vehicle > span {
+  color: var(--hd-text-2);
+  font-size: var(--hd-type-caption-size);
+}
+
+/* A cell that keeps its text on one line (a phone, a row's buttons). */
+.hd-service-nowrap {
+  white-space: nowrap;
+  flex-wrap: nowrap;
+}
+
+/* Hizmet ekle's parts (O13): a part, its quantity and its remove button on one row. */
+.hd-service-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-2);
+}
+
+.hd-service-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem auto;
+  gap: var(--hd-space-2);
+  align-items: center;
+}

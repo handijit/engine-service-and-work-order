@@ -20,6 +20,7 @@ type OutputHandlers = Pick<
 /** A printable document as the data process renders it (`outputs.render`, `outputs.merge`). */
 type Printed = {
   readonly html: string;
+  readonly title?: string;
   readonly paper: string;
   readonly widthMm: number;
   readonly heightMm: number;
@@ -101,7 +102,8 @@ const refusalOf = (answer: { message?: string | undefined }): string | null =>
 /** The page's printable document: a roll prints as long as its document, a sheet at its size. */
 const documentOf = (printed: Printed, output: string) => ({
   html: printed.html,
-  title: titleOf(output),
+  // A designed label names itself ("Araç kabul etiketi"); else the output's first name.
+  title: printed.title ?? titleOf(output),
   widthMm: printed.widthMm,
   ...(printed.paper.startsWith("receipt")
     ? {}

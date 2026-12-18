@@ -441,6 +441,11 @@ const WorkOrderPage = ({
             : []),
           ...(order.status === "in_progress"
             ? [
+                {
+                  id: "parts",
+                  label: "Parça bekliyor",
+                  onSelect: () => void transit("await_parts"),
+                },
                 ...(askable.length > 0
                   ? [
                       {
@@ -535,18 +540,6 @@ const WorkOrderPage = ({
               ]),
         ];
 
-  // O10: "Parça bekliyor" is a visible button while the job is in the workshop.
-  const secondaryActions: MenuItem[] =
-    order?.status === "in_progress"
-      ? [
-          {
-            id: "parts",
-            label: "Parça bekliyor",
-            onSelect: () => void transit("await_parts"),
-          },
-        ]
-      : [];
-
   const head = data?.head ?? null;
   const objectName =
     head?.vehicle === null || head?.vehicle === undefined
@@ -578,7 +571,7 @@ const WorkOrderPage = ({
       render: (line) => (
         <Reference
           text={line.description}
-          onOpen={open("part", line.productId)}
+          onOpen={open("part", line.kind === "part" ? line.productId : null)}
         />
       ),
     },
@@ -658,7 +651,6 @@ const WorkOrderPage = ({
         }}
         {...(nextStep === undefined ? {} : { nextStep })}
         actions={actions}
-        secondaryActions={secondaryActions}
         {...(head === null || head.customer.id === ""
           ? {}
           : {
@@ -798,12 +790,23 @@ const WorkOrderPage = ({
                   ? {}
                   : {
                       toolbar: (
-                        <Button
-                          variant={UIVariant.SECONDARY}
-                          onClick={() => setDialog({ kind: "line" })}
-                        >
-                          Kalem ekle
-                        </Button>
+                        <div className="hd-service-actions">
+                          <Button
+                            variant={UIVariant.SECONDARY}
+                            onClick={() => setDialog({ kind: "line" })}
+                          >
+                            Kalem ekle
+                          </Button>
+                          {/* O10: the job waits for its parts only by this button. */}
+                          {order?.status === "in_progress" ? (
+                            <Button
+                              variant={UIVariant.SECONDARY}
+                              onClick={() => void transit("await_parts")}
+                            >
+                              Parça bekliyor
+                            </Button>
+                          ) : null}
+                        </div>
                       ),
                     })}
                 totals={

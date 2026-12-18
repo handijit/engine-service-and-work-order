@@ -419,7 +419,9 @@ describe("Bakımı gelenler: the edges", () => {
         const card = valueOf<{ html: string }>(
           plain.call("maintenance.card.render", { object: b })
         ).html;
-        expect(card).not.toContain("Son bakım");
+        expect(card).toContain(
+          'Son bakım</span><span class="hdl-one">–</span>'
+        );
         expect(card).not.toContain("Yapılan");
       } finally {
         plain.close();
@@ -466,6 +468,12 @@ describe("Bakımı gelenler: the edges", () => {
       };
       job([]);
       valueOf(world.call("maintenance.plans.ensure", {}));
+      // The plan came after that job: the card still names it as the last maintenance.
+      expect(
+        valueOf<{ html: string }>(
+          world.call("maintenance.card.render", { object: car })
+        ).html
+      ).toContain('Son bakım</span><span class="hdl-one">18.12.2026</span>');
       // Labour only, its oil without a grade printed as its name.
       job([
         { description: "Motor yağı", kind: "part" },

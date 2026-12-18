@@ -45,7 +45,9 @@ const BUDGETS = {
   // the proformas on the work order (react measured 64.8 kB).
   // Engine 10.0 (18 Dec 2026): Bakımı gelenler, the vehicle's maintenance block and dialogs, the
   // line dialog's İşçilik, the intake's photo zone (react measured 68.3 kB).
-  "build/react.mjs": 72_000,
+  // Engine 10.1 (18 Dec 2026): Hizmetler, its page and form, the line dialog's service picker
+  // (react measured 73.0 kB).
+  "build/react.mjs": 76_000,
   "build/testing.mjs": 3_000,
   // Engine 3.0: the engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

@@ -1,0 +1,642 @@
+import {
+  ListPage,
+  RecordPage,
+  useNavigation,
+} from "@handijitcom/app-kit/react";
+import {
+  Button,
+  Combobox,
+  ConfirmDialog,
+  DataTable,
+  Field,
+  FormDialog,
+  FormGrid,
+  FormGridItem,
+  formatMoney,
+  Input,
+  MoneyInput,
+  ReadOnlyValue,
+  Select,
+  Textarea,
+  toast,
+  UIVariant,
+} from "@handijitcom/ui";
+import type { ReactElement } from "react";
+import { useEffect, useState } from "react";
+
+import { sayError, useLoad, useService } from "../kit";
+import type { Page } from "../kit";
+import type { ServiceRoute } from "../routes";
+
+/** A service as `catalog.service.get` and its list answer it. */
+type Service = {
+  readonly id: string;
+  readonly version: number;
+  readonly code: string;
+  readonly name: string;
+  readonly workType: string | null;
+  readonly workTypeName: string | null;
+  /** With VAT (`Price4`). */
+  readonly price: number;
+  readonly vatRate: number;
+  readonly description: string;
+  readonly workHours: number | null;
+  readonly parts: readonly {
+    readonly product: string;
+    readonly code: string;
+    readonly name: string;
+    readonly quantity: number;
+    readonly isGone: boolean;
+  }[];
+};
+
+/** A part of the stock list (`catalog.product:list`). */
+type Part = {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+};
+
+/** `Price4` (kuruş × 100) to kuruş and back: the money field keeps two decimals. */
+const toKurus = (price4: number): number => Math.round(price4 / 100);
+const toPrice4 = (kurus: number): number => kurus * 100;
+/** `Qty4` as a whole piece count and back. */
+const pieces = (qty4: number): string =>
+  (qty4 / 10_000).toLocaleString("tr-TR");
+
+/**
+ * Hizmetler (O13, owner 18 Dec 2026): the shop's services, a type-to-search list with
+ * "Hizmet ekle"; no service is made for the user.
+ */
+const ServicesPage = (): ReactElement => {
+  const { call } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const [search, setSearch] = useState("");
+  const [round, setRound] = useState(0);
+  const [isAdding, setAdding] = useState(false);
+  const list = useLoad(
+    () =>
+      call<Page<Service>>("catalog.service.list", {
+        ...(search === "" ? {} : { search }),
+      }),
+    [search, round]
+  );
+  const rows = list.data?.rows ?? [];
+  return (
+    <>
+      <ListPage
+        title="Hizmetler"
+        primaryAction={{ label: "Hizmet ekle", onClick: () => setAdding(true) }}
+        search={{
+          value: search,
+          onChange: setSearch,
+          placeholder: "Hizmet adı ya da iş türü",
+        }}
+        isLoading={list.isLoading && list.data === null}
+        error={list.error}
+        onRetry={list.reload}
+        isEmpty={rows.length === 0}
+        isFiltered={search !== ""}
+        onClearFilter={() => setSearch("")}
+        empty={{
+          title: "Henüz hizmet yok.",
+          description:
+            "Sık yaptığınız işleri fiyatı, süresi ve parçalarıyla ekleyin; iş emrine kalem eklerken listeden seçilir.",
+          action: { label: "Hizmet ekle", onClick: () => setAdding(true) },
+        }}
+        testId="services"
+      >
+        <DataTable<Service>
+          label="Hizmetler"
+          rows={rows}
+          getRowKey={(row) => row.id}
+          onRowActivate={(row) =>
+            navigation.navigate({ view: "service", id: row.id })
+          }
+          columns={[
+            {
+              key: "name",
+              label: "Ad",
+              isAlwaysVisible: true,
+              render: (row) => row.name,
+            },
+            {
+              key: "type",
+              label: "İş türü",
+              render: (row) => row.workTypeName ?? "–",
+            },
+            {
+              key: "hours",
+              label: "Süre",
+              render: (row) =>
+                row.workHours === null ? "–" : `${String(row.workHours)} saat`,
+            },
+            {
+              key: "parts",
+              label: "Parça",
+              render: (row) =>
+                row.parts.length === 0
+                  ? "–"
+                  : `${String(row.parts.length)} parça`,
+            },
+            {
+              key: "price",
+              label: "Fiyat (KDV dahil)",
+              isNumeric: true,
+              isMoney: true,
+              render: (row) => formatMoney(toKurus(row.price)),
+            },
+          ]}
+        />
+      </ListPage>
+      {isAdding ? (
+        <ServiceDialog
+          onClose={() => setAdding(false)}
+          onSaved={(saved) => {
+            setAdding(false);
+            setRound((value) => value + 1);
+            navigation.navigate({ view: "service", id: saved });
+          }}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/** A service's page: its price, kind of work, hours, what is done and its parts. */
+const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
+  const { call } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const [round, setRound] = useState(0);
+  const [dialog, setDialog] = useState<"edit" | "remove" | null>(null);
+  const load = useLoad(
+    () => call<Service>("catalog.service.get", { id }),
+    [id, round]
+  );
+  const service = load.data;
+  const remove = async (): Promise<void> => {
+    if (service === null) return;
+    try {
+      await call("catalog.service.remove", {
+        id: service.id,
+        version: service.version,
+      });
+      toast.success(`${service.name} silindi.`);
+      navigation.navigate({ view: "services" });
+    } catch (cause) {
+      toast.error(sayError(cause));
+      setDialog(null);
+    }
+  };
+  return (
+    <>
+      <RecordPage
+        title={service?.name ?? "Hizmet"}
+        {...(service === null
+          ? {}
+          : {
+              meta: `${formatMoney(toKurus(service.price))} (KDV dahil)`,
+              nextStep: {
+                label: "Düzenle",
+                onClick: () => setDialog("edit"),
+              },
+            })}
+        back={{
+          label: "Hizmetler",
+          onClick: () => navigation.navigate({ view: "services" }),
+        }}
+        actions={[
+          {
+            id: "remove",
+            label: "Hizmeti sil",
+            isDanger: true,
+            onSelect: () => setDialog("remove"),
+          },
+        ]}
+        isLoading={load.isLoading && load.data === null}
+        error={load.error}
+        onRetry={load.reload}
+        testId="service"
+        tabs={[
+          {
+            id: "summary",
+            label: "Özet",
+            content:
+              service === null ? null : (
+                <FormGrid>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue label="Kod" value={service.code} />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="İş türü"
+                      value={service.workTypeName ?? "–"}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Süre"
+                      value={
+                        service.workHours === null
+                          ? "–"
+                          : `${String(service.workHours)} saat`
+                      }
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Fiyat (KDV dahil)"
+                      value={formatMoney(toKurus(service.price))}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="KDV oranı"
+                      value={`%${String(service.vatRate / 100)}`}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={12}>
+                    <ReadOnlyValue
+                      label="Yapılan işler"
+                      value={
+                        service.description === "" ? "–" : service.description
+                      }
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={12}>
+                    <DataTable<Service["parts"][number]>
+                      label="Parçalar"
+                      rows={service.parts}
+                      getRowKey={(row) => row.product}
+                      emptyMessage="Bu hizmetle parça eklenmez."
+                      onRowActivate={(row) =>
+                        navigation.navigate({ view: "part", id: row.product })
+                      }
+                      columns={[
+                        {
+                          key: "name",
+                          label: "Parça",
+                          isAlwaysVisible: true,
+                          render: (row) =>
+                            row.isGone ? `${row.name} (artık yok)` : row.name,
+                        },
+                        {
+                          key: "code",
+                          label: "Stok kodu",
+                          render: (row) => row.code,
+                        },
+                        {
+                          key: "quantity",
+                          label: "Adet",
+                          isNumeric: true,
+                          render: (row) => pieces(row.quantity),
+                        },
+                      ]}
+                    />
+                  </FormGridItem>
+                </FormGrid>
+              ),
+          },
+        ]}
+      />
+      {dialog === "edit" && service !== null ? (
+        <ServiceDialog
+          service={service}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            setRound((value) => value + 1);
+          }}
+        />
+      ) : null}
+      <ConfirmDialog
+        isOpen={dialog === "remove"}
+        title="Hizmet silinsin mi?"
+        description={`${service?.name ?? ""} Hizmetler'den çıkarılır; eklendiği iş emirleri değişmez.`}
+        confirmLabel="Hizmeti sil"
+        variant="destructive"
+        onClose={() => setDialog(null)}
+        onConfirm={remove}
+      />
+    </>
+  );
+};
+
+/** A part row of the service's form. */
+type PartRow = { readonly product: string | null; readonly quantity: string };
+
+/**
+ * Hizmet ekle / Düzenle (FormDialog 640): ad, iş türü, fiyat (KDV dahil), KDV oranı, yapılan
+ * işler, süre (tam saat) and the parts it brings along (a part from the stock list and its
+ * quantity; no price is kept on the service).
+ */
+const ServiceDialog = ({
+  service,
+  onClose,
+  onSaved,
+}: {
+  readonly service?: Service;
+  readonly onClose: () => void;
+  readonly onSaved: (id: string) => void;
+}): ReactElement => {
+  const { call } = useService();
+  const [name, setName] = useState(service?.name ?? "");
+  const [workType, setWorkType] = useState<string | null>(
+    service?.workType ?? null
+  );
+  const [types, setTypes] = useState<
+    readonly { value: string; label: string }[]
+  >([]);
+  const [price, setPrice] = useState<number | null>(
+    service === undefined ? null : toKurus(service.price)
+  );
+  const [vat, setVat] = useState(
+    service === undefined ? "20" : String(service.vatRate / 100)
+  );
+  const [description, setDescription] = useState(service?.description ?? "");
+  const [hours, setHours] = useState(
+    service?.workHours === null || service?.workHours === undefined
+      ? ""
+      : String(service.workHours)
+  );
+  const [parts, setParts] = useState<readonly PartRow[]>(
+    (service?.parts ?? []).map((part) => ({
+      product: part.product,
+      quantity: pieces(part.quantity),
+    }))
+  );
+  // The parts the last search found, and every part met so far (a row's pick keeps its name).
+  const [results, setResults] = useState<readonly Part[]>([]);
+  const [known, setKnown] = useState<ReadonlyMap<string, Part>>(
+    new Map(
+      (service?.parts ?? []).map((part) => [
+        part.product,
+        { id: part.product, code: part.code, name: part.name },
+      ])
+    )
+  );
+  const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  useEffect(() => {
+    void call<Page<{ code: string; name: string }>>("workorder.type:list", {
+      limit: 200,
+    }).then(
+      (page) =>
+        setTypes(
+          page.rows.map((row) => ({ value: row.code, label: row.name }))
+        ),
+      () => setTypes([])
+    );
+  }, [call]);
+  const searchParts = (text: string): void => {
+    void call<Page<Part>>("catalog.product:list", {
+      ...(text === "" ? {} : { search: text }),
+      filters: { kind: ["stock"] },
+      limit: 30,
+    }).then(
+      (page) => {
+        setResults(page.rows);
+        setKnown(
+          (current) =>
+            new Map([
+              ...current,
+              ...page.rows.map((row) => [row.id, row] as const),
+            ])
+        );
+      },
+      () => undefined
+    );
+  };
+  useEffect(() => searchParts(""), []); // eslint-disable-line react-hooks/exhaustive-deps -- once
+  const submit = async (): Promise<void> => {
+    const vatRate = Number(vat.replace(",", "."));
+    const workHours = hours.trim() === "" ? null : Number(hours.trim());
+    const rows = parts.filter((row) => row.product !== null);
+    const found = {
+      ...(name.trim() === "" ? { name: "Hizmetin adını yazın." } : {}),
+      ...(price === null ? { price: "Fiyatı yazın." } : {}),
+      ...(Number.isFinite(vatRate) && vatRate >= 0 && vatRate <= 100
+        ? {}
+        : { vat: "KDV oranını 0 ile 100 arasında yazın." }),
+      ...(workHours === null ||
+      (Number.isInteger(workHours) && workHours >= 1 && workHours <= 999)
+        ? {}
+        : { hours: "Süreyi tam saat olarak yazın (1, 2, 3…)." }),
+      ...(rows.every((row) => {
+        const count = Number(row.quantity.replace(",", "."));
+        return Number.isFinite(count) && count > 0;
+      })
+        ? {}
+        : { parts: "Her parçanın adedini sıfırdan büyük yazın." }),
+    };
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    setSaving(true);
+    try {
+      const saved = await call<string>("catalog.service.save", {
+        ...(service === undefined
+          ? {}
+          : { id: service.id, version: service.version }),
+        name: name.trim(),
+        workType,
+        price: toPrice4(price as number),
+        vatRate: Math.round(vatRate * 100),
+        description: description.trim(),
+        workHours,
+        parts: rows.map((row) => ({
+          product: row.product as string,
+          quantity: Math.round(Number(row.quantity.replace(",", ".")) * 10_000),
+        })),
+      });
+      toast.success(`${name.trim()} kaydedildi.`);
+      onSaved(service?.id ?? saved);
+    } catch (cause) {
+      setError(sayError(cause));
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title={service === undefined ? "Hizmet ekle" : service.name}
+      submitLabel="Kaydet"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      isDirty={name !== (service?.name ?? "") || price !== null}
+      error={error}
+      size="standard"
+      testId="service-dialog"
+    >
+      <FormGrid>
+        <FormGridItem span={12}>
+          <Field label="Ad" error={errors.name} isRequired>
+            {(props) => (
+              <Input
+                {...props}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field label="İş türü">
+            {(props) => (
+              <Select<string>
+                id={props.id}
+                label="İş türü"
+                placeholder="Seçilmedi"
+                options={[...types]}
+                value={workType}
+                onChange={setWorkType}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field
+            label="Süre (saat)"
+            error={errors.hours}
+            hint="Tam saat; İşi planla bunu önerir."
+          >
+            {(props) => (
+              <Input
+                {...props}
+                inputMode="numeric"
+                value={hours}
+                onChange={(event) => setHours(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field label="Fiyat (KDV dahil)" error={errors.price} isRequired>
+            {(props) => (
+              <MoneyInput
+                {...props}
+                minorDigits={2}
+                currency="TL"
+                value={price}
+                onChange={setPrice}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field label="KDV oranı (%)" error={errors.vat}>
+            {(props) => (
+              <Input
+                {...props}
+                inputMode="decimal"
+                value={vat}
+                onChange={(event) => setVat(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <Field
+            label="Yapılan işler"
+            hint="İşçilik kaleminin açıklaması olarak gelir."
+          >
+            {(props) => (
+              <Textarea
+                {...props}
+                rows={3}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <Field
+            label="Parçalar"
+            error={errors.parts}
+            hint="Hizmet seçilince bu parçalar iş emrine eklenir."
+          >
+            {() => (
+              <div className="hd-service-parts">
+                {parts.map((row, index) => (
+                  <div
+                    className="hd-service-part"
+                    key={`${String(index)}:${row.product ?? ""}`}
+                  >
+                    <Combobox<string>
+                      label={`Parça ${String(index + 1)}`}
+                      options={[
+                        ...(row.product === null ||
+                        results.some((each) => each.id === row.product)
+                          ? []
+                          : [known.get(row.product)].filter(
+                              (each): each is Part => each !== undefined
+                            )),
+                        ...results,
+                      ].map((each) => ({
+                        value: each.id,
+                        label: each.name,
+                        description: each.code,
+                      }))}
+                      value={row.product}
+                      onChange={(value) =>
+                        setParts(
+                          parts.map((each, at) =>
+                            at === index ? { ...each, product: value } : each
+                          )
+                        )
+                      }
+                      onSearch={searchParts}
+                      labels={{
+                        placeholder: "Parça seçin",
+                        searchPlaceholder: "Ad ya da kodla arayın",
+                        emptyMessage: "Bulunamadı.",
+                        clearLabel: "Seçimi kaldır",
+                      }}
+                    />
+                    <Input
+                      aria-label={`Parça ${String(index + 1)} adedi`}
+                      inputMode="decimal"
+                      value={row.quantity}
+                      onChange={(event) =>
+                        setParts(
+                          parts.map((each, at) =>
+                            at === index
+                              ? { ...each, quantity: event.target.value }
+                              : each
+                          )
+                        )
+                      }
+                    />
+                    <Button
+                      type="button"
+                      variant={UIVariant.SECONDARY}
+                      onClick={() =>
+                        setParts(parts.filter((_, at) => at !== index))
+                      }
+                    >
+                      Çıkar
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  variant={UIVariant.SECONDARY}
+                  onClick={() =>
+                    setParts([...parts, { product: null, quantity: "1" }])
+                  }
+                >
+                  Parça ekle
+                </Button>
+              </div>
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+export type { Service };
+export { ServicePage, ServicesPage, toKurus, toPrice4 };

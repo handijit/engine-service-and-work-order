@@ -197,7 +197,11 @@ describe("the order rules (R2, R4) in the engine's screens", () => {
     const lines = source.slice(start, source.indexOf('id: "approval"', start));
     expect(lines).toContain('frame: "cards"');
     const [card = ""] = blocks(lines, "TableCard");
-    expect(card).toMatch(/toolbar: \(\s*<Button/u);
+    // The toolbar: Kalem ekle and, while the job is in the workshop, Parça bekliyor (O10).
+    expect(card).toMatch(
+      /toolbar: \(\s*<div className="hd-service-actions">\s*<Button/u
+    );
+    expect(card).toContain("Parça bekliyor");
     expect(card).toContain("Kalem ekle");
     expect(card).toMatch(/totals=\{\s*<TotalsList/u);
     expect(card).toContain("<DataTable<Line>");

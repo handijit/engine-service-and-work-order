@@ -143,6 +143,13 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "parts.part.settings": op("parts", "write"),
     "parts.stock.enter": op("parts", "write"),
     "parts.label.render": op("parts", "read"),
+    // O13 (owner, 18 Dec 2026): Hizmetler and the labour line of a service.
+    "catalog.service.list": op("catalog", "read"),
+    "catalog.service.get": op("catalog", "read"),
+    "catalog.service.save": op("catalog", "write"),
+    "catalog.service.remove": op("catalog", "write"),
+    "workorder.line.addService": op("workorder", "write"),
+    "workorder.serviceHours": op("workorder", "read"),
     "billing.invoice.fromWorkOrder": op("billing", "write"),
     "billing.invoice.periodic": op("billing", "write"),
     "billing.proforma.fromWorkOrder": op("billing", "write"),

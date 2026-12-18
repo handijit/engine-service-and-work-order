@@ -86,6 +86,25 @@ const KINDS = [
 /** The card kinds that keep no stock (domain-product's `STOCKLESS_KINDS`). */
 const STOCKLESS = new Set(["service", "labor"]);
 
+/** A service of Hizmetler as Kalem ekle offers it (`catalog.service.list`, O13). */
+type ServiceOption = {
+  readonly id: string;
+  readonly name: string;
+  readonly workTypeName: string | null;
+  /** With VAT (`Price4`). */
+  readonly price: number;
+  readonly vatRate: number;
+  readonly description: string;
+  readonly parts: readonly {
+    readonly name: string;
+    readonly quantity: number;
+  }[];
+};
+
+/** A price with VAT as a line's net price (`Price4`): the line adds its VAT. */
+const netPrice = (gross: number, vatRate: number): number =>
+  Math.round((gross * 10_000) / (10_000 + vatRate));
+
 /** A labour line, a Hizmet line of an older file among them (read as İşçilik, O8). */
 const isLabourLine = (line: Line): boolean =>
   line.kind === "labour" || line.kind === "service";
@@ -161,6 +180,39 @@ const LineDialog = ({
       : formatPct(line.vatRate as never).replace("%", "")
   );
   const [error, setError] = useState<unknown>(null);
+  // O13: the service picked for a new labour line (its values fill the line; the line's own
+  // edits never change the service), and the text typed when none was picked (a free line).
+  const [services, setServices] = useState<readonly ServiceOption[]>([]);
+  const [service, setService] = useState<string | null>(null);
+  const [typed, setTyped] = useState("");
+  const loadServices = (text: string): void => {
+    void call<Page<ServiceOption>>("catalog.service.list", {
+      ...(text === "" ? {} : { search: text }),
+    }).then(
+      (page) => setServices(page.rows),
+      () => setServices([])
+    );
+  };
+  const searchServices = (text: string): void => {
+    setTyped(text);
+    loadServices(text);
+  };
+
+  useEffect(() => {
+    if (line === undefined) loadServices("");
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once
+  const pickService = (picked: string | null): void => {
+    setService(picked);
+    const chosen = services.find((each) => each.id === picked);
+    if (chosen === undefined) return;
+    setPrice(priceText(netPrice(chosen.price, chosen.vatRate)));
+    setVat(formatPct(chosen.vatRate as never).replace("%", ""));
+    setDescription(
+      chosen.description.trim() === "" ? chosen.name : chosen.description
+    );
+    setMissing({});
+  };
+  const pickedService = services.find((each) => each.id === service);
   // A labour line's own missing fields, said under them before anything is saved.
   const [missing, setMissing] = useState<Readonly<Record<string, string>>>({});
   const [isSaving, setSaving] = useState(false);
@@ -278,15 +330,18 @@ const LineDialog = ({
       });
   };
   const submit = async (): Promise<void> => {
+    // A free labour line: what was typed in the service search is what was done.
+    const done =
+      isLabour && service === null && description.trim() === ""
+        ? typed.trim()
+        : description.trim();
     const qty = isLabour ? 10_000 : parseQuantity(quantity);
     const unitPrice = price.trim() === "" ? undefined : parsePrice(price);
     const vatRate = vat.trim() === "" ? undefined : parsePct(vat);
-    if (isLabour && (description.trim() === "" || unitPrice === undefined)) {
+    if (isLabour && (done === "" || unitPrice === undefined)) {
       setError(null);
       setMissing({
-        ...(description.trim() === ""
-          ? { description: "Yapılan işleri yazın." }
-          : {}),
+        ...(done === "" ? { description: "Yapılan işleri yazın." } : {}),
         ...(unitPrice === undefined
           ? { unitPrice: "İşçilik ücretini yazın." }
           : {}),
@@ -306,7 +361,31 @@ const LineDialog = ({
     setMissing({});
     setSaving(true);
     try {
-      const text = description.trim();
+      const text = done;
+      if (line === undefined && isLabour && service !== null) {
+        const added = await call<{ skipped: string[]; short: string[] }>(
+          "workorder.line.addService",
+          {
+            workOrder,
+            service,
+            description: text,
+            ...(unitPrice === undefined ? {} : { unitPrice }),
+            ...(vatRate === undefined ? {} : { vatRate }),
+            ...(employee === null ? {} : { employee }),
+          }
+        );
+        toast.success("Hizmet eklendi.");
+        if (added.skipped.length > 0)
+          toast.info(
+            `Artık listede olmayan parça eklenmedi: ${added.skipped.join(", ")}.`
+          );
+        if (added.short.length > 0)
+          toast.info(
+            `Stokta olmayan parça: ${added.short.join(", ")}; sipariş edilecekler listesine eklendi. İşin durumu değişmez.`
+          );
+        onSaved();
+        return;
+      }
       if (line === undefined)
         await call("workorder.line.add", {
           workOrder,
@@ -454,6 +533,50 @@ const LineDialog = ({
         ) : null}
         {isLabour ? (
           <>
+            {line === undefined ? (
+              <FormGridItem span={12}>
+                <Field
+                  label="Hizmet (listeden)"
+                  hint={
+                    pickedService === undefined
+                      ? "Listede yoksa yazdığınız metin yapılan iş olur; ücreti siz yazarsınız."
+                      : pickedService.parts.length === 0
+                        ? "Değerler hizmetten geldi; bu kalemde değiştirebilirsiniz."
+                        : `Ayrıca eklenecek parçalar: ${pickedService.parts
+                            .map(
+                              (part) =>
+                                `${part.name} × ${formatQuantity(part.quantity as never, 2)}`
+                            )
+                            .join(", ")}`
+                  }
+                >
+                  {(props) => (
+                    <Combobox<string>
+                      id={props.id}
+                      label="Hizmet (listeden)"
+                      options={services.map((each) => ({
+                        value: each.id,
+                        label: each.name,
+                        description:
+                          each.workTypeName ??
+                          formatMoney(Math.round(each.price / 100)),
+                      }))}
+                      value={service}
+                      onChange={pickService}
+                      onSearch={searchServices}
+                      isClearable
+                      labels={{
+                        placeholder: "Hizmet seçin ya da yazın",
+                        searchPlaceholder: "Hizmet adıyla arayın",
+                        emptyMessage:
+                          "Hizmet yok; yazdığınız metinle devam edin.",
+                        clearLabel: "Seçimi kaldır",
+                      }}
+                    />
+                  )}
+                </Field>
+              </FormGridItem>
+            ) : null}
             <FormGridItem span={6}>
               <Field
                 label="İşçilik ücreti (TL)"
@@ -665,6 +788,7 @@ const LineDialog = ({
         {line === undefined ? null : (
           <FormGridItem span={12}>
             <Button
+              type="button"
               variant={UIVariant.SECONDARY}
               onClick={() => setAskingRemove(true)}
             >
@@ -1187,6 +1311,15 @@ const PlanDialog = ({
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const usta = term("resource");
+  // O13: the hours of the services its labour lines came from, offered.
+  useEffect(() => {
+    void call<number | null>("workorder.serviceHours", { workOrder }).then(
+      (found) => {
+        if (found !== null && found > 0) setHours(String(found));
+      },
+      () => undefined
+    );
+  }, [call, workOrder]);
   useEffect(() => {
     void call<{ technicians: Free[] }>("planning.suggestResource", {
       workOrder,

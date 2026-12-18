@@ -127,6 +127,8 @@ type OutputProvider = {
 
 /** A document rendered whole (a label of `@handijitcom/barcode`): its HTML and its page. */
 type PrintedDocument = {
+  /** Its name on screen and as a file ("Araç kabul etiketi"). */
+  readonly title: string;
   readonly html: string;
   readonly widthMm: number;
   readonly heightMm: number;

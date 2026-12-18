@@ -49,6 +49,8 @@ type Appointment = {
 const APPOINTMENT_FIELDS = [
   "starts_at",
   "ends_at",
+  // An appointment books an usta (domain-scheduling refuses one without a resource).
+  "resources",
   "account",
   "title",
   "note",

@@ -34,6 +34,7 @@ import {
   Telephone,
   Tools,
   Truck,
+  Wrench,
   Archive,
 } from "react-bootstrap-icons";
 
@@ -54,6 +55,7 @@ import { ImportPage, ServiceSettingsPage } from "./pages/settings";
 import { TodayPage } from "./pages/today";
 import { WorkOrderPage } from "./pages/work-order";
 import { MaintenancePage } from "./pages/maintenance";
+import { ServicePage, ServicesPage } from "./pages/services";
 import { WorkOrdersPage } from "./pages/work-orders";
 import { WorkshopPage } from "./pages/workshop";
 import type { ServiceRoute } from "./routes";
@@ -85,6 +87,10 @@ const screenOf = (
       );
     case "maintenance":
       return <MaintenancePage />;
+    case "services":
+      return <ServicesPage />;
+    case "service":
+      return <ServicePage key={route.id} id={route.id} />;
     case "work-order":
       return (
         <WorkOrderPage
@@ -237,6 +243,11 @@ const MENU: Readonly<
     matches: ["part", "purchase-order"],
     icon: <BoxSeam />,
   },
+  services: {
+    route: { view: "services" },
+    matches: ["service"],
+    icon: <Wrench />,
+  },
   shipments: { route: { view: "shipments" }, matches: [], icon: <Truck /> },
   billing: {
     route: { view: "billing" },
@@ -284,6 +295,8 @@ const labelOf = (
       return `Müşteriler ve ${term("object.plural").toLocaleLowerCase("tr-TR")}`;
     case "parts":
       return "Parça ve stok";
+    case "services":
+      return "Hizmetler";
     case "shipments":
       return "Gönderimler";
     case "billing":
@@ -308,6 +321,8 @@ const helpScreenOf = (route: ServiceRoute): string => {
     case "part":
     case "purchase-order":
       return "parts";
+    case "service":
+      return "services";
     case "report":
       return "reports";
     case "import":

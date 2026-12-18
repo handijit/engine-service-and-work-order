@@ -2,6 +2,8 @@
 type ServiceRoute =
   | { readonly view: "today" }
   | { readonly view: "maintenance" }
+  | { readonly view: "services" }
+  | { readonly view: "service"; readonly id: string }
   | { readonly view: "intake"; readonly code?: string }
   | { readonly view: "calls"; readonly tab?: string }
   | { readonly view: "work-orders"; readonly tab?: string }

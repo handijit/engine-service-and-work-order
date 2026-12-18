@@ -34,6 +34,7 @@ import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import { formAnswers } from "./intake-data";
+import { netOf } from "./services";
 import { viewsOperations } from "./views";
 import type {
   ServiceWorld,
@@ -701,6 +702,102 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         syncParts(workOrder);
         return added;
       },
+    }),
+    // O13 (owner, 18 Dec 2026): a service picked in Kalem ekle's İşçilik: its labour line (the
+    // values the user kept or changed) and one part line per part, as if added by hand (the
+    // part's sale price, the service's quantity, "Stoktan düş"); a part gone since is skipped and
+    // named, a part short of stock is named; neither changes the order's state (O10).
+    "workorder.line.addService": operation({
+      input: z.object({
+        workOrder: id,
+        service: id,
+        description: z.string().optional(),
+        unitPrice: z.number().int().min(0).optional(),
+        vatRate: z.number().int().min(0).max(10_000).optional(),
+        employee: id.nullable().optional(),
+      }),
+      undo: "Hizmet eklendi",
+      run: ({ workOrder, service: serviceId, employee, ...given }) => {
+        const card = product.products.get(serviceId as never);
+        if (card === null || card.kind !== "service")
+          notFound(world, "service", "serviceNotFound");
+        const service = card as NonNullable<typeof card>;
+        const gross = (service.variants[0] as { salePrice: number }).salePrice;
+        const vatRate = given.vatRate ?? service.vatRate;
+        const fields = lineFieldsOf({
+          product: serviceId,
+          description:
+            given.description ??
+            (service.description.trim() === ""
+              ? service.name
+              : service.description),
+          unitPrice: given.unitPrice ?? netOf(gross, service.vatRate),
+          vatRate,
+          ...(employee === undefined ? {} : { employee }),
+        });
+        requireDescription(fields.description);
+        const labour = workOrders.addLine({
+          ...fields,
+          workOrderId: workOrder,
+          kind: "labour",
+          quantity: 10_000,
+          unitCode: "HUR",
+        } as never).id;
+        const parts: string[] = [];
+        const skipped: string[] = [];
+        for (const component of service.components) {
+          const part = product.products.get(component.productId);
+          if (part === null || part.status !== "active") {
+            skipped.push(
+              (
+                db
+                  .prepare("SELECT name FROM product_product WHERE id = ?")
+                  .get(component.productId) as { name: string }
+              ).name
+            );
+            continue;
+          }
+          const partFields = lineFieldsOf(
+            { product: component.productId, deductStock: true },
+            true
+          );
+          requirePrice(partFields);
+          parts.push(
+            workOrders.addLine({
+              ...partFields,
+              workOrderId: workOrder,
+              kind: "part",
+              quantity: component.quantity,
+              unitCode: "C62",
+            } as never).id
+          );
+        }
+        syncParts(workOrder);
+        const short = parts.flatMap((lineId) => {
+          const line = workOrders.getLine({ id: lineId }) as {
+            description: string;
+          };
+          return workOrders.lineStock({ id: lineId })?.toOrder === true
+            ? [line.description]
+            : [];
+        });
+        return { labour, parts, skipped, short };
+      },
+    }),
+    // İşi planla's hours (O13): the hours of the services its labour lines came from.
+    "workorder.serviceHours": operation({
+      input: z.object({ workOrder: id }),
+      run: ({ workOrder }) =>
+        (
+          db
+            .prepare(
+              `SELECT SUM(p.work_hours) AS hours FROM workorder_line l
+                 JOIN product_variant v ON v.id = l.item_id
+                 JOIN product_product p ON p.id = v.product_id
+                WHERE l.work_order_id = ? AND l.deleted_at IS NULL AND l.kind = 'labour'`
+            )
+            .get(workOrder) as { hours: number | null }
+        ).hours,
     }),
     "workorder.line.update": operation({
       input: z.object({

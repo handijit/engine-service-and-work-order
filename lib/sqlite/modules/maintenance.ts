@@ -258,28 +258,61 @@ const maintenanceOperations = (
       );
   };
 
-  /** What the card prints of the last maintenance: what was done and the oil, if any. */
+  /**
+   * The vehicle's last maintenance as the card prints it: the job that completed its plan, else
+   * (a plan made after the job, an older file) its last delivered job of a maintenance type;
+   * what was done, the oil (if any), the day and the kilometres.
+   */
   const lastWorkOf = (
-    plan: string
-  ): { done: string | null; oil: string | null } => {
-    const source = asset.plans
+    plan: string,
+    objectId: string
+  ): {
+    on: string | null;
+    km: number | null;
+    done: string | null;
+    oil: string | null;
+  } => {
+    const completion = asset.plans
       .completions(plan as never)
-      .find((each) => !each.voided && each.source?.type === WORK_ORDER_TYPE)
-      ?.source as { id: string } | undefined;
-    if (source === undefined) return { done: null, oil: null };
+      .find((each) => !each.voided && each.source?.type === WORK_ORDER_TYPE);
+    const types = world.setting("maintenance.workTypes") as string[];
+    const order =
+      completion === undefined
+        ? (db
+            .prepare(
+              `SELECT w.id AS id, COALESCE(w.completed_on, w.opened_on) AS day
+                 FROM workorder_work_order w JOIN workorder_type t ON t.id = w.type_id
+                WHERE w.object_id = ? AND w.deleted_at IS NULL
+                  AND w.status IN ('delivered', 'closed')
+                  AND t.code IN (SELECT value FROM json_each(?))
+                ORDER BY day DESC, w.id DESC LIMIT 1`
+            )
+            .get(objectId, JSON.stringify(types)) as
+            { id: string; day: string } | undefined)
+        : {
+            id: (completion.source as { id: string }).id,
+            day: completion.doneOn,
+          };
+    if (order === undefined)
+      return { on: null, km: null, done: null, oil: null };
     const lines = db
       .prepare(
         `SELECT description, kind FROM workorder_line WHERE work_order_id = ? AND deleted_at IS NULL
            AND approval_status IN ('approved', 'not_required') ORDER BY created_at, id`
       )
-      .all(source.id) as { description: string; kind: string }[];
+      .all(order.id) as { description: string; kind: string }[];
     const oil = lines.find(
       (line) =>
         line.kind === "part" &&
         /yağ/iu.test(line.description) &&
         !/filtre/iu.test(line.description)
     );
+    const reading = asset.meters
+      .history(objectId as never)
+      .find((each) => each.source?.id === order.id && !each.voided);
     return {
+      on: completion?.doneOn ?? order.day,
+      km: completion?.meter ?? reading?.value ?? null,
       done: lines.map((line) => line.description).join(", ") || null,
       oil: oil === undefined ? null : oilOf(oil.description),
     };
@@ -467,7 +500,7 @@ const maintenanceOperations = (
         const card = asset.objects.get(object as never) as { code: string };
         const printed = (value: string | null): string | null =>
           value === null ? null : value.split("-").reverse().join(".");
-        const work = lastWorkOf(plan as string);
+        const work = lastWorkOf(plan as string, object);
         return {
           title: "Araç bakım kartı",
           ...maintenanceCardDocument(
@@ -478,8 +511,8 @@ const maintenanceOperations = (
               plate: shownCode(world, object, card.code),
               nextDate: printed(view.state.nextOn) as string,
               nextKm: view.state.nextMeter,
-              lastDate: printed(view.state.lastDoneOn),
-              lastKm: view.state.lastDoneMeter,
+              lastDate: printed(work.on),
+              lastKm: work.km,
               done: work.done,
               oil: work.oil,
             },

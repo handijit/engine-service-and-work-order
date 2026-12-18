@@ -221,17 +221,20 @@ const intakeOperations = (
       const at = instantToZonedTime(Date.parse(created.created_at), {
         timeZone: world.timeZone,
       });
-      return vehicleIntakeLabelDocument(
-        {
-          workOrderNo: order.code,
-          receivedAt: `${at.date.split("-").reverse().join(".")} · ${at.time.slice(0, 5)}`,
-          plate: card?.code ?? order.code,
-          customer: data.customer.name,
-          workType: data.workOrder.type,
-          km: card?.meter?.value ?? null,
-        },
-        { fontCss: labelFonts(world.stylesheet) }
-      );
+      return {
+        title: "Araç kabul etiketi",
+        ...vehicleIntakeLabelDocument(
+          {
+            workOrderNo: order.code,
+            receivedAt: `${at.date.split("-").reverse().join(".")} · ${at.time.slice(0, 5)}`,
+            plate: card?.code ?? order.code,
+            customer: data.customer.name,
+            workType: data.workOrder.type,
+            km: card?.meter?.value ?? null,
+          },
+          { fontCss: labelFonts(world.stylesheet) }
+        ),
+      };
     });
     world.registry.labels.set("object", (objectId) => {
       const object =

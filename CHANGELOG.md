@@ -7,6 +7,31 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [10.1.0] - 2026-12-18
+
+### Added
+
+- Hizmetler (O13, owner 18 Dec 2026): the `services` menu item, its list and page on
+  domain-product 2.3's service card (price with VAT, kind of work, hours, parts; code
+  `H-000001`), `catalog.service.list`/`.get`/`.save`/`.remove`. Kalem ekle's İşçilik searches it
+  first: a picked service fills the labour line (every value editable on the line) and
+  `workorder.line.addService` adds one part line per part (its sale price, the service's
+  quantity, "Stoktan düş"); a part gone since is skipped and named, a short one named, the state
+  unchanged; typed text with no match stays a free labour line. İşi planla offers the services'
+  hours (`workorder.serviceHours`).
+
+### Fixed
+
+- "Parça bekliyor" stands visible in the work order's Kalemler tab beside "Kalem ekle" (the
+  page's visible places are its two printouts, R4) and stays in "Diğer işlemler".
+- The maintenance card prints the vehicle's last maintenance job when its plan was made after
+  it (a sample's, an older file's): its day, kilometres, work and oil; "Son bakım –" before the
+  first (`@handijitcom/barcode` ^2.0.1).
+- The vehicle intake label's and the maintenance card's previews are named after them.
+- Bakımı gelenler keeps each plate, phone and row's buttons on one line.
+- Randevu ver (Bakımı gelenler, the first usta offered) and Yeni randevu (Atölye) ask for the
+  usta: an appointment without one was refused.
+
 ## [10.0.0] - 2026-12-18
 
 The owner's brief of 18 Dec 2026 (O1–O12; program-docs `ux/oto-servis.md` §1.5–§1.10).
@@ -40,8 +65,8 @@ The owner's brief of 18 Dec 2026 (O1–O12; program-docs `ux/oto-servis.md` §1.
   only (O2): `intake.finish` takes no `form`; the intake slip prints no form answers.
 - Kalem ekle offers İşçilik (işçilik ücreti, usta, yapılan işler; one job) and Parça only (O8).
 - A short part never moves the work order (O10): `start` no longer goes on to `await_parts`
-  and a goods receipt no longer resumes; "Parça bekliyor" is a visible button and
-  "Parça geldi, devam" the waiting order's next step.
+  and a goods receipt no longer resumes; "Parça bekliyor" is the user's and "Parça geldi,
+  devam" the waiting order's next step.
 - Parça ve stok lists parts and its new part form has no kind and no code (O5); `parts.label.render`
   takes no `size` and no `whole` (one shelf label a shelf).
 - İşi planla works in whole hours, the workshop calendar in hour slots (O6).

@@ -18,6 +18,7 @@ type ServiceMenuId =
   | "storage"
   | "customers"
   | "parts"
+  | "services"
   | "shipments"
   | "billing"
   | "staff"

@@ -18,6 +18,7 @@ import type {
   RecordServiceSave,
 } from "@handijitcom/engine-kit";
 import { operation, operationTable } from "../operation";
+import { serviceOperations } from "./services";
 import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage, searchClause } from "../read";
 import { SERVICE_TABLE } from "../schema";
@@ -455,6 +456,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
   });
 
   const handwritten = operationTable(world, "catalog", {
+    ...serviceOperations(world),
     "catalog.faultCode.lookup": operation({
       input: z.object({
         brand: z.string().min(1).nullable().optional(),

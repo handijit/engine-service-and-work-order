@@ -228,6 +228,26 @@ describe("main's handlers of a service program", () => {
       document: { html: "<p>x</p>", title: "Tahsilat makbuzu", widthMm: 80 },
       error: null,
     });
+    // A designed label names itself (O12).
+    request.mockResolvedValueOnce({
+      ok: true,
+      value: {
+        ...printed.value,
+        title: "Araç kabul etiketi",
+        paper: "label-60x40",
+        widthMm: 60,
+        heightMm: 40,
+      },
+    } as never);
+    expect(
+      (await call("outputs:render", {
+        items: [
+          { output: "label", record: "1", params: { kind: "workOrder" } },
+        ],
+      })) as { document: { title: string } }
+    ).toMatchObject({
+      document: { title: "Araç kabul etiketi", heightMm: 40 },
+    });
     // Several records merge into one document; an unknown output says its name as it is.
     request.mockResolvedValueOnce(printed as never);
     expect(

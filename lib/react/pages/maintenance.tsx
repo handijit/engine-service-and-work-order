@@ -133,6 +133,16 @@ const MaintenancePage = (): ReactElement => {
   const [round, setRound] = useState(0);
   const [postponing, setPostponing] = useState<DueRow | null>(null);
   const [booking, setBooking] = useState<DueRow | null>(null);
+  // An appointment books an usta: the first one is offered (the user changes it).
+  const [usta, setUsta] = useState<string | null>(null);
+  useEffect(() => {
+    void call<{ rows: { id: string }[] }>("planning.resource:list", {
+      limit: 1,
+    }).then(
+      (page) => setUsta(page.rows[0]?.id ?? null),
+      () => setUsta(null)
+    );
+  }, [call]);
   // Every vehicle gets its plan first (a write: refused in the read-only mode, the list still reads).
   useEffect(() => {
     void call("maintenance.plans.ensure", {}).then(
@@ -187,14 +197,14 @@ const MaintenancePage = (): ReactElement => {
           columns={[
             {
               key: "plate",
-              label: "Plaka",
-              isAlwaysVisible: true,
-              render: (row) => row.plate,
-            },
-            {
-              key: "vehicle",
               label: "Araç",
-              render: (row) => row.vehicle || "–",
+              isAlwaysVisible: true,
+              render: (row) => (
+                <span className="hd-service-vehicle">
+                  <strong>{row.plate}</strong>
+                  {row.vehicle === "" ? null : <span>{row.vehicle}</span>}
+                </span>
+              ),
             },
             {
               key: "customer",
@@ -204,10 +214,13 @@ const MaintenancePage = (): ReactElement => {
             {
               key: "phone",
               label: "Telefon",
-              render: (row) =>
-                row.phone === null
-                  ? "–"
-                  : (formatPhone(row.phone) ?? row.phone),
+              render: (row) => (
+                <span className="hd-service-nowrap">
+                  {row.phone === null
+                    ? "–"
+                    : (formatPhone(row.phone) ?? row.phone)}
+                </span>
+              ),
             },
             {
               key: "due",
@@ -223,12 +236,14 @@ const MaintenancePage = (): ReactElement => {
             {
               key: "km",
               label: "Bakım km",
-              render: (row) =>
-                row.nextKm === null
-                  ? "–"
-                  : row.dailyKm === null
-                    ? kmText(row.nextKm)
-                    : `${kmText(row.nextKm)} · günde ~${String(row.dailyKm)} km`,
+              render: (row) => (
+                <span className="hd-service-vehicle">
+                  {kmText(row.nextKm)}
+                  {row.dailyKm === null ? null : (
+                    <span>günde ~{row.dailyKm.toLocaleString("tr-TR")} km</span>
+                  )}
+                </span>
+              ),
             },
             {
               key: "called",
@@ -245,7 +260,7 @@ const MaintenancePage = (): ReactElement => {
               label: "İşlemler",
               isPrintHidden: true,
               render: (row) => (
-                <div className="hd-service-actions">
+                <div className="hd-service-actions hd-service-nowrap">
                   <Button
                     variant={UIVariant.SECONDARY}
                     size={UISize.SMALL}
@@ -286,8 +301,16 @@ const MaintenancePage = (): ReactElement => {
       {booking === null ? null : (
         <ServiceRecordDialog
           record="appointment"
-          fields={["starts_at", "ends_at", "account", "object", "title"]}
+          fields={[
+            "starts_at",
+            "ends_at",
+            "resources",
+            "account",
+            "object",
+            "title",
+          ]}
           initial={{
+            ...(usta === null ? {} : { resources: [usta] }),
             account: booking.account,
             object: booking.object,
             title: "Periyodik bakım",

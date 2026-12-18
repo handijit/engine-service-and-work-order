@@ -181,6 +181,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           const printed = designed(record);
           return {
             html: printed.html,
+            title: printed.title,
             paper: `label-${String(printed.widthMm)}x${String(printed.heightMm)}`,
             widthMm: printed.widthMm,
             heightMm: printed.heightMm,
