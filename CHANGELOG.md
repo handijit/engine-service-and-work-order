@@ -7,6 +7,17 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [10.1.2] - 2026-12-18
+
+### Fixed
+
+- A record dialog names its preset references on open (Bakımı gelenler › Randevu ver's usta,
+  customer and vehicle) through app-kit 6.0.1's `refLabels`: never the id, not even for a moment.
+
+### Changed
+
+- `@handijitcom/app-kit` ^6.0.1.
+
 ## [10.1.1] - 2026-12-18
 
 ### Fixed

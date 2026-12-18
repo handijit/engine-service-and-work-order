@@ -7,6 +7,7 @@ import type {
   AnyRecordDefinition,
   RecordInvoke,
   RecordRow,
+  RefLabels,
 } from "@handijitcom/app-kit/records";
 import {
   serviceRecord,
@@ -81,6 +82,26 @@ const ServiceRecordDialog = ({
     },
     [invoke]
   );
+  // A preset reference (Randevu ver's usta, customer, vehicle) is named on open, never its id.
+  const refLabels = useMemo<RefLabels>(
+    () => async (target, ids) => {
+      const named = serviceRecord(target) as AnyRecordDefinition & {
+        title: string;
+      };
+      const client = createRecordClient(named, invoke);
+      const pairs = await Promise.all(
+        ids.map(async (each) => {
+          const found = (await client.get(each).catch(() => null)) as Readonly<
+            Record<string, unknown>
+          > | null;
+          const label = found?.[named.title];
+          return typeof label === "string" ? ([[each, label]] as const) : [];
+        })
+      );
+      return new Map(pairs.flat());
+    },
+    [invoke]
+  );
   return (
     <RecordFormDialog
       isOpen
@@ -94,6 +115,7 @@ const ServiceRecordDialog = ({
       title={title}
       submitLabel={submitLabel}
       options={options}
+      refLabels={refLabels}
       onSaved={(saved) => onSaved(saved as Row)}
       testId={`record-dialog-${record}`}
     />
