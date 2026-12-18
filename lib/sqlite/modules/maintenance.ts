@@ -21,6 +21,10 @@ import type { ServiceWorld } from "../world";
 const MAINTENANCE_KIND = "periyodik_bakim";
 /** The plan's name on a card, and the name a plan of an older file was given. */
 const MAINTENANCE_NAME = "Periyodik bakım";
+/** The plan kinds the engine writes, as a report shows them (never the code itself). */
+const PLAN_KIND_OPTIONS = [
+  { value: MAINTENANCE_KIND, label: MAINTENANCE_NAME },
+] as const;
 /** A plan rule of domain-asset, as a recall row's source (the recall module's). */
 const PLAN_SOURCE = "asset.plan_rule";
 
@@ -525,4 +529,4 @@ const maintenanceOperations = (
 };
 
 export type { MaintenanceDue };
-export { MAINTENANCE_KIND, maintenanceOperations };
+export { MAINTENANCE_KIND, maintenanceOperations, PLAN_KIND_OPTIONS };

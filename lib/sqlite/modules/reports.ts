@@ -41,6 +41,7 @@ import { readReport, runReport } from "@handijitcom/report/sqlite";
 import { z } from "zod";
 
 import { operation } from "../operation";
+import { PLAN_KIND_OPTIONS } from "./maintenance";
 import type { OperationSpec } from "../operation";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import type { ServiceWorld } from "../world";
@@ -696,7 +697,7 @@ const serviceReports = ({
       keywords: "bakım muayene sigorta süresi geçen",
       source: (values) => ({
         sql: `SELECT r.id AS id, service_object_code(o.id, o.code) AS object, o.name AS object_name, r.name AS plan,
-            r.name_sort AS plan_sort, r.kind AS kind, s.due_on AS due_on,
+            r.name_sort AS plan_sort, ${labelSql("r.kind", PLAN_KIND_OPTIONS)} AS kind, s.due_on AS due_on,
             s.forecast_on AS forecast_on, s.remind_on AS remind_on,
             CAST(julianday(s.due_on) - julianday(?) AS INTEGER) AS days_left,
             CASE WHEN s.due_on < ? THEN 1 ELSE 0 END AS overdue,

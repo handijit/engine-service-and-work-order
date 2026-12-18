@@ -7,6 +7,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [10.1.1] - 2026-12-18
+
+### Fixed
+
+- Yaklaşan periyodik işler (R10) shows a plan's kind by its name ("Periyodik bakım"), never its
+  code (`periyodik_bakim`).
+
 ## [10.1.0] - 2026-12-18
 
 ### Added

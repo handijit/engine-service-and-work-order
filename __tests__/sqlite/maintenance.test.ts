@@ -77,6 +77,17 @@ describe("Bakımı gelenler (O11, owner 18 Dec 2026)", () => {
       expect(
         valueOf<{ made: number }>(world.call("maintenance.plans.ensure", {}))
       ).toEqual({ made: 0 });
+      // Yaklaşan periyodik işler names the plan's kind, never its code.
+      const periodic = valueOf<{ rows: { values: { kind: unknown } }[] }>(
+        world.call("dashboard.report.page", {
+          id: "service.r10",
+          request: { filters: { as_of: "2026-12-18" } },
+        })
+      );
+      expect(periodic.rows.map((row) => row.values.kind)).toEqual([
+        "Periyodik bakım",
+        "Periyodik bakım",
+      ]);
       const interval = valueOf<{ months: number; km: number; plan: string }>(
         world.call("maintenance.interval.get", { object: soon })
       );
