@@ -21,7 +21,7 @@ type Hit = { kind: string; id: string; title: string; subtitle?: string };
 
 describe("sample: the frame of a program's sample data", () => {
   it(
-    "loads once, marks every row it wrote, keeps them out of the trial and clears them",
+    "loads once, marks every row it wrote and clears them",
     () => {
       const world = createTestWorld({
         now: () => Date.parse("2026-12-14T09:00:00.000Z"),
@@ -136,13 +136,6 @@ describe("sample: the frame of a program's sample data", () => {
           calls: 0,
           overdueRecalls: 1,
           deferredJobs: 6,
-        });
-        // The sample rows count toward no trial counter (section 10).
-        expect(valueOf(world.call("core.trial.usage", {}))).toMatchObject({
-          is_emri: 0,
-          arac: 0,
-          parca: 0,
-          saklama_kaydi: 0,
         });
         expect(valueOf(world.call("sample.status"))).toEqual(loaded);
         expect(refusalOf(world.call("sample.load"))).toMatchObject({

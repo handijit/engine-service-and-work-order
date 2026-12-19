@@ -75,7 +75,6 @@ const SERVICE_TEXTS = Object.freeze({
   statementInvoice: "Fatura",
   openingDescription: "Önceki borç",
   invoiceNoDebt: "Fatura işin belgesidir; borç iş emrinden gelir.",
-  addonOff: "Bu işlem mesaj eklentisiyle çalışır; eklenti açık değil.",
   taskClosed: "Görev kapanmış; değiştirilemez.",
   outputUnknown: "Bu belge çıktısı tanımlı değil.",
   layoutUnknown: "Bu belge bu düzende basılmaz.",
@@ -115,11 +114,8 @@ const SERVICE_TEXTS = Object.freeze({
   recallStatus:
     "Satırın durumu elle yalnız Listede ile Vazgeçildi arasında değişir; davet ve randevu kendi adımlarıyla işlenir.",
   recallWrongStatus: "Bu satır bu adım için uygun durumda değil.",
-  recallNoConsent: "İleti izni olmayan müşteriye davet gönderilmez.",
-  recallNobody: "Kampanyaya girecek ileti izinli satır yok.",
   recallMaintenance: "{plan} ({object})",
   recallDeferred: "Ertelenen iş: {line}",
-  recallAudience: "Hatırlatma listesi",
   commissionValue:
     "Yüzde kuralında oranı, iş başı ve saatlik kuralda tutarı yazın.",
   commissionPeriodDays: "Dönemin başlangıç ve bitiş gününü yazın.",

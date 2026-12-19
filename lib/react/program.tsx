@@ -595,7 +595,7 @@ const FirstStart = ({
           id: "sample",
           label: "Örnek veri",
           description:
-            "Programı örnek kayıtlarla tanıyabilirsiniz; örnekler deneme sınırına sayılmaz ve tek adımda silinir.",
+            "Programı örnek kayıtlarla tanıyabilirsiniz; örnekler tek adımda silinir.",
           render: () => (
             <FormGrid>
               <FormGridItem span={6}>

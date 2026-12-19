@@ -37,8 +37,8 @@ const ENTRY = {
   createdAt: 1,
 };
 
-/** A guard that lets everything through (the trial's own tests are trial.test.ts). */
-const OPEN_GUARD = { check: async () => null };
+/** A guard that lets everything through (app-kit tests the license's guard). */
+const OPEN_GUARD = { check: () => null };
 
 type Guard = ServiceHandlersOptions<unknown>["guard"];
 
@@ -502,13 +502,14 @@ describe("main's handlers of a service program", () => {
     );
   });
 
-  it("refuses main's writes past the trial's guard", async () => {
+  it("refuses main's writes past the license's guard", async () => {
     const refused = {
-      code: "NOT_ENTITLED",
-      message: "Abonelik gerekiyor.",
-      details: { reason: "readOnly" },
+      code: "READ_ONLY",
+      message:
+        "Geçerli bir lisans olmadan yeni kayıt yapılamaz. Kayıtlarınız duruyor.",
+      details: { reason: "expired" },
     };
-    const { call, attachments } = setup({ check: async () => refused });
+    const { call, attachments } = setup({ check: () => refused });
     await expect(
       call("attachments:add", { entity: { type: "x", id: "1" } })
     ).resolves.toEqual({
@@ -516,9 +517,10 @@ describe("main's handlers of a service program", () => {
         {
           status: "rejected",
           fileName: "",
-          code: "NOT_ENTITLED",
-          reason: "readOnly",
-          message: "Abonelik gerekiyor.",
+          code: "READ_ONLY",
+          reason: "expired",
+          message:
+            "Geçerli bir lisans olmadan yeni kayıt yapılamaz. Kayıtlarınız duruyor.",
         },
       ],
     });
@@ -533,9 +535,10 @@ describe("main's handlers of a service program", () => {
         {
           status: "rejected",
           fileName: "",
-          code: "NOT_ENTITLED",
-          reason: "readOnly",
-          message: "Abonelik gerekiyor.",
+          code: "READ_ONLY",
+          reason: "expired",
+          message:
+            "Geçerli bir lisans olmadan yeni kayıt yapılamaz. Kayıtlarınız duruyor.",
         },
       ],
     });

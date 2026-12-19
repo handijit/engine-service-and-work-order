@@ -53,8 +53,7 @@ const decision = z
  * request, the evidence, the engine's rules over the package's (K-2: under the threshold the lines
  * are approved without a request, the reason in the work order's journal; K-3: a deferral carries
  * its urgency and day; K-4: one task for a request unanswered too long) and the `approval-list`
- * printout. Without the message add-on (wave 1) the code is answered once, for the screen and the
- * printed list.
+ * printout. The code is answered once, for the screen and the printed list.
  */
 const approvalOperations = (world: ServiceWorld): ModuleOps => {
   const { approvals, workOrders, attachments, workflow } = world.services;
@@ -121,8 +120,8 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
   };
   /**
    * Where a code goes when none is written (S27): the customer's mobile for a text or WhatsApp,
-   * the e-mail for an e-mail. Without the message add-on nothing is sent; the code is shown and
-   * printed, and the customer gives it back.
+   * the e-mail for an e-mail. Nothing is sent; the code is shown and printed, and the
+   * customer gives it back.
    */
   const recipientOf = (order: WorkOrder, channel: string): string | null => {
     const contact = db

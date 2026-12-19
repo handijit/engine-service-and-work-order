@@ -370,7 +370,7 @@ describe("approval: requests, answers, the engine's rules and the list", () => {
   );
 
   it(
-    "sends a code to the customer's own phone without the add-on and moves the order with its approval (E37, E16)",
+    "sends a code to the customer's own phone and moves the order with its approval (E37, E16)",
     () => {
       const world = createTestWorld({
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),

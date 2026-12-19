@@ -143,7 +143,6 @@ export {
 } from "./shared/terms";
 export type { ServiceTexts } from "./shared/texts";
 export { SERVICE_TEXTS, serviceTexts } from "./shared/texts";
-export { SERVICE_TRIAL_COUNTERS } from "./shared/trial";
 export type {
   CustomerTabId,
   ServiceIntake,

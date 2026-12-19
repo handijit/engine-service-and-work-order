@@ -7,6 +7,46 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [11.0.0] - 2026-12-19
+
+The license-key model (D43, owner, 19 Dec 2026): no trial, no subscription, no add-ons. A
+program is licensed and writable, or read-only.
+
+### Breaking
+
+- Peers: `@handijitcom/app-kit` ^7.0.0, `@handijitcom/engine-kit` ^2.0.0,
+  `@handijitcom/electron` ^2.0.0, `@handijitcom/license` ^1.0.0 (instead of
+  `@handijitcom/subscription`), `@handijitcom/ui` ^4.11.1.
+- **`serviceProgramOptions({ modules, setup, timeZone })`** gives `channels`, `writeChannels`,
+  `jobs`, `backupAttachments`, `extension` and `setup`; `trial` and the `sector` option are gone.
+  The program passes its `license` to `startProgram`. `MAIN_WRITE_CHANNELS` moved to
+  `…/main`'s service program (same export).
+- The extension handlers' `guard.check(channel)` is synchronous (app-kit 7's program guard); a
+  refused main write answers the license's `READ_ONLY`.
+- `recall.scan` answers `{ added }`: a row is listed once and never changed by a later scan.
+
+### Changed
+
+- **Ayarlar > Lisans** (app-kit's `LicenseSettingsSection`) replaces Ayarlar > Abonelik.
+- Örnek veri says "örnekler tek adımda silinir" (no trial limit to speak of).
+- `styles.css` imports `@handijitcom/license/styles.css` instead of the subscription's.
+- The host shell starts on `createLocalLicense`.
+
+### Removed
+
+- The trial: `SERVICE_TRIAL_COUNTERS`, `SERVICE_TRIAL_COUNTS`, `serviceTrialRules`, the channel
+  `core.trial.usage`, `ServiceSector.trialCounters`, the refusal codes `NOT_ENTITLED` and
+  `LIMIT_REACHED`.
+- The message add-on: `ServiceAddons` and `createServiceDataHost`'s `addons`, the operations
+  `messaging.send`, `messaging.outbox.list`, `messaging.outbox.cancel` and
+  `recall.campaign.wizard`, the permission `service.messaging.send`, the recall audience
+  `service_recall`, the text `addonOff`, `recallNoConsent`, `recallNobody` and `recallAudience`.
+  A trigger always opens a "Müşteriye bilgi ver" task.
+- The message consent: an account's `message_consent`, a recall row's `consent` (field, column,
+  filter, the call list's "İleti izni" column) and the status `excluded_no_consent`.
+- `…/testing`: `testLicense` (and `TestLicense`, `TestLicenseOptions`, `TestLicenseRecord`),
+  `createFakeMessageAddon`, `FakeMessageAddon`, `TestWorldOptions.addons`, `restart`'s add-ons.
+
 ## [10.2.0] - 2026-12-19
 
 ### Changed

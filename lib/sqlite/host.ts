@@ -1,8 +1,6 @@
 import type { JsonValue } from "@handijitcom/data";
 import type { DataHost } from "@handijitcom/data/node";
 import type { WorkOrderLayers } from "@handijitcom/domain-work-order";
-import { composeTrialCounters } from "@handijitcom/engine-kit";
-import type { SectorTrialCounter } from "@handijitcom/engine-kit";
 import {
   createEngineDataHost,
   moduleTables,
@@ -12,7 +10,6 @@ import {
   assertModuleSet,
   assertSectorTerms,
   SERVICE_SETTINGS,
-  SERVICE_TRIAL_COUNTERS,
   serviceTexts,
   termOf,
 } from "@handijitcom/engine-service-and-work-order";
@@ -27,7 +24,7 @@ import { attachmentsOperations } from "./modules/attachments";
 import { billingOperations } from "./modules/billing";
 import { catalogOperations } from "./modules/catalog";
 import { commissionOperations } from "./modules/commission";
-import { coreOperations, SERVICE_TRIAL_COUNTS } from "./modules/core";
+import { coreOperations } from "./modules/core";
 import { dashboardOperations } from "./modules/dashboard";
 import { formsOperations } from "./modules/forms";
 import { intakeOperations } from "./modules/intake";
@@ -49,7 +46,7 @@ import { vehicleOperations } from "./modules/vehicle";
 import { workorderOperations } from "./modules/workorder";
 import { registerObjectCode } from "./object-card";
 import { createServiceWorld, stageSetsOf } from "./world";
-import type { ServiceAddons, ServiceWorld } from "./world";
+import type { ServiceWorld } from "./world";
 
 /** A module's operations over one open file. */
 type ModuleOperations = (
@@ -76,8 +73,6 @@ type ServiceSector = {
   readonly terms?: Readonly<Record<string, string>>;
   /** The settings' defaults, the sector's under `sector.<id>.*`. */
   readonly settings?: Readonly<Record<string, JsonValue>>;
-  /** Counters the engine's list does not have (section 10). */
-  readonly trialCounters?: readonly SectorTrialCounter[];
   /** The program's sample script (`sample.load`); default the engine's workshop set. */
   readonly sample?: SampleScript;
 };
@@ -93,8 +88,6 @@ type ServiceDataHostOptions = {
   readonly timeZone?: string;
   readonly now?: () => number;
   readonly texts?: Partial<ServiceTexts>;
-  /** What the licence's add-ons give the data process (wave 1: none). */
-  readonly addons?: ServiceAddons;
   /**
    * The documents' stylesheet: `@handijitcom/print/node`'s `readDocumentCss()`, read once in
    * main and passed in. Default none (a printout without the theme's look).
@@ -140,17 +133,12 @@ const createServiceDataHost = ({
   timeZone = "Europe/Istanbul",
   now,
   texts,
-  addons = {},
   documentStylesheet = "",
 }: ServiceDataHostOptions): DataHost => {
   assertModuleSet(modules);
   assertSectorTerms(sector.terms);
   const on = new Set(modules);
   const isModuleOn = (module: string): boolean => on.has(module);
-  const trial = composeTrialCounters({
-    counters: SERVICE_TRIAL_COUNTERS,
-    sector: { trialCounters: sector.trialCounters ?? [] },
-  });
   const sentences = serviceTexts(texts, termOf(sector.terms));
   // The company's moment a sample load moves back while it writes its past (section 10, N05).
   const sampleClock = createSampleClock();
@@ -170,7 +158,6 @@ const createServiceDataHost = ({
         term: termOf(sector.terms),
         texts: sentences,
         timeZone,
-        addons,
         stylesheet: documentStylesheet,
         workOrderFlows: sector.workOrderFlows ?? {},
         settings: sector.settings ?? {},
@@ -182,10 +169,6 @@ const createServiceDataHost = ({
         coreOperations(world, {
           settings: { ...SERVICE_SETTINGS, ...sector.settings },
           terms: sector.terms ?? {},
-          trial: {
-            counters: trial.counters,
-            counts: [...SERVICE_TRIAL_COUNTS, ...trial.counts],
-          },
         }),
         ...Object.values(BUILT_MODULES).map((operations) => operations(world))
       );

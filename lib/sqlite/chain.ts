@@ -68,9 +68,8 @@ const SERVICE_MODULE: EngineModule = defineEngineModule({
  * engine-kit (by `migrateModules` itself), the infrastructure, the domain packages of wave 1
  * in the document's order, then the engine. Each package declares its own module
  * (`<NAME>_MODULE`), so its name, layer, tables and steps never drift between engines. Wave 2's
- * packages (`billingschedule`, `casefile`, `opportunity`, `contract`, `sla`, `fieldvisit`) and
- * the add-on infrastructure (`connect`) are not published yet; they join as new modules of a
- * later minor (FAZ4 R3).
+ * packages (`billingschedule`, `casefile`, `opportunity`, `contract`, `sla`, `fieldvisit`) are
+ * not published yet; they join as new modules of a later minor (FAZ4 R3).
  */
 const SERVICE_MIGRATION_CHAIN: readonly EngineModule[] = Object.freeze([
   ...(

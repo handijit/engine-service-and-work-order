@@ -61,8 +61,8 @@ const createSampleClock = (): SampleClock => {
 /**
  * The sample module (`sample`): the frame of a program's sample data (engine document section
  * 10, ORTAK section 11). `sample.load` runs the program's script (or the engine's workshop set) in one
- * transaction and marks every row it wrote in `data_sample`, so the trial counters skip them;
- * `sample.clear` removes exactly those rows. The tour is the shell's (`SERVICE_TOUR`).
+ * transaction and marks every row it wrote in `data_sample`; `sample.clear` removes exactly
+ * those rows. The tour is the shell's (`SERVICE_TOUR`).
  */
 const sampleOperations = (
   world: ServiceWorld,

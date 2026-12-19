@@ -6,24 +6,13 @@ import { DatabaseSync } from "node:sqlite";
 import { serviceErrorFrom } from "@handijitcom/data";
 import type { DataFailure, DataReply, DataRequest } from "@handijitcom/data";
 import type { DataHost } from "@handijitcom/data/node";
-import {
-  createFakeSender,
-  createMemoryConsent,
-} from "@handijitcom/domain-communication/testing";
-import type {
-  FakeSender,
-  MemoryConsent,
-} from "@handijitcom/domain-communication/testing";
 import type { SqlValue } from "@handijitcom/data/sqlite";
 import type { WorkOrderLayers } from "@handijitcom/domain-work-order";
 import { EngineError } from "@handijitcom/engine-kit";
 import { SERVICE_MODULE_CODES } from "@handijitcom/engine-service-and-work-order";
 import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
 import { createServiceDataHost } from "@handijitcom/engine-service-and-work-order/sqlite";
-import type {
-  ServiceAddons,
-  ServiceSector,
-} from "@handijitcom/engine-service-and-work-order/sqlite";
+import type { ServiceSector } from "@handijitcom/engine-service-and-work-order/sqlite";
 
 /** The host's module set (engine document section 1): every module of the engine on. */
 const HOST_MODULES: readonly string[] = SERVICE_MODULE_CODES;
@@ -143,40 +132,10 @@ type TestWorld = {
     sql: string,
     ...params: SqlValue[]
   ) => R[];
-  /**
-   * Closes the data process and opens it again over the same folder, with these add-ons (a
-   * licence that brought an add-on asks for a restart, FAZ4 section 4).
-   */
-  readonly restart: (options?: { readonly addons?: ServiceAddons }) => void;
+  /** Closes the data process and opens it again over the same folder. */
+  readonly restart: () => void;
   /** Closes the file and removes the folder. */
   readonly close: () => void;
-};
-
-/**
- * A fake message add-on (FAZ4 section 4: wave 1 has no add-on; the scenarios that need one run
- * with this): its sender keeps what it is handed (domain-communication's `createFakeSender`), its
- * consent register is the addresses given (`createMemoryConsent`). `off` is the licence without
- * the add-on: nothing is sent, and the consent register the add-on keeps is still read; `on`
- * sends through the sender.
- */
-type FakeMessageAddon = {
-  readonly sender: FakeSender;
-  readonly consent: MemoryConsent;
-  readonly off: ServiceAddons;
-  readonly on: ServiceAddons;
-};
-
-const createFakeMessageAddon = (
-  consented: Iterable<string> = []
-): FakeMessageAddon => {
-  const sender = createFakeSender();
-  const consent = createMemoryConsent(consented);
-  return {
-    sender,
-    consent,
-    off: { consent },
-    on: { messageSender: sender, consent },
-  };
 };
 
 /** What `createTestWorld` takes. */
@@ -188,8 +147,6 @@ type TestWorldOptions = {
   readonly actorId?: string | null;
   /** The clock in milliseconds; default `Date.now()`. */
   readonly now?: () => number;
-  /** The add-ons the licence turns on; default none (wave 1). */
-  readonly addons?: ServiceAddons;
 };
 
 /**
@@ -202,16 +159,14 @@ const createTestWorld = ({
   sector,
   actorId = null,
   now,
-  addons,
 }: TestWorldOptions = {}): TestWorld => {
   const directory = mkdtempSync(join(tmpdir(), "engine-service-"));
   let id = 0;
-  const open = (given: ServiceAddons | undefined): DataHost => {
+  const open = (): DataHost => {
     const opened = createServiceDataHost({
       modules,
       sector: { workOrderFlows: SAMPLE_WORK_ORDER_FLOWS, ...sector },
       ...(now === undefined ? {} : { now }),
-      ...(given === undefined ? {} : { addons: given }),
     });
     const init = opened.answer(++id, {
       type: "init",
@@ -224,7 +179,7 @@ const createTestWorld = ({
     }
     return opened;
   };
-  let host = open(addons);
+  let host = open();
   const database = join(directory, "data", host.files.database);
   const reply = (
     channel: string,
@@ -258,9 +213,9 @@ const createTestWorld = ({
         reader.close();
       }
     },
-    restart: (options = {}) => {
+    restart: () => {
       host.close();
-      host = open(options.addons);
+      host = open();
     },
     close: () => {
       host.close();
@@ -269,9 +224,8 @@ const createTestWorld = ({
   };
 };
 
-export type { FakeMessageAddon, HookProbe, TestWorld, TestWorldOptions };
+export type { HookProbe, TestWorld, TestWorldOptions };
 export {
-  createFakeMessageAddon,
   createHookProbe,
   createTestWorld,
   HOST_MODULES,

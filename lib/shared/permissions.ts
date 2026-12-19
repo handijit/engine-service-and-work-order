@@ -5,7 +5,7 @@ import type { PermissionRegistry } from "@handijitcom/access";
  * The engine's permission keys (ORTAK section 10, engine document section 0):
  * `service.<module>.read` and `service.<module>.write`, and the special keys of section 5.2
  * (`service.core.settings.write`, `service.party.merge`, `service.forms.publish`,
- * `service.billing.issue`, `service.billing.collect`, `service.messaging.send`,
+ * `service.billing.issue`, `service.billing.collect`,
  * `service.commission.approve`, `service.outputs.design`). The domain packages' own keys (a reopening's `workorder.reopen`) are
  * merged by the program (`mergePermissions`).
  */
@@ -130,11 +130,6 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   {
     key: "service.messaging.write",
     label: "Şablon ve görev ekleme, değiştirme",
-    group: "Mesaj ve görev",
-  },
-  {
-    key: "service.messaging.send",
-    label: "Mesaj gönderme",
     group: "Mesaj ve görev",
   },
   { key: "service.staff.read", label: "Personeli görme", group: "Personel" },

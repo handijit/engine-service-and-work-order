@@ -13,7 +13,6 @@ const RECALL_REASON_OPTIONS = Object.freeze([
 /** Where a recall row stands (section 3.1 `service_recall.status`). */
 const RECALL_STATUS_OPTIONS = Object.freeze([
   { value: "listed", label: "Listede" },
-  { value: "excluded_no_consent", label: "İleti izni yok" },
   { value: "invited", label: "Davet edildi" },
   { value: "booked", label: "Randevu verildi" },
   { value: "converted", label: "İş emri açıldı" },
@@ -25,8 +24,7 @@ const RECALL_STATUS_OPTIONS = Object.freeze([
  * maintenance plan coming due (domain-asset's forecast, V02/V07) or a deferred line whose day is
  * near (`recall.scan`, section 3.1 `service_recall`). The scan alone opens a row; the screen
  * dismisses one, the invitation and the booking move it (`recall.markInvited`, `.markBooked`), a
- * work order of the object opened after the booking converts it. `consent` is the message add-on's
- * consent register as the scan read it: a row without consent never gets an invitation.
+ * work order of the object opened after the booking converts it.
  */
 const RECALL = defineRecord({
   id: "recall",
@@ -66,7 +64,6 @@ const RECALL = defineRecord({
       default: "listed",
       options: RECALL_STATUS_OPTIONS,
     },
-    consent: { kind: "boolean", label: "İleti izni", readOnly: true },
     phone: { kind: "phone", label: "Telefon", readOnly: true },
     invited_at: { kind: "instant", label: "Davet", readOnly: true },
     appointment: { kind: "text", label: "Randevu", readOnly: true },
@@ -87,13 +84,11 @@ const RECALL = defineRecord({
       { field: "reason" },
       { field: "due_on" },
       { field: "status" },
-      { field: "consent" },
     ],
     defaultSort: { field: "due_on", direction: "asc" },
     filters: [
       { id: "reason", label: "Neden", field: "reason", kind: "choice" },
       { id: "status", label: "Durum", field: "status", kind: "choice" },
-      { id: "consent", label: "İleti izni", field: "consent", kind: "boolean" },
     ],
   },
   import: false,

@@ -41,7 +41,7 @@ export default mergeConfig(
     test: {
       // The house packages that import Electron go through Vite, so the alias above reaches them.
       server: {
-        deps: { inline: [/@handijitcom\/(electron|subscription|app-kit)/] },
+        deps: { inline: [/@handijitcom\/(electron|license|app-kit)/] },
       },
     },
     resolve: {

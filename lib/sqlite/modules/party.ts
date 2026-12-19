@@ -41,7 +41,7 @@ const ACCOUNT_SELECT = `a.id AS id, c.version AS version, c.created_at AS create
   c.updated_at AS updated_at, NULL AS deleted_at, c.id AS contact_id, c.name AS name,
   c.kind AS contact_kind, c.roles AS roles, a.kind AS account_kind,
   NULLIF(c.tax_number, '') AS tax_number, NULLIF(c.phone_e164, '') AS phone,
-  NULLIF(c.email, '') AS email, c.entity AS entity,
+  NULLIF(c.email, '') AS email,
   NULLIF(c.preferred_channel, '') AS preferred_channel, NULLIF(c.source, '') AS source,
   (SELECT json_group_array(id) FROM (SELECT t.id AS id FROM party_contact_tag ct
     JOIN party_tag t ON t.id = ct.tag_id
@@ -73,7 +73,6 @@ type AccountRaw = {
   tax_number: string | null;
   phone: string | null;
   email: string | null;
-  entity: string;
   preferred_channel: string | null;
   source: string | null;
   tags: string;
@@ -94,11 +93,10 @@ const kindOf = (raw: AccountRaw): KindValue => {
   return (kind?.[0] ?? "individual") as KindValue;
 };
 
-const baseAccountRow = ({
+const accountRow = ({
   contact_kind: _kind,
   roles: _roles,
   account_kind: _accountKind,
-  entity: _entity,
   ...raw
 }: AccountRaw): RecordServiceRow => ({
   ...raw,
@@ -108,7 +106,6 @@ const baseAccountRow = ({
     contact_kind: _kind,
     roles: _roles,
     account_kind: _accountKind,
-    entity: _entity,
   }),
 });
 
@@ -131,31 +128,6 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
   const { party } = world.services;
   const db = world.engine.context.db;
 
-  /** The consent of the account's preferred message channel, when the add-on keeps consent. */
-  const consentOf = (raw: AccountRaw): "granted" | "denied" | null => {
-    const { consent } = world.addons;
-    const channel = raw.preferred_channel;
-    if (consent === undefined || channel === null || channel === "phone")
-      return null;
-    const to = channel === "email" ? raw.email : raw.phone;
-    if (to === null) return null;
-    return consent.allows({
-      channel: channel as "sms" | "whatsapp" | "email",
-      to,
-      recipientType: raw.entity === "person" ? "BIREYSEL" : "TACIR",
-      partyType: PARTY_RECORD_TYPES.account,
-      partyId: raw.id,
-    })
-      ? "granted"
-      : "denied";
-  };
-  if (world.isModuleOn("party"))
-    world.registry.consent.of = (account) =>
-      consentOf(readAccount(account) as AccountRaw);
-  const accountRow = (raw: AccountRaw): RecordServiceRow => ({
-    ...baseAccountRow(raw),
-    message_consent: consentOf(raw),
-  });
   const readAccount = (id: string): AccountRaw | null =>
     (db
       .prepare(

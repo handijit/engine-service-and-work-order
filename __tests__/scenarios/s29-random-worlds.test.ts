@@ -50,8 +50,6 @@ type World = {
   readonly items: Item[];
   /** Answered approvals as first seen (invariant 4). */
   readonly answered: Map<string, string>;
-  /** The rows the steps made that the trial counts (invariant 8). */
-  readonly tally: { is_emri: number; saklama_kaydi: number };
 };
 
 type Answer = {
@@ -215,7 +213,6 @@ const setup = (): World => {
       invoices: [],
       items: [],
       answered: new Map(),
-      tally: { is_emri: 1, saklama_kaydi: 0 },
     };
   } catch (error) {
     world.close();
@@ -237,7 +234,6 @@ const STEPS: Readonly<
     });
     if (answer.ok) {
       state.orders.push((answer.row as { id: string }).id);
-      state.tally.is_emri += 1;
     }
     return told(answer);
   },
@@ -453,7 +449,6 @@ const STEPS: Readonly<
     if (answer.ok) {
       const { id, label } = answer.value as { id: string; label: string };
       state.items.push({ id, label, order });
-      state.tally.saklama_kaydi += 1;
     }
     return told(answer);
   },
@@ -692,26 +687,6 @@ const INVARIANTS: readonly Invariant<World>[] = [
             WHERE w.status = 'closed' AND p.status IN ('received', 'stored', 'out')`
         )
         .map((row) => `closed order ${row.id} keeps a set`),
-  },
-  {
-    // 8. The sample rows count toward no trial counter.
-    name: "trial",
-    check: (state) => {
-      const usage = valueOf<Record<string, number>>(
-        state.world.call("core.trial.usage", {})
-      );
-      const expected = {
-        is_emri: state.tally.is_emri,
-        saklama_kaydi: state.tally.saklama_kaydi,
-        arac: 1,
-        parca: state.parts.length,
-      };
-      return Object.entries(expected).flatMap(([key, count]) =>
-        usage[key] === count
-          ? []
-          : [`${key}: ${String(usage[key])} counted, ${String(count)} made`]
-      );
-    },
   },
 ];
 

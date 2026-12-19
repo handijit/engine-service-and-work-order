@@ -199,7 +199,7 @@ ${OBJECT_BOXES}
 {{#each lines as line}}
 <tr><td>{{@number}}</td><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num">{{line.discountRate | pct}}</td><td class="num">{{line.vatRate | pct}}</td><td class="num">{{line.net | money}}</td></tr>
 {{else}}
-<tr><td colspan="7" class="hd-muted">Kalem yok.</td></tr>
+<tr><td colspan="6" class="hd-muted">Kalem yok.</td></tr>
 {{/each}}
 </tbody>
 </table>
@@ -434,8 +434,7 @@ ${CUSTOMER_BOXES}
 });
 
 /**
- * Arama listesi (`call-list`, A4): the recall rows to call when the message add-on is off
- * (`recall.callList.print`); its record is any text, its `params` the list's filter.
+ * Arama listesi (`call-list`, A4): the recall rows to call (`recall.callList.print`); its record is any text, its `params` the list's filter.
  */
 const CALL_LIST_TEMPLATE: TemplateDefinition = Object.freeze({
   key: "service.call-list",
@@ -445,16 +444,16 @@ const CALL_LIST_TEMPLATE: TemplateDefinition = Object.freeze({
   source: `{{> letterhead}}
 <div class="hd-section">ARANACAK MÜŞTERİLER</div>
 <table class="hd-table">
-<thead><tr><th>#</th><th>Müşteri</th><th>Telefon</th><th>Konu</th><th>Vade</th><th>İleti izni</th><th>Not</th></tr></thead>
+<thead><tr><th>#</th><th>Müşteri</th><th>Telefon</th><th>Konu</th><th>Vade</th><th>Not</th></tr></thead>
 <tbody>
 {{#each rows as row}}
-<tr><td>{{row.position}}</td><td>{{row.account}}</td><td class="hd-mono">{{row.phone | phone | default:"–"}}</td><td>{{row.title}}</td><td>{{row.dueOn | day}}</td><td>{{row.consent}}</td><td></td></tr>
+<tr><td>{{row.position}}</td><td>{{row.account}}</td><td class="hd-mono">{{row.phone | phone | default:"–"}}</td><td>{{row.title}}</td><td>{{row.dueOn | day}}</td><td></td></tr>
 {{else}}
-<tr><td colspan="7" class="hd-muted">Aranacak satır yok.</td></tr>
+<tr><td colspan="6" class="hd-muted">Aranacak satır yok.</td></tr>
 {{/each}}
 </tbody>
 </table>
-<p class="hd-note">İleti izni olmayan müşteriye mesaj gönderilmez; aramada randevu verilirse listede işaretleyin.</p>
+<p class="hd-note">Aramada randevu verilirse listede işaretleyin.</p>
 {{> footer}}`,
 });
 

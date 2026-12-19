@@ -66,14 +66,14 @@ describe("S05: the meter's forecast", () => {
         // The day before the reminder day: nothing yet; on it, one row, due on the forecast.
         expect(
           valueOf(world.call("recall.scan", { on: "2027-05-25" }))
-        ).toEqual({ added: 0, changed: 0 });
+        ).toEqual({ added: 0 });
         expect(
           valueOf(world.call("recall.scan", { on: "2027-05-26" }))
-        ).toEqual({ added: 1, changed: 0 });
+        ).toEqual({ added: 1 });
         // The scan runs again (at night and at start-up): the row does not double.
         expect(
           valueOf(world.call("recall.scan", { on: "2027-05-27" }))
-        ).toEqual({ added: 0, changed: 0 });
+        ).toEqual({ added: 0 });
         const list = world.call<Page>("recall.recall:list", {});
         expect(list.total).toBe(1);
         expect(list.rows[0]).toMatchObject({
@@ -83,7 +83,6 @@ describe("S05: the meter's forecast", () => {
           title: "Periyodik bakım (34 SAY 05)",
           due_on: "2027-06-10",
           status: "listed",
-          consent: true,
           phone: "+905325556677",
         });
       } finally {

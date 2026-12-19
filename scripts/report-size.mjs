@@ -7,9 +7,9 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 // M3 the pure entry is about 25.5 kB with its templates, the SQLite one 69.6 kB, the React one
 // 13.4 kB with its screens, main 8.8 kB; after M4b the SQLite one is 101 kB with the reports'
 // SQL and the React one 19.7 kB with the Reports and compare screens; after M5 main is 12.1 kB
-// with the trial's guard and the scheduler's jobs, the React one 20.5 kB with the subscription;
+// with the scheduler's jobs, the React one 20.5 kB with the settings;
 // after M5b the React one 27.6 kB with the work order's editor, billing and the terms (2.2: 32.6 kB with the field editor and the part stock; 2.3: the pure one 32.0 kB with `termLookupOf`), testing
-// 2.7 kB with the test license) or a peer copied into the build.
+// 2.7 kB) or a peer copied into the build.
 const BUDGETS = {
   // Engine 7.0 (15 Dec 2026): Personel's operations, words and statement template (index
   // measured 37.0 kB).

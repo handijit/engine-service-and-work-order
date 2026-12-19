@@ -124,7 +124,7 @@ const useIsMaintenanceType = (typeId: string | null): boolean => {
  * Bakımı gelenler (O11, owner 18 Dec 2026): the vehicles whose maintenance falls within 30 days
  * by its day or by the kilometres the visits' readings estimate, or is overdue; the customer's
  * phone on the row; "Randevu ver", "Aradım" (logged) and "Ertele". A vehicle leaves the list when
- * its periodic maintenance job is delivered. SMS and WhatsApp come only with the message add-on.
+ * its periodic maintenance job is delivered.
  */
 const MaintenancePage = (): ReactElement => {
   const { call } = useService();

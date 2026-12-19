@@ -237,7 +237,6 @@ const appointmentStatus = tone({
 /** A recall row. */
 const recallStatus = tone({
   listed: { label: "Aranacak", tone: "warning" },
-  excluded_no_consent: { label: "İzin yok", tone: "neutral" },
   invited: { label: "Davet edildi", tone: "info" },
   booked: { label: "Randevu verildi", tone: "success" },
   converted: { label: "İş emri açıldı", tone: "success" },

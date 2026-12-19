@@ -12,7 +12,7 @@ type JobSpec = {
 /**
  * The engine's scheduled jobs of wave 1 (section 5.3) beside `transfer.backup.auto`, each its
  * owner module's: run while the program is open, made up at start (a scan at every start), each
- * writing once per its unique key (the operation's own check), outside the trial's guard.
+ * writing once per its unique key (the operation's own check), outside the license's guard.
  */
 const SERVICE_JOBS: readonly JobSpec[] = Object.freeze([
   {

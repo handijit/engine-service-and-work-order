@@ -15,7 +15,6 @@ import {
   SERVICE_REFUSAL_CODES,
   SERVICE_TERMS,
   SERVICE_TEXTS,
-  SERVICE_TRIAL_COUNTERS,
   TASK_KIND_OPTIONS,
   serviceChannelRules,
   serviceChannels,
@@ -193,7 +192,7 @@ describe("the pure surface", () => {
     expect(modulePermissions("party")).toEqual(ACCOUNT.permissions);
   });
 
-  it("lists its records and the trial counters of section 10", () => {
+  it("lists its records", () => {
     expect(SERVICE_RECORDS.map((record) => record.id)).toEqual([
       "account",
       "tag",
@@ -227,13 +226,5 @@ describe("the pure surface", () => {
     ]);
     expect(serviceRecord("brand")?.channel).toBe("catalog.brand");
     expect(serviceRecord("nothing")).toBeUndefined();
-    expect(SERVICE_TRIAL_COUNTERS.keys).toEqual([
-      "is_emri",
-      "servis_fisi",
-      "servis_kaydi",
-      "saklama_kaydi",
-      "arac",
-      "parca",
-    ]);
   });
 });

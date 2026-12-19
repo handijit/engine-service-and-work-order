@@ -5,8 +5,7 @@ import type { ServiceErrorOptions } from "@handijitcom/data";
 /**
  * The engine's refusal codes (ORTAK section 10, engine document section 5): engine-kit's, and the
  * engine's own `BLOCKED`, `PERIOD_LOCKED` and `LOCKED`. data's `VERSION_CONFLICT`, `DELETED`,
- * `NOT_DELETED` and `DOCUMENT_FINAL` pass through as they are. `LIMIT_REACHED` is only the
- * trial's (main's trial guard), never a refusal of an operation here.
+ * `NOT_DELETED` and `DOCUMENT_FINAL` pass through as they are.
  */
 const SERVICE_REFUSAL_CODES = Object.freeze([
   "INVALID",
@@ -14,8 +13,6 @@ const SERVICE_REFUSAL_CODES = Object.freeze([
   "CONFLICT",
   "WRONG_STATUS",
   "FORBIDDEN",
-  "NOT_ENTITLED",
-  "LIMIT_REACHED",
   "ENGINE_MODULE_OFF",
   "BLOCKED",
   "PERIOD_LOCKED",

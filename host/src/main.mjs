@@ -3,17 +3,15 @@ import { fileURLToPath } from "node:url";
 import { app, dialog } from "electron";
 
 import { startProgram } from "@handijitcom/app-kit/program";
+import { createLocalLicense } from "@handijitcom/license/main";
 
 import { serviceProgramOptions } from "../../build/main.mjs";
-import { HOST_MODULES, testLicense } from "../../build/testing.mjs";
+import { HOST_MODULES } from "../../build/testing.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const PRODUCT = "engine-service-host";
-// The host runs offline on a license signed by a test key made at every start (FAZ4 section 4).
-const license = testLicense({
-  product: PRODUCT,
-  limits: { is_emri: 20, arac: 30 },
-});
+// The host runs offline on a local license signed by a key made at every start (FAZ4 section 4).
+const license = createLocalLicense({ product: PRODUCT });
 
 /** The smoke test's check (HOST_SMOKE=1): the window, the bridge, the data process, then quit. */
 const smoke = async (program) => {
@@ -46,7 +44,7 @@ const smoke = async (program) => {
       tokens: page.tokens,
       company: company.value?.name,
       sample: sample.value,
-      subscription: program.subscription.getState().status,
+      license: license.getState().status,
     })}`
   );
   app.quit();
@@ -61,12 +59,7 @@ startProgram({
     preload: here("../out/preload/preload.cjs"),
     dataProcess: here("./data.mjs"),
   },
-  auth: {
-    authorizeUrl: "http://127.0.0.1:9/authorize",
-    tokenEndpoint: "http://127.0.0.1:9/token",
-    secretStore: license.secretStore,
-  },
-  subscription: license.subscription,
+  license,
 })
   .then((program) => {
     if (program !== null && process.env.HOST_SMOKE === "1")

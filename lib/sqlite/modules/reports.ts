@@ -307,7 +307,7 @@ const ORDER_VIEW = [
 
 /**
  * The reports of section 6.5 the service engine builds (wave 1; R17 and R23 come with the
- * vehicle stock and the external service, R19 with the message add-on), each its owner module's,
+ * vehicle stock and the external service), each its owner module's,
  * guarded by that module's read key. `R0n` is the document's code, in the keywords.
  */
 const serviceReports = ({

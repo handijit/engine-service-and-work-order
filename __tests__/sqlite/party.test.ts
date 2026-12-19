@@ -317,7 +317,7 @@ describe("party: locations and contact persons", () => {
   );
 
   it(
-    "keeps a card's preferred channel, source and tags; reads consent from the add-on",
+    "keeps a card's preferred channel, source and tags",
     () => {
       const vip = save(world, "party.tag", { name: "VIP" });
       const lead = save(world, "party.tag", {
@@ -336,7 +336,6 @@ describe("party: locations and contact persons", () => {
         preferred_channel: "sms",
         source: "Tavsiye",
         tags: [lead.id, vip.id],
-        message_consent: null,
       });
       save(world, "party.account", { name: "Etiketsiz", kind: "individual" });
       const tagged = (tag: string) =>
@@ -380,47 +379,6 @@ describe("party: locations and contact persons", () => {
       expect(
         (world.call("party.tag:get", renamed.id) as { code: string }).code
       ).toBe("NOT_FOUND");
-      world.close();
-      const allowed: string[] = [];
-      world = createTestWorld({
-        addons: {
-          consent: {
-            allows: ({ to }) => {
-              allowed.push(to);
-              return to === "+905321112233";
-            },
-          },
-        },
-      });
-      const granted = save(world, "party.account", {
-        name: "Zeynep Ak",
-        kind: "individual",
-        phone: "0532 111 22 33",
-        email: "zeynep@example.com",
-        preferred_channel: "sms",
-      });
-      expect(granted.message_consent).toBe("granted");
-      const denied = save(world, "party.account", {
-        name: "Ak Ticaret",
-        kind: "corporate",
-        email: "info@ak.example.com",
-        preferred_channel: "email",
-      });
-      expect(denied.message_consent).toBe("denied");
-      for (const [preferred, fields] of [
-        ["phone", { phone: "0532 111 22 34" }],
-        ["whatsapp", {}],
-        [null, {}],
-      ] as const)
-        expect(
-          save(world, "party.account", {
-            name: "Kanal",
-            kind: "individual",
-            preferred_channel: preferred,
-            ...fields,
-          }).message_consent
-        ).toBeNull();
-      expect(allowed).toEqual(["+905321112233", "info@ak.example.com"]);
     },
     SLOW
   );

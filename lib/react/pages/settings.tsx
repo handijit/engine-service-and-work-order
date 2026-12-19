@@ -16,8 +16,8 @@ import {
 import {
   BackupSettings,
   CompanyLogoSettings,
-  SUBSCRIPTION_SECTION,
-  SubscriptionSettings,
+  LICENSE_SECTION,
+  LicenseSettingsSection,
 } from "@handijitcom/app-kit/program-react";
 import { SERVICE_RECORDS } from "@handijitcom/engine-service-and-work-order";
 import type { RecordDefinition } from "@handijitcom/engine-kit";
@@ -45,7 +45,7 @@ import type { ServiceRoute } from "../routes";
 
 type SectionId =
   | "company"
-  | typeof SUBSCRIPTION_SECTION
+  | typeof LICENSE_SECTION
   | "work-types"
   | "prim-rules"
   | "backup"
@@ -407,7 +407,7 @@ const SampleSection = (): ReactElement => {
 };
 
 /**
- * Ayarlar (SettingsPage): Firma, Abonelik, İş türleri, Prim kuralları (with the commission
+ * Ayarlar (SettingsPage): Firma, Lisans, İş türleri, Prim kuralları (with the commission
  * module), Yedekleme, İçe aktarma and Örnek veri. No
  * feature switches (7.0): the program's profile decides its modules; the staff are a page of the
  * menu (Personel), not a section here.
@@ -493,10 +493,9 @@ const ServiceSettingsPage = ({
           isSaving,
         },
         {
-          // "Abone ol" of the trial's corner opens here (app-kit's own section).
-          id: SUBSCRIPTION_SECTION,
-          label: "Abonelik",
-          content: <SubscriptionSettings />,
+          id: LICENSE_SECTION,
+          label: "Lisans",
+          content: <LicenseSettingsSection />,
         },
         {
           id: "work-types",

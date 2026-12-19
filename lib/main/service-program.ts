@@ -10,12 +10,9 @@ import {
   createAttachmentService,
   createFileStore,
 } from "@handijitcom/domain-attachment/node";
-import { composeTrialCounters } from "@handijitcom/engine-kit";
-import type { Sector } from "@handijitcom/engine-kit";
 import {
   SERVICE_EXTENSION_CHANNELS,
   SERVICE_INTERNAL_CHANNELS,
-  SERVICE_TRIAL_COUNTERS,
   serviceChannels,
   serviceWriteChannels,
 } from "@handijitcom/engine-service-and-work-order";
@@ -26,7 +23,12 @@ import { createServiceExtensionHandlers } from "./handlers";
 import { serviceJobs } from "./jobs";
 import { operationCall } from "./operation-call";
 import type { OperationCall } from "./operation-call";
-import { MAIN_WRITE_CHANNELS, serviceTrialRules } from "./trial";
+
+/** Main's own channels that write (files attached): refused while the license is read-only. */
+const MAIN_WRITE_CHANNELS = Object.freeze([
+  "attachments:add",
+  "attachments:photos",
+]);
 
 type ExtensionChannel = (typeof SERVICE_EXTENSION_CHANNELS)[number];
 
@@ -81,8 +83,6 @@ const serviceExtensionHandlers = (
 type ServiceStartOptions = {
   /** The program's module set (the data process gets the same one). */
   readonly modules: readonly string[];
-  /** The sector package (`defineSector`): its trial counters. */
-  readonly sector?: Sector;
   /** The sector's install in the company's file, through the engine's operations. */
   readonly setup?: (call: OperationCall) => Promise<void>;
   /** The company's time zone. Default `Europe/Istanbul`. */
@@ -91,49 +91,28 @@ type ServiceStartOptions = {
 
 /**
  * The engine's part of `startProgram`'s options (engine 3.0): the page's channels and those that
- * write, the trial's counters and rules, the modules' scheduled jobs, the attachments in the
+ * write (refused while the license is read-only), the modules' scheduled jobs, the attachments in the
  * backup, the main-side channels (`extension`: the printouts rendered for the page, attachments, files) and the sector's
  * install. A program spreads it into its own `startProgram` call beside its identity, paths,
- * session and updater.
+ * license and updater.
  */
 const serviceProgramOptions = ({
   modules,
-  sector,
   setup,
   timeZone = "Europe/Istanbul",
 }: ServiceStartOptions): Pick<
   ProgramOptions,
   | "channels"
   | "writeChannels"
-  | "trial"
   | "jobs"
   | "backupAttachments"
   | "extension"
   | "setup"
 > => {
   const internal = new Set(SERVICE_INTERNAL_CHANNELS);
-  const writes = [...serviceWriteChannels(), ...MAIN_WRITE_CHANNELS];
-  // The trial's rules read the file (a vehicle counts as a vehicle); the data process is
-  // reached once `setup` hands it over, before the first window.
-  let data: { request: <T>(message: never) => Promise<T> } | null = null;
-  const rules = serviceTrialRules(
-    {
-      request: (message: never) =>
-        (data as NonNullable<typeof data>).request(message),
-    } as never,
-    new Set(writes)
-  );
   return {
     channels: serviceChannels().filter((channel) => !internal.has(channel)),
-    writeChannels: writes,
-    trial: {
-      counters: composeTrialCounters({
-        counters: SERVICE_TRIAL_COUNTERS,
-        ...(sector === undefined ? {} : { sector }),
-      }).counters,
-      rules,
-      usageChannel: "core.trial.usage",
-    },
+    writeChannels: [...serviceWriteChannels(), ...MAIN_WRITE_CHANNELS],
     jobs: (client) => serviceJobs(client, modules) as Job[],
     backupAttachments: (folder) => backupAttachments({ directory: folder }),
     extension: {
@@ -142,11 +121,14 @@ const serviceProgramOptions = ({
         serviceExtensionHandlers(context, timeZone) as never,
     } as Extension,
     setup: async (client) => {
-      data = client as never;
       await setup?.(operationCall((message) => client.request(message)));
     },
   };
 };
 
 export type { ServiceStartOptions };
-export { SERVICE_EXTENSION_CONTRACT, serviceProgramOptions };
+export {
+  MAIN_WRITE_CHANNELS,
+  SERVICE_EXTENSION_CONTRACT,
+  serviceProgramOptions,
+};

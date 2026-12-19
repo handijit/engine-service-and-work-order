@@ -1,11 +1,5 @@
 import type { JsonValue } from "@handijitcom/data";
 import { createStore } from "@handijitcom/data/sqlite";
-import { DEFAULT_TYPE_CODE } from "@handijitcom/domain-vehicle";
-import { createTrialUsage } from "@handijitcom/engine-kit/sqlite";
-import type {
-  TrialCountDeclaration,
-  TrialCounters,
-} from "@handijitcom/engine-kit";
 import {
   SERVICE_TERMS,
   serviceError,
@@ -16,20 +10,6 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { SERVICE_TABLE } from "../schema";
 import type { ServiceWorld } from "../world";
-
-/** How the data process counts the engine's trial counters (section 10's "Sayım"). */
-const SERVICE_TRIAL_COUNTS: readonly TrialCountDeclaration[] = Object.freeze([
-  { counter: "is_emri", table: "workorder_work_order" },
-  { counter: "servis_fisi", table: "workorder_work_order" },
-  { counter: "servis_kaydi", table: "workorder_work_order" },
-  { counter: "saklama_kaydi", table: "safekeeping_item" },
-  {
-    counter: "arac",
-    table: "asset_object",
-    where: `type_id IN (SELECT id FROM asset_type WHERE code = '${DEFAULT_TYPE_CODE}')`,
-  },
-  { counter: "parca", table: "product_product", where: "kind = 'stock'" },
-]);
 
 type SettingRow = {
   id: string;
@@ -44,18 +24,12 @@ type CoreOptions = {
   readonly settings: Readonly<Record<string, JsonValue>>;
   /** The sector's words over the engine's. */
   readonly terms: Readonly<Record<string, string>>;
-  readonly trial: {
-    readonly counters: TrialCounters;
-    readonly counts: readonly TrialCountDeclaration[];
-  };
 };
 
 const KEY = z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,99}$/);
 
 /**
- * The core module (`core`): the settings (`service_setting`), the terms and the trial's usage
- * (section 5.2). `core.addons.list` asks the licence and handijit's catalog: it is main's
- * (M1b, with the shell).
+ * The core module (`core`): the settings (`service_setting`) and the terms (section 5.2).
  */
 const coreOperations = (
   world: ServiceWorld,
@@ -67,11 +41,6 @@ const coreOperations = (
   );
   const stored = (key: string): SettingRow | undefined =>
     settings.list({ where: "key = ?", params: [key], limit: 1 })[0];
-  const usage = createTrialUsage(world.engine.context.data, {
-    counters: options.trial.counters,
-    counts: options.trial.counts,
-    timeZone: world.timeZone,
-  });
 
   return operationTable(world, "core", {
     "core.settings.get": operation({
@@ -118,12 +87,8 @@ const coreOperations = (
       input: z.object({}).optional(),
       run: () => ({ ...SERVICE_TERMS, ...options.terms }),
     }),
-    "core.trial.usage": operation({
-      input: z.object({}).optional(),
-      run: () => usage.usage(),
-    }),
   });
 };
 
 export type { CoreOptions };
-export { coreOperations, SERVICE_TRIAL_COUNTS };
+export { coreOperations };

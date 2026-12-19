@@ -43,21 +43,16 @@ const TASK_KINDS = TASK_KIND_OPTIONS.map((kind) => kind.value) as [
 
 /** A part wait's row as a trigger reads it. */
 type WaitEventRow = {
-  id: string;
-  version: number;
   status: string;
   work_order_id: string;
-  account_id: string;
   code: string;
 };
 
 /**
- * The messaging module (`messaging`): templates (a ready text the user copies or prints without
- * the message add-on, `messaging.compose`), sending and the outbox only through the add-on's
- * `MessageSender` (none in wave 1: `NOT_ENTITLED`), tasks (domain-reminder) and the triggers
- * (`messaging.trigger`, E14): a work order's transition or a part wait's change, in its write,
- * sends each matching trigger's template to the work order's customer through the add-on, or,
- * without it, opens a "Müşteriye bilgi ver" task per matching trigger.
+ * The messaging module (`messaging`): templates (a ready text the user copies or prints,
+ * `messaging.compose`), tasks (domain-reminder) and the triggers (`messaging.trigger`, E14): a
+ * work order's transition or a part wait's change, in its write, opens a "Müşteriye bilgi ver"
+ * task per matching trigger.
  */
 const messagingOperations = (world: ServiceWorld): ModuleOps => {
   const { communication, reminders } = world.services;
@@ -179,14 +174,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
       ...given,
     };
   };
-  /** The message add-on's sender, or `NOT_ENTITLED` (section 5: an add-on's operation). */
-  const requireSender = (): void => {
-    if (world.addons.messageSender === undefined)
-      throw serviceError("NOT_ENTITLED", world.texts.addonOff, {
-        details: { reason: "addonOff" },
-      });
-  };
-
   const taskRow = (task: Task): RecordServiceRow => ({
     id: task.id,
     version: task.version,
@@ -370,37 +357,16 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
     },
   });
 
-  /** What an event concerns: its work order, customer, status, stage and occurrence. */
+  /** What an event concerns: its work order, status and stage. */
   type Occurrence = {
     event: string;
-    subjectType: string;
-    subjectId: string;
     workOrder: string;
     code: string;
-    /** The work order's customer (the engine opens a work order for an account only). */
-    account: string;
     status: string;
     stage: string | null;
-    key: string;
   };
-  /**
-   * The occurrence's triggers: through the add-on each matching one sends (domain-communication's
-   * `fire`, once per occurrence); without it each matching one opens a task to tell the customer.
-   */
+  /** The occurrence's triggers: each matching one opens a task to tell the customer. */
   const onOccurrence = (occurrence: Occurrence): void => {
-    if (world.addons.messageSender !== undefined) {
-      communication.fire({
-        event: occurrence.event,
-        subjectType: occurrence.subjectType,
-        subjectId: occurrence.subjectId,
-        status: occurrence.status,
-        stage: occurrence.stage,
-        eventKey: occurrence.key,
-        data: dataOf({ type: WORK_ORDER_TYPE, id: occurrence.workOrder }),
-        recipients: [recipientOf({ account: occurrence.account })],
-      });
-      return;
-    }
     for (const trigger of communication.listTriggers({
       event: occurrence.event,
       active: true,
@@ -430,22 +396,17 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
         >;
         onOccurrence({
           event: event.type,
-          subjectType: WORK_ORDER_TYPE,
-          subjectId: event.workOrderId,
           workOrder: event.workOrderId,
           code: event.code,
-          account: event.customerAccountId as string,
           status: event.to,
           stage: event.toStage,
-          key: `${event.workOrderId}:${event.occurredAt}:${event.to}:${event.toStage ?? ""}`,
         });
       }
     );
     world.engine.context.events.on("parts.wait.changed", (raised) => {
       const wait = db
         .prepare(
-          `SELECT p.id AS id, p.version AS version, p.status AS status,
-             w.id AS work_order_id, w.customer_account_id AS account_id, w.code AS code
+          `SELECT p.status AS status, w.id AS work_order_id, w.code AS code
            FROM service_part_wait p
            JOIN workorder_line l ON l.id = p.work_order_line_id
            JOIN workorder_work_order w ON w.id = l.work_order_id
@@ -454,14 +415,10 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
         .get((raised as unknown as { id: string }).id) as WaitEventRow;
       onOccurrence({
         event: "parts.wait.changed",
-        subjectType: "service.part_wait",
-        subjectId: wait.id,
         workOrder: wait.work_order_id,
         code: wait.code,
-        account: wait.account_id,
         status: wait.status,
         stage: null,
-        key: `${wait.id}:${String(wait.version)}`,
       });
     });
   }
@@ -482,55 +439,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
           dataOf(about, data),
           recipientOf(to)
         );
-      },
-    }),
-    "messaging.send": operation({
-      input: z.object({
-        template: z.string().min(1),
-        to: recipient,
-        channels: z.array(z.enum(["sms", "whatsapp", "email"])).optional(),
-        about: subject.optional(),
-        data: z.record(z.string(), z.unknown()).optional(),
-        key: z.string().min(1),
-      }),
-      write: true,
-      run: ({ template, to, channels, about, data, key }) => {
-        requireSender();
-        return communication
-          .send({
-            templateCode: template,
-            recipients: [recipientOf(to)],
-            data: dataOf(about, data),
-            ...(channels === undefined ? {} : { channels }),
-            ...(about === undefined
-              ? {}
-              : { sourceType: about.type, sourceId: about.id }),
-            idempotencyKey: key,
-          })
-          .map((outcome) =>
-            outcome.status === "submitted"
-              ? { id: outcome.send.id, status: outcome.messageStatus }
-              : { id: null, status: "skipped", reason: outcome.reason }
-          );
-      },
-    }),
-    "messaging.outbox.list": operation({
-      input: z.object({
-        offset: z.number().int().min(0).optional(),
-        limit: z.number().int().min(1).max(500).optional(),
-      }),
-      run: (query) => {
-        requireSender();
-        return communication.listOutbox(query);
-      },
-    }),
-    "messaging.outbox.cancel": operation({
-      input: z.object({ id, version }),
-      write: true,
-      run: ({ id: sendId, version: stored }) => {
-        requireSender();
-        communication.cancelMessage(sendId as never, stored);
-        return {};
       },
     }),
     "messaging.task.create": operation({

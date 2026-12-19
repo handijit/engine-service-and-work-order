@@ -41,13 +41,13 @@ type ServiceHandlersOptions<Window> = {
   readonly today: () => string;
   /** domain-attachment's service in main (files, thumbnails). */
   readonly attachments: AttachmentPort;
-  /** The trial and the read-only mode (app-kit's program guard), in front of every write. */
+  /** The license's read-only mode (app-kit's program guard), in front of every write. */
   readonly guard: {
-    readonly check: (channel: string) => Promise<{
+    readonly check: (channel: string) => {
       readonly code: string;
       readonly message: string;
       readonly details?: { readonly reason?: string };
-    } | null>;
+    } | null;
   };
 };
 
@@ -58,7 +58,7 @@ const MAX_IMPORT_ROWS = 50_000;
 
 /**
  * The engine's own main-side handlers (`startProgram`'s `extension`, engine 3.0): the printouts
- * (rendered for the page's DocumentPreview, Excel), the attachments and the signature (each write past the trial's guard),
+ * (rendered for the page's DocumentPreview, Excel), the attachments and the signature (each write past the license's guard),
  * the Excel export and the spreadsheet of an import's dry run. Files are chosen in the system's
  * dialogs; their paths stay in main.
  */
@@ -93,7 +93,7 @@ const createServiceExtensionHandlers = <Window>({
     ...outputs,
     // Main's own writes pass the same guard; a refusal is their typed answer's message.
     "attachments:add": async (input, event) => {
-      const refused = await guard.check("attachments:add");
+      const refused = guard.check("attachments:add");
       if (refused === null) return outputs["attachments:add"](input, event);
       return {
         outcomes: [
@@ -108,7 +108,7 @@ const createServiceExtensionHandlers = <Window>({
       };
     },
     "attachments:photos": async (input, event) => {
-      const refused = await guard.check("attachments:photos");
+      const refused = guard.check("attachments:photos");
       if (refused === null) return outputs["attachments:photos"](input, event);
       return {
         outcomes: [

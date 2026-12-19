@@ -4,22 +4,16 @@ import { modulePermissions } from "../permissions";
 import { PART_WAIT_STATUS_OPTIONS } from "./parts";
 import { WORK_ORDER_STATUS_OPTIONS } from "./workorder";
 
-/**
- * A template's channel (domain-communication's `sms` and `email`).
- *
- * Owner's decision (13 Dec 2026): a WhatsApp template's provider name and language
- * (domain-communication's `whatsapp` spec) are entered in the message add-on's own settings
- * (ORTAK section 13), not in the engine.
- */
+/** A template's channel (domain-communication's `sms` and `email`). */
 const MESSAGE_CHANNEL_OPTIONS = Object.freeze([
   { value: "sms", label: "SMS" },
   { value: "email", label: "E-posta" },
 ] as const);
 
 /**
- * Mesaj şablonu (`messaging.template`): domain-communication's template. Without the message
- * add-on it is a ready text the user copies or prints (`messaging.compose`). The events that send
- * it are its triggers (`messaging.trigger`).
+ * Mesaj şablonu (`messaging.template`): domain-communication's template, a ready text the user
+ * copies or prints (`messaging.compose`). Its triggers (`messaging.trigger`) name the events
+ * that call for it.
  */
 const MESSAGE_TEMPLATE = defineRecord({
   id: "message_template",
@@ -155,8 +149,8 @@ const TRIGGER_STATUS_OPTIONS = Object.freeze(
 
 /**
  * Tetikleyici (`messaging.trigger`, Settings): domain-communication's trigger. When its event
- * comes with its status and stage (empty: any), its template goes to the work order's customer
- * through the message add-on; without the add-on a "Müşteriye bilgi ver" task opens instead.
+ * comes with its status and stage (empty: any), a "Müşteriye bilgi ver" task opens for its
+ * template and the work order.
  */
 const MESSAGE_TRIGGER = defineRecord({
   id: "message_trigger",

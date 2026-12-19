@@ -1,9 +1,9 @@
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
-import { refusalOf, save, SLOW, valueOf } from "../support/world";
+import { refusalOf, SLOW, valueOf } from "../support/world";
 
-describe("core: settings, terms and the trial", () => {
+describe("core: settings and terms", () => {
   it("does not open with a sector's renamed word missing its forms (audit E13)", () => {
     expect(() =>
       createTestWorld({ sector: { terms: { object: "Araç" } } })
@@ -21,14 +21,6 @@ describe("core: settings, terms and the trial", () => {
             "object.plural": "Araçlar",
             "object.acc": "aracı",
           },
-          trialCounters: [
-            {
-              key: "lift",
-              label: "lift",
-              window: "total",
-              count: { table: "asset_object" },
-            },
-          ],
         },
       });
       try {
@@ -93,30 +85,6 @@ describe("core: settings, terms and the trial", () => {
           world.call("core.terms.get")
         );
         expect([terms.object, terms.account]).toEqual(["Araç", "Müşteri"]);
-
-        const owner = save(world, "party.account", {
-          name: "Sahip",
-          kind: "individual",
-        });
-        save(world, "vehicle.profile", {
-          plate: "34 ABC 123",
-          owner: owner.id,
-        });
-        save(world, "catalog.product", { code: "P1", name: "Parça" });
-        save(world, "catalog.product", {
-          code: "H1",
-          name: "Hizmet",
-          kind: "service",
-        });
-        expect(valueOf(world.call("core.trial.usage", {}))).toEqual({
-          is_emri: 0,
-          servis_fisi: 0,
-          servis_kaydi: 0,
-          saklama_kaydi: 0,
-          arac: 1,
-          parca: 1,
-          lift: 1,
-        });
       } finally {
         world.close();
       }

@@ -28,15 +28,13 @@ const COLLECT = "service.billing.collect";
  * are main's `outputs:print` and `outputs:merge` over `outputs.render` and `outputs.merge` here,
  * `attachments.add` is main's `attachments:add`, `parts.purchaseOrder.print` is main's
  * `outputs:pdf` and `outputs:excel` of the `purchase-order` output, `outputs.label.print` is main's `outputs:print` of the
- * `label` output. The add-ons
- * list is `@handijitcom/subscription`'s channels. The scan inbox (main's watched folder) is not built yet;
+ * `label` output. The scan inbox (main's watched folder) is not built yet;
  * the vehicle stock and the external service come with wave 2. `safekeeping.ready` marks an item
- * ready to be taken (the uncollected list's start); `approval.get` reads one request for the approval queue's code panel and its printed list; `parts.purchaseOrder.lines` reads a purchase order's lines with what came of each for its goods receipt; `workorder.head` reads the work order editor's head (the customer, the object, its vehicle, its last meter reading). `messaging.send` and `messaging.outbox.*` answer
- * `NOT_ENTITLED` without the message add-on, as does `recall.campaign.wizard`.
+ * ready to be taken (the uncollected list's start); `approval.get` reads one request for the approval queue's code panel and its printed list; `parts.purchaseOrder.lines` reads a purchase order's lines with what came of each for its goods receipt; `workorder.head` reads the work order editor's head (the customer, the object, its vehicle, its last meter reading).
  *
- * M4: `recall.list` is the record's list (`recall.recall:list`, its filters the reason, the
- * status and the consent); `recall.callList.print` is main's `outputs:print` of the `call-list`
- * output (the list without the add-on); `commission.statement.print` is main's `outputs:print`
+ * M4: `recall.list` is the record's list (`recall.recall:list`, its filters the reason and the
+ * status); `recall.callList.print` is main's `outputs:print` of the `call-list` output (the rows
+ * to call); `commission.statement.print` is main's `outputs:print`
  * of `commission-statement`, whose data `commission.statement` also gives the screen;
  * `commission.period.list` lists the periods; `commission.month` reads a month's period and each
  * person's prim with its work orders (Personel's "Ayın primini hesapla"). M4b: `commission.stageWork.get` and
@@ -76,7 +74,6 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
   Object.freeze({
     "core.settings.get": op("core", "read"),
     "core.settings.save": op("core", "write", "service.core.settings.write"),
-    "core.trial.usage": op("core", "read"),
     "core.terms.get": op("core", "read"),
     "party.contactPerson.replace": op("party", "write"),
     "party.parentAccount.summary": op("party", "read"),
@@ -168,13 +165,6 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "billing.receivables": op("billing", "read"),
     "billing.due.set": op("billing", "write", COLLECT),
     "messaging.compose": op("messaging", "read"),
-    "messaging.send": op("messaging", "write", "service.messaging.send"),
-    "messaging.outbox.list": op("messaging", "read"),
-    "messaging.outbox.cancel": op(
-      "messaging",
-      "write",
-      "service.messaging.send"
-    ),
     "messaging.task.create": op("messaging", "write"),
     "messaging.task.complete": op("messaging", "write"),
     "staff.availability.hours": op("staff", "read"),
@@ -206,7 +196,6 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "safekeeping.occupancy": op("safekeeping", "read"),
     "safekeeping.bin.save": op("safekeeping", "write"),
     "recall.scan": op("recall", "write"),
-    "recall.campaign.wizard": op("recall", "write", "service.messaging.send"),
     "recall.markInvited": op("recall", "write"),
     "recall.markBooked": op("recall", "write"),
     "recall.conversion": op("recall", "read"),
@@ -296,7 +285,7 @@ const serviceChannels = (): string[] => [
 
 /**
  * Every page channel that writes (a record's save, removal, restore, bulk action and import, and
- * each operation that writes): main's trial guard refuses them in read-only mode (ORTAK section
+ * each operation that writes): main's license guard refuses them in read-only mode (ORTAK section
  * 11) and leaves the others open.
  */
 const serviceWriteChannels = (): string[] => [

@@ -35,7 +35,6 @@ describe("the migration chain", () => {
     expect(report.map((step) => step.name)).toMatchInlineSnapshot(`
       [
         "data",
-        "enginekit",
         "access",
         "workflow",
         "print",

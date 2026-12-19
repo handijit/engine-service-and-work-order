@@ -9,9 +9,9 @@ import { pathToFileURL } from "node:url";
 // The pure entry may load the pure entries of access, domain-product and engine-kit, never Node,
 // React or a SQLite layer; the SQLite entry adds the SQLite layers of the packages of the
 // migration chain, the pure entries it needs and Zod, and reaches the pure one by the package's
-// published name; the React entry only app-kit, ui, engine-kit, report, subscription,
+// published name; the React entry only app-kit, ui, engine-kit, report,
 // program-identity's pure and React entries (the logo) and React; the
-// testing entry Node, data, the engine's own entries and domain-communication's fakes.
+// testing entry Node, data and the engine's own entries.
 const SQLITE = [
   "access",
   "doc-template",
@@ -92,8 +92,6 @@ const ALLOWED = {
     "@handijitcom/program-identity",
     "@handijitcom/program-identity/react",
     "@handijitcom/report/react",
-    "@handijitcom/subscription",
-    "@handijitcom/subscription/react",
     "react",
     "react/jsx-runtime",
     "react-bootstrap-icons",
@@ -113,21 +111,17 @@ const ALLOWED = {
     "@handijitcom/domain-attachment/electron",
     "@handijitcom/domain-attachment/node",
     "@handijitcom/domain-vehicle",
-    "@handijitcom/electron/auth",
     "@handijitcom/electron/main",
     "@handijitcom/engine-kit",
     "@handijitcom/engine-service-and-work-order",
     "@handijitcom/print/electron",
-    "@handijitcom/subscription/main",
   ],
 
   testing: [
-    "node:crypto",
     "node:fs",
     "node:os",
     "node:path",
     "node:sqlite",
-    "@handijitcom/domain-communication/testing",
     "@handijitcom/data",
     "@handijitcom/engine-kit",
     "@handijitcom/engine-service-and-work-order",

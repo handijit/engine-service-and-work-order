@@ -14,11 +14,7 @@ import type { AttachmentStore } from "@handijitcom/domain-attachment/sqlite";
 import { createCommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
 import { createCustomerApprovalService } from "@handijitcom/domain-customer-approval/sqlite";
 import type { CommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
-import type {
-  ConsentPort,
-  MessageSender,
-  RecipientInput,
-} from "@handijitcom/domain-communication";
+import type { RecipientInput } from "@handijitcom/domain-communication";
 import { createCommunicationService } from "@handijitcom/domain-communication/sqlite";
 import type { CommunicationService } from "@handijitcom/domain-communication/sqlite";
 import { registerCustomFieldFunctions } from "@handijitcom/domain-custom-field/sqlite";
@@ -221,20 +217,6 @@ type ServiceRegistry = {
    * a figure among the four, today's plan, or a list of the attention list.
    */
   readonly tiles: ServiceTile[];
-  /**
-   * The recall rows a campaign sends to (`recall` registers them): domain-communication's
-   * audience source `service_recall`, the ids in the list's filter.
-   */
-  readonly recall: {
-    audience: ((ids: readonly string[]) => readonly RecipientInput[]) | null;
-  };
-  /**
-   * An account's consent to messages on its preferred channel (`party` registers it): the
-   * message add-on's consent register's answer, null without the register or a message channel.
-   */
-  readonly consent: {
-    of: ((account: string) => "granted" | "denied" | null) | null;
-  };
   /** An account as a message's recipient, from its card (`messaging` registers it). */
   readonly recipient: {
     of: ((account: string) => RecipientInput) | null;
@@ -339,20 +321,11 @@ type PlanAssignment = {
   readonly override?: string | undefined;
 };
 
-/** The add-ons the program's licence turns on (engine document section 7.4). */
-type ServiceAddons = {
-  /** The message add-on's sender (`domain-communication`'s `MessageSender`). */
-  readonly messageSender?: MessageSender;
-  /** The message add-on's consent record (İYS, or consent marked by hand). */
-  readonly consent?: ConsentPort;
-};
-
 /** What every module's operations are made over (one open file). */
 type ServiceWorld = OperationWorld & {
   readonly engine: EngineWorld;
   readonly services: ServiceServices;
   readonly registry: ServiceRegistry;
-  readonly addons: ServiceAddons;
   readonly term: (key: string) => string;
   readonly texts: ServiceTexts;
   readonly timeZone: string;
@@ -387,7 +360,6 @@ type ServiceWorldOptions = {
   readonly term: (key: string) => string;
   readonly texts: ServiceTexts;
   readonly timeZone: string;
-  readonly addons: ServiceAddons;
   readonly stylesheet: string;
   /** The sector's layers over the work order's flows (its stage sets). */
   readonly workOrderFlows: WorkOrderLayers;
@@ -433,7 +405,6 @@ const createServiceWorld = (
     term,
     texts,
     timeZone,
-    addons,
     stylesheet,
     workOrderFlows,
     settings = {},
@@ -460,8 +431,6 @@ const createServiceWorld = (
     labelDocuments: new Map(),
     planning: { assign: null },
     tiles: [],
-    recall: { audience: null },
-    consent: { of: null },
     recipient: { of: null },
     staffLedger: { postCommission: null },
     commission: { ofStaff: null },
@@ -622,10 +591,6 @@ const createServiceWorld = (
     attachments: createAttachmentStore(data),
     communication: createCommunicationService(data, {
       timeZone,
-      ...(addons.messageSender === undefined
-        ? {}
-        : { sender: addons.messageSender }),
-      ...(addons.consent === undefined ? {} : { consent: addons.consent }),
       // E14: the two events a trigger waits for, a work order's with the sector's stages.
       events: {
         "workorder.work_order.transitioned": {
@@ -646,18 +611,6 @@ const createServiceWorld = (
           statuses: PART_WAIT_STATUS_OPTIONS.map((option) => option.value),
         },
       },
-      audienceSources: {
-        service_recall: {
-          label: texts.recallAudience,
-          // Only `recall` starts a campaign over this source, always with its rows' ids.
-          resolve: (filter) =>
-            (
-              registry.recall.audience as NonNullable<
-                ServiceRegistry["recall"]["audience"]
-              >
-            )(filter.ids as string[]),
-        },
-      },
     }),
     reminders: createSqliteReminderStore({ context: data }),
     workOrders,
@@ -676,8 +629,8 @@ const createServiceWorld = (
       timeZone,
     }),
     safekeeping: safekeeping(),
-    // No message port in wave 1 (the message add-on is not published): a code request answers
-    // its code once, for the screen and the printed list.
+    // No message port: a code request answers its code once, for the screen and the printed
+    // list.
     approvals: createCustomerApprovalService(data),
   };
 
@@ -688,7 +641,6 @@ const createServiceWorld = (
     engine,
     services,
     registry,
-    addons,
     isModuleOn,
     term,
     texts,
@@ -758,7 +710,6 @@ export type {
   SafekeepingPort,
   WorkOrderSummary,
   WorkOrderSummaryQuery,
-  ServiceAddons,
   ServiceRegistry,
   ServiceServices,
   ServiceWorld,

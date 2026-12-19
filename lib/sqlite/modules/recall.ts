@@ -61,33 +61,24 @@ const PLAN_SOURCE = "asset.plan_rule";
 /** A deferred work order line, as a recall row's source. */
 const LINE_SOURCE = "workorder.line";
 
-/** The statuses a scan may still change with the consent: the row has not been acted on. */
-const OPEN = ["listed", "excluded_no_consent"];
-
 /**
  * The recall module (`recall`, section 5.2): the scan (`recall.scan`, at night and at start-up,
  * M5's scheduler; here an operation) lists each maintenance plan whose reminder day has come
  * (domain-asset's due list: the earlier of the calendar day and the meter's forecast, V02/V07)
  * and each deferred line near its day, once per source and due day (section 3.1's unique key),
- * for the object's owner or the work order's customer; a customer without consent to messages
- * (the message add-on's register) is marked `excluded_no_consent`. Without the add-on the list is
- * called by phone (`call-list`); with it a campaign invites the consenting rows, a daily
- * capacity's worth a day (domain-communication's campaign over the `service_recall` audience). A
- * booking, then a work order opened for the object, converts a row. The contract's and the
+ * for the object's owner or the work order's customer. The list is called by phone (`call-list`);
+ * an invitation and a booking are marked on the row, and a work order opened for the object after
+ * them converts it. The contract's and the
  * safekeeping's sources (`renewal`, `season`) come with their modules (wave 2).
  */
 const recallOperations = (world: ServiceWorld): ModuleOps => {
-  const { asset, communication } = world.services;
+  const { asset } = world.services;
   const db = world.engine.context.db;
   const rows = createStore<RecallRaw>(
     world.engine.context.data,
     SERVICE_TABLE.service_recall
   );
 
-  const consentOf = (account: string): "granted" | "denied" | null =>
-    (
-      world.registry.consent.of as NonNullable<typeof world.registry.consent.of>
-    )(account);
   const recipientOf = (account: string) =>
     (
       world.registry.recipient.of as NonNullable<
@@ -128,7 +119,6 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
     title: titleOf(raw),
     due_on: raw.due_on,
     status: raw.status,
-    consent: raw.status !== "excluded_no_consent",
     phone: phoneOf(raw.account_id),
     invited_at: raw.invited_at,
     appointment: raw.appointment_id,
@@ -158,15 +148,6 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
 
   const recallOps = world.bridge(RECALL as never, {
     list: ({ search, filters, offset, limit }) => {
-      const consent =
-        typeof filters.consent === "boolean"
-          ? {
-              sql: filters.consent
-                ? "r.status <> 'excluded_no_consent'"
-                : "r.status = 'excluded_no_consent'",
-              params: [],
-            }
-          : { sql: "", params: [] };
       const page = readPage<{ id: string }>(db, {
         select: "r.id AS id",
         from: "service_recall r JOIN party_account a ON a.id = r.account_id JOIN party_contact c ON c.id = a.contact_id",
@@ -175,7 +156,6 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
           searchClause("c.search", search),
           inClause("r.reason_code", filters.reason),
           inClause("r.status", filters.status),
-          consent,
         ]),
         orderBy: "r.due_on, r.id",
         offset,
@@ -291,14 +271,6 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
     });
 
   if (world.isModuleOn("recall")) {
-    world.registry.recall.audience = (ids) =>
-      ids.map((rowId) => {
-        const raw = requiredRow(rowId);
-        return {
-          ...recipientOf(raw.account_id),
-          data: { recall: { title: titleOf(raw), dueOn: raw.due_on } },
-        };
-      });
     world.registry.outputs.set("call-list", {
       code: "call-list",
       module: "recall",
@@ -320,7 +292,6 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
           phone: phoneOf(raw.account_id),
           title: titleOf(raw),
           dueOn: raw.due_on,
-          consent: raw.status === "excluded_no_consent" ? "Yok" : "Var",
         })),
       }),
     });
@@ -348,94 +319,26 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       run: (input) => {
         const today = input?.on ?? world.today();
         let added = 0;
-        let changed = 0;
         for (const item of found(today)) {
-          const consent = consentOf(item.account);
-          const status =
-            consent === "denied" ? "excluded_no_consent" : "listed";
           const [existing] = rows.list({
             where:
               "deleted_at IS NULL AND source_type = ? AND source_id = ? AND due_on = ?",
             params: [item.sourceType, item.sourceId, item.dueOn],
             limit: 1,
           });
-          if (existing === undefined) {
-            rows.insert({
-              source_type: item.sourceType,
-              source_id: item.sourceId,
-              account_id: item.account,
-              object_id: item.object,
-              reason_code: item.reason,
-              due_on: item.dueOn,
-              status,
-            });
-            added += 1;
-          } else if (
-            OPEN.includes(existing.status) &&
-            existing.status !== status
-          ) {
-            // The consent changed since the last scan (the add-on's register).
-            rows.update(existing.id, existing.version, { status });
-            changed += 1;
-          }
+          if (existing !== undefined) continue;
+          rows.insert({
+            source_type: item.sourceType,
+            source_id: item.sourceId,
+            account_id: item.account,
+            object_id: item.object,
+            reason_code: item.reason,
+            due_on: item.dueOn,
+            status: "listed",
+          });
+          added += 1;
         }
-        return { added, changed };
-      },
-    }),
-    "recall.campaign.wizard": operation({
-      input: z.object({
-        ids: z.array(id).min(1).max(5000).optional(),
-        filter: filter.optional(),
-        template: z.string().min(1),
-        dailyCap: z.number().int().min(1).max(10_000),
-        channels: z.array(z.enum(["sms", "whatsapp", "email"])).optional(),
-        name: z.string().min(1).optional(),
-      }),
-      write: true,
-      run: ({ ids, filter: wanted, template, dailyCap, channels, name }) => {
-        if (world.addons.messageSender === undefined)
-          throw serviceError("NOT_ENTITLED", world.texts.addonOff, {
-            details: { reason: "addonOff" },
-          });
-        // Only the listed rows whose customer consents now (the add-on's register).
-        const chosen = (
-          ids === undefined
-            ? select(wanted ?? {})
-            : ids.map((rowId) => requiredRow(rowId))
-        ).filter(
-          (raw) =>
-            raw.status === "listed" && consentOf(raw.account_id) === "granted"
-        );
-        if (chosen.length === 0)
-          throw serviceError("BLOCKED", world.texts.recallNobody, {
-            details: { reason: "recallNobody" },
-          });
-        const label = name ?? `${world.texts.recallAudience} ${world.today()}`;
-        const audience = communication.saveAudience({
-          name: label,
-          source: "service_recall",
-          filter: { ids: chosen.map((raw) => raw.id) },
-        });
-        const draft = communication.saveCampaign({
-          name: label,
-          templateCode: template,
-          audienceId: audience.id,
-          channels: channels ?? ["sms"],
-          dailyCap,
-        });
-        const campaign = communication.startCampaign(draft.id, draft.version);
-        const now = world.moment();
-        for (const raw of chosen)
-          rows.update(raw.id, raw.version, {
-            status: "invited",
-            campaign_id: campaign.id,
-            invited_at: now,
-          });
-        return {
-          campaign: campaign.id,
-          recipients: chosen.length,
-          plan: communication.campaignPlan(campaign.id),
-        };
+        return { added };
       },
     }),
     "recall.markInvited": operation({
@@ -443,10 +346,6 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       undo: "Davet edildi",
       run: ({ id: rowId, version: stored }) => {
         const raw = requiredRow(rowId);
-        if (raw.status === "excluded_no_consent")
-          throw serviceError("BLOCKED", world.texts.recallNoConsent, {
-            details: { reason: "recallNoConsent" },
-          });
         if (raw.status !== "listed") wrongStatus();
         return rows.update(rowId, stored, {
           status: "invited",
@@ -459,8 +358,7 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       undo: "Randevu verildi",
       run: ({ id: rowId, version: stored, appointment }) => {
         const raw = requiredRow(rowId);
-        if (!["listed", "excluded_no_consent", "invited"].includes(raw.status))
-          wrongStatus();
+        if (!["listed", "invited"].includes(raw.status)) wrongStatus();
         return rows.update(rowId, stored, {
           status: "booked",
           ...(appointment === undefined ? {} : { appointment_id: appointment }),

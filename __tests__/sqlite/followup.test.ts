@@ -3,10 +3,7 @@ import { builtinRoleId, createAccessStore } from "@handijitcom/access/sqlite";
 import { createDataContext } from "@handijitcom/data/sqlite";
 import { WORK_ORDER_PERMISSIONS } from "@handijitcom/domain-work-order";
 import { SERVICE_PERMISSIONS } from "@handijitcom/engine-service-and-work-order";
-import {
-  createFakeMessageAddon,
-  createTestWorld,
-} from "@handijitcom/engine-service-and-work-order/testing";
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { WORKFLOW_PERMISSIONS } from "@handijitcom/workflow";
 import { describe, expect, it } from "vitest";
@@ -119,41 +116,12 @@ describe("no complaints and no satisfaction call (7.0.0)", () => {
     },
     SLOW
   );
-
-  it(
-    "asks for no score by message, even with the add-on and a score template",
-    () => {
-      const addon = createFakeMessageAddon();
-      const world = createTestWorld({ now: () => NOW, addons: addon.on });
-      try {
-        const { open, move } = setup(world);
-        save(world, "messaging.template", {
-          code: "feedback_score",
-          name: "Puan isteği",
-          channel: "sms",
-          body: "Hizmetimizi 1-5 arası puanlar mısınız? {{workOrder.code}}",
-          commercial: false,
-        });
-        const order = open();
-        move(order.id, "start", "complete", "deliver");
-        expect(
-          world.read<{ to_address: string }>(
-            "SELECT to_address FROM communication_send"
-          )
-        ).toEqual([]);
-      } finally {
-        world.close();
-      }
-    },
-    SLOW
-  );
 });
 
 describe("messaging: the triggers (E14)", () => {
   it(
-    "opens a task to tell the customer without the add-on, sends through it with the add-on",
+    "opens a task to tell the customer for each matching trigger",
     () => {
-      const addon = createFakeMessageAddon();
       const world = createTestWorld({ now: () => NOW });
       try {
         const { open, move } = setup(world);
@@ -256,23 +224,6 @@ describe("messaging: the triggers (E14)", () => {
         expect(
           tasks(world).filter((task) => task.kind === "messaging.inform")
         ).toHaveLength(3);
-
-        // With the add-on the triggers send (once per occurrence).
-        world.restart({ addons: addon.on });
-        save(world, "messaging.template", {
-          code: "ready",
-          name: "Hazır",
-          channel: "sms",
-          body: "Aracınız hazır: {{workOrder.code}}",
-          commercial: false,
-        });
-        const next = open();
-        move(next.id, "start", "complete");
-        expect(
-          world.read<{ n: number }>(
-            "SELECT COUNT(*) AS n FROM communication_send WHERE template_code = 'ready'"
-          )
-        ).toEqual([{ n: 1 }]);
       } finally {
         world.close();
       }
@@ -437,10 +388,7 @@ describe("recall: the list's record, the steps and the deferred lines", () => {
             deferUntil: "2027-03-01",
           })
         );
-        expect(valueOf(world.call("recall.scan"))).toEqual({
-          added: 2,
-          changed: 0,
-        });
+        expect(valueOf(world.call("recall.scan"))).toEqual({ added: 2 });
         expect(
           world
             .call<Page>("recall.recall:list", {
@@ -458,7 +406,6 @@ describe("recall: the list's record, the steps and the deferred lines", () => {
         ).toEqual({ listed: 0, invited: 0, booked: 0, workOrders: 0 });
         const [row] = world.call<Page>("recall.recall:list", {
           search: "deniz",
-          filters: { consent: true },
         }).rows as [Row];
         expect(row).toMatchObject({
           reason: "deferred",
@@ -526,62 +473,23 @@ describe("recall: the list's record, the steps and the deferred lines", () => {
           refusalOf(world.call("recall.markInvited", { id: "yok", version: 1 }))
         ).toMatchObject({ code: "NOT_FOUND", reason: "recallNotFound" });
 
-        // A customer without consent: never invited, still booked by phone.
-        const addon = createFakeMessageAddon();
-        world.restart({ addons: addon.off });
+        // A later line's row comes with a later scan; removed, it is gone.
         valueOf(world.call("recall.scan", { on: "2027-02-20" }));
-        const excluded = world
+        const later = world
           .call<Page>("recall.recall:list", {
-            filters: { status: ["excluded_no_consent"] },
+            filters: { status: ["listed"] },
           })
           .rows.find((item) => item.due_on === "2027-03-01") as Row;
-        expect(excluded).toMatchObject({
-          consent: false,
-          due_on: "2027-03-01",
-        });
-        expect(
-          refusalOf(
-            world.call("recall.markInvited", {
-              id: excluded.id,
-              version: excluded.version,
-            })
-          )
-        ).toMatchObject({ code: "BLOCKED", reason: "recallNoConsent" });
-        // The consent given since: the next scan lists the row again.
-        addon.consent.granted.add("+905332223344");
-        expect(
-          valueOf(world.call("recall.scan", { on: "2027-02-21" }))
-        ).toEqual({ added: 0, changed: 2 });
-        const relisted = rowOf(world.call("recall.recall:get", excluded.id));
-        expect(relisted.status).toBe("listed");
-        world.restart({ addons: addon.on });
-        save(world, "messaging.template", {
-          code: "invite",
-          name: "Davet",
-          channel: "sms",
-          body: "Sayın {{recipient.name}}, {{recall.title}}",
-          commercial: false,
-        });
-        expect(
-          valueOf<{ recipients: number }>(
-            world.call("recall.campaign.wizard", {
-              ids: [excluded.id],
-              template: "invite",
-              dailyCap: 10,
-              channels: ["sms"],
-            })
-          ).recipients
-        ).toBe(1);
+        expect(later).toMatchObject({ due_on: "2027-03-01" });
         rowOf(
           world.call("recall.recall:remove", {
-            id: excluded.id,
-            version: rowOf(world.call("recall.recall:get", excluded.id))
-              .version,
+            id: later.id,
+            version: later.version,
           })
         );
-        expect(
-          refusalOf(world.call("recall.recall:get", excluded.id)).code
-        ).toBe("NOT_FOUND");
+        expect(refusalOf(world.call("recall.recall:get", later.id)).code).toBe(
+          "NOT_FOUND"
+        );
       } finally {
         world.close();
       }

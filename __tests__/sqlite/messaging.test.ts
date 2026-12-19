@@ -1,5 +1,4 @@
 import { createDataContext } from "@handijitcom/data/sqlite";
-import { createFakeSender } from "@handijitcom/domain-communication/testing";
 import { createSqliteReminderStore } from "@handijitcom/domain-reminder/sqlite";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
@@ -128,64 +127,6 @@ describe("messaging: templates as ready texts", () => {
       expect(
         refusalOf(world.call("messaging.template:get", mail.id)).code
       ).toBe("NOT_FOUND");
-      // Without the message add-on nothing is sent (section 5: NOT_ENTITLED).
-      for (const [channel, input] of [
-        ["messaging.send", { template: "hazir", to: {}, key: "k" }],
-        ["messaging.outbox.list", {}],
-        [
-          "messaging.outbox.cancel",
-          { id: "01a26e49-0000-7000-8000-000000000000", version: 1 },
-        ],
-      ] as const)
-        expect(refusalOf(world.call(channel, input))).toMatchObject({
-          code: "NOT_ENTITLED",
-          reason: "addonOff",
-        });
-    },
-    SLOW
-  );
-
-  it(
-    "sends through the message add-on's sender and cancels a queued message",
-    () => {
-      world = createTestWorld({
-        addons: { messageSender: createFakeSender() },
-      });
-      template();
-      const account = save(world, "party.account", {
-        name: "Elif Su",
-        kind: "individual",
-        phone: "0532 000 11 22",
-      });
-      const [sent] = valueOf<{ id: string; status: string }[]>(
-        world.call("messaging.send", {
-          template: "hazir",
-          to: { account: account.id, phone: "0532 000 11 23" },
-          about: { type: "party.account", id: account.id },
-          data: { workOrder: { code: "IE000009" }, not: "" },
-          channels: ["sms"],
-          key: "ready-1",
-        })
-      );
-      expect(sent?.status).toBe("queued");
-      const [skipped] = valueOf<{ status: string; reason: string }[]>(
-        world.call("messaging.send", {
-          template: "hazir",
-          to: { name: "Adressiz" },
-          key: "ready-2",
-        })
-      );
-      expect(skipped).toMatchObject({
-        status: "skipped",
-        reason: "no-address",
-      });
-      const outbox = valueOf<{ rows: { id: string; version: number }[] }>(
-        world.call("messaging.outbox.list", { limit: 10 })
-      );
-      const queued = outbox.rows[0] as { id: string; version: number };
-      expect(valueOf(world.call("messaging.outbox.cancel", queued))).toEqual(
-        {}
-      );
     },
     SLOW
   );

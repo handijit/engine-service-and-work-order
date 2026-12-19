@@ -29,12 +29,6 @@ const PREFERRED_CHANNELS = Object.freeze([
   { value: "whatsapp", label: "WhatsApp" },
 ] as const);
 
-/** The message consent of an account's preferred channel, as the add-on's record says. */
-const CONSENT_OPTIONS = Object.freeze([
-  { value: "granted", label: "Var" },
-  { value: "denied", label: "Yok" },
-] as const);
-
 const ACCOUNT = defineRecord({
   id: "account",
   module: "party",
@@ -96,13 +90,6 @@ const ACCOUNT = defineRecord({
       record: "tag",
       display: "name",
       table: "party_tag",
-    },
-    // Not stored (FAZ4 section 8): read from the message add-on's consent record when it is on.
-    message_consent: {
-      kind: "choice",
-      label: "İleti izni",
-      readOnly: true,
-      options: CONSENT_OPTIONS,
     },
   },
   title: "name",
