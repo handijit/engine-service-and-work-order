@@ -9,7 +9,7 @@ import type { ReportDefinition, ReportPage } from "@handijitcom/report";
 import { WORKFLOW_PERMISSIONS } from "@handijitcom/workflow";
 import { describe, expect, it } from "vitest";
 
-import { refusalOf, SLOW, valueOf, writer } from "../support/world";
+import { refusalOf, save, SLOW, valueOf, writer } from "../support/world";
 
 type Catalogue = {
   module: string;
@@ -50,6 +50,29 @@ const BUILT = [
 // page with the filters it opens with, a printout and its files; a user without a module's key
 // sees neither its reports nor their rows.
 describe("reports: the Reports screen's registry, pages, printouts and files", () => {
+  it("names the object's identity by its types' one label, else the general \"Kimlik no\"", () => {
+    const world = createTestWorld();
+    try {
+      const r39 = () => {
+        const { id } = valueOf<Catalogue>(world.call("dashboard.report.list"))
+          .flatMap((group) => group.reports)
+          .find((each) => each.code === "R39") as { id: string };
+        return valueOf<Opened>(world.call("dashboard.report.get", { id }))
+          .definition.columns[0]?.label;
+      };
+      // A new program has the vehicle type alone.
+      expect(r39()).toBe("Plaka");
+      save(world, "asset.type", {
+        code: "kombi",
+        name: "Kombi",
+        identity_label: "Seri no",
+      });
+      expect(r39()).toBe("Kimlik no");
+    } finally {
+      world.close();
+    }
+  });
+
   it(
     "lists every report by module and reads each over the sample workshop",
     () => {

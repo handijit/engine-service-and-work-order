@@ -16,11 +16,15 @@ program is licensed and writable, or read-only.
 
 - Peers: `@handijitcom/app-kit` ^7.0.0, `@handijitcom/engine-kit` ^2.0.0,
   `@handijitcom/electron` ^2.0.0, `@handijitcom/license` ^1.0.0 (instead of
-  `@handijitcom/subscription`), `@handijitcom/ui` ^4.11.1,
+  `@handijitcom/subscription`), `@handijitcom/ui` ^4.11.2,
   `@handijitcom/domain-communication` ^2.0.0 (nothing is sent),
   `@handijitcom/domain-reminder` ^2.0.0, `@handijitcom/domain-customer-approval` ^2.0.0,
   `@handijitcom/domain-commercial-document` ^2.0.0, `@handijitcom/domain-treasury` ^2.0.0,
-  `@handijitcom/domain-product` ^3.0.0, `@handijitcom/domain-stock` ^2.0.0.
+  `@handijitcom/domain-product` ^3.0.0, `@handijitcom/domain-stock` ^2.0.1. The other floors rise
+  to the releases that accept these peers: access ^1.3.4, data ^2.4.1, doc-template ^1.3.4,
+  domain-asset ^1.2.4, domain-attachment ^1.3.4, domain-commission ^1.3.4, domain-custom-field
+  ^1.3.4, domain-employee ^1.4.3, domain-party ^1.5.4, domain-safekeeping ^1.0.2,
+  domain-scheduling ^1.1.1, domain-vehicle ^1.2.4, report ^1.3.5.
 - **`serviceProgramOptions({ modules, setup, timeZone })`** gives `channels`, `writeChannels`,
   `jobs`, `backupAttachments`, `extension` and `setup`; `trial` and the `sector` option are gone.
   The program passes its `license` to `startProgram`. `MAIN_WRITE_CHANNELS` moved to
