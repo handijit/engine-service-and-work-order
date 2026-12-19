@@ -7,16 +7,18 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 // peer copied into the build.
 const BUDGETS = {
   // The records, texts, catalog and outputs with Personel's operations, words and statement
-  // template, and the call's statuses, grades and triage (measured 40.6 kB).
-  "build/index.mjs": 43_000,
+  // template, the call's statuses, grades and triage, and the contract's words (measured
+  // 42.6 kB).
+  "build/index.mjs": 44_000,
   // Every module's operations and views, the reports' SQL, the sample (a device program's too),
-  // Personel, the customer account, the part page, the maintenance card, the labels, the calls
-  // and the migration steps (measured 150.5 kB).
-  "build/sqlite.mjs": 156_000,
+  // Personel, the customer account, the part page, the maintenance card, the labels, the calls,
+  // the contracts and the migration steps (measured 157.7 kB).
+  "build/sqlite.mjs": 162_000,
   // The screens on app-kit's templates: work orders, approval, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
-  // part page, Bakımı gelenler, the intake's photo zone, Hizmetler and Çağrılar (measured 80.0 kB).
-  "build/react.mjs": 84_000,
+  // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar and the contracts'
+  // list and page (measured 88.1 kB).
+  "build/react.mjs": 92_000,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

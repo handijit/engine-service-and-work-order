@@ -41,6 +41,7 @@ import {
 import { ServiceProvider } from "./kit";
 import { BillingPage, InvoicePage } from "./pages/billing";
 import { CallPage, CallsPage } from "./pages/calls";
+import { ContractPage } from "./pages/contracts";
 import { CustomerPage, CustomersPage, ObjectPage } from "./pages/customers";
 import { IntakeWizard } from "./pages/intake";
 import { PartPage } from "./pages/part";
@@ -127,6 +128,14 @@ const screenOf = (
       return (
         <CustomerPage
           key={`${route.id}:${route.tab ?? ""}`}
+          id={route.id}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "contract":
+      return (
+        <ContractPage
+          key={route.id}
           id={route.id}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
@@ -245,7 +254,7 @@ const MENU: Readonly<
   storage: { route: { view: "storage" }, matches: [], icon: <Archive /> },
   customers: {
     route: { view: "customers" },
-    matches: ["customer", "object"],
+    matches: ["customer", "object", "contract"],
     icon: <People />,
   },
   parts: {
@@ -325,6 +334,7 @@ const helpScreenOf = (route: ServiceRoute): string => {
       return "work-orders";
     case "customer":
     case "object":
+    case "contract":
       return "customers";
     case "invoice":
       return "billing";

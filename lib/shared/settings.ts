@@ -14,6 +14,12 @@ import { DEFAULT_PRIORITY_RULES, DEFAULT_TRIAGE } from "./request";
  *   servis: bakım 12 ay / 10.000 km).
  * - `billing.debtsPosted`: 8.0.0 (ORTAK §17), set by the engine once the work orders written before
  *   it posted their debts on the customer accounts; never a user's setting.
+ * - `contract.kinds`: the kinds of contract a program offers (`maintenance`, `corporate`,
+ *   `safekeeping`), the first one the default; a sector gives its own (lastik oteli:
+ *   `safekeeping`).
+ * - `contract.visitWorkTypes`: the work type code a contract's visit of an object type takes
+ *   (`{ <object type code>: <work type code> }`, a sector's: kombi `KOMBI → KOMBI_BAKIM`); an
+ *   object type it does not name takes the first of `maintenance.workTypes`.
  * - `intake.angles`: the tags a photo may carry (ux/oto-servis.md 1.5: Ön, Arka, Sol, Sağ, İç,
  *   Hasar; none required), a sector's list over them.
  * - `intake.complaintCategories`: Araç kabul's "Şikâyet kategorisi" choices (ux/oto-servis.md 1.5)
@@ -38,6 +44,8 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "asset.planDefaults": [],
   // 8.0.0 (ORTAK §17): the work orders before it posted their debts once (the engine sets it).
   "billing.debtsPosted": false,
+  "contract.kinds": ["maintenance"],
+  "contract.visitWorkTypes": {},
   "intake.angles": [
     { code: "front", label: "Ön" },
     { code: "back", label: "Arka" },

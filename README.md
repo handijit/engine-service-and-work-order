@@ -13,7 +13,8 @@ with program-docs `ORTAK.md`; this README says what the package has.
 - **Modules.** `core`, `party`, `attachments`, `catalog`, `asset`, `vehicle`, `forms`,
   `request` (Çağrılar: the call, its priority, its service slip),
   `workorder`, `parts`, `billing`, `messaging` (ready texts, tasks, triggers), `staff`,
-  `planning`, `approval`, `safekeeping`, `recall`, `commission` (with the stage share),
+  `planning`, `approval`, `safekeeping`, `recall`, `contract` (Sözleşmeler: the maintenance
+  contract, its scope and visits, its fee's monthly accrual), `commission` (with the stage share),
   `personnel`, `dashboard` (with the Reports screen: section 6.5's reports), `intake`, `outputs`,
   `transfer` (backup and restore, Excel export, the records' imports), `sample` (the frame and the
   workshop's set) and the tour, `shell` (the company, the first start, the search), the
@@ -139,8 +140,9 @@ The license (ORTAK §11) is main's: app-kit's program guard stands in front of e
 and refuses each channel that writes (`serviceProgramOptions`' `writeChannels`) with the
 license's `READ_ONLY` while no license is in force (before the activation, expired, revoked or
 released); reading, reports, backups and exports stay open. The scheduler runs `recall.scan`,
-`safekeeping.uncollected.scan` (nightly and at start), `approval.remind` (hourly) and
-`transfer.backup.auto`, outside the license's guard.
+`safekeeping.uncollected.scan`, `contract.visits.generate`, `contract.renewal.scan` (nightly and
+at start), `approval.remind`, `request.refresh` (hourly) and `transfer.backup.auto`, outside the
+license's guard.
 
 Every screen speaks the sector's words: the profile's `terms` over the engine's (a record's
 names, a menu entry, every sentence: "İçerideki araçlar", "Yeni araç"); the engine's own words

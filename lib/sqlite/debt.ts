@@ -48,8 +48,12 @@ type DebtParts = {
 type StatementLine = {
   readonly id: string;
   readonly date: string;
-  /** The document it opens: a work order, an invoice, a collection (its receipt), the devir. */
-  readonly document: "workOrder" | "invoice" | "collection" | "opening";
+  /**
+   * The document it opens: a work order, an invoice, a collection (its receipt), the devir, a
+   * contract (its fee's accrual line).
+   */
+  readonly document:
+    "workOrder" | "invoice" | "collection" | "opening" | "contract";
   /** The document's id (the account's own for the devir). */
   readonly documentId: string;
   /** The document's own number as its page names it (`IE000041`, `SFT…`), "Devir" for the devir. */
@@ -323,6 +327,11 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         number: row.documentLabel,
         label: `${world.term("workOrder")} ${row.documentLabel}`,
       };
+    // A debt of another module's source (a contract's fee) is named by that module.
+    const source =
+      world.registry.statementSources.get(row.documentType)?.(row.documentId) ??
+      null;
+    if (source !== null) return source;
     // Every credit of a customer is a collection or a deposit of domain-treasury (its receipt).
     return {
       document: "collection",

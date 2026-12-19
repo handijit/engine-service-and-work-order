@@ -131,6 +131,19 @@ const SERVICE_TEXTS = Object.freeze({
   staffCommissionEntry:
     "Prim satırı onaylı aylık primden gelir; silinemez ve elle değiştirilmez.",
   staffPaymentNote: "{kind} · {name}",
+  contractEndBeforeStart: "Sözleşmenin bitişi başlangıcından önce olamaz.",
+  contractRenewEnd:
+    "Yeni bitiş günü sözleşmenin bugünkü bitişinden sonra olmalı.",
+  contractVisitWorkType:
+    "Bu {term:object} türünün bakım ziyareti için iş türü yok; Ayarlar > İş türleri'nden ekleyin.",
+  contractVisitComplaint: "Sözleşmeli bakım ziyareti ({code})",
+  contractVisitCancelled: "İş emri iptal edildi.",
+  contractVisitDropped: "Sözleşme ziyareti iptal edildi.",
+  contractTermLocked:
+    "Yürürlükteki sözleşmenin süresi Yenile ya da Feshet ile değişir.",
+  contractAccrual: "Sözleşme bedeli ({code})",
+  contractRenewalTask: "Sözleşme yenileme: {code} · {customer}",
+  statementContract: "Sözleşme {code} · {month}",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };

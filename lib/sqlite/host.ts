@@ -24,6 +24,7 @@ import { attachmentsOperations } from "./modules/attachments";
 import { billingOperations } from "./modules/billing";
 import { catalogOperations } from "./modules/catalog";
 import { commissionOperations } from "./modules/commission";
+import { contractOperations } from "./modules/contract";
 import { coreOperations } from "./modules/core";
 import { dashboardOperations } from "./modules/dashboard";
 import { formsOperations } from "./modules/forms";
@@ -116,6 +117,7 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   approval: approvalOperations,
   safekeeping: safekeepingOperations,
   recall: recallOperations,
+  contract: contractOperations,
   commission: commissionOperations,
   personnel: personnelOperations,
   dashboard: dashboardOperations,

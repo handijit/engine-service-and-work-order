@@ -64,6 +64,8 @@ const ALLOWED = {
     "@handijitcom/decimal",
     "@handijitcom/domain-asset",
     "@handijitcom/domain-attachment",
+    // A contract's fee posts its accrual lines on the ledger (`BILLING_SCHEDULE_MOVEMENT_KINDS`).
+    "@handijitcom/domain-billing-schedule",
     "@handijitcom/domain-commercial-document",
     "@handijitcom/domain-commission",
     "@handijitcom/domain-communication",

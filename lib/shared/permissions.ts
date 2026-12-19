@@ -199,6 +199,16 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
     group: "Hatırlatma",
   },
   {
+    key: "service.contract.read",
+    label: "Sözleşmeleri görme",
+    group: "Sözleşme ve tahakkuk",
+  },
+  {
+    key: "service.contract.write",
+    label: "Sözleşme, kapsam ve yenileme",
+    group: "Sözleşme ve tahakkuk",
+  },
+  {
     key: "service.commission.read",
     label: "Prim dönemlerini ve dökümü görme",
     group: "Prim",

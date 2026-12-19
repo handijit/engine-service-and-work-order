@@ -197,3 +197,22 @@ export {
   STAFF_PAYMENT_KIND_OPTIONS,
   STAFF_PAYMENT_METHOD_OPTIONS,
 } from "./shared/personnel";
+export type {
+  ContractKind,
+  ContractShownStatus,
+  PaymentTerm,
+  VisitFrequency,
+} from "./shared/contract";
+export {
+  accrualStatus,
+  CONTRACT_KIND_OPTIONS,
+  CONTRACT_STATUS_OPTIONS,
+  contractStatus,
+  frequencyOfRule,
+  monthLabel,
+  monthsOf,
+  PAYMENT_TERM_OPTIONS,
+  periodRule,
+  VISIT_FREQUENCY_OPTIONS,
+  visitStatus,
+} from "./shared/contract";

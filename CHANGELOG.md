@@ -7,6 +7,45 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [11.3.0] - 2026-12-20
+
+Contracts (engine document section 5.2 `contract`): a customer's maintenance contract with its
+term, its period fee and how it is paid, the objects it covers and how often each is visited; its
+visits over the 90 days ahead, each with a planned work order on the contract's coverage; its fee's
+month by month accrual on the customer's account.
+
+### Added
+
+- **The `contract` module's operations** on `@handijitcom/domain-contract` and
+  `@handijitcom/domain-billing-schedule`: `contract.list` (with the status a list shows: Taslak,
+  Yürürlükte, Yenileme yaklaşıyor, Yenilendi, Tahakkuk gecikti, Bitti, Feshedildi, Yenilenmedi),
+  `contract.counts`, `contract.get` (its scope, visits and accrual lines), `contract.save` (a new
+  one is a draft numbered `SZ-000001`, covering the objects given at the frequency given; a term in
+  force moves only by `contract.renew` or an ending), `contract.activate` (its fee's schedule and its
+  first visits), `contract.scope.add` and `contract.scope.remove`, `contract.renew` (a new term, the
+  fee with its increase), `contract.terminate`, `contract.markLost`, `contract.remove` (a draft),
+  `contract.visits.generate`, `contract.renewal.scan`, `contract.accrual.preview`,
+  `contract.accrual.run` (`service.billing.write`) and `contract.overdue.list`.
+- **Visits**: each visit of the 90-day horizon opens its work order: the work type the object's
+  type takes (`contract.visitWorkTypes`, else the first of `maintenance.workTypes`), the contract's
+  coverage (`contract`), planned on its day at 09:00. The work order completed marks the visit done,
+  cancelled cancels it; a scope line removed or the contract closed cancels its planned visits and
+  their work orders not yet started.
+- **Accrual**: one line per period of the payment pattern (Aylık, 3 aylık, 6 aylık, Yıllık), due on
+  the period's first day, charged by the user's monthly run (Sözleşmeler › Tahakkuk et); a period is
+  charged once however often the run is made. The line is the customer's debt (ORTAK §17): the
+  statement names it "Sözleşme SZ-000001 · Kasım 2026" and opens the contract.
+- **Jobs**: `contract.visits.generate` (the horizon rolls on) and `contract.renewal.scan` (a renewal
+  task on its day; a contract past its end that nobody renewed has ended), nightly and at start.
+- **Screens**: Müşteriler › Sözleşmeler (a profile's `customerTabs: "contracts"`) with Yeni sözleşme
+  and Tahakkuk et; the contract's page (Özet, Kapsam, Ziyaretler, Tahakkuk; Yürürlüğe al, Yenile,
+  Tahsil et, Kapsama ekle, Düzenle, Kapsam notları, Feshet, Yenilenmedi olarak işaretle, Sil).
+- Settings `contract.kinds` (the kinds a program offers, default `maintenance`) and
+  `contract.visitWorkTypes`; permissions `service.contract.read` and `service.contract.write`.
+- Scenario S08 and the contract's words (`contractStatus`, `visitStatus`, `accrualStatus`,
+  `periodRule`, `frequencyOfRule`, `monthLabel`, `CONTRACT_KIND_OPTIONS`, `PAYMENT_TERM_OPTIONS`,
+  `VISIT_FREQUENCY_OPTIONS`).
+
 ## [11.2.0] - 2026-12-20
 
 Çağrılar: the request module (engine document section 5.2 request; ux/service-and-work-order.md

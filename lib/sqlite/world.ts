@@ -11,10 +11,15 @@ import { createAssetService } from "@handijitcom/domain-asset/sqlite";
 import type { AssetService } from "@handijitcom/domain-asset/sqlite";
 import { createAttachmentStore } from "@handijitcom/domain-attachment/sqlite";
 import type { AttachmentStore } from "@handijitcom/domain-attachment/sqlite";
+import { BILLING_SCHEDULE_MOVEMENT_KINDS } from "@handijitcom/domain-billing-schedule";
+import { createBillingScheduleService } from "@handijitcom/domain-billing-schedule/sqlite";
+import type { BillingScheduleService } from "@handijitcom/domain-billing-schedule/sqlite";
 import { createCommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
 import { createCustomerApprovalService } from "@handijitcom/domain-customer-approval/sqlite";
 import type { CommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
 import type { RecipientInput } from "@handijitcom/domain-communication";
+import { createContractService } from "@handijitcom/domain-contract/sqlite";
+import type { ContractService } from "@handijitcom/domain-contract";
 import { createCommunicationService } from "@handijitcom/domain-communication/sqlite";
 import type { CommunicationService } from "@handijitcom/domain-communication/sqlite";
 import { registerCustomFieldFunctions } from "@handijitcom/domain-custom-field/sqlite";
@@ -92,6 +97,10 @@ type ServiceServices = {
   readonly scheduling: ReturnType<typeof createSchedulingService>;
   readonly safekeeping: SafekeepingService;
   readonly approvals: ReturnType<typeof createCustomerApprovalService>;
+  /** The contracts, their scope and their visits (`contract`, domain-contract). */
+  readonly contracts: ContractService;
+  /** A contract's periodic fee and its accrual lines on the customer's ledger (`contract`). */
+  readonly billingSchedule: BillingScheduleService;
 };
 
 /**
@@ -190,6 +199,15 @@ type ServiceRegistry = {
    */
   readonly debts: { port: Debts | null };
   /**
+   * A statement row's document by the ledger source it came from, beyond the work orders, the
+   * collections and the devir (`contract` registers its fee's accrual lines). Null when the
+   * source is unknown to it.
+   */
+  readonly statementSources: Map<
+    string,
+    (sourceId: string) => StatementSource | null
+  >;
+  /**
    * A new open task about a record (`messaging` registers its `addTask`; `messaging` is a
    * required module of those that open tasks).
    */
@@ -266,6 +284,13 @@ type CommissionPosting = {
   }[];
 };
 
+/** A statement row's document as the module that owns its source names it. */
+type StatementSource = {
+  readonly document: "contract";
+  readonly documentId: string;
+  readonly number: string;
+  readonly label: string;
+};
 /** A dashboard tile a module registers: report's tile, where it goes, its order there. */
 type ServiceTile = DashboardTile & {
   readonly module: string;
@@ -425,6 +450,7 @@ const createServiceWorld = (
     stock: { defaultWarehouse: null },
     parts: { sync: null },
     debts: { port: null },
+    statementSources: new Map(),
     tasks: { add: null },
     safekeeping: null,
     labels: new Map(),
@@ -470,6 +496,8 @@ const createServiceWorld = (
   const treasury = createTreasuryService(data, { ledger, timeZone });
   const party = createPartyStore(data, {
     timeZone,
+    // A contract's fee posts its accrual lines on the ledger (domain-billing-schedule's kinds).
+    kinds: BILLING_SCHEDULE_MOVEMENT_KINDS,
     cash: treasury.cashBridge,
     isContactInUse: (contactId) => safekeeping().contactInUse(contactId),
   });
@@ -632,6 +660,10 @@ const createServiceWorld = (
     // No message port: a code request answers its code once, for the screen and the printed
     // list.
     approvals: createCustomerApprovalService(data),
+    // A contract's day is the company's moment (a sample writes its past); its fee's accruals
+    // post on the customer's ledger (ORTAK §17: the contract's fee is a debt like a work order's).
+    contracts: createContractService(facts, { timeZone }),
+    billingSchedule: createBillingScheduleService(facts, { ledger, timeZone }),
   };
 
   const track = <T>(label: string, work: () => T): T => undo.track(label, work);
@@ -701,6 +733,7 @@ const notFound = (
 
 export type {
   CommissionPosting,
+  StatementSource,
   StaffCommission,
   ServiceTile,
   LabelData,

@@ -47,6 +47,7 @@ import type { ServiceRoute } from "../routes";
 import { listWorkOrders, objectText } from "../views";
 import type { ObjectRow, WorkOrderRow } from "../views";
 import { CollectFor } from "./account";
+import { ContractsTab } from "./contracts";
 import type { AccountStateRow } from "./account";
 import { usePrintCard, VehicleMaintenance } from "./maintenance";
 import { ReleaseDialog, StoreTyresDialog } from "./storage-dialogs";
@@ -75,7 +76,8 @@ type Recall = {
 type StatementLine = {
   readonly id: string;
   readonly date: string;
-  readonly document: "workOrder" | "invoice" | "collection" | "opening";
+  readonly document:
+    "workOrder" | "invoice" | "collection" | "opening" | "contract";
   readonly documentId: string;
   readonly number: string;
   readonly label: string;
@@ -160,14 +162,17 @@ const CustomersPage = ({
   const open = useOpen();
   // Every customer is a cari (ORTAK §17): the list has its debtors beside it.
   const tabs = profile.customerTabs
-    .filter((each) => ["customers", "objects", "recalls"].includes(each))
+    .filter((each) =>
+      ["customers", "objects", "recalls", "contracts"].includes(each)
+    )
     .flatMap((each) => (each === "customers" ? [each, "debtors"] : [each]));
   const [tab, setTab] = useState(initial ?? tabs[0] ?? "customers");
   const [search, setSearch] = useState("");
   const [isAdding, setAdding] = useState(false);
   const [round, setRound] = useState(0);
   const counts = useLoad(async () => {
-    const [accounts, objects, recalls, debtors] = await Promise.all([
+    const hasContracts = profile.customerTabs.includes("contracts");
+    const [accounts, objects, recalls, debtors, contracts] = await Promise.all([
       call<Page<unknown>>("party.account:list", { limit: 1 }),
       call<Page<unknown>>("workorder.view.objects", { limit: 1 }),
       call<Page<unknown>>("recall.recall:list", {
@@ -178,12 +183,18 @@ const CustomersPage = ({
         rows: [],
         total: 0,
       })),
+      hasContracts
+        ? call<{ all: number }>("contract.counts", {}).catch(() => ({
+            all: 0,
+          }))
+        : Promise.resolve({ all: 0 }),
     ]);
     return {
       customers: accounts.total,
       debtors: debtors.total,
       objects: objects.total,
       recalls: recalls.total,
+      contracts: contracts.all,
     };
   }, [round]);
   const accounts = useLoad(
@@ -243,7 +254,9 @@ const CustomersPage = ({
         ? "Borçlular"
         : id === "objects"
           ? term("object.plural")
-          : term("recall.plural");
+          : id === "contracts"
+            ? "Sözleşmeler"
+            : term("recall.plural");
   const markInvited = async (row: Recall): Promise<void> => {
     try {
       await call("recall.markInvited", { id: row.id, version: row.version });
@@ -278,36 +291,41 @@ const CustomersPage = ({
           },
         ]
       : [];
+  const title =
+    profile.labels?.customers ?? `Müşteriler ve ${lower("object.plural")}`;
+  const tabsProp = {
+    items: tabs.map((id) => ({
+      id,
+      label: label(id),
+      count: (counts.data as Record<string, number> | null)?.[id] ?? 0,
+    })),
+    activeId: tab,
+    onChange: (id: string) => {
+      setTab(id);
+      setSearch("");
+      navigation.replace({ view: "customers", tab: id });
+    },
+  };
+  // Sözleşmeler is the contract module's own list under the same title and tabs.
+  if (tab === "contracts")
+    return (
+      <ContractsTab
+        title={title}
+        tabs={tabsProp}
+        onCounted={() => setRound((value) => value + 1)}
+      />
+    );
   return (
     <>
       <ListPage
-        title={
-          profile.labels?.customers ?? `Müşteriler ve ${lower("object.plural")}`
-        }
+        title={title}
         primaryAction={{
           label: "Yeni müşteri",
           onClick: () => setAdding(true),
         }}
         // A strip of one tab is no choice (TASARIM §3: 2–7 tabs): a profile of customers only
         // shows the list without one.
-        {...(tabs.length < 2
-          ? {}
-          : {
-              tabs: {
-                items: tabs.map((id) => ({
-                  id,
-                  label: label(id),
-                  count:
-                    (counts.data as Record<string, number> | null)?.[id] ?? 0,
-                })),
-                activeId: tab,
-                onChange: (id: string) => {
-                  setTab(id);
-                  setSearch("");
-                  navigation.replace({ view: "customers", tab: id });
-                },
-              },
-            })}
+        {...(tabs.length < 2 ? {} : { tabs: tabsProp })}
         search={{
           value: search,
           onChange: setSearch,
@@ -660,7 +678,13 @@ const CustomerPage = ({
                 navigation.navigate({ view: "invoice", id: line.documentId })
             : line.document === "collection"
               ? () => void print({ output: "receipt", record: line.documentId })
-              : () => setDialog("edit"),
+              : line.document === "contract"
+                ? () =>
+                    navigation.navigate({
+                      view: "contract",
+                      id: line.documentId,
+                    })
+                : () => setDialog("edit"),
     },
     debit: line.debit,
     credit: line.credit,
