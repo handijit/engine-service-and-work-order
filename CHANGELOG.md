@@ -7,6 +7,28 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [11.1.0] - 2026-12-20
+
+The migration chain of every program of the engine: the six domain packages of the request,
+field, contract and sales modules join it in one minor, so the published programs' schema changes
+once (engine document section 3.3).
+
+### Added
+
+- **The chain** migrates `@handijitcom/domain-billing-schedule` (after `treasury`),
+  `@handijitcom/domain-case-file`, `@handijitcom/domain-opportunity`,
+  `@handijitcom/domain-contract`, `@handijitcom/domain-sla` and `@handijitcom/domain-field-visit`
+  (after `safekeeping`, before `commission`). They only add their own tables, empty until a module
+  writes them; an older file gets them at its next start, and the data host copies the file
+  before (`surum-<eski>-<yeni>-oncesi-<zaman>.db`: the file's version counts the chain's steps).
+- Peers: `@handijitcom/domain-billing-schedule` ^1.0.1, `@handijitcom/domain-case-file` ^1.0.1,
+  `@handijitcom/domain-contract` ^1.0.0, `@handijitcom/domain-field-visit` ^1.0.0,
+  `@handijitcom/domain-opportunity` ^1.0.0, `@handijitcom/domain-sla` ^1.0.0 and
+  `@handijitcom/recurrence` ^1.0.0 (the contract's and the billing schedule's own peer).
+- Scenario S12-çapraz: an oto servis file of 11.0 migrates forward with the new chain (copied
+  first, only the six packages' empty tables added, every row kept), and one module set's backup
+  restores whole in another, both ways.
+
 ## [11.0.0] - 2026-12-19
 
 The license-key model (D43, owner, 19 Dec 2026): no trial, no subscription, no add-ons. A

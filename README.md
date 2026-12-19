@@ -7,6 +7,9 @@ binding contract is the engine document (`program-docs/engines/engine-service-an
 with program-docs `ORTAK.md`; this README says what the package has.
 
 - **Schema.** The `service_` schema is frozen (ORTAK §8): every change is a new migration step.
+  The chain (`SERVICE_MIGRATION_CHAIN`) migrates every domain package of the engine document's
+  section 3.3, those of the request, field, contract and sales modules included; a package joins
+  only forward and only by adding its own tables, and the data host copies an older file first.
 - **Modules.** `core`, `party`, `attachments`, `catalog`, `asset`, `vehicle`, `forms`,
   `workorder`, `parts`, `billing`, `messaging` (ready texts, tasks, triggers), `staff`,
   `planning`, `approval`, `safekeeping`, `recall`, `commission` (with the stage share),

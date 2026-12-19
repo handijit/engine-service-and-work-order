@@ -29,7 +29,7 @@ const sha256 = (text: string): string =>
   createHash("sha256").update(text).digest("hex");
 
 describe("the migration chain", () => {
-  it("migrates every wave-1 package and the engine in the contract's order", () => {
+  it("migrates every domain package and the engine in the contract's order", () => {
     const db = new DatabaseSync(":memory:");
     const report = migrateModules(db, SERVICE_MIGRATION_CHAIN);
     expect(report.map((step) => step.name)).toMatchInlineSnapshot(`
@@ -50,6 +50,7 @@ describe("the migration chain", () => {
         "stock",
         "commercialdocument",
         "treasury",
+        "billingschedule",
         "asset",
         "vehicle",
         "scheduling",
@@ -58,6 +59,11 @@ describe("the migration chain", () => {
         "dynamicform",
         "customerapproval",
         "safekeeping",
+        "casefile",
+        "opportunity",
+        "contract",
+        "sla",
+        "fieldvisit",
         "commission",
         "service",
       ]
