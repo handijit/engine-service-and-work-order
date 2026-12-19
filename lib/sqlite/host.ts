@@ -50,6 +50,8 @@ import { staffOperations } from "./modules/staff";
 import { transferOperations } from "./modules/transfer";
 import { vehicleOperations } from "./modules/vehicle";
 import { workorderOperations } from "./modules/workorder";
+import { warrantySupportOperations } from "./modules/warranty-support";
+import { workOrderFieldOperations } from "./modules/work-order-fields";
 import { registerObjectCode } from "./object-card";
 import { createServiceWorld, stageSetsOf } from "./world";
 import type { ServiceWorld } from "./world";
@@ -125,6 +127,9 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   commission: commissionOperations,
   personnel: personnelOperations,
   dashboard: dashboardOperations,
+  // A work order's own intake fields (`workorder`) and the support periods (`warranty`).
+  workOrderFields: workOrderFieldOperations,
+  warrantySupport: warrantySupportOperations,
 };
 
 /**

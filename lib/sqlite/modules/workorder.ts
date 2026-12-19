@@ -453,9 +453,14 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         : null;
     const total = totalOf(order.id);
     return {
-      document: { title: "SERVİS İŞ EMRİ", subtitle: order.code },
+      document: {
+        title: world.term("workOrder.document"),
+        subtitle: order.code,
+      },
       workOrder: {
         code: order.code,
+        // The record's word for the printouts ("İş emri no", "Onarım no").
+        term: world.term("workOrder"),
         openedOn: order.openedOn,
         type: type.name,
         status: order.status,
@@ -489,6 +494,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       code: "work-order",
       module: "workorder",
       layouts: { A4: WORK_ORDER_TEMPLATE },
+      title: () => world.term("workOrder"),
       data: (orderId, company) => ({
         company,
         ...orderData(orderId),
@@ -523,13 +529,15 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       module: "workorder",
       place: "figure",
       order: 10,
-      title: "Açık iş emirleri",
+      title: `Açık ${world.term("workOrder.plural").toLocaleLowerCase("tr")}`,
       description: "Teslim edilmemiş işler",
       restricted: "service.workorder.read",
       kind: "value",
       source: `SELECT COUNT(*) AS count FROM workorder_work_order
                 WHERE deleted_at IS NULL AND status NOT IN ('delivered', 'closed', 'cancelled')`,
-      columns: [{ key: "count", label: "İş emri", kind: "integer" }],
+      columns: [
+        { key: "count", label: world.term("workOrder"), kind: "integer" },
+      ],
       // The open jobs' report (R02: status, stage, waiting days).
       link: "reports/service.r02",
     });
@@ -742,6 +750,10 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           kind: "labour",
           quantity: 10_000,
           unitCode: "HUR",
+          // A model price's quality class stays on its line (the support period's class).
+          ...(service.qualityClass === null
+            ? {}
+            : { partClass: service.qualityClass }),
         } as never).id;
         const parts: string[] = [];
         const skipped: string[] = [];

@@ -1,6 +1,5 @@
 import {
   CalendarBoard,
-  KanbanBoard,
   ListPage,
   useNavigation,
 } from "@handijitcom/app-kit/react";
@@ -14,16 +13,11 @@ import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 import { usePlanCalendar } from "./plan-calendar";
-
-type Card = {
-  readonly id: string;
-  readonly version: number;
-  readonly code: string;
-  readonly account: string;
-  readonly object: string | null;
-  readonly minutes: number;
-  readonly column: string;
-};
+import {
+  boardCards,
+  useWorkOrderBoard,
+  WorkOrderBoard,
+} from "./work-order-board";
 
 type Appointment = {
   readonly id: string;
@@ -49,14 +43,6 @@ const APPOINTMENT_FIELDS = [
   "title",
   "note",
 ] as const;
-
-/** How long a card has stood in its column. */
-const waited = (minutes: number): string =>
-  minutes < 60
-    ? `${String(minutes)} dk`
-    : minutes < 24 * 60
-      ? `${String(Math.floor(minutes / 60))} sa`
-      : `${String(Math.floor(minutes / (24 * 60)))} gün`;
 
 const TABS = [
   { id: "board", label: "Pano" },
@@ -88,16 +74,7 @@ const WorkshopPage = ({
       (cause: unknown) => toast.error(sayError(cause))
     );
   };
-  const board = useLoad(
-    () =>
-      call<{ columns: { key: string; label: string }[]; cards: Card[] }>(
-        "planning.workshopBoard",
-        {
-          by: "status",
-        }
-      ),
-    [round]
-  );
+  const board = useWorkOrderBoard(round);
   const calendar = usePlanCalendar({
     isShown: tab === "calendar",
     round,
@@ -113,14 +90,7 @@ const WorkshopPage = ({
       }),
     [search, round]
   );
-  const query = search.trim().toLocaleLowerCase("tr-TR");
-  const cards = (board.data?.cards ?? []).filter(
-    (card) =>
-      query === "" ||
-      [card.code, card.account, card.object ?? ""].some((text) =>
-        text.toLocaleLowerCase("tr-TR").includes(query)
-      )
-  );
+  const cards = boardCards(board.data, search);
   const counts: Readonly<Record<string, number>> = {
     board: board.data?.cards.length ?? 0,
     calendar: plan.data?.items.length ?? 0,
@@ -183,21 +153,10 @@ const WorkshopPage = ({
         testId="workshop"
       >
         {tab === "board" ? (
-          <KanbanBoard
+          <WorkOrderBoard
+            board={board.data}
+            cards={cards}
             label="Atölye panosu"
-            columns={(board.data?.columns ?? []).map((column) => ({
-              id: column.key,
-              title: column.label,
-              emptyText: "Bu aşamada iş yok",
-            }))}
-            cards={cards.map((card) => ({
-              id: card.id,
-              columnId: card.column,
-              title: card.code,
-              subtitle: [card.object, card.account].filter(Boolean).join(" · "),
-              meta: `${waited(card.minutes)} bu aşamada`,
-            }))}
-            onOpen={(id) => navigation.navigate({ view: "work-order", id })}
             testId="workshop-board"
           />
         ) : tab === "calendar" ? (

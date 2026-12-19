@@ -1,9 +1,11 @@
 import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
+import { searchHintOf } from "@handijitcom/engine-service-and-work-order";
 import {
   ConfirmDialog,
   DataTable,
   formatDate,
   formatMoney,
+  SegmentedControl,
   StatusBadge,
   toast,
 } from "@handijitcom/ui";
@@ -17,28 +19,17 @@ import {
   countOf,
   listWorkOrders,
   objectText,
-  WORK_ORDER_TABS,
   workOrderStatus,
+  workOrderTabsOf,
 } from "../views";
+import {
+  boardCards,
+  useWorkOrderBoard,
+  WorkOrderBoard,
+} from "./work-order-board";
 import type { WorkOrderRow } from "../views";
-
-/** A line the customer put off, as `workorder.deferred.list` answers it. */
-type DeferredLine = {
-  readonly id: string;
-  readonly version: number;
-  readonly description: string;
-  readonly net: number;
-  readonly deferUrgency: string | null;
-  readonly deferUntil: string | null;
-  readonly workOrderCode: string;
-  readonly workOrderId?: string;
-};
-
-const URGENCIES: Readonly<Record<string, string>> = {
-  urgent: "Acil",
-  soon: "Yakında",
-  watch: "İzlenecek",
-};
+import { useDeferredColumns } from "./deferred-work";
+import type { DeferredLine } from "./deferred-work";
 
 /**
  * İş emirleri (ListPage): counted state tabs (İçeride, Onay bekleyen, Parça bekleyen, Parçası gelen, Hazır,
@@ -53,10 +44,19 @@ const WorkOrdersPage = ({
   const { call, term, lower, profile, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initial ?? "open");
+  // A program without the customer's approval has no Onay bekleyen tab.
+  const tabs = workOrderTabsOf(profile).filter(
+    (each) => each.id !== "approval" || has("approval")
+  );
+  const [tab, setTab] = useState(initial ?? tabs[0]?.id ?? "open");
   const [search, setSearch] = useState("");
   const [abandoning, setAbandoning] = useState<DeferredLine | null>(null);
   const [round, setRound] = useState(0);
+  // The Pano view (`profile.workOrderBoard`): the open work orders by status, beside the list.
+  const [view, setView] = useState<"list" | "board">("list");
+  const isBoard = profile.workOrderBoard === true && view === "board";
+  const board = useWorkOrderBoard(round);
+  const cards = boardCards(board.data, search);
   const counts = useLoad(async () => {
     const [byState, deferred] = await Promise.all([
       call<Record<string, number>>("workorder.view.counts", {}),
@@ -67,7 +67,7 @@ const WorkOrdersPage = ({
     ]);
     return { byState, deferred: deferred.total ?? deferred.rows.length };
   }, [round]);
-  const current = WORK_ORDER_TABS.find((each) => each.id === tab);
+  const current = tabs.find((each) => each.id === tab);
   const isDeferred = tab === "deferred";
   const list = useLoad(
     () =>
@@ -100,10 +100,6 @@ const WorkOrdersPage = ({
         ? { view: "intake" }
         : { view: "work-order-intake" }
     );
-  // A program without the customer's approval has no Onay bekleyen tab.
-  const tabs = WORK_ORDER_TABS.filter(
-    (each) => each.id !== "approval" || has("approval")
-  );
   const columns: DataTableColumn<WorkOrderRow>[] = [
     {
       key: "code",
@@ -155,99 +151,106 @@ const WorkOrdersPage = ({
       render: (row) => formatMoney(row.total),
     },
   ];
-  const deferredColumns: DataTableColumn<DeferredLine>[] = [
-    {
-      key: "description",
-      label: "İş",
-      isAlwaysVisible: true,
-      render: (row) => row.description,
-    },
-    {
-      key: "order",
-      label: term("workOrder"),
-      render: (row) => (
-        <Reference
-          text={row.workOrderCode}
-          onOpen={open("work-order", row.workOrderId)}
-        />
-      ),
-    },
-    {
-      key: "urgency",
-      label: "Aciliyet",
-      render: (row) =>
-        row.deferUrgency === null ? "–" : (URGENCIES[row.deferUrgency] ?? "–"),
-    },
-    {
-      key: "until",
-      label: "Yapılacağı gün",
-      render: (row) =>
-        row.deferUntil === null ? "–" : formatDate(row.deferUntil),
-    },
-    {
-      key: "net",
-      label: "Tutar",
-      isMoney: true,
-      isAlwaysVisible: true,
-      render: (row) => formatMoney(row.net),
-    },
-  ];
+  const deferredColumns = useDeferredColumns();
   const byState = counts.data?.byState ?? {};
   const rows = list.data?.rows ?? [];
   const deferredRows = deferred.data?.rows ?? [];
-  const isEmpty = isDeferred ? deferredRows.length === 0 : rows.length === 0;
+  const isEmpty = isBoard
+    ? cards.length === 0
+    : isDeferred
+      ? deferredRows.length === 0
+      : rows.length === 0;
+  const tabsOfList = {
+    items: tabs.map((each) => ({
+      id: each.id,
+      label: each.label,
+      count:
+        counts.data === null
+          ? null
+          : each.id === "deferred"
+            ? (counts.data?.deferred ?? 0)
+            : each.partsArrived === true
+              ? (byState.arrived ?? 0)
+              : each.states === undefined
+                ? (byState.all ?? 0)
+                : countOf(byState, each.states),
+    })),
+    activeId: tab,
+    onChange: (id: string) => {
+      setTab(id);
+      navigation.replace({ view: "work-orders", tab: id });
+    },
+  };
   return (
     <>
       <ListPage
         title={term("workOrder.plural")}
         primaryAction={{ label: opener.title, onClick: intake }}
-        tabs={{
-          items: tabs.map((each) => ({
-            id: each.id,
-            label: each.label,
-            count:
-              counts.data === null
-                ? null
-                : each.id === "deferred"
-                  ? (counts.data?.deferred ?? 0)
-                  : each.partsArrived === true
-                    ? (byState.arrived ?? 0)
-                    : each.states === undefined
-                      ? (byState.all ?? 0)
-                      : countOf(byState, each.states),
-          })),
-          activeId: tab,
-          onChange: (id) => {
-            setTab(id);
-            navigation.replace({ view: "work-orders", tab: id });
-          },
-        }}
+        {...(profile.workOrderBoard === true
+          ? {
+              actions: (
+                <SegmentedControl<"list" | "board">
+                  label="Görünüm"
+                  options={[
+                    { value: "list", label: "Liste" },
+                    { value: "board", label: "Pano" },
+                  ]}
+                  value={view}
+                  onChange={setView}
+                  testId="work-orders-view"
+                />
+              ),
+            }
+          : {})}
+        // The board has its own columns: the status tabs belong to the list.
+        {...(isBoard ? {} : { tabs: tabsOfList })}
         search={{
           value: search,
           onChange: setSearch,
-          placeholder: `${term("workOrder")} no, ${profile.intake.codeLabel.toLocaleLowerCase("tr-TR")}, müşteri ya da telefon`,
+          placeholder: `${term("workOrder")} no, ${searchHintOf(profile.intake)}, müşteri ya da telefon`,
         }}
-        isLoading={isDeferred ? deferred.isLoading : list.isLoading}
-        error={isDeferred ? deferred.error : list.error}
-        onRetry={isDeferred ? deferred.reload : list.reload}
+        isLoading={
+          isBoard
+            ? board.isLoading && board.data === null
+            : isDeferred
+              ? deferred.isLoading
+              : list.isLoading
+        }
+        error={isBoard ? board.error : isDeferred ? deferred.error : list.error}
+        onRetry={
+          isBoard ? board.reload : isDeferred ? deferred.reload : list.reload
+        }
         isEmpty={isEmpty}
         isFiltered={search !== ""}
         onClearFilter={() => setSearch("")}
         empty={
-          isDeferred
+          isBoard
             ? {
-                title: "Ertelenen iş yok.",
-                description: `Müşterinin sonraya bıraktığı kalemler burada listelenir; ${lower("object")} yeniden geldiğinde yeni ${lower("workOrder")}e taşınır.`,
-              }
-            : {
-                title: `Bu durumda ${lower("workOrder")} yok.`,
-                description: `${opener.title} ile yeni ${lower("workOrder")} açın.`,
+                title: `Açık ${lower("workOrder")} yok.`,
+                description: `Açık ${lower("workOrder.plural")} durumlarına göre burada dizilir.`,
                 action: { label: opener.title, onClick: intake },
               }
+            : isDeferred
+              ? {
+                  title: "Ertelenen iş yok.",
+                  description: `Müşterinin sonraya bıraktığı kalemler burada listelenir; ${lower("object")} yeniden geldiğinde kabulde işaretlenenler yeni ${lower("workOrder.dat")} taşınır.`,
+                }
+              : {
+                  title: `Bu durumda ${lower("workOrder")} yok.`,
+                  description: `${opener.title} ile yeni ${lower("workOrder")} açın.`,
+                  action: { label: opener.title, onClick: intake },
+                }
         }
         testId="work-orders"
       >
-        {isDeferred ? (
+        {isBoard ? (
+          <WorkOrderBoard
+            board={board.data}
+            cards={cards}
+            label={`${term("workOrder")} panosu`}
+            testId="work-orders-board"
+          />
+        ) : isDeferred ? (
           <DataTable<DeferredLine>
             label="Ertelenen işler"
             columns={deferredColumns}

@@ -69,7 +69,7 @@ const pieces = (qty4: number): string =>
  * "Hizmet ekle"; no service is made for the user.
  */
 const ServicesPage = (): ReactElement => {
-  const { call } = useService();
+  const { call, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
@@ -100,8 +100,7 @@ const ServicesPage = (): ReactElement => {
         onClearFilter={() => setSearch("")}
         empty={{
           title: "Henüz hizmet yok.",
-          description:
-            "Sık yaptığınız işleri fiyatı, süresi ve parçalarıyla ekleyin; iş emrine kalem eklerken listeden seçilir.",
+          description: `Sık yaptığınız işleri fiyatı, süresi ve parçalarıyla ekleyin; ${lower("workOrder.dat")} kalem eklerken listeden seçilir.`,
           action: { label: "Hizmet ekle", onClick: () => setAdding(true) },
         }}
         testId="services"
@@ -165,7 +164,7 @@ const ServicesPage = (): ReactElement => {
 
 /** A service's page: its price, kind of work, hours, what is done and its parts. */
 const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
-  const { call } = useService();
+  const { call, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<"edit" | "remove" | null>(null);
@@ -312,7 +311,7 @@ const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
       <ConfirmDialog
         isOpen={dialog === "remove"}
         title="Hizmet silinsin mi?"
-        description={`${service?.name ?? ""} Hizmetler'den çıkarılır; eklendiği iş emirleri değişmez.`}
+        description={`${service?.name ?? ""} Hizmetler'den çıkarılır; eklendiği ${lower("workOrder.plural")} değişmez.`}
         confirmLabel="Hizmeti sil"
         variant="destructive"
         onClose={() => setDialog(null)}
@@ -339,7 +338,7 @@ const ServiceDialog = ({
   readonly onClose: () => void;
   readonly onSaved: (id: string) => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, lower } = useService();
   const [name, setName] = useState(service?.name ?? "");
   const [workType, setWorkType] = useState<string | null>(
     service?.workType ?? null
@@ -550,7 +549,7 @@ const ServiceDialog = ({
           <Field
             label="Parçalar"
             error={errors.parts}
-            hint="Hizmet seçilince bu parçalar iş emrine eklenir."
+            hint={`Hizmet seçilince bu parçalar ${lower("workOrder.dat")} eklenir.`}
           >
             {() => (
               <div className="hd-service-parts">

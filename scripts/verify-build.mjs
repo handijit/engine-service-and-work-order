@@ -6,12 +6,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
-// The pure entry may load the pure entries of access, domain-product and engine-kit, never Node,
-// React or a SQLite layer; the SQLite entry adds the SQLite layers of the packages of the
-// migration chain, the pure entries it needs and Zod, and reaches the pure one by the package's
-// published name; the React entry only app-kit, ui, engine-kit, report,
-// program-identity's pure and React entries (the logo) and React; the
-// testing entry Node, data and the engine's own entries.
+// The pure entry may load the pure entries of access, domain-product, domain-work-order,
+// engine-kit and tr, never Node, React or a SQLite layer; the SQLite entry adds the SQLite layers
+// of the packages of the migration chain, the pure entries it needs and Zod, and reaches the pure
+// one by the package's published name; the React entry only app-kit, ui, engine-kit, report,
+// program-identity's pure and React entries (the logo), tr and React; the testing entry Node,
+// data and the engine's own entries.
 const SQLITE = [
   "access",
   "doc-template",
@@ -51,6 +51,8 @@ const ALLOWED = {
     "@handijitcom/domain-product",
     "@handijitcom/domain-work-order",
     "@handijitcom/engine-kit",
+    // 13.0: a model's key folded the Turkish way (pure, no dependency of its own).
+    "@handijitcom/tr",
   ],
   sqlite: [
     ...SQLITE,
@@ -102,6 +104,8 @@ const ALLOWED = {
     "@handijitcom/program-identity",
     "@handijitcom/program-identity/react",
     "@handijitcom/report/react",
+    // 13.0: an IMEI typed at the intake picks the phone's type (pure, no dependency of its own).
+    "@handijitcom/tr",
     "react",
     "react/jsx-runtime",
     "react-bootstrap-icons",

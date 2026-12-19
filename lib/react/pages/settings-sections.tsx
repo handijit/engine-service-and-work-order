@@ -1,4 +1,6 @@
 import { TableCard } from "@handijitcom/app-kit/react";
+import { qualityClassesOf } from "@handijitcom/engine-service-and-work-order";
+import type { QualityClass } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
   Checkbox,
@@ -10,6 +12,7 @@ import {
   FormGridItem,
   formatPhone,
   Input,
+  MoneyInput,
   ScaledInput,
   StatusBadge,
   Textarea,
@@ -59,7 +62,7 @@ type Resource = {
  * the card and its usta at once; a person who left stays in the history, marked.
  */
 const StaffSection = (): ReactElement => {
-  const { call, term } = useService();
+  const { call, term, lower } = useService();
   const [editing, setEditing] = useState<{ row?: Employee } | null>(null);
   const [round, setRound] = useState(0);
   const staff = useLoad(
@@ -89,7 +92,7 @@ const StaffSection = (): ReactElement => {
           rows={staff.data?.employees ?? []}
           getRowKey={(row) => row.id}
           onRowActivate={(row) => setEditing({ row })}
-          emptyMessage={`Henüz personel yok. ${term("resource.plural")} takvimde ve iş emrinde seçilir.`}
+          emptyMessage={`Henüz personel yok. ${term("resource.plural")} takvimde ve ${lower("workOrder.gen")} kalemlerinde seçilir.`}
           columns={[
             {
               key: "name",
@@ -788,4 +791,151 @@ const useTextsSection = (): SavedSection => {
   };
 };
 
-export { RacksSection, StaffSection, useSeasonSection, useTextsSection };
+/** A class's days as typed: "" for none. */
+const daysText = (days: number | null): string =>
+  days === null ? "" : String(days);
+
+/**
+ * Ayarlar > Parça kalite sınıfları ve destek süreleri (`ux/service-and-work-order.md` section
+ * 1.3): the program's quality classes (Orijinal, Servis paketi, Muadil), each with its support
+ * period in days (empty: none), kept in `catalog.qualityClasses`; a part or a model price with
+ * days of its own keeps them.
+ */
+const useQualityClassesSection = (): SavedSection => {
+  const { call } = useService();
+  const [stored, setStored] = useState<readonly QualityClass[]>([]);
+  const [days, setDays] = useState<Readonly<Record<string, string>>>({});
+  const [isSaving, setSaving] = useState(false);
+  useEffect(() => {
+    void readSetting(call, "catalog.qualityClasses").then(
+      (value) => {
+        const classes = qualityClassesOf(value);
+        setStored(classes);
+        setDays(
+          Object.fromEntries(
+            classes.map((each) => [each.code, daysText(each.supportDays)])
+          )
+        );
+      },
+      () => setStored([])
+    );
+  }, [call]);
+  const isDirty = stored.some(
+    (each) => (days[each.code] ?? "") !== daysText(each.supportDays)
+  );
+  const onSave = async (): Promise<void> => {
+    const next = stored.map((each) => {
+      const typed = (days[each.code] ?? "").trim();
+      return { ...each, supportDays: typed === "" ? null : Number(typed) };
+    });
+    if (
+      next.some(
+        (each) =>
+          each.supportDays !== null &&
+          (!Number.isInteger(each.supportDays) || each.supportDays > 36_500)
+      )
+    ) {
+      toast.error("Destek süresini gün olarak, tam sayıyla yazın.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await saveSetting(call, "catalog.qualityClasses", next);
+      setStored(next);
+      toast.success("Destek süreleri kaydedildi.");
+    } catch (error) {
+      toast.error(sayError(error));
+    }
+    setSaving(false);
+  };
+  return {
+    content: (
+      <FormGrid>
+        {stored.map((each) => (
+          <FormGridItem key={each.code} span={4}>
+            <Field label={`${each.label}: destek süresi (gün)`}>
+              {(props) => (
+                <WholeNumberInput
+                  {...props}
+                  unit="gün"
+                  value={days[each.code] ?? ""}
+                  onChange={(value) => setDays({ ...days, [each.code]: value })}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        ))}
+      </FormGrid>
+    ),
+    onSave,
+    isDirty,
+    isSaving,
+  };
+};
+
+/**
+ * Ayarlar > Onay eşiği (engine document section 5.2 approval, `approval.autoThreshold`): lines
+ * sent for approval whose total with VAT is below it are approved without asking the customer;
+ * empty or 0 is off.
+ */
+const useApprovalThresholdSection = (): SavedSection => {
+  const { call } = useService();
+  const [stored, setStored] = useState<number>(0);
+  const [amount, setAmount] = useState<number | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  useEffect(() => {
+    void readSetting<number>(call, "approval.autoThreshold").then(
+      (value) => {
+        setStored(value ?? 0);
+        setAmount(value === null || value === 0 ? null : value);
+      },
+      () => setStored(0)
+    );
+  }, [call]);
+  const isDirty = (amount ?? 0) !== stored;
+  const onSave = async (): Promise<void> => {
+    setSaving(true);
+    try {
+      await saveSetting(call, "approval.autoThreshold", amount ?? 0);
+      setStored(amount ?? 0);
+      toast.success("Onay eşiği kaydedildi.");
+    } catch (error) {
+      toast.error(sayError(error));
+    }
+    setSaving(false);
+  };
+  return {
+    content: (
+      <FormGrid>
+        <FormGridItem span={6}>
+          <Field
+            label="Onay eşiği (KDV dahil)"
+            hint="Onaya gönderilen kalemlerin toplamı bunun altındaysa müşteriye sorulmadan onaylanır. Boş bırakılırsa her kalem müşteriye sorulur."
+          >
+            {(props) => (
+              <MoneyInput
+                {...props}
+                minorDigits={2}
+                currency="TL"
+                value={amount}
+                onChange={setAmount}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    ),
+    onSave,
+    isDirty,
+    isSaving,
+  };
+};
+
+export {
+  RacksSection,
+  StaffSection,
+  useApprovalThresholdSection,
+  useQualityClassesSection,
+  useSeasonSection,
+  useTextsSection,
+};

@@ -49,6 +49,14 @@ import type { ServiceWorld } from "../world";
 /** A list of choices as a `CASE` that writes each value's label (an unknown value as it is). */
 /** The marks of the sector's words a report names (put in by `localized`). */
 const RESOURCE_TERM = "{resource}";
+const RESOURCE_LOWER = "{resource.lower}";
+/** The work order in the sector's word: "İş emri", a phone repair's "Onarım". */
+const WORK_ORDER = "{workOrder}";
+const WORK_ORDER_LOWER = "{workOrder.lower}";
+const WORK_ORDERS_LOWER = "{workOrder.plural.lower}";
+/** Its dative inside a sentence ("iş emrine") and at its head ("İş emrine"). */
+const WORK_ORDER_DAT = "{workOrder.dat}";
+const WORK_ORDER_DAT_HEAD = "{workOrder.dat.head}";
 const CUSTODY_PLURAL = "{custody.plural}";
 const labelSql = (
   column: string,
@@ -69,7 +77,7 @@ const URGENCY_OPTIONS = [
 ] as const;
 const OUTCOME_OPTIONS = [
   { value: "open", label: "Bekliyor" },
-  { value: "moved", label: "İş emrine taşındı" },
+  { value: "moved", label: `${WORK_ORDER_DAT_HEAD} taşındı` },
   { value: "abandoned", label: "Vazgeçildi" },
 ] as const;
 /** A payment's method (domain-treasury) and the cash movements of the day end. */
@@ -98,7 +106,7 @@ const APPROVAL_CHANNEL_OPTIONS = [
 const STOCK_ROW_OPTIONS = [
   { value: "count", label: "Sayım farkı" },
   { value: "negative", label: "Eksiye düşen stok" },
-  { value: "usage", label: "Eksik parçanın kullanıldığı iş emri" },
+  { value: "usage", label: `Eksik parçanın kullanıldığı ${WORK_ORDER_LOWER}` },
 ] as const;
 
 /** A tyre set's seasons as the reports name them. */
@@ -270,10 +278,37 @@ const localized = <T>(value: T, words: Readonly<Record<string, string>>): T => {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [
         key,
-        key === "source" ? item : localized(item, words),
+        key === "source"
+          ? localizedSource(item, words)
+          : localized(item, words),
       ])
     ) as T;
   return value;
+};
+
+/**
+ * A report's SQL with the marks of its labels (a `labelSql` CASE, a row kind's word) in the
+ * program's words, each a quoted SQL literal's text.
+ */
+const localizedSource = (
+  source: unknown,
+  words: Readonly<Record<string, string>>
+): unknown => {
+  const quoted = Object.fromEntries(
+    Object.entries(words).map(([mark, word]) => [
+      mark,
+      word.replace(/'/g, "''"),
+    ])
+  );
+  if (typeof source === "string") return localized(source, quoted);
+  const build = source as (values: FilterValues) => {
+    sql: string;
+    params?: readonly unknown[];
+  };
+  return (values: FilterValues) => {
+    const built = build(values);
+    return { ...built, sql: localized(built.sql, quoted) };
+  };
 };
 
 /**
@@ -294,6 +329,15 @@ const reportWords = (world: ServiceWorld): Readonly<Record<string, string>> => {
     [OBJECT_LOWER]: object.toLocaleLowerCase("tr"),
     [OBJECT]: object,
     [RESOURCE_TERM]: world.term("resource"),
+    [RESOURCE_LOWER]: world.term("resource").toLocaleLowerCase("tr"),
+    [WORK_ORDER]: world.term("workOrder"),
+    [WORK_ORDER_LOWER]: world.term("workOrder").toLocaleLowerCase("tr"),
+    [WORK_ORDERS_LOWER]: world.term("workOrder.plural").toLocaleLowerCase("tr"),
+    [WORK_ORDER_DAT]: world.term("workOrder.dat"),
+    [WORK_ORDER_DAT_HEAD]: `${world
+      .term("workOrder.dat")
+      .charAt(0)
+      .toLocaleUpperCase("tr")}${world.term("workOrder.dat").slice(1)}`,
     [CUSTODY_PLURAL]: world.term("custody.plural"),
   };
 };
@@ -306,7 +350,7 @@ const ORDER_COLUMNS = `w.code AS code, COALESCE(a.name, '') AS account,
   COALESCE(a.search, '') AS account_search, COALESCE(service_object_code(o.id, o.code), '') AS object, t.name AS type_name,
   w.type_id AS type_id`;
 const ORDER_VIEW = [
-  code("code", "İş emri"),
+  code("code", WORK_ORDER),
   text("account", "Müşteri", 28),
   code("object", OBJECT_CODE),
   text("type_name", "İş türü"),
@@ -395,7 +439,7 @@ const serviceReports = ({
     }),
     report("workorder", "R02", {
       title: "Açık işler",
-      description: "Bitmemiş iş emirleri; durum, aşama ve bekleme günü.",
+      description: `Bitmemiş ${WORK_ORDERS_LOWER}; durum, aşama ve bekleme günü.`,
       keywords: "durum aşama bekleme",
       source: (values) => {
         const resource = resourceOf(values);
@@ -444,8 +488,7 @@ const serviceReports = ({
     }),
     report("approval", "R03", {
       title: "Onay bekleyenler",
-      description:
-        "Müşteri onayı bekleyen kalemleri olan iş emirleri; onayın istendiği an ve bekleme.",
+      description: `Müşteri onayı bekleyen kalemleri olan ${WORK_ORDERS_LOWER}; onayın istendiği an ve bekleme.`,
       keywords: "müşteri onayı",
       source: (values) => {
         const resource = resourceOf(values);
@@ -506,7 +549,7 @@ const serviceReports = ({
       },
       rowKey: "id",
       columns: [
-        code("code", "İş emri"),
+        code("code", WORK_ORDER),
         code("object", OBJECT_CODE),
         text("part", "Parça", 32),
         text("supplier", "Tedarikçi", 24),
@@ -546,7 +589,7 @@ const serviceReports = ({
     }),
     report("planning", "R05", {
       title: `${RESOURCE_TERM} iş yükü ve tamamlanan iş`,
-      description: `${RESOURCE_TERM} başına dönemdeki planlı süre, çalışma saatlerine (yoksa günlük kapasiteye) göre doluluk ve tamamlanan işler.`,
+      description: `Dönemde her ${RESOURCE_LOWER} için planlı süre, çalışma saatlerine (yoksa günlük kapasiteye) göre doluluk ve tamamlanan ${WORK_ORDERS_LOWER}.`,
       keywords: "doluluk usta personel",
       source: (values) => {
         const [from, to] = daysOf(values);
@@ -641,7 +684,7 @@ const serviceReports = ({
       columns: [
         day("day", "Gün"),
         ...ORDER_VIEW,
-        code("related", "Önceki iş emri"),
+        code("related", `Önceki ${WORK_ORDER_LOWER}`),
         integer("days", "Gün farkı", "max"),
         { key: "settled", label: "Geri dönüş onaylı", kind: "boolean" },
         text("detail", "Şikâyet", 40),
@@ -655,8 +698,7 @@ const serviceReports = ({
     }),
     report("workorder", "R09", {
       title: "Ertelenen işler ve geri kazanım",
-      description:
-        "Müşterinin ertelediği kalemler; aciliyet, hatırlatma günü ve sonraki iş emrine taşınanların tutarı.",
+      description: `Müşterinin ertelediği kalemler; aciliyet, hatırlatma günü ve sonraki ${WORK_ORDER_DAT} taşınanların tutarı.`,
       keywords: "ertelenen geri kazanım",
       source: (values) => {
         const resource = resourceOf(values);
@@ -684,7 +726,7 @@ const serviceReports = ({
         text("urgency", "Aciliyet"),
         day("defer_until", "Hatırlatma günü"),
         text("outcome_label", "Sonuç"),
-        code("moved_to", "Taşındığı iş emri"),
+        code("moved_to", `Taşındığı ${WORK_ORDER_LOWER}`),
         money("net", "Tutar"),
         money("recovered", "Geri kazanılan"),
         COUNT,
@@ -701,7 +743,8 @@ const serviceReports = ({
       ],
       sort: { key: "defer_until", direction: "asc" },
     }),
-    report("asset", "R10", {
+    // The plans' reminders (maintenance, inspection) are the programs' with reminders.
+    report("recall", "R10", {
       title: "Yaklaşan periyodik işler",
       description:
         "Bakım, muayene ve sigorta gibi periyodik işlerin gelen ve geçen günleri.",
@@ -752,8 +795,7 @@ const serviceReports = ({
     }),
     report("recall", "R11", {
       title: "Hatırlatma dönüşümü",
-      description:
-        "Hatırlatma listesine girenlerden davet edilen, randevu alan ve iş emrine dönüşenler.",
+      description: `Hatırlatma listesine girenlerden davet edilen, randevu alan ve ${WORK_ORDER_DAT} dönüşenler.`,
       keywords: "hatırlatma davet randevu bakım",
       source: `SELECT r.id AS id, r.due_on AS due_on, strftime('%Y-%m', r.due_on) AS month,
           r.reason_code AS reason, ${labelSql("r.reason_code", RECALL_REASON_OPTIONS)} AS reason_label,
@@ -776,11 +818,11 @@ const serviceReports = ({
         text("account", "Müşteri", 28),
         code("object", OBJECT_CODE),
         text("status_label", "Durum"),
-        code("work_order", "İş emri"),
+        code("work_order", WORK_ORDER),
         integer("listed", "Listede", "sum"),
         integer("invited", "Davet", "sum"),
         integer("booked", "Randevu", "sum"),
-        integer("converted", "İş emri", "sum"),
+        integer("converted", WORK_ORDER, "sum"),
       ],
       filters: [
         period("due_on", "Gün"),
@@ -796,9 +838,9 @@ const serviceReports = ({
       sort: { key: "due_on", direction: "asc" },
     }),
     report("workorder", "R16", {
-      title: "İş emri kârlılığı",
+      title: `${WORK_ORDER} kârlılığı`,
       description:
-        "Tamamlanan iş emirlerinin işçilik, parça ve dış servis matrahı, kalem maliyeti ve kalan.",
+        "Tamamlanan işlerin işçilik, parça ve dış servis matrahı, kalem maliyeti ve kalan.",
       keywords: "kâr maliyet marj",
       source: (values) => {
         const resource = resourceOf(values);
@@ -839,7 +881,7 @@ const serviceReports = ({
     report("billing", "R20", {
       title: "Ödeme şekline göre iş dağılımı",
       description:
-        "Tamamlanan iş emirlerinin ücretli, filo, sigorta, güvence ve sözleşme kapsamına dağılımı.",
+        "Tamamlanan işlerin ücretli, filo, sigorta, güvence ve sözleşme kapsamına dağılımı.",
       keywords: "kapsam ödeyen sigorta filo",
       source: (values) => {
         const resource = resourceOf(values);
@@ -1000,7 +1042,7 @@ const serviceReports = ({
     },
     report("planning", "R24", {
       title: `${RESOURCE_TERM} performansı`,
-      description: `${RESOURCE_TERM} başına dönemde tamamlanan işler, işçilik saati ve matrahı, geri dönüşler.`,
+      description: `Dönemde her ${RESOURCE_LOWER} için tamamlanan işler, işçilik saati ve matrahı, geri dönüşler. ${RESOURCE_TERM} primi Personel'dedir.`,
       keywords: "usta teknisyen performans işçilik",
       source: (values) => {
         const [from, to] = daysOf(values);
@@ -1059,8 +1101,7 @@ const serviceReports = ({
     }),
     report("personnel", "R40", {
       title: "Personel maliyeti",
-      description:
-        "Ay ve kişi başına net maaş, usta primi, masraflar, düzeltmeler, ödenen ve personelin işletmeye maliyeti.",
+      description: `Ay ve kişi başına net maaş, ${RESOURCE_LOWER} primi, masraflar, düzeltmeler, ödenen ve personelin işletmeye maliyeti.`,
       keywords: "personel maaş prim masraf avans ödeme maliyet",
       source: (values) => {
         const [from, to] = daysOf(values);
@@ -1115,7 +1156,7 @@ const serviceReports = ({
           width: 24,
         },
         money("salary", "Net maaş", "TRY"),
-        money("prim", "Usta primi", "TRY"),
+        money("prim", `${RESOURCE_TERM} primi`, "TRY"),
         money("own", "Kendi cebinden masraf", "TRY"),
         money("adjusted", "Düzeltme", "TRY"),
         money("business", "İşletme masrafı", "TRY"),
@@ -1140,7 +1181,7 @@ const serviceReports = ({
     report("billing", "R26", {
       title: "Kapora ve kalan tahsilat",
       description:
-        "İş emirlerinde alınan kapora, borca uygulanmayan kısmı, kesilen fatura ve işin ödenmemiş kısmı.",
+        "İşlerde alınan kapora, borca uygulanmayan kısmı, kesilen fatura ve işin ödenmemiş kısmı.",
       keywords: "kapora avans alacak",
       source: (values) => {
         const resource = resourceOf(values);
@@ -1184,7 +1225,7 @@ const serviceReports = ({
       columns: [
         ...ORDER_VIEW,
         day("opened_on", "Açılış"),
-        money("gross", "İş emri toplamı"),
+        money("gross", `${WORK_ORDER} toplamı`),
         money("deposit", "Kapora"),
         money("unapplied", "Uygulanmayan kapora"),
         money("invoiced", "Faturalanan"),
@@ -1293,9 +1334,8 @@ const serviceReports = ({
       sort: { key: "day", direction: "desc" },
     }),
     report("parts", "R37", {
-      title: "Sayım farkı, eksi stok ve eksik parçayla iş emirleri",
-      description:
-        "Sayım farkları, eksiye düşen kalemler ve bu kalemlerin çıktığı iş emirleri.",
+      title: `Sayım farkı, eksi stok ve eksik parçayla ${WORK_ORDERS_LOWER}`,
+      description: `Sayım farkları, eksiye düşen kalemler ve bu kalemlerin çıktığı ${WORK_ORDERS_LOWER}.`,
       keywords: "sayım eksi stok",
       source: `SELECT 'c:' || m.id AS id, 'count' AS kind, '${STOCK_ROW_OPTIONS[0].label}' AS kind_label,
           m.date AS day, p.code AS product_code, p.name AS product, wh.name AS warehouse,
@@ -1337,7 +1377,7 @@ const serviceReports = ({
           decimals: 2,
           sort: true,
         },
-        code("work_order", "İş emri"),
+        code("work_order", WORK_ORDER),
       ],
       filters: [
         period("day", "Gün"),
@@ -1384,7 +1424,7 @@ const serviceReports = ({
           aggregate: "max",
         },
         integer("outside", "Sınır dışı", "sum"),
-        code("work_order", "İş emri"),
+        code("work_order", WORK_ORDER),
         COUNT,
       ],
       filters: [period("day", "Gün"), TYPE, ACCOUNT],
@@ -1656,4 +1696,5 @@ export {
   reportOperations,
   reportWords,
   serviceReports,
+  WORK_ORDER,
 };

@@ -42,6 +42,11 @@ type SampleJob = {
   readonly type: string;
   readonly name: string;
   readonly complaint: string;
+  /**
+   * The part the job changes, by its name in `parts` (a screen job takes a screen); null for a
+   * job without a part (software). Left out, any part of the stock in turn.
+   */
+  readonly part?: string | null;
 };
 
 /** A part the catalog carries, once per brand: its name and its sale price in lira. */
@@ -218,7 +223,12 @@ const workshopSampleScript =
     let cards: string[] = [];
     let supplier = "";
     // The 25 objects: vehicles by their plates, or a device program's devices by their serials.
-    const vehicles: { owner: string; object: string; plate: string }[] = [];
+    const vehicles: {
+      owner: string;
+      object: string;
+      plate: string;
+      device?: SampleDevice;
+    }[] = [];
     const isDevices = data.devices !== undefined;
     on(start, () => {
       // Four technicians, each an usta in the plan (7.0: the plan books staff only).
@@ -340,6 +350,7 @@ const workshopSampleScript =
             owner,
             object,
             plate: `${device.brand} ${device.model}`,
+            device,
           });
           continue;
         }
@@ -387,6 +398,34 @@ const workshopSampleScript =
     };
     /** Each vehicle's last meter reading, the base of its maintenance plan. */
     const meters = new Map<string, number>();
+    /**
+     * The part a job changes on an object: a device's own (the part brand that is its model, else
+     * its brand), the job's part by name when it names one; any card in turn otherwise.
+     */
+    const partOf = (
+      index: number,
+      job: SampleJob,
+      device: SampleDevice | undefined
+    ): string | null => {
+      if (job.part === null) return null;
+      const round = [device?.model, device?.brand]
+        .map((name) => data.partBrands.indexOf(name ?? ""))
+        .find((at) => at >= 0);
+      const own =
+        round === undefined
+          ? cards
+          : cards.slice(
+              round * data.parts.length,
+              (round + 1) * data.parts.length
+            );
+      const named =
+        job.part === undefined
+          ? -1
+          : data.parts.findIndex((part) => part.name === job.part);
+      return round !== undefined && named >= 0
+        ? (own[named] as string)
+        : (own[(index * 7) % own.length] as string);
+    };
     for (let index = 0; index < 40; index += 1) {
       const vehicle = vehicles[
         index % vehicles.length
@@ -422,12 +461,18 @@ const workshopSampleScript =
             vatRate: 2000,
             employee: technicians[index % technicians.length],
           });
-          call("workorder.line.add", {
-            workOrder: order,
-            kind: "part",
-            product: cards[(index * 7) % cards.length],
-            quantity: PIECE,
-          });
+          const part = partOf(
+            index,
+            data.jobs[job] as SampleJob,
+            vehicle.device
+          );
+          if (part !== null)
+            call("workorder.line.add", {
+              workOrder: order,
+              kind: "part",
+              product: part,
+              quantity: PIECE,
+            });
           if (index % 7 === 3)
             call("workorder.line.add", {
               workOrder: order,
@@ -680,7 +725,8 @@ const workshopSampleScript =
         technicians,
         hasCommission: has("commission"),
       });
-    call("recall.scan", {});
+    // The reminders of a program that keeps them.
+    if (has("recall")) call("recall.scan", {});
   };
 
 /** The sample's monthly net salaries in lira, one per technician in turn. */

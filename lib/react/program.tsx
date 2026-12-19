@@ -3,7 +3,11 @@ import type { ProgramBridge } from "@handijitcom/app-kit";
 import { FirstRun } from "@handijitcom/app-kit/react";
 import { ProgramFrame } from "@handijitcom/app-kit/program-react";
 import type { GuidedTour, HelpArticle } from "@handijitcom/app-kit/react";
-import { hasModule, termOf } from "@handijitcom/engine-service-and-work-order";
+import {
+  hasModule,
+  inSentence,
+  termOf,
+} from "@handijitcom/engine-service-and-work-order";
 import type {
   ServiceMenuId,
   ServiceProgramProfile,
@@ -418,6 +422,19 @@ const helpScreenOf = (route: ServiceRoute): string => {
   }
 };
 
+/**
+ * A program's own intake fields in the help's sentence: "; aynı adımda Ekran kilidi alanı da
+ * vardır" (one), "…, Aksesuar ve Kozmetik durum alanları da vardır" (more); none, nothing.
+ */
+const fieldsNote = (labels: readonly string[]): string =>
+  labels.length === 0
+    ? ""
+    : `; aynı adımda ${
+        labels.length === 1
+          ? `${labels[0] as string} alanı`
+          : `${labels.slice(0, -1).join(", ")} ve ${labels[labels.length - 1] as string} alanları`
+      } da vardır`;
+
 /** The engine's help articles in the sector's words; a program adds its own. */
 const serviceHelp = (
   profile: ServiceProgramProfile,
@@ -443,12 +460,17 @@ const serviceHelp = (
             ? `${term("workOrder.plural")} sayfasındaki ${workIntake.title} düğmesine basın.`
             : `Bugün sayfasındaki ${workIntake.title} düğmesine basın.`}{" "}
           {workIntake.codeLabel} yazın; kayıtlı değilse sahibinin adı ve
-          telefonuyla orada kaydedilir. İş türünü, kilometreyi, şikâyet
-          kategorisini ve şikâyeti yazın, istenirse fotoğraf ekleyin; son adımda{" "}
-          {order} açılır, kabul fişi ve etiket yazıcıya gider.
+          telefonuyla orada kaydedilir.{" "}
+          {workIntake.isVehicle
+            ? "İş türünü, kilometreyi, şikâyet kategorisini ve şikâyeti yazın."
+            : `İş türünü ve şikâyeti yazın${fieldsNote(
+                (workIntake.fields ?? []).map((field) => field.label)
+              )}.`}{" "}
+          İstenirse fotoğraf ekleyin; son adımda {order} açılır, kabul fişi ve
+          etiket yazıcıya gider.
         </p>
       ),
-      keywords: ["kabul", object, "plaka", "yeni"],
+      keywords: ["kabul", object, inSentence(profile.intake.codeLabel), "yeni"],
       screens: ["today", "intake", "work-orders"],
       route:
         profile.intake.receives === "tyre-set"
@@ -511,7 +533,7 @@ const serviceHelp = (
             body: (
               <p>
                 Gün planı&apos;nın Takvim sekmesinde planlanmamış işler yanda
-                durur; işi {term("resource").toLocaleLowerCase("tr-TR")}in
+                durur; işi {term("resource").toLocaleLowerCase("tr-TR")}{" "}
                 satırında saate bırakın. Saha formlarını yazdır ile günün iş
                 listesi ve her işin saha formu yazdırılır. Teknisyen dönünce
                 Saha dönüşü sekmesinde günün işleri gelir: her iş Tamamlandı
@@ -538,7 +560,7 @@ const serviceHelp = (
                 Telefonu yazın; kayıtlı müşteri ise adı ve adresi gelir. Cihazı,
                 şikâyeti, aciliyeti ve uygun zamanı yazıp kaydedin. Liste
                 aciliyete, puana ve bekleme süresine göre sıralanır. Çağrıyı
-                açıp {term("workOrder").toLocaleLowerCase("tr-TR")}ne çevirin;
+                açıp {term("workOrder.dat").toLocaleLowerCase("tr-TR")} çevirin;
                 saha işinde {term("resource").toLocaleLowerCase("tr-TR")} ve
                 gidilecek gün de seçilir.
               </p>
@@ -559,9 +581,9 @@ const serviceHelp = (
             body: (
               <p>
                 Her kişinin tek hesabı vardır. Aylık net maaş her ayın başında
-                hak edilene yazılır; onaylanan usta primi ve kişinin kendi
-                cebinden yaptığı iş masrafı da eklenir. Avans, ara ödeme ve maaş
-                ödemesi kalan alacağı düşürür; Nakit Kasa&apos;dan, Havale
+                hak edilene yazılır; onaylanan prim ve kişinin kendi cebinden
+                yaptığı iş masrafı da eklenir. Avans, ara ödeme ve maaş ödemesi
+                kalan alacağı düşürür; Nakit Kasa&apos;dan, Havale
                 Banka&apos;dan çıkar. İşletmenin kişi için yaptığı masraf
                 (yemek, yol, SGK primi) maliyete yazılır, kalan alacağı
                 değiştirmez. Kıst maaş ve açılış bakiyesi Düzelt ile girilir.
@@ -578,18 +600,22 @@ const serviceHelp = (
       ? ([
           {
             id: "commission",
-            title: "Ayın usta primini hesaplamak",
+            title: `Ayın ${term("resource").toLocaleLowerCase("tr-TR")} primini hesaplamak`,
             summary: "Personel > ⋯ > Ayın primini hesapla: ay, prim, onay.",
             body: (
               <p>
-                Prim, ayda tamamlanan iş emirlerinin ustası yazılmış işçilik
+                Prim, ayda tamamlanan işlerin işi yapanı yazılmış işçilik
                 kalemlerinden Ayarlar &gt; Prim kuralları ile hesaplanır. Ayı
-                seçin, her ustanın primini ve dayandığı iş emirlerini görün,
-                onaylayın: prim ustanın hesabına alacak olarak geçer ve ay
-                kilitlenir. Ödeme Personel&apos;den Ödeme yap ile yapılır.
+                seçin, kişi başına primi ve dayandığı işleri görün, onaylayın:
+                prim kişinin hesabına alacak olarak geçer ve ay kilitlenir.
+                Ödeme Personel&apos;den Ödeme yap ile yapılır.
               </p>
             ),
-            keywords: ["prim", "usta primi", "işçilik"],
+            keywords: [
+              "prim",
+              `${term("resource").toLocaleLowerCase("tr-TR")} primi`,
+              "işçilik",
+            ],
             screens: ["staff"],
             route: { view: "commission-month" },
           },

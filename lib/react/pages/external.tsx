@@ -250,7 +250,7 @@ const ExternalReturnDialog = ({
         <FormGridItem span={12}>
           <Field
             label="Müşteriye yansıyan (KDV hariç)"
-            hint={`Yazarsanız ${term("workOrder").toLocaleLowerCase("tr-TR")}ne dış servis kalemi olarak eklenir.`}
+            hint={`Yazarsanız ${term("workOrder.dat").toLocaleLowerCase("tr-TR")} dış servis kalemi olarak eklenir.`}
           >
             {(props) => (
               <MoneyInput
@@ -415,8 +415,11 @@ const ShipmentsPage = ({
         isFiltered={search !== ""}
         onClearFilter={() => setSearch("")}
         empty={{
-          title: tab === "sent" ? "Dış serviste cihaz yok." : "Gönderim yok.",
-          description: `Onarımdaki ${term("workOrder").toLocaleLowerCase("tr-TR")}nde Dış servise gönder ile gönderilen cihazlar burada izlenir.`,
+          title:
+            tab === "sent"
+              ? `Dış serviste ${term("object").toLocaleLowerCase("tr-TR")} yok.`
+              : "Gönderim yok.",
+          description: `Dış servise gönderilen ${term("object.plural").toLocaleLowerCase("tr-TR")} burada izlenir; gönderim ${term("workOrder.gen").toLocaleLowerCase("tr-TR")} Diğer işlemler menüsündedir.`,
         }}
         testId="shipments"
       >

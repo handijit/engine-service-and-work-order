@@ -41,6 +41,7 @@ import {
   fieldError,
   Reference,
   sayError,
+  sentenceOf,
   todayIso,
   useLoad,
   useOpen,
@@ -587,7 +588,7 @@ const ConvertDialog = ({
   readonly onClose: () => void;
   readonly onConverted: (workOrder: string) => void;
 }): ReactElement => {
-  const { call, term } = useService();
+  const { call, term, lower } = useService();
   const [types, setTypes] = useState<readonly WorkType[]>([]);
   const [technicians, setTechnicians] = useState<readonly Technician[]>([]);
   const [type, setType] = useState<string | null>(null);
@@ -663,7 +664,7 @@ const ConvertDialog = ({
     <FormDialog
       isOpen
       onClose={onClose}
-      title={`${term("workOrder")}ne çevir`}
+      title={`${sentenceOf(lower("workOrder.dat"))} çevir`}
       submitLabel={`${term("workOrder")} aç`}
       onSubmit={submit}
       isSubmitting={isSaving}

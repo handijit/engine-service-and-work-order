@@ -180,13 +180,15 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
       place: "figure",
       order: 30,
       title: "Onay bekleyen",
-      description: "Müşteri onayı bekleyen iş emirleri",
+      description: `Müşteri onayı bekleyen ${world.term("workOrder.plural").toLocaleLowerCase("tr")}`,
       restricted: "service.approval.read",
       kind: "value",
       source: `SELECT COUNT(DISTINCT l.work_order_id) AS count FROM workorder_line l
                  JOIN workorder_work_order w ON w.id = l.work_order_id
                 WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.approval_status = 'pending'`,
-      columns: [{ key: "count", label: "İş emri", kind: "integer" }],
+      columns: [
+        { key: "count", label: world.term("workOrder"), kind: "integer" },
+      ],
       link: "approvals",
     });
   /**

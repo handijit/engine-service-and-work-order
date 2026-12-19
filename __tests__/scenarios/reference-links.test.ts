@@ -95,9 +95,13 @@ describe("every reference is a link", () => {
   );
 
   it("draws each named record as a link on the screens", () => {
-    // Lists: the work orders' vehicle and customer, a deferred line's work order.
+    // Lists: the work orders' vehicle and customer; a deferred line's work order (İş emirleri ›
+    // Ertelenen and an object's Ertelenen işler share its columns).
     expect(screen("pages/work-orders.tsx")).toMatch(
-      /open\("object", row\.objectId\)[\s\S]*open\("customer", row\.customerId\)[\s\S]*open\("work-order", row\.workOrderId\)/u
+      /open\("object", row\.objectId\)[\s\S]*open\("customer", row\.customerId\)[\s\S]*useDeferredColumns\(\)/u
+    );
+    expect(screen("pages/deferred-work.tsx")).toMatch(
+      /open\("work-order", row\.workOrderId\)/u
     );
     // The work order: its customer's side card (8.0, UX.md item 8: the customer and the
     // vehicle), and the vehicle in Özet.

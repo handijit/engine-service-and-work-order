@@ -212,7 +212,8 @@ describe("an object as people read it", () => {
         );
         expect(text).toContain("Seri no SN-4411");
         expect(text).toContain("Ad –");
-        expect(text).toContain("Sayaç –");
+        // A type without a meter (a device) prints none, not an empty "Sayaç".
+        expect(text).not.toContain("Sayaç");
         // Two objects of one code (of two types): the request's list keeps the code as given.
         const otherType = save(world, "asset.type", {
           code: "yedek",

@@ -62,6 +62,8 @@ import type { RecordDefinition, RecordService } from "@handijitcom/engine-kit";
 import type { EngineWorld } from "@handijitcom/engine-kit/sqlite";
 import type { DashboardTile } from "@handijitcom/report";
 import {
+  addedQualityClasses,
+  MODEL_CODE_KIND,
   PART_WAIT_STATUS_OPTIONS,
   SERVICE_PERMISSIONS,
   SERVICE_SETTINGS,
@@ -113,6 +115,8 @@ type OutputProvider = {
   readonly module: string;
   /** The template of each layout by its paper (`A4`, `A5-landscape`, `receipt-80`). */
   readonly layouts: Readonly<Record<string, TemplateDefinition>>;
+  /** The document's name in the program's words (a work order's: "İş emri", "Onarım"). */
+  readonly title?: () => string;
   /**
    * The record's data as its templates read it, the company's identity at its head (ORTAK §15);
    * `params` are the output's own choices (a period report's days).
@@ -495,6 +499,10 @@ const createServiceWorld = (
     },
   });
   const product = createProductService(data, {
+    // A card's device model (a phone repair's model price, `catalog.service.save`) is one of its
+    // codes; the sector's quality classes join domain-product's (`catalog.qualityClasses`).
+    codeKinds: [MODEL_CODE_KIND],
+    qualityClasses: addedQualityClasses(settings["catalog.qualityClasses"]),
     onEvent: (event) => {
       stock.onProductEvent(event);
     },

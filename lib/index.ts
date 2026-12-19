@@ -124,6 +124,16 @@ export {
   TIRE_SEASON_OPTIONS,
 } from "./shared/records/safekeeping";
 export { SERVICE_SETTINGS } from "./shared/settings";
+export type { QualityClass } from "./shared/quality";
+export {
+  addedQualityClasses,
+  MODEL_CODE_KIND,
+  modelFits,
+  modelKey,
+  DEFAULT_QUALITY_CLASSES,
+  PRODUCT_QUALITY_CLASSES,
+  qualityClassesOf,
+} from "./shared/quality";
 export type { WorkOrderTransitionButton } from "./shared/records/workorder";
 export {
   COVERAGE_TYPE_OPTIONS,
@@ -184,6 +194,8 @@ export { SERVICE_TEXTS, serviceTexts } from "./shared/texts";
 export type {
   CustomerTabId,
   HomeTileId,
+  IntakeField,
+  PartsTabId,
   ServiceHome,
   ServiceIntake,
   ServiceModuleId,
@@ -191,22 +203,29 @@ export type {
   ServiceProgramProfile,
   Status as ServiceStatus,
   StatusTone as ServiceStatusTone,
+  WorkOrderTab,
+  WorkOrderTabId,
 } from "./shared/program";
 export {
   appointmentStatus,
   approvalStatus,
+  DEFAULT_PARTS_TABS,
+  DEFAULT_WORK_ORDER_TABS,
   defineServiceProgram,
   hasModule,
+  inSentence,
   invoiceStatus,
   lineApprovalStatus,
   partWaitStatus,
   purchaseOrderStatus,
   recallStatus,
   safekeepingStatus,
+  searchHintOf,
   SERVICE_BRIDGE_EXTRA,
   SERVICE_EXTENSION_CHANNELS,
   SERVICE_PROFILE_MODULES,
   workOrderStatus,
+  workOrderTabId,
 } from "./shared/program";
 export type { StaffEntryKind } from "./shared/personnel";
 export {

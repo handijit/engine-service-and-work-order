@@ -133,7 +133,7 @@ const BillingPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, print, has } = useService();
+  const { call, print, has, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(
@@ -251,8 +251,7 @@ const BillingPage = ({
         tab === "claims"
           ? {
               title: "Bu ay garantili iş yok.",
-              description:
-                "Garantili servis fişi tamamlanınca markanın hakediş satırı burada listelenir.",
+              description: `Garantili ${lower("workOrder")} tamamlanınca markanın hakediş satırı burada listelenir.`,
             }
           : tab === "money"
             ? {
@@ -273,8 +272,7 @@ const BillingPage = ({
                   }
                 : {
                     title: "Henüz fatura yok.",
-                    description:
-                      "İş tamamlanınca iş emrinden Fatura kes ile kesilir.",
+                    description: `İş tamamlanınca ${lower("workOrder.abl")} Fatura kes ile kesilir.`,
                   }
       }
       testId="billing"

@@ -79,6 +79,17 @@ const HOME_TILES: Readonly<
       onOpen: () => navigate({ view: "work-orders", tab: "approval" }),
     }),
   },
+  // The work orders waiting for a part (a phone repair's Bugün: "parça bekleyen").
+  parts: {
+    source: "counts",
+    tile: ({ data, navigate }) => ({
+      id: "awaiting-parts",
+      label: "Parça bekleyen",
+      count: data.counts.awaiting_parts ?? 0,
+      tone: "warning",
+      onOpen: () => navigate({ view: "work-orders", tab: "parts" }),
+    }),
+  },
   arrived: {
     source: "counts",
     tile: ({ data, navigate }) => ({

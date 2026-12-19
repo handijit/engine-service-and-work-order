@@ -1,4 +1,7 @@
-import { vehicleIntakeLabelDocument } from "@handijitcom/barcode";
+import {
+  deviceIntakeLabelDocument,
+  vehicleIntakeLabelDocument,
+} from "@handijitcom/barcode";
 import { instantToZonedTime } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import { labelKey } from "@handijitcom/domain-safekeeping";
@@ -7,9 +10,11 @@ import type { WorkOrder } from "@handijitcom/domain-work-order";
 import {
   DELIVERY_RECEIPT_TEMPLATES,
   INTAKE_RECEIPT_TEMPLATES,
+  qualityClassesOf,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-order";
+import { isImei, normalizeImei } from "@handijitcom/tr";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
@@ -20,6 +25,7 @@ import type { ServiceWorld } from "../world";
 import { labelFonts } from "../label-fonts";
 import { angleLabels, imagesOf } from "./intake-data";
 import { objectCard, shownCode } from "../object-card";
+import type { SupportPeriod } from "./warranty-support";
 
 const id = z.string().min(1);
 const ref = z.object({ id, version: z.number().int().min(1) });
@@ -126,6 +132,80 @@ const intakeOperations = (
     return { due: debt.open, dueOn: debt.dueOn };
   };
 
+  /**
+   * A done line as a delivery slip prints it: its words, its quantity, its quality class (its
+   * own, else its card's) and its support period (section 4.2 "destek süresi gün": the card's own
+   * days, else its class's in `catalog.qualityClasses`; none for a line with neither).
+   */
+  const supported = (line: {
+    readonly description: string;
+    readonly quantity: number;
+    readonly itemId: string | null;
+    readonly partClass: string | null;
+  }) => {
+    const card = world.engine.context.db
+      .prepare(
+        `SELECT p.support_days AS days, p.quality_class AS class FROM product_variant v
+           JOIN product_product p ON p.id = v.product_id WHERE v.id = ?`
+      )
+      .get(line.itemId) as
+      { days: number | null; class: string | null } | undefined;
+    const qualityClass = line.partClass ?? card?.class ?? null;
+    const known = qualityClassesOf(
+      world.setting("catalog.qualityClasses")
+    ).find((each) => each.code === qualityClass);
+    return {
+      description: line.description,
+      quantity: line.quantity,
+      qualityClass,
+      className: known?.label ?? null,
+      supportDays: card?.days ?? known?.supportDays ?? null,
+    };
+  };
+
+  /** An object's support period (`warranty.supportPeriod.check`); null without `warranty`. */
+  const supportOf = (objectId: string): SupportPeriod | null =>
+    world.isModuleOn("warranty")
+      ? call<SupportPeriod | null>("warranty.supportPeriod.check", {
+          object: objectId,
+        })
+      : null;
+
+  /**
+   * The free return job of an earlier repair (`ux/service-and-work-order.md` section 1.3: a device
+   * back within its support period, "Garantili dönüş"): domain-work-order's free revisit under it
+   * (paid by nobody: no invoice, no debt, its lines free) with the repair's work type and the
+   * counter's complaint, tied to it as its repeat and confirmed as a return job (its labour earns
+   * no prim; a prim rule's return window takes back the earlier job's).
+   */
+  const freeReturnOf = (
+    earlier: string,
+    fields: Readonly<Record<string, unknown>>
+  ): { id: string; code: string } => {
+    const orderId = call<string>("workorder.freeRevisit.create", {
+      source: earlier,
+      reason: world.texts.supportReturn,
+    });
+    const version = (): number => requiredOrder(orderId).version;
+    call("workorder.work-order:save", {
+      id: orderId,
+      version: version(),
+      complaint: fields.complaint ?? "",
+      complaint_category: fields.complaint_category ?? null,
+    });
+    call("workorder.repeat.link", {
+      id: orderId,
+      version: version(),
+      repeatOf: earlier,
+    });
+    call("workorder.returnJob.confirm", {
+      id: orderId,
+      version: version(),
+      returnJob: true,
+    });
+    return { id: orderId, code: requiredOrder(orderId).code };
+  };
+
   if (world.isModuleOn("intake")) {
     world.registry.outputs.set("intake-receipt", {
       code: "intake-receipt",
@@ -175,27 +255,13 @@ const intakeOperations = (
             ...(orderData(orderId).workOrder as object),
             workDone: order.workDone,
           },
-          // The work done: the order's own words, and its labour lines.
-          labour: done("labour").map((line) => ({
-            description: line.description,
-            quantity: line.quantity,
-          })),
-          parts: done("part")
-            // The card's support period ("destek süresi gün", section 4.2), none for a part
-            // without a card or a card without one.
-            .map((line) => ({
-              description: line.description,
-              quantity: line.quantity,
-              supportDays:
-                (
-                  world.engine.context.db
-                    .prepare(
-                      `SELECT p.support_days AS days FROM product_variant v
-                         JOIN product_product p ON p.id = v.product_id WHERE v.id = ?`
-                    )
-                    .get(line.itemId) as { days: number | null } | undefined
-                )?.days ?? null,
-            })),
+          // The work done: the order's own words, and its labour lines; each line's quality
+          // class and support period, a repair of a model price's among them.
+          labour: done("labour").map(supported),
+          parts: done("part").map(supported),
+          showQuality: [...done("labour"), ...done("part")]
+            .map(supported)
+            .some((line) => line.qualityClass !== null),
           handedTo: delivered?.reason ?? null,
           deliveredAt: delivered?.occurredAt ?? null,
           // Önceki borcunuz + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
@@ -204,7 +270,8 @@ const intakeOperations = (
       },
     });
     // Araç kabul etiketi (ux/oto-servis.md 1.10): the approved 60×40 design of
-    // `@handijitcom/barcode`, its fonts embedded.
+    // `@handijitcom/barcode`, its fonts embedded; a device's (a phone, an appliance) is the same
+    // layout with its name in the frame and its IMEI or serial number under it.
     world.registry.labelDocuments.set("workOrder", (orderId) => {
       const order = requiredOrder(orderId);
       const data = orderData(orderId) as {
@@ -221,18 +288,39 @@ const intakeOperations = (
       const at = instantToZonedTime(Date.parse(created.created_at), {
         timeZone: world.timeZone,
       });
+      const receivedAt = `${at.date.split("-").reverse().join(".")} · ${at.time.slice(0, 5)}`;
+      const fonts = { fontCss: labelFonts(world.stylesheet) };
+      // An object without a vehicle card is a device.
+      if (
+        card !== null &&
+        world.services.vehicles.byObject(card.id as never) === null
+      )
+        return {
+          title: `${world.term("object")} kabul etiketi`,
+          ...deviceIntakeLabelDocument(
+            {
+              workOrderNo: order.code,
+              receivedAt,
+              device: card.name === "" ? card.code : card.name,
+              identity: `${isImei(card.code) ? "IMEI" : "Seri no"} ${card.code}`,
+              customer: data.customer.name,
+              workType: data.workOrder.type,
+            },
+            fonts
+          ),
+        };
       return {
         title: "Araç kabul etiketi",
         ...vehicleIntakeLabelDocument(
           {
             workOrderNo: order.code,
-            receivedAt: `${at.date.split("-").reverse().join(".")} · ${at.time.slice(0, 5)}`,
+            receivedAt,
             plate: card?.code ?? order.code,
             customer: data.customer.name,
             workType: data.workOrder.type,
             km: card?.meter?.value ?? null,
           },
-          { fontCss: labelFonts(world.stylesheet) }
+          fonts
         ),
       };
     });
@@ -253,9 +341,10 @@ const intakeOperations = (
     "intake.start": operation({
       input: z.object({ code: z.string().trim().min(1) }),
       run: ({ code }) => {
+        // An IMEI typed with its groups ("35 209900 176148 1") is looked up by its bare digits.
         const objects = call<{ id: string; owner: string | null }[]>(
           "asset.object.lookup",
-          { code }
+          { code: normalizeImei(code) ?? code }
         );
         // The owner's name (none for an object without one), so the counter sees whose it is
         // before going on.
@@ -291,6 +380,8 @@ const intakeOperations = (
                 type: OBJECT_ENTITY,
                 id: object.id,
               }) ?? [],
+            // Its last repair's support period (`warranty`): the counter is told while it holds.
+            support: supportOf(object.id),
           })),
         };
       },
@@ -321,27 +412,55 @@ const intakeOperations = (
             durationMin: z.number().int().min(1),
           })
           .optional(),
+        // The program's own intake fields (`IntakeField`: a phone's screen lock).
+        fields: z.record(z.string(), z.string()).optional(),
+        // Taken back within its last repair's support period: a free return job of that repair.
+        supportReturn: z.boolean().optional(),
       }),
-      undo: "Araç kabulü",
+      undo: "Kabul",
       run: (input) => {
         const object = call<{ id: string; owner: string | null; type: string }>(
           "asset.object:get",
           input.object
         );
-        const order = call<{ id: string; code: string }>(
-          "workorder.work-order:save",
-          {
-            type: input.type,
-            account: input.account ?? object.owner,
-            object: object.id,
-            ...(input.complaint === undefined
-              ? {}
-              : { complaint: input.complaint }),
-            ...(input.complaintCategory === undefined
-              ? {}
-              : { complaint_category: input.complaintCategory }),
-          }
-        );
+        // A device back within its support period may come in as its last repair's free return.
+        const support =
+          input.supportReturn === true ? supportOf(object.id) : null;
+        if (input.supportReturn === true && support?.isActive !== true)
+          throw serviceError("WRONG_STATUS", world.texts.supportOver, {
+            details: { reason: "supportOver" },
+          });
+        // A free return is the repair's own job: paid work the customer put off is another intake.
+        if (support !== null && (input.deferred ?? []).length > 0)
+          throw serviceError("INVALID", world.texts.supportReturnDeferred, {
+            details: { reason: "supportReturnDeferred" },
+          });
+        const fields = {
+          type: input.type,
+          account: input.account ?? object.owner,
+          object: object.id,
+          ...(input.complaint === undefined
+            ? {}
+            : { complaint: input.complaint }),
+          ...(input.complaintCategory === undefined
+            ? {}
+            : { complaint_category: input.complaintCategory }),
+        };
+        const order =
+          support === null
+            ? call<{ id: string; code: string }>(
+                "workorder.work-order:save",
+                fields
+              )
+            : freeReturnOf(support.workOrder.id, fields);
+        if (
+          input.fields !== undefined &&
+          Object.values(input.fields).some((value) => value.trim() !== "")
+        )
+          call("workorder.fields.save", {
+            workOrder: order.id,
+            fields: input.fields,
+          });
         if (input.meter !== undefined)
           call("asset.meter.post", {
             object: object.id,

@@ -7,22 +7,24 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 // peer copied into the build.
 const BUDGETS = {
   // The records, texts, catalog and outputs with Personel's operations, words and statement
-  // template, the call's statuses, grades and triage, the contract's words, and the field, external
-  // service, brand claims and quote printouts (measured 47.1 kB).
-  "build/index.mjs": 49_000,
+  // template, the call's statuses, grades and triage, the contract's words, the field, external
+  // service, brand claims and quote printouts, and the quality classes, model prices and the work
+  // order's case forms (measured 48.6 kB).
+  "build/index.mjs": 51_000,
   // Every module's operations and views, the reports' SQL, the sample (a device program's too),
   // Personel, the customer account, the part page, the maintenance card, the labels, the calls,
   // the contracts, the tyre hotel's storage, rack layout and season, the field day and return,
-  // the external service, the warranty and its brand claims, the quotes, and the migration steps
-  // (measured 180.4 kB).
-  "build/sqlite.mjs": 184_000,
+  // the external service, the warranty and its brand claims, the quotes, the support periods, the
+  // intake's own fields and the model prices, and the migration steps (measured 181.8 kB).
+  "build/sqlite.mjs": 188_000,
   // The screens on app-kit's templates: work orders, approval, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
   // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar, the contracts' list
   // and page, Bugün's tiles, the tyre hotel's Takım kabul, Lastik deposu, set page and
-  // settings, Gün planı, Gönderimler and the external service's dialogs, Marka hakedişi, and
-  // Teklifler with the quote page (measured 128.3 kB).
-  "build/react.mjs": 132_000,
+  // settings, Gün planı, Gönderimler and the external service's dialogs, Marka hakedişi,
+  // Teklifler with the quote page, Model fiyatları, the quality and threshold sections, the work
+  // order board, the support period and the deferred work (measured 133.7 kB).
+  "build/react.mjs": 138_000,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

@@ -131,7 +131,7 @@ const TodayPage = (): ReactElement => {
             onSelect: intake,
           },
         ]),
-    // The ustas, planned in the calendar: Personel's, or Ayarlar' without it.
+    // The staff, planned in the calendar: Personel's, or Ayarlar' without it.
     {
       id: "staff",
       label: "Çalışanlarınızı ekleyin",

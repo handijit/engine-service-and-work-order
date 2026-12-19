@@ -207,6 +207,10 @@ const readSetting = async <T,>(
 /** A record list's page as `<record>:list` answers it. */
 type Page<T> = { readonly rows: readonly T[]; readonly total: number };
 
+/** A word at a sentence's head: its first letter upper case the Turkish way ("onarıma" → "Onarıma"). */
+const sentenceOf = (text: string): string =>
+  `${text.charAt(0).toLocaleUpperCase("tr-TR")}${text.slice(1)}`;
+
 /** Today on the company's wall clock (`YYYY-MM-DD`). */
 const todayIso = (): string => {
   const now = new Date();
@@ -299,6 +303,7 @@ export {
   Reference,
   saveSetting,
   sayError,
+  sentenceOf,
   ServiceProvider,
   ProgramRefusalError,
   todayIso,

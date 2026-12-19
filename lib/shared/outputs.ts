@@ -181,7 +181,7 @@ type ServiceOutputCode = keyof typeof SERVICE_OUTPUTS;
 const OBJECT_BOXES = `<div class="hd-boxes">
 <div class="hd-field hd-field--accent"><div class="hd-field__label">{{object.codeLabel | default:"Kimlik no"}}</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">{{#if object.make}}Marka / model{{else}}Ad{{/if}}</div><div class="hd-field__value">{{object.name | default:"–"}}</div></div>
-<div class="hd-field"><div class="hd-field__label">{{object.meter.label | default:"Sayaç"}}</div><div class="hd-field__value">{{#if object.meter}}{{object.meter.value | number}} {{object.meter.unit}}{{else}}–{{/if}}</div></div>
+{{#if object.meterLabel}}<div class="hd-field"><div class="hd-field__label">{{object.meterLabel}}</div><div class="hd-field__value">{{#if object.meter}}{{object.meter.value | number}} {{object.meter.unit}}{{else}}–{{/if}}</div></div>{{/if}}
 </div>`;
 
 /**
@@ -212,7 +212,7 @@ const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
   source: `{{> letterhead}}
 <div class="hd-section">01 · MÜŞTERİ</div>
 <div class="hd-boxes">
-<div class="hd-field hd-field--key"><div class="hd-field__label">İş emri no</div><div class="hd-field__value">{{workOrder.code}}</div></div>
+<div class="hd-field hd-field--key"><div class="hd-field__label">{{workOrder.term}} no</div><div class="hd-field__value">{{workOrder.code}}</div></div>
 <div class="hd-field"><div class="hd-field__label">Tarih</div><div class="hd-field__value">{{workOrder.openedOn | day}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Tür</div><div class="hd-field__value">{{workOrder.type}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{customer.name}}</div></div>
@@ -250,7 +250,7 @@ ${ACCOUNT_LINE}
 
 /** The customer's block of a work order's printouts, with its object's (`OBJECT_BOXES`). */
 const CUSTOMER_BOXES = `<div class="hd-boxes">
-<div class="hd-field hd-field--key"><div class="hd-field__label">İş emri no</div><div class="hd-field__value">{{workOrder.code}}</div></div>
+<div class="hd-field hd-field--key"><div class="hd-field__label">{{workOrder.term}} no</div><div class="hd-field__value">{{workOrder.code}}</div></div>
 <div class="hd-field"><div class="hd-field__label">Tarih</div><div class="hd-field__value">{{workOrder.openedOn | day}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{customer.name}}</div></div>
 <div class="hd-field"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{customer.phone | phone | default:"–"}}</div></div>
@@ -332,10 +332,10 @@ ${CUSTOMER_BOXES}
 <div class="hd-section">YAPILAN İŞLEM</div>
 {{#if workOrder.workDone}}<p class="hd-text">{{workOrder.workDone}}</p>{{/if}}
 <table class="hd-table">
-<thead><tr><th>İşçilik</th><th class="num">Miktar</th></tr></thead>
+<thead><tr><th>İşçilik</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th><th class="num">Destek (gün)</th>{{/if}}</tr></thead>
 <tbody>
 {{#each labour as line}}
-<tr><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td></tr>
+<tr><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{line.className | default:"–"}}</td><td class="num">{{line.supportDays | default:"–"}}</td>{{/if}}</tr>
 {{else}}
 <tr><td colspan="2" class="hd-muted">İşçilik yok.</td></tr>
 {{/each}}
@@ -343,10 +343,10 @@ ${CUSTOMER_BOXES}
 </table>
 <div class="hd-section">DEĞİŞEN PARÇALAR</div>
 <table class="hd-table">
-<thead><tr><th>Parça</th><th class="num">Miktar</th><th class="num">Destek (gün)</th></tr></thead>
+<thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}<th class="num">Destek (gün)</th></tr></thead>
 <tbody>
 {{#each parts as part}}
-<tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td><td class="num">{{part.supportDays | default:"–"}}</td></tr>
+<tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{part.className | default:"–"}}</td>{{/if}}<td class="num">{{part.supportDays | default:"–"}}</td></tr>
 {{else}}
 <tr><td colspan="3" class="hd-muted">Değişen parça yok.</td></tr>
 {{/each}}

@@ -13,6 +13,7 @@ import type { StatementRange, StatementRow } from "@handijitcom/app-kit/react";
 import {
   recallStatus,
   safekeepingStatus,
+  searchHintOf,
   workOrderStatus,
 } from "@handijitcom/engine-service-and-work-order";
 import {
@@ -36,6 +37,7 @@ import { useState } from "react";
 import {
   Reference,
   sayError,
+  sentenceOf,
   todayIso,
   useLoad,
   useOpen,
@@ -44,6 +46,15 @@ import {
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
+import { ObjectDeferredWork, useObjectDeferred } from "./deferred-work";
+import { SupportPeriodValue } from "./support-period";
+
+/** An object's support period in a list (`warranty.supportPeriod.list`). */
+type SupportState = {
+  readonly until: string;
+  readonly daysLeft: number;
+  readonly isActive: boolean;
+};
 import { listWorkOrders, objectText } from "../views";
 import type { ObjectRow, WorkOrderRow } from "../views";
 import { CollectFor } from "./account";
@@ -227,6 +238,19 @@ const CustomersPage = ({
         : Promise.resolve({ rows: [] as ObjectRow[], total: 0 }),
     [tab, search, round]
   );
+  // Each object's support period (a phone repair's Cihazlar: "destek süresi").
+  const supports = useLoad(
+    () =>
+      tab === "objects" &&
+      profile.qualityClasses === true &&
+      (objects.data?.rows.length ?? 0) > 0
+        ? call<Readonly<Record<string, SupportState>>>(
+            "warranty.supportPeriod.list",
+            { objects: (objects.data?.rows ?? []).map((row) => row.id) }
+          ).catch(() => ({}) as Readonly<Record<string, SupportState>>)
+        : Promise.resolve({} as Readonly<Record<string, SupportState>>),
+    [tab, objects.data, profile.qualityClasses]
+  );
   const debtors = useLoad(
     () =>
       tab === "debtors"
@@ -352,7 +376,7 @@ const CustomersPage = ({
           onChange: setSearch,
           placeholder:
             tab === "objects"
-              ? `${profile.intake.codeLabel}, müşteri ya da telefon`
+              ? `${sentenceOf(searchHintOf(profile.intake))}, müşteri ya da telefon`
               : "Ad ya da telefon",
         }}
         moreActions={moreActions}
@@ -366,8 +390,7 @@ const CustomersPage = ({
           tab === "debtors"
             ? {
                 title: "Borçlu müşteri yok.",
-                description:
-                  "İş emrine eklenen her kalem müşterinin borcudur; ödenmeyen borçlar burada listelenir.",
+                description: `${sentenceOf(lower("workOrder.dat"))} eklenen her kalem müşterinin borcudur; ödenmeyen borçlar burada listelenir.`,
               }
             : tab === "recalls"
               ? {
@@ -539,6 +562,28 @@ const CustomersPage = ({
                 render: (row) =>
                   row.lastVisit === null ? "–" : formatDate(row.lastVisit),
               },
+              ...(profile.qualityClasses === true
+                ? [
+                    {
+                      key: "support",
+                      label: "Destek süresi",
+                      render: (row: ObjectRow) => {
+                        const state = supports.data?.[row.id];
+                        return state === undefined ? (
+                          "–"
+                        ) : (
+                          <StatusBadge
+                            tone={state.isActive ? "info" : "neutral"}
+                          >
+                            {state.isActive
+                              ? `${String(state.daysLeft)} gün kaldı`
+                              : "Bitti"}
+                          </StatusBadge>
+                        );
+                      },
+                    },
+                  ]
+                : []),
             ]}
           />
         ) : (
@@ -962,6 +1007,8 @@ const ObjectPage = ({
   // A tyre hotel takes a set in with its wizard (Takım kabul), the vehicle's plate filled in.
   const store = (code: string): void =>
     navigation.navigate({ view: "intake", code });
+  // The work its customer put off (ux/oto-servis.md 1.2: "Ertelenen işler" on its page).
+  const deferred = useObjectDeferred(id);
   const load = useLoad(async () => {
     const [objects, orders, kept] = await Promise.all([
       call<Page<ObjectRow>>("workorder.view.objects", { limit: 500 }),
@@ -1078,6 +1125,11 @@ const ObjectPage = ({
                       }
                     />
                   </FormGridItem>
+                  {profile.qualityClasses === true ? (
+                    <FormGridItem span={12}>
+                      <SupportPeriodValue object={object.id} />
+                    </FormGridItem>
+                  ) : null}
                   {hasMaintenance ? (
                     <FormGridItem span={12}>
                       <VehicleMaintenance object={object.id} />
@@ -1102,6 +1154,12 @@ const ObjectPage = ({
                 columns={orderColumns}
               />
             ),
+          },
+          {
+            id: "deferred",
+            label: "Ertelenen işler",
+            count: deferred.rows.length,
+            content: <ObjectDeferredWork rows={deferred.rows} />,
           },
           ...(hasStorage
             ? [

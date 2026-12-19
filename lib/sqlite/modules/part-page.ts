@@ -241,6 +241,9 @@ const partPageOperations = (
           barcode: card.barcodes[0]?.code ?? null,
           oem: codeCount(card, "oem"),
           equivalent: codeCount(card, "equivalent"),
+          // Its quality class and its own support days (`catalog.qualityClasses`).
+          qualityClass: card.qualityClass,
+          supportDays: card.supportDays,
           shelf,
           shelfParts: shelf === null ? 0 : partsOnShelf(shelf.id).length,
           critical,

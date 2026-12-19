@@ -6,11 +6,14 @@ import {
 import type { PhotoItem } from "@handijitcom/app-kit/react";
 import type { ServiceIntake } from "@handijitcom/engine-service-and-work-order";
 import {
+  Alert,
   Button,
+  Checkbox,
   Field,
   FormGrid,
   FormGridItem,
   formatPhone,
+  Input,
   ReadOnlyValue,
   Select,
   Textarea,
@@ -30,7 +33,9 @@ import {
 } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
+import { DeferredChoice } from "./deferred-work";
 import { useIntakeObject } from "./intake-object";
+import { supportText } from "./support-period";
 
 type Finished = {
   readonly workOrder: { readonly id: string; readonly code: string };
@@ -80,6 +85,15 @@ const IntakeWizard = ({
   const [type, setType] = useState<string | null>(null);
   const [meter, setMeter] = useState("");
   const [complaint, setComplaint] = useState("");
+  // The program's own intake fields (a phone's screen lock), by key.
+  const [extra, setExtra] = useState<Readonly<Record<string, string>>>({});
+  // Taken in as the free return of its last repair, within its support period.
+  const [isSupportReturn, setSupportReturn] = useState(false);
+  // The object's deferred lines the customer has done now (by line id; another object's lines
+  // are other ids, so a code typed again starts with none ticked).
+  const [deferredChosen, setDeferredChosen] = useState<ReadonlySet<string>>(
+    new Set()
+  );
   const [categories, setCategories] = useState<readonly Category[]>([]);
   const [category, setCategory] = useState<string | null>(null);
   const [photos, setPhotos] = useState<readonly PhotoItem[]>([]);
@@ -89,13 +103,30 @@ const IntakeWizard = ({
   const [error, setError] = useState<unknown>(null);
   const { code, found, owner, step } = useIntakeObject(intake, initialCode, {
     isLocked: finished !== null,
+    // A device back within its last repair's support period (a program with `warranty`).
+    notice: (object) =>
+      object.support?.isActive === true ? (
+        <FormGridItem span={12}>
+          <Alert tone="info" testId="intake-support">
+            {`Destek süresi sürüyor: ${supportText(object.support)}. Aynı arıza için geldiyse sonraki adımda Garantili dönüş'ü işaretleyin; ücret alınmaz.`}
+          </Alert>
+        </FormGridItem>
+      ) : null,
   });
 
   useEffect(() => {
-    void call<Page<WorkType>>("workorder.type:list", { limit: 100 }).then(
-      (page) => {
+    void Promise.all([
+      call<Page<WorkType>>("workorder.type:list", { limit: 100 }),
+      readSetting<string>(call, "intake.workType"),
+    ]).then(
+      ([page, usual]) => {
         setTypes(page.rows);
-        if (page.rows.length === 1) setType(page.rows[0]?.id ?? null);
+        // One type, or the sector's usual job (`intake.workType`): chosen for the user.
+        const chosen =
+          page.rows.length === 1
+            ? page.rows[0]
+            : page.rows.find((row) => usual !== null && row.code === usual);
+        if (chosen !== undefined) setType(chosen.id);
       },
       () => setTypes([])
     );
@@ -104,10 +135,20 @@ const IntakeWizard = ({
       () => setCategories([])
     );
   }, [call]);
+  const support = found?.support?.isActive === true ? found.support : null;
+  const fields = intake.fields ?? [];
+  const deferredLines = found?.deferred ?? [];
+  const chosenLines = deferredLines.filter((line) =>
+    deferredChosen.has(line.id)
+  );
   const open = async (): Promise<string | null> => {
     if (finished !== null) return null;
     if (type === null) return "İş türünü seçin.";
-    if (meter !== "" && !/^\d+$/.test(meter.replace(/\./g, "")))
+    if (
+      intake.isVehicle &&
+      meter !== "" &&
+      !/^\d+$/.test(meter.replace(/\./g, ""))
+    )
       return "Kilometreyi yalnız rakamla yazın (ör. 48.250).";
     try {
       setFinished(
@@ -116,7 +157,21 @@ const IntakeWizard = ({
           type,
           ...(complaint.trim() === "" ? {} : { complaint: complaint.trim() }),
           ...(category === null ? {} : { complaintCategory: category }),
-          ...(meter === "" ? {} : { meter: Number(meter.replace(/\./g, "")) }),
+          ...(!intake.isVehicle || meter === ""
+            ? {}
+            : { meter: Number(meter.replace(/\./g, "")) }),
+          ...(fields.length === 0 ? {} : { fields: extra }),
+          ...(support !== null && isSupportReturn
+            ? { supportReturn: true }
+            : {}),
+          ...(chosenLines.length === 0
+            ? {}
+            : {
+                deferred: chosenLines.map((line) => ({
+                  id: line.id,
+                  version: line.version,
+                })),
+              }),
         })
       );
       return null;
@@ -192,7 +247,15 @@ const IntakeWizard = ({
           render: () => (
             <FormGrid>
               <FormGridItem span={6}>
-                <Field label="İş türü" isRequired>
+                <Field
+                  label="İş türü"
+                  isRequired
+                  {...(support !== null && isSupportReturn
+                    ? {
+                        hint: `Garantili dönüş ${support.workOrder.code} onarımının iş türüyle açılır.`,
+                      }
+                    : {})}
+                >
                   {(props) => (
                     <Select<string>
                       id={props.id}
@@ -204,27 +267,29 @@ const IntakeWizard = ({
                       }))}
                       value={type}
                       onChange={setType}
-                      isDisabled={finished !== null}
+                      isDisabled={
+                        finished !== null ||
+                        (support !== null && isSupportReturn)
+                      }
                     />
                   )}
                 </Field>
               </FormGridItem>
-              <FormGridItem span={6}>
-                <Field
-                  label={intake.isVehicle ? "Kilometre" : "Sayaç"}
-                  error={fieldError(error, "meter")}
-                >
-                  {(props) => (
-                    <WholeNumberInput
-                      {...props}
-                      unit={intake.isVehicle ? "km" : undefined}
-                      value={meter}
-                      onChange={setMeter}
-                      readOnly={finished !== null}
-                    />
-                  )}
-                </Field>
-              </FormGridItem>
+              {intake.isVehicle ? (
+                <FormGridItem span={6}>
+                  <Field label="Kilometre" error={fieldError(error, "meter")}>
+                    {(props) => (
+                      <WholeNumberInput
+                        {...props}
+                        unit="km"
+                        value={meter}
+                        onChange={setMeter}
+                        readOnly={finished !== null}
+                      />
+                    )}
+                  </Field>
+                </FormGridItem>
+              ) : null}
               {categories.length === 0 ? null : (
                 <FormGridItem span={6}>
                   <Field label="Şikâyet kategorisi">
@@ -258,6 +323,58 @@ const IntakeWizard = ({
                   )}
                 </Field>
               </FormGridItem>
+              {fields.map((each) => (
+                <FormGridItem key={each.key} span={6}>
+                  <Field
+                    label={each.label}
+                    error={fieldError(error, `fields.${each.key}`)}
+                  >
+                    {(props) => (
+                      <Input
+                        {...props}
+                        autoComplete="off"
+                        {...(each.placeholder === undefined
+                          ? {}
+                          : { placeholder: each.placeholder })}
+                        value={extra[each.key] ?? ""}
+                        onChange={(event) =>
+                          setExtra({ ...extra, [each.key]: event.target.value })
+                        }
+                        readOnly={finished !== null}
+                      />
+                    )}
+                  </Field>
+                </FormGridItem>
+              ))}
+              {deferredLines.length === 0 ? null : (
+                <FormGridItem span={12}>
+                  <DeferredChoice
+                    lines={deferredLines}
+                    chosen={deferredChosen}
+                    onChange={setDeferredChosen}
+                    isDisabled={finished !== null || isSupportReturn}
+                    isFreeReturn={isSupportReturn}
+                  />
+                </FormGridItem>
+              )}
+              {support === null ? null : (
+                <FormGridItem span={12}>
+                  <Checkbox
+                    label={`Garantili dönüş: ${support.workOrder.code} için ücret alınmaz`}
+                    checked={isSupportReturn}
+                    onChange={(event) => {
+                      setSupportReturn(event.target.checked);
+                      // A free return takes its repair's work type and no paid work put off.
+                      if (event.target.checked) {
+                        setType(support.workOrder.type);
+                        setDeferredChosen(new Set());
+                      }
+                    }}
+                    disabled={finished !== null}
+                    testId="intake-support-return"
+                  />
+                </FormGridItem>
+              )}
             </FormGrid>
           ),
         },
@@ -326,40 +443,72 @@ const IntakeWizard = ({
               <FormGridItem span={6}>
                 <ReadOnlyValue label="İş türü" value={typeName} />
               </FormGridItem>
-              <FormGridItem span={6}>
-                <ReadOnlyValue
-                  label="Kilometre"
-                  value={
-                    meter === ""
-                      ? "–"
-                      : `${Number(meter.replace(/\./g, "")).toLocaleString("tr-TR")} km`
-                  }
-                />
-              </FormGridItem>
-              <FormGridItem span={6}>
-                <ReadOnlyValue
-                  label="Şikâyet kategorisi"
-                  value={categoryName}
-                />
-              </FormGridItem>
+              {intake.isVehicle ? (
+                <FormGridItem span={6}>
+                  <ReadOnlyValue
+                    label="Kilometre"
+                    value={
+                      meter === ""
+                        ? "–"
+                        : `${Number(meter.replace(/\./g, "")).toLocaleString("tr-TR")} km`
+                    }
+                  />
+                </FormGridItem>
+              ) : null}
+              {categories.length === 0 ? null : (
+                <FormGridItem span={6}>
+                  <ReadOnlyValue
+                    label="Şikâyet kategorisi"
+                    value={categoryName}
+                  />
+                </FormGridItem>
+              )}
               <FormGridItem span={12}>
                 <ReadOnlyValue
                   label="Şikâyet"
                   value={complaint.trim() === "" ? "Yazılmadı." : complaint}
                 />
               </FormGridItem>
+              {fields.map((each) => (
+                <FormGridItem key={each.key} span={6}>
+                  <ReadOnlyValue
+                    label={each.label}
+                    value={(extra[each.key] ?? "").trim() || "–"}
+                  />
+                </FormGridItem>
+              ))}
+              {chosenLines.length === 0 ? null : (
+                <FormGridItem span={12}>
+                  <ReadOnlyValue
+                    label="Ertelenen işlerden eklenen"
+                    value={chosenLines
+                      .map((line) => line.description)
+                      .join(", ")}
+                  />
+                </FormGridItem>
+              )}
+              {support !== null && isSupportReturn ? (
+                <FormGridItem span={6}>
+                  <ReadOnlyValue
+                    label="Ödeme"
+                    value={`Garantili dönüş (${support.workOrder.code}): ücret alınmaz`}
+                  />
+                </FormGridItem>
+              ) : null}
               <FormGridItem span={12}>
-                {(finished?.prints ?? []).map((item) => (
-                  <Button
-                    key={`${item.output}:${item.record}`}
-                    variant={UIVariant.SECONDARY}
-                    onClick={() => void print(item)}
-                  >
-                    {item.output === "label"
-                      ? "Araç kabul etiketini yazdır"
-                      : "Araç kabul fişini yazdır"}
-                  </Button>
-                ))}
+                <div className="hd-service-actions">
+                  {(finished?.prints ?? []).map((item) => (
+                    <Button
+                      key={`${item.output}:${item.record}`}
+                      variant={UIVariant.SECONDARY}
+                      onClick={() => void print(item)}
+                    >
+                      {item.output === "label"
+                        ? `${intake.title} etiketini yazdır`
+                        : `${intake.title} fişini yazdır`}
+                    </Button>
+                  ))}
+                </div>
               </FormGridItem>
             </FormGrid>
           ),

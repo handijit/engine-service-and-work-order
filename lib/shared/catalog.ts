@@ -113,6 +113,7 @@ const SERVICE_MODULE_LIST: readonly ServiceModuleSpec[] = Object.freeze([
   {
     code: "workorder",
     label: "İş emri",
+    term: "workOrder",
     requires: [
       "core",
       "party",

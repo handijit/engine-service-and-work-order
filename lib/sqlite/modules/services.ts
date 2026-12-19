@@ -1,6 +1,10 @@
 import type { ProductDetail } from "@handijitcom/domain-product";
 import { systemUnitId } from "@handijitcom/domain-product/sqlite";
-import { serviceError } from "@handijitcom/engine-service-and-work-order";
+import {
+  MODEL_CODE_KIND,
+  modelFits,
+  serviceError,
+} from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
 import { operation } from "../operation";
@@ -24,6 +28,12 @@ type ServiceView = {
   /** "Yapılan işler": the labour line's description by default. */
   readonly description: string;
   readonly workHours: number | null;
+  /** The device model it is priced for (Model fiyatları, a product code); null for any model. */
+  readonly model: string | null;
+  /** The quality class of the repair's part (`catalog.qualityClasses`); null for none. */
+  readonly qualityClass: string | null;
+  /** Its own support period in days, over its class's; null for the class's. */
+  readonly supportDays: number | null;
   readonly parts: readonly {
     readonly product: string;
     readonly code: string;
@@ -77,6 +87,10 @@ const serviceOperations = (
     vatRate: card.vatRate,
     description: card.description,
     workHours: card.workHours,
+    model:
+      card.codes.find((code) => code.kind === MODEL_CODE_KIND)?.code ?? null,
+    qualityClass: card.qualityClass,
+    supportDays: card.supportDays,
     parts: card.components.map((component) => {
       const part = db
         .prepare(
@@ -118,9 +132,16 @@ const serviceOperations = (
 
   return {
     "catalog.service.list": operation({
-      input: z.object({ search: z.string().optional() }).optional(),
+      input: z
+        .object({
+          search: z.string().optional(),
+          // A work order's device name: the prices of its model come first, marked `fits`.
+          device: z.string().optional(),
+        })
+        .optional(),
       run: (input) => {
         const query = (input?.search ?? "").trim().toLocaleLowerCase("tr-TR");
+        const device = input?.device ?? "";
         const rows = (
           db
             .prepare(
@@ -133,10 +154,19 @@ const serviceOperations = (
           .filter(
             (row) =>
               query === "" ||
-              [row.name, row.code, row.workTypeName ?? ""].some((text) =>
-                text.toLocaleLowerCase("tr-TR").includes(query)
-              )
-          );
+              [
+                row.name,
+                row.code,
+                row.workTypeName ?? "",
+                row.model ?? "",
+              ].some((text) => text.toLocaleLowerCase("tr-TR").includes(query))
+          )
+          .map((row) => ({
+            ...row,
+            fits: row.model !== null && modelFits(device, row.model),
+          }));
+        // The device's own model first, in the list's order otherwise (a stable sort).
+        rows.sort((a, b) => Number(b.fits) - Number(a.fits));
         return { rows, total: rows.length };
       },
     }),
@@ -163,11 +193,34 @@ const serviceOperations = (
           )
           .max(100)
           .optional(),
+        model: z.string().trim().max(80).nullable().optional(),
+        qualityClass: z.string().min(1).nullable().optional(),
+        supportDays: z.number().int().min(0).max(36_500).nullable().optional(),
       }),
       undo: "Hizmet kaydedildi",
       run: (input) => {
         const before = input.id === undefined ? null : serviceOf(input.id);
+        // The device model is the card's one model code; the others of its codes stay.
+        const model = input.model ?? "";
+        const codes = [
+          ...(model === ""
+            ? []
+            : [
+                {
+                  kind: MODEL_CODE_KIND,
+                  code: model,
+                  note: "",
+                  accountId: null,
+                },
+              ]),
+          ...(before?.codes ?? []).filter(
+            (code) => code.kind !== MODEL_CODE_KIND
+          ),
+        ];
         const common = {
+          codes: codes as never,
+          qualityClass: (input.qualityClass ?? null) as never,
+          supportDays: input.supportDays ?? null,
           name: input.name,
           kind: "service" as const,
           vatRate: input.vatRate as never,

@@ -45,6 +45,8 @@ import type { ServiceRoute } from "../routes";
 import {
   RacksSection,
   StaffSection,
+  useApprovalThresholdSection,
+  useQualityClassesSection,
   useSeasonSection,
   useTextsSection,
 } from "./settings-sections";
@@ -57,6 +59,8 @@ type SectionId =
   | "season"
   | "texts"
   | "work-types"
+  | "quality-classes"
+  | "approval-threshold"
   | "prim-rules"
   | "backup"
   | "import"
@@ -433,6 +437,8 @@ const ServiceSettingsPage = ({
   const isTyreHotel = profile.intake.receives === "tyre-set";
   const season = useSeasonSection();
   const texts = useTextsSection();
+  const quality = useQualityClassesSection();
+  const threshold = useApprovalThresholdSection();
   const [company, setCompany] = useState<Readonly<Record<string, string>>>({});
   const [stored, setStored] = useState<Company | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -535,6 +541,26 @@ const ServiceSettingsPage = ({
           label: "İş türleri",
           content: <WorkTypesSection />,
         },
+        ...(profile.qualityClasses === true
+          ? [
+              {
+                id: "quality-classes" as const,
+                label: "Parça kalitesi ve destek",
+                description:
+                  "Servisin değiştirdiği parçaya en az 180 gün destek verilir (Satış Sonrası Hizmetler Yönetmeliği md. 10/7); boş bırakılan sınıfa süre yazılmaz.",
+                ...quality,
+              },
+            ]
+          : []),
+        ...(profile.approvalThreshold === true && has("approval")
+          ? [
+              {
+                id: "approval-threshold" as const,
+                label: "Onay eşiği",
+                ...threshold,
+              },
+            ]
+          : []),
         ...(has("commission")
           ? [
               {

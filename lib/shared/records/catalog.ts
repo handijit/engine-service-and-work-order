@@ -15,11 +15,14 @@ const PRODUCT_KIND_OPTIONS = Object.freeze([
 ] as const);
 
 /**
- * Parça kalite sınıfı (section 4.2): domain-product's `PART_QUALITY_CLASSES`. A sector's own
- * classes (a phone repair's service pack) come with its package.
+ * Parça kalite sınıfı (section 4.2): domain-product's `PART_QUALITY_CLASSES` and the phone
+ * repair's service pack (engine document section 1.1, the telefon tamiri row), which its sector
+ * adds to the file's classes (`catalog.qualityClasses`); a program without them never shows the
+ * field.
  */
 const QUALITY_CLASS_OPTIONS = Object.freeze([
   { value: "original", label: "Orijinal" },
+  { value: "service_pack", label: "Servis paketi" },
   { value: "equivalent", label: "Muadil" },
 ] as const);
 

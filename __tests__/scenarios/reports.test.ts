@@ -84,8 +84,16 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
         );
         const all = catalogue.flatMap((group) => group.reports);
         expect(all.map((each) => each.code).sort()).toEqual(BUILT);
-        // The object's group in the sector's word (the engine's "Cihaz" here).
-        expect(catalogue[0]).toMatchObject({ module: "asset", label: "Cihaz" });
+        // A module's group in the sector's word where it has one (the engine's "İş emri" here);
+        // the plans' reminders are Hatırlatma's.
+        expect(
+          catalogue.find((group) => group.module === "workorder")
+        ).toMatchObject({ label: "İş emri" });
+        expect(
+          catalogue
+            .find((group) => group.module === "recall")
+            ?.reports.map((each) => each.code)
+        ).toContain("R10");
         // The object's identity and name in the program's words, never "Plaka / kimlik".
         const r39 = all.find((each) => each.code === "R39") as { id: string };
         const measured = valueOf<Opened>(

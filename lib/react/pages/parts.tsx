@@ -1,6 +1,9 @@
 import { formatQuantity, parseQuantity } from "@handijitcom/app-kit";
 import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
-import { purchaseOrderStatus } from "@handijitcom/engine-service-and-work-order";
+import {
+  DEFAULT_PARTS_TABS,
+  purchaseOrderStatus,
+} from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
   DataTable,
@@ -21,8 +24,11 @@ import { useEffect, useState } from "react";
 
 import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
+import { classLabel, useQualityClasses } from "../quality";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
+import { ModelPriceDialog, ModelPricesTable } from "./model-prices";
+import type { ModelPrice } from "./model-prices";
 
 type Product = {
   readonly id: string;
@@ -33,6 +39,7 @@ type Product = {
   readonly unit: string;
   readonly sale_price: number | null;
   readonly brand: string | null;
+  readonly quality_class: string | null;
   /** What the shop holds of it (`Qty4`); null for a card that keeps no stock. */
   readonly on_hand: number | null;
 };
@@ -127,13 +134,18 @@ const MOVEMENT_KINDS: Readonly<Record<string, string>> = {
   opening: "Açılış",
 };
 
-const TABS = [
-  { id: "products", label: "Parçalar" },
-  { id: "movements", label: "Stok hareketleri" },
-  { id: "to-order", label: "Sipariş edilecekler" },
-  { id: "orders", label: "Tedarikçi siparişleri" },
-  { id: "receive", label: "Mal kabul" },
-] as const;
+/** Each tab's name; the program's profile says which it has (`partsTabs`). */
+const TAB_LABELS: Readonly<Record<string, string>> = {
+  products: "Parçalar",
+  "model-prices": "Model fiyatları",
+  movements: "Stok hareketleri",
+  "to-order": "Sipariş edilecekler",
+  orders: "Tedarikçi siparişleri",
+  receive: "Mal kabul",
+};
+
+/** A part's quality class and its own support days (`profile.qualityClasses`). */
+const QUALITY_FIELDS = ["quality_class", "support_days"] as const;
 
 /** A price kept in `Price4` (kuruş × 100) as an amount. */
 const moneyOfPrice = (price: number | null): string =>
@@ -151,14 +163,18 @@ const PartsPage = ({
   const { call, term, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initial ?? "products");
+  const tabs = profile.partsTabs ?? DEFAULT_PARTS_TABS;
+  const [tab, setTab] = useState<string>(initial ?? tabs[0] ?? "products");
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<
     | { kind: "product"; row?: Product }
     | { kind: "order" }
     | { kind: "receive"; order: PurchaseOrder }
+    | { kind: "model-price"; price?: ModelPrice }
     | null
   >(null);
+  const hasModelPrices = tabs.includes("model-prices");
+  const hasQuality = profile.qualityClasses === true;
   const [round, setRound] = useState(0);
   const reload = (): void => {
     setDialog(null);
@@ -194,12 +210,25 @@ const PartsPage = ({
       }),
     [search, round]
   );
+  const classes = useQualityClasses(round);
+  // Model fiyatları: the shop's repairs by device model (Hizmet cards with a model).
+  const modelPrices = useLoad(
+    () =>
+      hasModelPrices
+        ? call<{ rows: readonly ModelPrice[]; total: number }>(
+            "catalog.service.list",
+            { ...(search === "" ? {} : { search }) }
+          )
+        : Promise.resolve({ rows: [] as readonly ModelPrice[], total: 0 }),
+    [search, round, hasModelPrices]
+  );
   const toOrderLines = (toOrder.data ?? []).flatMap((group) => group.lines);
   const toReceive = (orders.data?.rows ?? []).filter(
     (row) => row.status === "final" || row.status === "approved"
   );
   const counts: Readonly<Record<string, number>> = {
     products: products.data?.total ?? 0,
+    "model-prices": modelPrices.data?.total ?? 0,
     movements: movements.data?.total ?? 0,
     "to-order": toOrderLines.length,
     orders: orders.data?.total ?? 0,
@@ -208,31 +237,40 @@ const PartsPage = ({
   const current =
     tab === "products"
       ? products
-      : tab === "movements"
-        ? movements
-        : tab === "to-order"
-          ? toOrder
-          : orders;
+      : tab === "model-prices"
+        ? modelPrices
+        : tab === "movements"
+          ? movements
+          : tab === "to-order"
+            ? toOrder
+            : orders;
   const isEmpty =
     tab === "products"
       ? (products.data?.rows.length ?? 0) === 0
-      : tab === "movements"
-        ? (movements.data?.rows.length ?? 0) === 0
-        : tab === "to-order"
-          ? toOrderLines.length === 0
-          : tab === "orders"
-            ? (orders.data?.rows.length ?? 0) === 0
-            : toReceive.length === 0;
+      : tab === "model-prices"
+        ? (modelPrices.data?.rows.length ?? 0) === 0
+        : tab === "movements"
+          ? (movements.data?.rows.length ?? 0) === 0
+          : tab === "to-order"
+            ? toOrderLines.length === 0
+            : tab === "orders"
+              ? (orders.data?.rows.length ?? 0) === 0
+              : toReceive.length === 0;
   const primary =
     tab === "to-order"
       ? {
           label: "Sipariş ver",
           onClick: () => setDialog({ kind: "order" }),
         }
-      : {
-          label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
-          onClick: () => setDialog({ kind: "product" }),
-        };
+      : tab === "model-prices"
+        ? {
+            label: "Model fiyatı ekle",
+            onClick: () => setDialog({ kind: "model-price" }),
+          }
+        : {
+            label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
+            onClick: () => setDialog({ kind: "product" }),
+          };
   const orderColumns = [
     {
       key: "number",
@@ -295,11 +333,14 @@ const PartsPage = ({
             : primary
         }
         tabs={{
-          items: TABS.map((each) => ({
-            id: each.id,
+          items: tabs.map((id) => ({
+            id,
             // The first tab is the sector's word for its goods ("Parçalar", "Ürünler").
-            label: each.id === "products" ? term("part.plural") : each.label,
-            count: counts[each.id] ?? 0,
+            label:
+              id === "products"
+                ? term("part.plural")
+                : (TAB_LABELS[id] as string),
+            count: counts[id] ?? 0,
           })),
           activeId: tab,
           onChange: (id) => {
@@ -310,7 +351,10 @@ const PartsPage = ({
         search={{
           value: search,
           onChange: setSearch,
-          placeholder: "Ad, kod ya da tedarikçi",
+          placeholder:
+            tab === "model-prices"
+              ? "Model ya da onarım"
+              : "Ad, kod ya da tedarikçi",
         }}
         isLoading={current.isLoading && current.data === null}
         error={current.error}
@@ -319,42 +363,58 @@ const PartsPage = ({
         isFiltered={search !== ""}
         onClearFilter={() => setSearch("")}
         empty={
-          tab === "movements"
+          tab === "model-prices"
             ? {
-                title: "Stok hareketi yok.",
+                title: "Henüz model fiyatı yok.",
                 description:
-                  "Mal kabul ve işe verilen parçalar burada listelenir.",
+                  "Onarımların fiyatını modele ve parça kalitesine göre ekleyin; kalem eklerken cihazın modelinin fiyatları önce gelir.",
+                action: {
+                  label: "Model fiyatı ekle",
+                  onClick: () => setDialog({ kind: "model-price" }),
+                },
               }
-            : tab === "to-order"
+            : tab === "movements"
               ? {
-                  title: "Sipariş edilecek parça yok.",
-                  description: `Stokta olmayan parça ${term("workOrder").toLocaleLowerCase("tr-TR")}e yazılınca burada listelenir.`,
+                  title: "Stok hareketi yok.",
+                  description:
+                    "Mal kabul ve işe verilen parçalar burada listelenir.",
                 }
-              : tab === "receive"
+              : tab === "to-order"
                 ? {
-                    title: "Gelmesi beklenen sipariş yok.",
-                    description:
-                      "Verilen siparişler gelince burada teslim alınır.",
+                    title: "Sipariş edilecek parça yok.",
+                    description: `Stokta olmayan parça ${term("workOrder.dat").toLocaleLowerCase("tr-TR")} yazılınca burada listelenir.`,
                   }
-                : tab === "orders"
+                : tab === "receive"
                   ? {
-                      title: "Tedarikçi siparişi yok.",
+                      title: "Gelmesi beklenen sipariş yok.",
                       description:
-                        "Sipariş edilecekler sekmesinden sipariş verin.",
+                        "Verilen siparişler gelince burada teslim alınır.",
                     }
-                  : {
-                      title: "Henüz parça yok.",
-                      description:
-                        "Sattığınız parça ve hizmetleri ekleyin; kalem eklerken listeden seçilir.",
-                      action: {
-                        label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
-                        onClick: () => setDialog({ kind: "product" }),
-                      },
-                    }
+                  : tab === "orders"
+                    ? {
+                        title: "Tedarikçi siparişi yok.",
+                        description:
+                          "Sipariş edilecekler sekmesinden sipariş verin.",
+                      }
+                    : {
+                        title: "Henüz parça yok.",
+                        description:
+                          "Sattığınız parça ve hizmetleri ekleyin; kalem eklerken listeden seçilir.",
+                        action: {
+                          label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
+                          onClick: () => setDialog({ kind: "product" }),
+                        },
+                      }
         }
         testId="parts"
       >
-        {tab === "products" ? (
+        {tab === "model-prices" ? (
+          <ModelPricesTable
+            rows={modelPrices.data?.rows ?? []}
+            classes={classes}
+            onOpen={(row) => setDialog({ kind: "model-price", price: row })}
+          />
+        ) : tab === "products" ? (
           <DataTable<Product>
             label={term("part.plural")}
             rows={products.data?.rows ?? []}
@@ -376,6 +436,16 @@ const PartsPage = ({
                 label: "Marka",
                 render: (row) => row.brand ?? "–",
               },
+              ...(hasQuality
+                ? [
+                    {
+                      key: "quality",
+                      label: "Kalite sınıfı",
+                      render: (row: Product) =>
+                        classLabel(classes, row.quality_class),
+                    },
+                  ]
+                : []),
               {
                 key: "stock",
                 label: "Stok",
@@ -510,7 +580,9 @@ const PartsPage = ({
       {dialog?.kind === "product" ? (
         <ServiceRecordDialog
           record="product"
-          fields={PRODUCT_FIELDS}
+          fields={
+            hasQuality ? [...PRODUCT_FIELDS, ...QUALITY_FIELDS] : PRODUCT_FIELDS
+          }
           {...(dialog.row === undefined ? {} : { row: dialog.row })}
           title={
             dialog.row === undefined
@@ -521,12 +593,21 @@ const PartsPage = ({
           onSaved={reload}
         />
       ) : null}
+      {dialog?.kind === "model-price" ? (
+        <ModelPriceDialog
+          {...(dialog.price === undefined ? {} : { price: dialog.price })}
+          classes={classes}
+          onClose={() => setDialog(null)}
+          onSaved={reload}
+        />
+      ) : null}
       {dialog?.kind === "order" ? (
         <OrderDialog
           groups={toOrder.data ?? []}
           onClose={() => setDialog(null)}
           onOrdered={() => {
-            setTab("receive");
+            // The goods to receive next; a program without that tab follows its orders.
+            setTab(tabs.includes("receive") ? "receive" : "orders");
             reload();
           }}
         />

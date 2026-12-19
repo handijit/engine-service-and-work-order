@@ -1,4 +1,12 @@
-import { workOrderStatus } from "@handijitcom/engine-service-and-work-order";
+import {
+  DEFAULT_WORK_ORDER_TABS,
+  workOrderStatus,
+  workOrderTabId,
+} from "@handijitcom/engine-service-and-work-order";
+import type {
+  ServiceProgramProfile,
+  WorkOrderTabId,
+} from "@handijitcom/engine-service-and-work-order";
 import { formatMoney, formatPhone } from "@handijitcom/ui";
 
 import type { Service } from "./kit";
@@ -45,22 +53,41 @@ const OPEN_STATES = [
   "at_external_service",
 ] as const;
 
-/** The work orders' tabs and the states each holds. */
-const WORK_ORDER_TABS: readonly {
-  readonly id: string;
+/** A work order tab: its name and the states it holds. */
+type WorkOrderTabSpec = {
+  readonly id: WorkOrderTabId;
   readonly label: string;
   readonly states?: readonly string[];
   /** The work orders with a part that has arrived for them. */
   readonly partsArrived?: true;
-}[] = [
-  { id: "open", label: "İçeride", states: OPEN_STATES },
-  { id: "approval", label: "Onay bekleyen", states: ["awaiting_approval"] },
-  { id: "parts", label: "Parça bekleyen", states: ["awaiting_parts"] },
-  { id: "arrived", label: "Parçası gelen", partsArrived: true },
-  { id: "ready", label: "Hazır", states: ["completed"] },
-  { id: "deferred", label: "Ertelenen" },
-  { id: "all", label: "Tümü" },
-];
+};
+
+/** Every work order tab the engine draws, by id; a profile picks and orders them. */
+const WORK_ORDER_TAB_SPECS: Readonly<
+  Record<WorkOrderTabId, Omit<WorkOrderTabSpec, "id">>
+> = {
+  open: { label: "İçeride", states: OPEN_STATES },
+  approval: { label: "Onay bekleyen", states: ["awaiting_approval"] },
+  parts: { label: "Parça bekleyen", states: ["awaiting_parts"] },
+  arrived: { label: "Parçası gelen", partsArrived: true },
+  external: { label: "Dış serviste", states: ["at_external_service"] },
+  ready: { label: "Hazır", states: ["completed"] },
+  deferred: { label: "Ertelenen" },
+  all: { label: "Tümü" },
+};
+
+/** The program's work order tabs (`profile.workOrderTabs`, the oto servis tabs by default). */
+const workOrderTabsOf = (
+  profile: Pick<ServiceProgramProfile, "workOrderTabs">
+): readonly WorkOrderTabSpec[] =>
+  (profile.workOrderTabs ?? DEFAULT_WORK_ORDER_TABS).map((tab) => {
+    const id = workOrderTabId(tab);
+    return {
+      id,
+      ...WORK_ORDER_TAB_SPECS[id],
+      ...(typeof tab === "string" ? {} : { label: tab.label }),
+    };
+  });
 
 const countOf = (
   counts: Readonly<Record<string, number>>,
@@ -105,13 +132,13 @@ const workOrderMeta = (row: WorkOrderRow): string =>
     .filter((part) => part !== "")
     .join(" · ");
 
-export type { ObjectRow, WorkOrderRow };
+export type { ObjectRow, WorkOrderRow, WorkOrderTabSpec };
 export {
   countOf,
   listWorkOrders,
   objectText,
   OPEN_STATES,
-  WORK_ORDER_TABS,
   workOrderMeta,
+  workOrderTabsOf,
   workOrderStatus,
 };

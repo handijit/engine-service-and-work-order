@@ -7,6 +7,78 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.0.0] - 2026-12-20
+
+A device program's screens and rules (telefon tamiri; program-docs `ux/service-and-work-order.md`
+section 1.3).
+
+### Added
+
+- **Profile:** `intake.fields` (the program's own intake fields), `workOrderTabs` (`open`,
+  `approval`, `parts`, `arrived`, `external`, `ready`, `deferred`, `all`, each with an optional
+  name; "all" last) and `workOrderBoard` (the list's Pano view beside it), `partsTabs`
+  (`products`, `model-prices`, `movements`, `to-order`, `orders`, `receive`), `qualityClasses` and
+  `approvalThreshold`; `DEFAULT_WORK_ORDER_TABS`, `DEFAULT_PARTS_TABS`, `workOrderTabId`.
+- **Intake fields:** schema step 6, `service_work_order_field` (one row a work order and key);
+  `workorder.fields.get` and `.save` (an empty value removes the field); `intake.finish` takes
+  `fields`; the work order's Özet shows them and its "Şikâyeti ve yapılanı düzenle" edits them.
+- **Device intake:** no meter for a device (the wizard, the Özet, the printouts' object block);
+  the device intake label (`@handijitcom/barcode` `deviceIntakeLabelDocument`: the device's name,
+  "IMEI …" or "Seri no …"); the print buttons say the intake's name ("Cihaz kabul fişini
+  yazdır"); the help article says the program's fields.
+- **IMEI:** setting `asset.imeiTypes`: an object type's all-digit code must be a valid IMEI
+  (`imeiInvalid`) and is kept bare; `intake.start` finds an IMEI typed with spaces or hyphens; an
+  unknown IMEI's quick registration preselects the first of those types (a phone).
+- **Model fiyatları:** a model price is a Hizmet card with the device model (product code kind
+  `model`, `MODEL_CODE_KIND`) and its part's quality class; `catalog.service.list` takes `device`
+  (its model's prices first, marked `fits`; `modelFits`, `modelKey`) and answers `model`,
+  `qualityClass` and `supportDays`, `catalog.service.save` takes them; Parça ve stok's "Model
+  fiyatları" tab and "Model fiyatı ekle"; Kalem ekle's "Model fiyatı (listeden)"; the labour line
+  of a model price keeps its class (`part_class`).
+- **Quality classes:** setting `catalog.qualityClasses` (`{ code, label, supportDays }`;
+  `qualityClassesOf`, `addedQualityClasses`, `DEFAULT_QUALITY_CLASSES`): a sector's classes join
+  domain-product's; Ayarlar > "Parça kalitesi ve destek"; the part's form, page and list show the
+  class and its days; the delivery slip prints each line's class and support days.
+- **Support periods** (`warranty`): `warranty.supportPeriod.check` (an object's longest-running
+  period: the repair, its type, its lines, the last day, the days left) and `.list` (each
+  object's last day); the device page's "Destek süresi", the devices list's column, the intake's
+  notice and "Garantili dönüş" (`intake.finish`'s `supportReturn`: domain-work-order's free
+  revisit of the repair, with its work type, a confirmed return job; refused as `supportOver` once
+  the period is over). Permissions `service.warranty.read` and `.write`.
+- **Ayarlar > Onay eşiği** (`approval.autoThreshold`), for a program with `approval`.
+- **Bugün:** home tile `parts` (Parça bekleyen, the work orders waiting for a part).
+- **Intake:** setting `intake.workType`, the work type its "İş türü" starts with (a sector's usual
+  job; none by default).
+- **Ertelenen işler of an object:** its page's "Ertelenen işler" tab (each line put off, its work
+  order a link); the intake's Şikâyet ve kabul lists the found object's deferred lines, the ticked
+  ones move into the new work order (`intake.finish`'s `deferred`), and its first step's notice
+  counts them. A free return takes none (`supportReturnDeferred`).
+- **Words:** the work order's cases and its printout's title (`workOrder.gen`, `.dat`, `.abl`,
+  `.document`); texts take `{lower:key}`; the reports (`{workOrder}`, `{resource}` marks, their SQL
+  labels included), the Bugün tiles, the printouts ("Onarım no"), the work order printout's name,
+  Personel's screens and the help say the sector's work order and technician.
+
+### Breaking
+
+- A sector that renames the work order gives `workOrder.gen`, `.dat`, `.abl` and `.document` as
+  well (`termGaps`, the data host's start).
+
+### Fixed
+
+- The intake's print buttons stand apart (they touched).
+- "İş emrine çevir" and the Ertelenen list's empty text take the dative of the sector's word
+  (`workOrder.dat`) instead of a hand-written suffix ("Onarıma", not "Onarıme").
+- An unknown code's notice names the identity as in a sentence ("Bu IMEI ya da seri no kayıtlı
+  değil", not "imeı").
+- The intake's summary has no "Şikâyet kategorisi" when the program lists none.
+
+### Changed
+
+- A printout's object block shows a meter only for a type that has one ("Kilometre –" for a
+  vehicle without a reading; nothing for a phone).
+- The intake's undo step is "Kabul" (a device's intake is not an "Araç kabulü").
+- Peers: `@handijitcom/tr` ^1.3.0, `@handijitcom/barcode` ^2.1.0.
+
 ## [12.1.0] - 2026-12-20
 
 Teknik servis's modules (ux/service-and-work-order.md 1.2): Gün planı and Saha dönüşü, the external

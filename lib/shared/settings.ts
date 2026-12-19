@@ -2,6 +2,7 @@ import type { JsonValue } from "@handijitcom/data";
 
 import { DEFAULT_PRIORITY_RULES, DEFAULT_TRIAGE } from "./request";
 import { DEFAULT_LOST_REASONS } from "./sales";
+import { DEFAULT_QUALITY_CLASSES } from "./quality";
 
 /**
  * The engine's settings and their defaults (`core.settings.get`; a sector's defaults lie over
@@ -13,6 +14,9 @@ import { DEFAULT_LOST_REASONS } from "./sales";
  *   (`asset.plan.suggest`): `{ name, interval_unit, interval_every, meter_every, reminder_days,
  *   label }` each, K7's "öneri" by default. The engine has none; a sector gives its own (oto
  *   servis: bakım 12 ay / 10.000 km).
+ * - `asset.imeiTypes`: the object type codes whose all-digit codes are IMEIs (a phone, a tablet):
+ *   such a code must pass `@handijitcom/tr`'s `isImei` and is kept as its 15 bare digits; a code
+ *   with letters is a serial number. None by default; a sector gives its own.
  * - `billing.debtsPosted`: 8.0.0 (ORTAK §17), set by the engine once the work orders written before
  *   it posted their debts on the customer accounts; never a user's setting.
  * - `contract.kinds`: the kinds of contract a program offers (`maintenance`, `corporate`,
@@ -21,10 +25,16 @@ import { DEFAULT_LOST_REASONS } from "./sales";
  * - `contract.visitWorkTypes`: the work type code a contract's visit of an object type takes
  *   (`{ <object type code>: <work type code> }`, a sector's: kombi `KOMBI → KOMBI_BAKIM`); an
  *   object type it does not name takes the first of `maintenance.workTypes`.
+ * - `catalog.qualityClasses`: the parts' quality classes with their support days
+ *   (`shared/quality.ts`); domain-product's Orijinal and Muadil without days by default, a
+ *   sector's own list over them (telefon tamiri: Orijinal, Servis paketi, Muadil), the days set in
+ *   Ayarlar.
  * - `intake.angles`: the tags a photo may carry (ux/oto-servis.md 1.5: Ön, Arka, Sol, Sağ, İç,
  *   Hasar; none required), a sector's list over them.
  * - `intake.complaintCategories`: Araç kabul's "Şikâyet kategorisi" choices (ux/oto-servis.md 1.5)
  *   as `{ code, label }`; none by default (the field is not shown), a sector gives its own.
+ * - `intake.workType`: the work type code the intake's "İş türü" starts with (a sector's usual
+ *   job: teknik servis its workshop repair); empty, none (the counter chooses it).
  * - `maintenance.dueWithinDays`: Bakımı gelenler lists a vehicle whose maintenance (by day or by
  *   its estimated kilometres) falls within this many days, or is overdue (ux/oto-servis.md 1.8:
  *   30).
@@ -59,10 +69,14 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "approval.autoThreshold": 0,
   "approval.remindAfterHours": 24,
   "asset.planDefaults": [],
+  // The 15-digit codes of these object types are IMEIs (a phone, a tablet): checked and kept bare.
+  "asset.imeiTypes": [],
   // 8.0.0 (ORTAK §17): the work orders before it posted their debts once (the engine sets it).
   "billing.debtsPosted": false,
   "contract.kinds": ["maintenance"],
   "contract.visitWorkTypes": {},
+  // The parts' quality classes and their support days (shared/quality.ts); a sector gives its own.
+  "catalog.qualityClasses": DEFAULT_QUALITY_CLASSES as unknown as JsonValue,
   "intake.angles": [
     { code: "front", label: "Ön" },
     { code: "back", label: "Arka" },
@@ -74,6 +88,7 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
     { code: "damage", label: "Hasar" },
   ],
   "intake.complaintCategories": [],
+  "intake.workType": "",
   "maintenance.dueWithinDays": 30,
   "maintenance.workTypes": [],
   "recall.deferredLeadDays": 15,

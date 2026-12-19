@@ -6,6 +6,7 @@ import {
   ASSET_TYPE,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
+import { normalizeImei } from "@handijitcom/tr";
 import { z } from "zod";
 
 import { fieldOf, textOf as text } from "../values";
@@ -123,6 +124,27 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
 
   const setOwner = ownerSetter(world);
 
+  /**
+   * An object's code under its type's IMEI rule (`asset.imeiTypes`: a phone, a tablet): a code of
+   * digits, spaces and hyphens only is an IMEI, kept as its 15 bare digits once its check digit
+   * holds, refused otherwise; a code with letters is a serial number and stays as typed.
+   */
+  const imeiChecked = (typeId: string, code: string): string => {
+    const types = world.setting("asset.imeiTypes") as readonly string[];
+    const type = asset.objectTypes.get(typeId as never);
+    if (type === null || !types.includes(type.code) || !/^[\d\s-]+$/.test(code))
+      return code;
+    return (
+      normalizeImei(code) ??
+      (() => {
+        throw serviceError("INVALID", world.texts.imeiInvalid, {
+          fields: [{ field: "code", message: world.texts.imeiInvalid }],
+          details: { reason: "imeiInvalid" },
+        });
+      })()
+    );
+  };
+
   const objectOps = world.bridge(ASSET_OBJECT, {
     list: ({ search, filters, offset, limit }) => {
       const select = OBJECT_SELECT(world.today());
@@ -145,11 +167,12 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
     get: getObject,
     save: ({ values, version }, previous) => {
       const has = (field: string): boolean => Object.hasOwn(values, field);
+      const typeId = text(values.type ?? previous?.type);
       const id = asset.objects.save({
         id: previous === null ? null : previous.id,
         ...(previous === null ? {} : { version: version as number }),
-        typeId: text(values.type ?? previous?.type),
-        code: text(values.code ?? previous?.code),
+        typeId,
+        code: imeiChecked(typeId, text(values.code ?? previous?.code)),
         ...(has("second_code")
           ? { secondCode: values.second_code as string | null }
           : {}),

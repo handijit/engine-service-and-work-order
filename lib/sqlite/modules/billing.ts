@@ -61,7 +61,13 @@ import { splitPayers } from "../payer-split";
 import type { DraftPlan, PlanLine } from "../payer-split";
 import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
-import { localized, OBJECT, OBJECT_CODE, reportWords } from "./reports";
+import {
+  localized,
+  OBJECT,
+  OBJECT_CODE,
+  reportWords,
+  WORK_ORDER,
+} from "./reports";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
@@ -212,7 +218,7 @@ const PERIOD_REPORT = defineReport({
   columns: [
     { key: "object_code", label: OBJECT_CODE, kind: "code", sort: true },
     { key: "object_name", label: OBJECT, kind: "text" },
-    { key: "code", label: "İş emri", kind: "code", sort: true },
+    { key: "code", label: WORK_ORDER, kind: "code", sort: true },
     { key: "completed_on", label: "Tamamlanma", kind: "date", sort: true },
     { key: "type_name", label: "Tür", kind: "text" },
     { key: "work_done", label: "Yapılan işlem", kind: "text", width: 40 },

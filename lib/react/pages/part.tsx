@@ -20,6 +20,7 @@ import {
   toast,
 } from "@handijitcom/ui";
 import type { MenuItem, NextStep } from "@handijitcom/ui";
+import type { QualityClass } from "@handijitcom/engine-service-and-work-order";
 import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -32,6 +33,12 @@ import {
   WholeNumberInput,
 } from "../kit";
 import type { Page } from "../kit";
+import {
+  classLabel,
+  supportDaysOf,
+  supportDaysText,
+  useQualityClasses,
+} from "../quality";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 
@@ -51,6 +58,8 @@ type PartView = {
   readonly barcode: string | null;
   readonly oem: readonly string[];
   readonly equivalent: readonly string[];
+  readonly qualityClass: string | null;
+  readonly supportDays: number | null;
   readonly shelf: { readonly id: string; readonly code: string } | null;
   readonly shelfParts: number;
   readonly critical: number | null;
@@ -135,6 +144,9 @@ const PART_FIELDS = [
   "equivalent_code",
 ] as const;
 
+/** A part's quality class and its own support days (`profile.qualityClasses`). */
+const QUALITY_FIELDS = ["quality_class", "support_days"] as const;
+
 /** A price kept in `Price4` (kuruş × 100) as an amount. */
 const priceText = (price: number | null): string =>
   price === null ? "–" : formatMoney(Math.round(price / 100));
@@ -155,7 +167,8 @@ const PartPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term } = useService();
+  const { call, term, profile } = useService();
+  const classes = useQualityClasses();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initialTab ?? "summary");
@@ -249,7 +262,13 @@ const PartPage = ({
                 {
                   id: "summary",
                   label: "Özet",
-                  content: <PartSummary part={part} open={open} />,
+                  content: (
+                    <PartSummary
+                      part={part}
+                      open={open}
+                      classes={profile.qualityClasses === true ? classes : null}
+                    />
+                  ),
                 },
                 ...(stocked
                   ? [
@@ -373,7 +392,7 @@ const EditPartDialog = ({
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement | null => {
-  const { call } = useService();
+  const { call, profile } = useService();
   const [row, setRow] = useState<
     (Record<string, unknown> & { id: string; version: number }) | null
   >(null);
@@ -389,7 +408,11 @@ const EditPartDialog = ({
   return row === null ? null : (
     <ServiceRecordDialog
       record="product"
-      fields={PART_FIELDS}
+      fields={
+        profile.qualityClasses === true
+          ? [...PART_FIELDS, ...QUALITY_FIELDS]
+          : PART_FIELDS
+      }
       row={row}
       title={part.name}
       onClose={onClose}
@@ -402,9 +425,12 @@ const EditPartDialog = ({
 const PartSummary = ({
   part,
   open,
+  classes = null,
 }: {
   readonly part: PartView;
   readonly open: ReturnType<typeof useOpen>;
+  /** The quality classes of a program that has them (`profile.qualityClasses`); null otherwise. */
+  readonly classes?: readonly QualityClass[] | null;
 }): ReactElement => (
   <FormGrid>
     <FormGridItem span={4}>
@@ -443,6 +469,24 @@ const PartSummary = ({
     <FormGridItem span={4}>
       <ReadOnlyValue label="KDV" value={formatPct(part.vatRate as never)} />
     </FormGridItem>
+    {classes === null ? null : (
+      <>
+        <FormGridItem span={4}>
+          <ReadOnlyValue
+            label="Kalite sınıfı"
+            value={classLabel(classes, part.qualityClass)}
+          />
+        </FormGridItem>
+        <FormGridItem span={4}>
+          <ReadOnlyValue
+            label="Destek süresi"
+            value={supportDaysText(
+              supportDaysOf(classes, part.qualityClass, part.supportDays)
+            )}
+          />
+        </FormGridItem>
+      </>
+    )}
     {part.tracksStock ? (
       <>
         <FormGridItem span={4}>
@@ -483,7 +527,7 @@ const PartStock = ({ part }: { readonly part: PartView }): ReactElement => (
         </FormGridItem>
         <FormGridItem span={3}>
           <ReadOnlyValue
-            label="Rezerve (iş emirlerine ayrılan)"
+            label="Rezerve (işlere ayrılan)"
             value={quantityText(part.stock.reserved, part.unit)}
           />
         </FormGridItem>

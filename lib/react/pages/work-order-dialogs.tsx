@@ -26,10 +26,17 @@ import {
   toast,
   UIVariant,
 } from "@handijitcom/ui";
+import type { IntakeField } from "@handijitcom/engine-service-and-work-order";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import { grossKurusOf, LINE_PRICE_LABELS } from "../line-price";
+import {
+  classLabel,
+  supportDaysOf,
+  supportDaysText,
+  useQualityClasses,
+} from "../quality";
 import {
   fieldError,
   sayError,
@@ -108,6 +115,10 @@ type ServiceOption = {
     readonly name: string;
     readonly quantity: number;
   }[];
+  /** A model price's device model and its part's quality class (Model fiyatları). */
+  readonly model?: string | null;
+  readonly qualityClass?: string | null;
+  readonly supportDays?: number | null;
 };
 
 /** A price with VAT as a line's net price (`Price4`): the line adds its VAT. */
@@ -148,17 +159,23 @@ type Product = {
  */
 const LineDialog = ({
   workOrder,
+  device,
   line,
   onClose,
   onSaved,
 }: {
   readonly workOrder: string;
+  /** The work order's object as named ("Apple iPhone 13"): its model's prices come first. */
+  readonly device?: string;
   /** The line to change; none: a new one. */
   readonly line?: Line;
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
-  const { call, term } = useService();
+  const { call, term, profile, lower } = useService();
+  // A phone repair's model prices (Model fiyatları): each one a repair of one model and class.
+  const isModelPriced = profile.qualityClasses === true;
+  const classes = useQualityClasses();
   const [kind, setKind] = useState<string>(
     line === undefined || line.kind === "service" ? "labour" : line.kind
   );
@@ -201,6 +218,7 @@ const LineDialog = ({
   const loadServices = (text: string): void => {
     void call<Page<ServiceOption>>("catalog.service.list", {
       ...(text === "" ? {} : { search: text }),
+      ...(device === undefined || device === "" ? {} : { device }),
     }).then(
       (page) => setServices(page.rows),
       () => setServices([])
@@ -392,7 +410,7 @@ const LineDialog = ({
             ...(employee === null ? {} : { employee }),
           }
         );
-        toast.success("Hizmet eklendi.");
+        toast.success(isModelPriced ? "Kalem eklendi." : "Hizmet eklendi.");
         if (added.skipped.length > 0)
           toast.info(
             `Artık listede olmayan parça eklenmedi: ${added.skipped.join(", ")}.`
@@ -555,12 +573,25 @@ const LineDialog = ({
             {line === undefined ? (
               <FormGridItem span={12}>
                 <Field
-                  label="Hizmet (listeden)"
+                  label={
+                    isModelPriced
+                      ? "Model fiyatı (listeden)"
+                      : "Hizmet (listeden)"
+                  }
                   hint={
                     pickedService === undefined
                       ? "Listede yoksa yazdığınız metin yapılan iş olur; ücreti siz yazarsınız."
                       : pickedService.parts.length === 0
-                        ? "Değerler hizmetten geldi; bu kalemde değiştirebilirsiniz."
+                        ? isModelPriced &&
+                          (pickedService.qualityClass ?? null) !== null
+                          ? `${classLabel(classes, pickedService.qualityClass)} parça, destek süresi ${supportDaysText(
+                              supportDaysOf(
+                                classes,
+                                pickedService.qualityClass,
+                                pickedService.supportDays
+                              )
+                            )}. Değerler model fiyatından geldi; bu kalemde değiştirebilirsiniz.`
+                          : "Değerler hizmetten geldi; bu kalemde değiştirebilirsiniz."
                         : `Ayrıca eklenecek parçalar: ${pickedService.parts
                             .map(
                               (part) =>
@@ -572,23 +603,43 @@ const LineDialog = ({
                   {(props) => (
                     <Combobox<string>
                       id={props.id}
-                      label="Hizmet (listeden)"
+                      label={
+                        isModelPriced
+                          ? "Model fiyatı (listeden)"
+                          : "Hizmet (listeden)"
+                      }
                       options={services.map((each) => ({
                         value: each.id,
-                        label: each.name,
-                        description:
-                          each.workTypeName ??
-                          formatMoney(Math.round(each.price / 100)),
+                        label:
+                          isModelPriced && (each.model ?? null) !== null
+                            ? `${each.name} · ${each.model as string}`
+                            : each.name,
+                        description: isModelPriced
+                          ? [
+                              (each.qualityClass ?? null) === null
+                                ? null
+                                : classLabel(classes, each.qualityClass),
+                              formatMoney(Math.round(each.price / 100)),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
+                          : (each.workTypeName ??
+                            formatMoney(Math.round(each.price / 100))),
                       }))}
                       value={service}
                       onChange={pickService}
                       onSearch={searchServices}
                       isClearable
                       labels={{
-                        placeholder: "Hizmet seçin ya da yazın",
-                        searchPlaceholder: "Hizmet adıyla arayın",
-                        emptyMessage:
-                          "Hizmet yok; yazdığınız metinle devam edin.",
+                        placeholder: isModelPriced
+                          ? "Model fiyatı seçin ya da onarımı yazın"
+                          : "Hizmet seçin ya da yazın",
+                        searchPlaceholder: isModelPriced
+                          ? "Model ya da onarımla arayın"
+                          : "Hizmet adıyla arayın",
+                        emptyMessage: isModelPriced
+                          ? "Model fiyatı yok; yazdığınız metinle devam edin."
+                          : "Hizmet yok; yazdığınız metinle devam edin.",
                         clearLabel: "Seçimi kaldır",
                       }}
                     />
@@ -824,7 +875,7 @@ const LineDialog = ({
       <ConfirmDialog
         isOpen={isAskingRemove}
         title="Kalem silinsin mi?"
-        description={`${line?.description ?? ""} iş emrinden çıkarılır.`}
+        description={`${line?.description ?? ""} ${lower("workOrder.abl")} çıkarılır.`}
         confirmLabel="Kalemi sil"
         variant="destructive"
         onClose={() => setAskingRemove(false)}
@@ -1164,7 +1215,9 @@ const DeliveryDialog = ({
         scan: scan.trim(),
       });
       if (!checked.match) {
-        setError("Okutulan etiket bu iş emrinin değil; doğru etiketi okutun.");
+        setError(
+          `Okutulan etiket bu ${lower("workOrder.gen")} değil; doğru etiketi okutun.`
+        );
         setSaving(false);
         return;
       }
@@ -1460,6 +1513,8 @@ const PlanDialog = ({
  */
 const SummaryDialog = ({
   order,
+  fields = [],
+  values = {},
   onClose,
   onSaved,
 }: {
@@ -1470,6 +1525,9 @@ const SummaryDialog = ({
     readonly finding: string | null;
     readonly work_done: string | null;
   };
+  /** The program's own intake fields (a phone's screen lock) and their values. */
+  readonly fields?: readonly IntakeField[];
+  readonly values?: Readonly<Record<string, string>>;
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
@@ -1477,8 +1535,12 @@ const SummaryDialog = ({
   const [complaint, setComplaint] = useState(order.complaint ?? "");
   const [finding, setFinding] = useState(order.finding ?? "");
   const [workDone, setWorkDone] = useState(order.work_done ?? "");
+  const [extra, setExtra] = useState<Readonly<Record<string, string>>>(values);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
+  const isExtraDirty = fields.some(
+    (each) => (extra[each.key] ?? "") !== (values[each.key] ?? "")
+  );
   const submit = async (): Promise<void> => {
     setSaving(true);
     try {
@@ -1489,6 +1551,13 @@ const SummaryDialog = ({
         finding: finding.trim() === "" ? null : finding.trim(),
         work_done: workDone.trim() === "" ? null : workDone.trim(),
       });
+      if (isExtraDirty)
+        await call("workorder.fields.save", {
+          workOrder: order.id,
+          fields: Object.fromEntries(
+            fields.map((each) => [each.key, extra[each.key] ?? ""])
+          ),
+        });
       toast.success("Kaydedildi.");
       onSaved();
     } catch (cause) {
@@ -1521,7 +1590,8 @@ const SummaryDialog = ({
       isDirty={
         complaint !== (order.complaint ?? "") ||
         finding !== (order.finding ?? "") ||
-        workDone !== (order.work_done ?? "")
+        workDone !== (order.work_done ?? "") ||
+        isExtraDirty
       }
       error={error}
       size="standard"
@@ -1529,6 +1599,25 @@ const SummaryDialog = ({
     >
       <FormGrid>
         {area("Şikâyet", complaint, setComplaint)}
+        {fields.map((each) => (
+          <FormGridItem key={each.key} span={6}>
+            <Field label={each.label}>
+              {(props) => (
+                <Input
+                  {...props}
+                  autoComplete="off"
+                  {...(each.placeholder === undefined
+                    ? {}
+                    : { placeholder: each.placeholder })}
+                  value={extra[each.key] ?? ""}
+                  onChange={(event) =>
+                    setExtra({ ...extra, [each.key]: event.target.value })
+                  }
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        ))}
         {area("Tespit", finding, setFinding)}
         {area("Yapılan işlem", workDone, setWorkDone)}
       </FormGrid>

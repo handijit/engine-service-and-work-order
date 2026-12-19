@@ -66,6 +66,27 @@ with program-docs `ORTAK.md`; this README says what the package has.
   customer's state, Tahsil et and Hesap tab, the work order's customer side card, the delivery's
   check and Bugün's "Ödenmemiş alacaklar". A file whose work orders' debts were never posted
   posts them once at its first start (`billing.debtsPosted`).
+- **A device program** (telefon tamiri; teknik servis uses the same parts). The profile names the
+  intake's own fields (`intake.fields`: a phone's screen lock, kept with the work order in
+  `service_work_order_field`, `workorder.fields.get`/`.save`, shown and edited on its Özet), the
+  work order list's tabs (`workOrderTabs`, "Dış serviste" among them) and its Pano view
+  (`workOrderBoard`), Parça ve stok's tabs (`partsTabs`, "Model fiyatları" among them), the quality
+  classes (`qualityClasses`) and Ayarlar's "Onay eşiği" (`approvalThreshold`). A device asks no
+  meter; its intake label is `@handijitcom/barcode`'s `deviceIntakeLabelDocument`. An object type
+  in `asset.imeiTypes` takes an all-digit code only as a valid IMEI (`@handijitcom/tr`'s `isImei`),
+  kept as its bare digits. A model price is a Hizmet card with the device model (product code kind
+  `model`) and its part's quality class; Kalem ekle offers the work order's model first and the
+  labour line keeps the class. The classes and their support days are the setting
+  `catalog.qualityClasses`; a done line is supported for its part's days, else its class's, from
+  the day the work order was handed over (`warranty.supportPeriod.check`, `.list`): the device's
+  page and list say so, the delivery slip prints each line's class and days, and a device back
+  within its period comes in as the repair's free return ("Garantili dönüş", `intake.finish`'s
+  `supportReturn`: domain-work-order's free revisit, a confirmed return job). An object's deferred
+  work shows on its page ("Ertelenen işler") and at its intake, where the ticked lines move into
+  the new work order; `intake.workType` is the work type an intake starts with.
+- **Words.** A sector that renames the work order gives its cases and its printout's title too
+  (`workOrder.gen`, `.dat`, `.abl`, `.document`); the screens, reports, tiles, printouts and texts
+  (`{term:key}`, `{lower:key}`) say the sector's words for the work order and the technician.
 - **The part page and the proforma** (ux/oto-servis.md 1.2, 1.3). A part opens its page (`part`:
   its stock state, amber below its critical level; "Stok girişi"; "Parça etiketi yazdır" and "Raf
   etiketi yazdır"; the tabs Özet, Stok, Hareketler) wherever its name is shown: the parts list,

@@ -48,6 +48,12 @@ const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
   workOrder: "İş emri",
   "workOrder.plural": "İş emirleri",
   "workOrder.acc": "iş emrini",
+  // A sentence's other cases of the work order (a program's "Onarım": onarımın, onarıma, onarımdan).
+  "workOrder.gen": "iş emrinin",
+  "workOrder.dat": "iş emrine",
+  "workOrder.abl": "iş emrinden",
+  // Its printout's title ("SERVİS İŞ EMRİ", a phone repair's "ONARIM FİŞİ").
+  "workOrder.document": "SERVİS İŞ EMRİ",
   workOrderType: "İş emri türü",
   "workOrderType.plural": "İş emri türleri",
   "workOrderType.acc": "iş emri türünü",
@@ -105,9 +111,16 @@ const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
 const TERM_FORMS = Object.freeze(["plural", "acc"] as const);
 
 /**
+ * The other forms a word has when the engine needs them (the work order's cases and its
+ * printout's title).
+ */
+const CASE_FORMS = Object.freeze(["gen", "dat", "abl", "document"] as const);
+
+/**
  * The forms a sector's words leave out: a word it renames ("object": "Araç") must also give
- * that word's plural and accusative, or the screens would mix its word with the engine's
- * ("İlk nesneyi ekleyin" beside "Araçlar"). Empty when the sector says each word whole.
+ * that word's plural and accusative, and the cases the engine has for it (the work order's
+ * genitive, dative and ablative), or the screens would mix its word with the engine's ("İlk
+ * nesneyi ekleyin" beside "Araçlar"). Empty when the sector says each word whole.
  */
 const termGaps = (
   sectorTerms: Readonly<Record<string, string>> = {}
@@ -115,9 +128,12 @@ const termGaps = (
   Object.keys(sectorTerms)
     .filter((key) => !key.includes(".") && key in SERVICE_TERMS)
     .flatMap((key) =>
-      TERM_FORMS.map((form) => `${key}.${form}`).filter(
-        (formKey) => sectorTerms[formKey] === undefined
-      )
+      [
+        ...TERM_FORMS,
+        ...CASE_FORMS.filter((form) => `${key}.${form}` in SERVICE_TERMS),
+      ]
+        .map((form) => `${key}.${form}`)
+        .filter((formKey) => sectorTerms[formKey] === undefined)
     );
 
 /** Stops a program whose sector renames a word without its forms (see `termGaps`). */

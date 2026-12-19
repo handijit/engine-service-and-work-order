@@ -24,17 +24,18 @@ const SERVICE_TEXTS = Object.freeze({
   meterAt: "Okuma anı geçerli bir zaman olmalı.",
   causeTooMany: "En çok 50 olası neden yazılabilir.",
   formIncomplete: "Formun zorunlu alanları boş: {fields}.",
-  typeFixed: "İş emrinin türü açıldıktan sonra değişmez.",
+  typeFixed: "{term:workOrder} türü açıldıktan sonra değişmez.",
   lineDescription: "Kalemin açıklamasını yazın.",
   linePrice: "Kalemin birim fiyatını ve KDV oranını yazın.",
-  invoiceNotCompleted: "Fatura yalnız tamamlanan iş emrinden hazırlanır.",
-  invoiceExists: "Bu iş emrinin faturası zaten hazırlandı.",
+  invoiceNotCompleted:
+    "Fatura yalnız tamamlanan {lower:workOrder.abl} hazırlanır.",
+  invoiceExists: "Bu {lower:workOrder.gen} faturası zaten hazırlandı.",
   coveredLines: "Kapsam içi işler ({code})",
   deductibleRest: "Muafiyet ve tavanı aşan kısım ({code})",
   capRest: "Tavanı aşan kısım ({code})",
   periodNote: "Dönem: {from} – {to}",
   periodDays: "Dönemin ilk günü son gününden sonra olamaz.",
-  depositWorkOrder: "Kapora iptal edilmemiş bir iş emrine alınır.",
+  depositWorkOrder: "Kapora iptal edilmemiş bir {lower:workOrder.dat} alınır.",
   tillUnknown: "Kasa bulunamadı; Ayarlar'daki kasalardan birini seçin.",
   openingDifference:
     "Kasada {balance} olmalı, sayım {count}. Farkın nedenini yazın.",
@@ -44,10 +45,11 @@ const SERVICE_TEXTS = Object.freeze({
   bankAccount: "Banka",
   seriesTypeFixed: "Serinin belge türü kaydedildikten sonra değişmez.",
   waitFromLine:
-    "Parça bekleme iş emri kaleminden açılır; Sipariş edilecekler listesini kullanın.",
+    "Parça bekleme {lower:workOrder.gen} kaleminden açılır; Sipariş edilecekler listesini kullanın.",
   lineNotStocked:
     "Bu kalem stoklu bir parça değil; siparişe ya da beklemeye alınamaz.",
-  orderItem: "Her sipariş satırı için bir iş emri kalemi ya da bir ürün seçin.",
+  orderItem:
+    "Her sipariş satırı için bir {lower:workOrder} kalemi ya da bir ürün seçin.",
   orderQuantity: "Sipariş miktarını yazın.",
   notPurchaseOrder: "Bu belge bir tedarikçi siparişi değil.",
   orderNotFinal: "Mal kabul yalnız kesinleşmiş ve kapanmamış siparişe yapılır.",
@@ -64,7 +66,8 @@ const SERVICE_TEXTS = Object.freeze({
     "Tek dosyada yalnız aynı belge çıktısının aynı düzeni birleştirilir.",
   excelUnknown: "Bu belgenin Excel dosyası yok.",
   notInvoice: "Bu belge bir satış faturası değil.",
-  collectAccount: "Tahsilat için bir müşteri, iş emri ya da fatura seçin.",
+  collectAccount:
+    "Tahsilat için bir müşteri, {lower:workOrder} ya da fatura seçin.",
   dueBeforeToday: "Ödeme tarihi bugünden önce olamaz.",
   dueRequired: "Veresiye bırakmak için ödeme tarihini seçin.",
   nothingDue: "Bu işin ödenmemiş tutarı yok.",
@@ -74,7 +77,7 @@ const SERVICE_TEXTS = Object.freeze({
   statementCollection: "Tahsilat",
   statementInvoice: "Fatura",
   openingDescription: "Önceki borç",
-  invoiceNoDebt: "Fatura işin belgesidir; borç iş emrinden gelir.",
+  invoiceNoDebt: "Fatura işin belgesidir; borç {lower:workOrder.abl} gelir.",
   taskClosed: "Görev kapanmış; değiştirilemez.",
   outputUnknown: "Bu belge çıktısı tanımlı değil.",
   layoutUnknown: "Bu belge bu düzende basılmaz.",
@@ -83,13 +86,13 @@ const SERVICE_TEXTS = Object.freeze({
     "Örnek veri zaten yüklü; yeniden yüklemek için önce örnek veriyi silin.",
   sampleRefused: "Örnek veri yüklenemedi; hiçbir satır eklenmedi.",
   noResource:
-    "Bu personel planda usta olarak yok; önce Personel sayfasında onu plana ekleyin.",
+    "Bu personel planda {lower:resource} olarak yok; önce Personel sayfasında onu plana ekleyin.",
   appointmentRemoved: "Randevu silindi.",
   unassigned: "Atanmamış",
   autoApproved: "Eşik altı otomatik onay",
   uncollectedItem:
     "{label} etiketli emanet {days} gündür teslim alınmadı: sahibine haber verin",
-  approvalUnanswered: "{code} iş emrinin onay isteği yanıtsız",
+  approvalUnanswered: "{code} {lower:workOrder.gen} onay isteği yanıtsız",
   notAnswered: "Kanıt yalnız yanıtlanmış onaya eklenir.",
   itemRemoved: "Emanet kaydı silindi.",
   recallSeason: "{season} {size} ({label})",
@@ -98,7 +101,8 @@ const SERVICE_TEXTS = Object.freeze({
   blockTaken: "Bu adla bir raf bloğu zaten var; başka bir ad yazın.",
   blockInUse:
     "Bu bloğun gözlerinde lastik takımı var; önce takımları başka gözlere taşıyın.",
-  labelMismatch: "Okutulan etiket bu iş emrinin değil; doğru etiketi okutun.",
+  labelMismatch:
+    "Okutulan etiket bu {lower:workOrder.gen} değil; doğru etiketi okutun.",
   labelKindUnknown: "Bu etiket türü tanımlı değil.",
   notProforma: "Bu belge proforma fatura değil.",
   proformaClosed: "Kapanmış ya da iptal edilmiş işin proforması yazdırılmaz.",
@@ -152,8 +156,8 @@ const SERVICE_TEXTS = Object.freeze({
     "Yüzde kuralında oranı, iş başı ve saatlik kuralda tutarı yazın.",
   commissionPeriodDays: "Dönemin başlangıç ve bitiş gününü yazın.",
   workOrderEnded:
-    "Kapanmış ya da iptal edilmiş iş emrine emanet alınamaz. Emaneti iş emrisiz ya da yeni bir iş emriyle alın.",
-  stageUnknown: "Bu aşama iş emrinin aşama setinde yok: {stage}.",
+    "Kapanmış ya da iptal edilmiş {lower:workOrder.dat} emanet alınamaz. Emaneti {lower:workOrder} olmadan ya da yeni bir {lower:workOrder} açarak alın.",
+  stageUnknown: "Bu aşama {lower:workOrder.gen} aşama setinde yok: {stage}.",
   staffCommissionEntry:
     "Prim satırı onaylı aylık primden gelir; silinemez ve elle değiştirilmez.",
   staffPaymentNote: "{kind} · {name}",
@@ -163,19 +167,31 @@ const SERVICE_TEXTS = Object.freeze({
   contractVisitWorkType:
     "Bu {term:object} türünün bakım ziyareti için iş türü yok; Ayarlar > İş türleri'nden ekleyin.",
   contractVisitComplaint: "Sözleşmeli bakım ziyareti ({code})",
-  contractVisitCancelled: "İş emri iptal edildi.",
+  contractVisitCancelled: "{term:workOrder} iptal edildi.",
   contractVisitDropped: "Sözleşme ziyareti iptal edildi.",
   contractTermLocked:
     "Yürürlükteki sözleşmenin süresi Yenile ya da Feshet ile değişir.",
   contractAccrual: "Sözleşme bedeli ({code})",
   contractRenewalTask: "Sözleşme yenileme: {code} · {customer}",
   statementContract: "Sözleşme {code} · {month}",
+  // A device back within its support period (warranty): the free return job's reason and the
+  // refusal when the period is over.
+  supportReturn: "Destek süresi içinde geri geldi.",
+  supportOver:
+    "Bu {term:object} için destek süresi sürmüyor; ücretli olarak kabul edin.",
+  supportReturnDeferred:
+    "Garantili dönüşe ertelenen iş eklenmez; ertelenen işler için ayrı kabul yapın.",
+  imeiInvalid:
+    "IMEI 15 haneli olmalı ve son hanesi tutmalı. IMEI'yi kutusundan ya da *#06# ile yeniden okuyun.",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };
 
-/** A sentence's place for a term of the sector (`{term:object}`). */
-const TERM_PLACE = /\{term:([^}]+)\}/g;
+/**
+ * A sentence's place for a term of the sector: `{term:object}` as the word is ("Araç"),
+ * `{lower:workOrder.dat}` inside a sentence ("iş emrine", "onarıma").
+ */
+const TERM_PLACE = /\{(term|lower):([^}]+)\}/g;
 
 /**
  * The engine's sentences with a program's over them, each `{term:<key>}` in the sector's word
@@ -191,7 +207,9 @@ const serviceTexts = (
     : (Object.fromEntries(
         Object.entries(texts).map(([key, text]) => [
           key,
-          text.replace(TERM_PLACE, (_, name: string) => term(name)),
+          text.replace(TERM_PLACE, (_, how: string, name: string) =>
+            how === "lower" ? term(name).toLocaleLowerCase("tr-TR") : term(name)
+          ),
         ])
       ) as ServiceTexts);
 };

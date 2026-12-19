@@ -357,7 +357,7 @@ const PersonnelPage = ({
             : {
                 title: "Personel yok.",
                 description:
-                  "Ustalarınızı ve aylık net maaşlarını ekleyin; hesapları burada tutulur.",
+                  "Personelinizi ve aylık net maaşlarını ekleyin; hesapları burada tutulur.",
                 action: {
                   label: "Yeni personel",
                   onClick: () => setDialog({ kind: "new" }),
@@ -988,10 +988,10 @@ const NewStaffDialog = ({
   readonly onClose: () => void;
   readonly onCreated: (id: string) => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, term } = useService();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [title, setTitle] = useState("Usta");
+  const [title, setTitle] = useState(term("resource"));
   const [hiredOn, setHiredOn] = useState(todayIso());
   const [salary, setSalary] = useState("");
   const [isPlanned, setPlanned] = useState(true);
@@ -1093,7 +1093,7 @@ const NewStaffDialog = ({
         </FormGridItem>
         <FormGridItem span={12}>
           <Checkbox
-            label="İş emirlerinde çalışır (takvimde usta olarak planlanır)"
+            label={`${term("resource")} olarak çalışır (takvimde planlanır)`}
             checked={isPlanned}
             onChange={(event) => setPlanned(event.target.checked)}
           />
@@ -1254,7 +1254,7 @@ const PersonPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, has, print } = useService();
+  const { call, has, print, lower, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "account");
@@ -1432,7 +1432,7 @@ const PersonPage = ({
             frame: "cards" as const,
             content: (
               <TableCard
-                title="Usta primi"
+                title={`${term("resource")} primi`}
                 footer="Prim, Ayın primini hesapla ile onaylanınca kişinin hesabına alacak olarak geçer."
                 testId="staff-prim"
               >
@@ -1443,7 +1443,7 @@ const PersonPage = ({
                     status: string;
                   }
                 >
-                  label="Usta primi"
+                  label={`${term("resource")} primi`}
                   rows={(prim.data ?? []).flatMap((period) =>
                     period.workOrders.map((order, index) => ({
                       ...order,
@@ -1462,7 +1462,7 @@ const PersonPage = ({
                     },
                     {
                       key: "order",
-                      label: "İş emri",
+                      label: term("workOrder"),
                       isAlwaysVisible: true,
                       render: (row) => (
                         <Reference
@@ -1570,7 +1570,7 @@ const PersonPage = ({
               />
             </TableCard>
             <ContentCard
-              title="Takvimde usta"
+              title={`Takvimde ${lower("resource")}`}
               actions={
                 data.resource === null ? (
                   <ActionButton
@@ -1587,8 +1587,8 @@ const PersonPage = ({
             >
               {data.resource === null ? (
                 <p>
-                  Takvimde yok; iş emirlerinde çalışacaksa takvime ekleyin,
-                  Planla ile işe atanabilsin.
+                  Takvimde yok; {lower("resource")} olarak çalışacaksa takvime
+                  ekleyin, Planla ile işe atanabilsin.
                 </p>
               ) : (
                 <FormGrid>
@@ -1779,7 +1779,7 @@ const ResourceDialog = ({
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, lower } = useService();
   const row = useLoad(
     () =>
       resource === null
@@ -1796,7 +1796,9 @@ const ResourceDialog = ({
       record="resource"
       fields={RESOURCE_FIELDS}
       {...(row.data === null ? {} : { row: row.data })}
-      title={resource === null ? "Takvime ekle" : "Takvimde usta"}
+      title={
+        resource === null ? "Takvime ekle" : `Takvimde ${lower("resource")}`
+      }
       initial={{ name, employee: staff, status: "in_service" }}
       onClose={onClose}
       onSaved={onSaved}
@@ -1835,7 +1837,7 @@ type MonthPrim = {
  * their account as owed. An approved month is shown as it was; it is not computed again.
  */
 const CommissionMonthWizard = (): ReactElement => {
-  const { call, print } = useService();
+  const { call, print, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [month, setMonth] = useState(shift(thisMonth(), -1));
@@ -1863,7 +1865,7 @@ const CommissionMonthWizard = (): ReactElement => {
             throw new Error(sayError(error), { cause: error });
           }
           toast.success(
-            `${result?.label ?? ""} primi onaylandı; ustaların hesabına geçti.`
+            `${result?.label ?? ""} primi onaylandı; her kişinin hesabına geçti.`
           );
         }
         leave();
@@ -1874,7 +1876,7 @@ const CommissionMonthWizard = (): ReactElement => {
           id: "month",
           label: "Ay",
           description:
-            "Primi hesaplanacak ay; o ay tamamlanan iş emirlerinin işçiliğinden hesaplanır.",
+            "Primi hesaplanacak ay; o ay tamamlanan işlerin işçiliğinden hesaplanır.",
           validate: async () => {
             try {
               const found = await call<MonthPrim>("commission.month", {
@@ -1918,17 +1920,17 @@ const CommissionMonthWizard = (): ReactElement => {
           label: "Kişi başına prim",
           description: isApproved
             ? "Bu ayın primi onaylandı; onaylı prim değişmez."
-            : "Her ustanın primi ve dayandığı iş emirleri.",
+            : "Her kişinin primi ve dayandığı işler.",
           render: () => (
             <DataTable<MonthPrim["entries"][number]>
               label="Kişi başına prim"
               rows={result?.entries ?? []}
               getRowKey={(row) => row.staffId}
-              emptyMessage="Bu ay prim doğuran iş yok: tamamlanan iş emri, ustası yazılmış işçilik kalemi ve Ayarlar > Prim kuralları gerekir."
+              emptyMessage="Bu ay prim doğuran iş yok: tamamlanan iş, işi yapanı yazılmış işçilik kalemi ve Ayarlar > Prim kuralları gerekir."
               columns={[
                 {
                   key: "name",
-                  label: "Usta",
+                  label: term("resource"),
                   isAlwaysVisible: true,
                   render: (row) => (
                     <Reference
@@ -1939,7 +1941,7 @@ const CommissionMonthWizard = (): ReactElement => {
                 },
                 {
                   key: "orders",
-                  label: "İş emirleri",
+                  label: term("workOrder.plural"),
                   render: (row) =>
                     row.workOrders.length === 0
                       ? "–"
@@ -1987,7 +1989,7 @@ const CommissionMonthWizard = (): ReactElement => {
                   items={[
                     { term: "Ay", description: result?.label ?? "–" },
                     {
-                      term: "Usta",
+                      term: term("resource"),
                       description: String(
                         (result?.entries ?? []).filter(
                           (entry) => entry.payableAmount > 0
@@ -2020,8 +2022,8 @@ const CommissionMonthWizard = (): ReactElement => {
                 )}
                 <p>
                   {isApproved
-                    ? "Bu ayın primi onaylandı ve ustaların hesabına geçti."
-                    : "Onaylayınca her ustanın primi hesabına alacak olarak geçer ve ay kilitlenir; ödeme Personel'den Ödeme yap ile yapılır."}
+                    ? "Bu ayın primi onaylandı ve her kişinin hesabına geçti."
+                    : "Onaylayınca her kişinin primi hesabına alacak olarak geçer ve ay kilitlenir; ödeme Personel'den Ödeme yap ile yapılır."}
                 </p>
               </FormGridItem>
             </FormGrid>

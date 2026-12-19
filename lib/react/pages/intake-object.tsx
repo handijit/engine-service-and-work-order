@@ -1,5 +1,7 @@
 import type { WizardStep } from "@handijitcom/app-kit/react";
+import { inSentence } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceIntake } from "@handijitcom/engine-service-and-work-order";
+import { isImei } from "@handijitcom/tr";
 import {
   Alert,
   Field,
@@ -11,8 +13,10 @@ import {
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
-import { fieldError, sayError, useService } from "../kit";
+import { fieldError, readSetting, sayError, useService } from "../kit";
 import type { Page } from "../kit";
+import type { DeferredLine } from "./deferred-work";
+import type { IntakeSupport } from "./support-period";
 
 /** An object `intake.start` found by its code. */
 type FoundObject = {
@@ -24,7 +28,10 @@ type FoundObject = {
   };
   readonly ownerName: string | null;
   readonly openWorkOrders: readonly unknown[];
-  readonly deferred: readonly unknown[];
+  /** The work its customer put off, still open. */
+  readonly deferred: readonly DeferredLine[];
+  /** Its longest-running support period (a program with `warranty`); null without one. */
+  readonly support?: IntakeSupport | null;
 };
 
 /** The first step of every intake: the object found by its code, or registered with its owner. */
@@ -70,17 +77,29 @@ const useIntakeObject = (
 
   useEffect(() => {
     if (intake.isVehicle || !isUnknown) return;
-    void call<Page<{ id: string; name: string }>>("asset.type:list", {
-      limit: 100,
-    }).then(
-      (page) => {
+    void Promise.all([
+      call<Page<{ id: string; name: string; code: string }>>(
+        "asset.type:list",
+        { limit: 100 }
+      ),
+      readSetting<readonly string[]>(call, "asset.imeiTypes"),
+    ]).then(
+      ([page, imeiTypes]) => {
         setObjectTypes(
           page.rows.map((row) => ({ value: row.id, label: row.name }))
         );
-        if (page.rows.length === 1) setObjectType(page.rows[0]?.id ?? null);
+        // One type, or the first type an IMEI names (a phone): chosen for the user.
+        const chosen =
+          page.rows.length === 1
+            ? page.rows[0]
+            : isImei(code)
+              ? page.rows.find((row) => (imeiTypes ?? []).includes(row.code))
+              : undefined;
+        if (chosen !== undefined) setObjectType(chosen.id);
       },
       () => setObjectTypes([])
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the code as the step turns to registering
   }, [call, intake.isVehicle, isUnknown]);
 
   /** A new object and, unless its phone finds one, its owner. */
@@ -136,7 +155,7 @@ const useIntakeObject = (
       if (first === undefined) {
         setFound(null);
         setUnknown(true);
-        return `Bu ${intake.codeLabel.toLocaleLowerCase("tr-TR")} kayıtlı değil. Sahibinin adını ve telefonunu yazıp İleri'ye basın.`;
+        return `Bu ${inSentence(intake.codeLabel)} kayıtlı değil. Sahibinin adını ve telefonunu yazıp İleri'ye basın.`;
       }
       setUnknown(false);
       setFound(first);
@@ -202,6 +221,9 @@ const useIntakeObject = (
                 .join(" · ")}
               {found.openWorkOrders.length > 0
                 ? ` · açık ${lower("workOrder")} var (${String(found.openWorkOrders.length)})`
+                : ""}
+              {found.deferred.length > 0
+                ? ` · ertelenen iş var (${String(found.deferred.length)})`
                 : ""}
             </Alert>
           </FormGridItem>

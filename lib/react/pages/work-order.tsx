@@ -190,7 +190,8 @@ const WorkOrderPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, bridge, term, lower, print, printAll, has } = useService();
+  const { call, bridge, term, lower, profile, print, printAll, has } =
+    useService();
   // A program without the customer's approval (kombi, lastik oteli) never asks for it: no
   // Onaya gönder, no Müşteri onayı tab, no Onay stage or column.
   const hasApproval = has("approval");
@@ -245,6 +246,13 @@ const WorkOrderPage = ({
           { workOrder: id }
         ).catch(() => ({ fieldForm: false, installationReport: false })),
       ]);
+    // The program's own intake fields (a phone's screen lock), shown on Özet.
+    const fields =
+      (profile.intake.fields ?? []).length === 0
+        ? {}
+        : await call<Readonly<Record<string, string>>>("workorder.fields.get", {
+            workOrder: id,
+          });
     // The customer's Güncel borç (ORTAK §17): the side card's and the collection's.
     const account =
       head.customer.id === ""
@@ -263,6 +271,7 @@ const WorkOrderPage = ({
       account,
       proformas,
       papers,
+      fields,
     };
   }, [id, round]);
   const reload = (): void => {
@@ -827,12 +836,14 @@ const WorkOrderPage = ({
                       onOpen={open("object", head.object?.id)}
                     />
                   </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Sayaç"
-                      value={meterText(head.meter)}
-                    />
-                  </FormGridItem>
+                  {profile.intake.isVehicle ? (
+                    <FormGridItem span={4}>
+                      <ReadOnlyValue
+                        label="Kilometre"
+                        value={meterText(head.meter)}
+                      />
+                    </FormGridItem>
+                  ) : null}
                   <FormGridItem span={4}>
                     <ReadOnlyValue
                       label="İş türü"
@@ -859,6 +870,14 @@ const WorkOrderPage = ({
                       }
                     />
                   </FormGridItem>
+                  {(profile.intake.fields ?? []).map((each) => (
+                    <FormGridItem key={each.key} span={4}>
+                      <ReadOnlyValue
+                        label={each.label}
+                        value={data?.fields[each.key] ?? "–"}
+                      />
+                    </FormGridItem>
+                  ))}
                   <FormGridItem span={12}>
                     <ReadOnlyValue
                       label="Şikâyet"
@@ -1099,6 +1118,7 @@ const WorkOrderPage = ({
           {dialog?.kind === "line" ? (
             <LineDialog
               workOrder={order.id}
+              {...(objectName === "" ? {} : { device: objectName })}
               {...(dialog.line === undefined ? {} : { line: dialog.line })}
               onClose={() => setDialog(null)}
               onSaved={() => {
@@ -1178,6 +1198,8 @@ const WorkOrderPage = ({
           {dialog?.kind === "summary" ? (
             <SummaryDialog
               order={order}
+              fields={profile.intake.fields ?? []}
+              values={data?.fields ?? {}}
               onClose={() => setDialog(null)}
               onSaved={reload}
             />

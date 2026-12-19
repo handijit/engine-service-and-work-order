@@ -306,6 +306,21 @@ UPDATE dynamicform_template SET status = 'passive', updated_at = ${NOW_SQL},
 WHERE kind = 'intake' AND status <> 'passive' AND deleted_at IS NULL;
 `;
 
+/**
+ * The engine's sixth step (`ux/service-and-work-order.md` section 1.3): the program's own
+ * intake fields (a phone's screen lock), one row a work order and field, written by `workorder`
+ * (`workorder.fields.save`; the intake writes through it).
+ */
+const SERVICE_STEP_INTAKE_FIELDS_SQL = `
+CREATE TABLE service_work_order_field (
+  ${COMMON_COLUMNS_SQL},
+  work_order_id TEXT NOT NULL REFERENCES workorder_work_order (id),
+  key TEXT NOT NULL,
+  value TEXT NOT NULL DEFAULT ''
+);
+${liveUniqueIndexSql("service_work_order_field_key_idx", "service_work_order_field", ["work_order_id", "key"])};
+`;
+
 /** The declarations of the engine's tables (`defineTable`), in the step's order. */
 const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
   table("service_setting", {
@@ -495,6 +510,16 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     description:
       "The staff who worked a stage of a work order: a stage share prim's split (commission).",
   }),
+  table("service_work_order_field", {
+    class: "main",
+    columns: {
+      work_order_id: requiredRef("workorder_work_order"),
+      key: text,
+      value: text,
+    },
+    description:
+      "A work order's own intake fields (a phone's screen lock), as the program names them (workorder).",
+  }),
 ]);
 
 /** The declarations of the engine's tables by name. */
@@ -510,7 +535,8 @@ type ServiceTableName =
   | "service_fault_code"
   | "service_recall"
   | "service_complaint"
-  | "service_stage_work";
+  | "service_stage_work"
+  | "service_work_order_field";
 
 const SERVICE_TABLE = Object.freeze(
   Object.fromEntries(
@@ -525,6 +551,7 @@ export {
   SERVICE_STEP_3_SQL,
   SERVICE_STEP_4_SQL,
   SERVICE_STEP_REQUEST_SQL,
+  SERVICE_STEP_INTAKE_FIELDS_SQL,
   SERVICE_TABLE,
   SERVICE_TABLES,
 };

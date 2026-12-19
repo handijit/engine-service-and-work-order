@@ -160,7 +160,7 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   },
   {
     key: "service.warranty.read",
-    label: "Garanti ve marka hakedişini görme",
+    label: "Garanti, destek süreleri ve marka hakedişini görme",
     group: "Güvence ve marka hakedişi",
   },
   {

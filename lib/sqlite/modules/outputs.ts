@@ -150,9 +150,12 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
   };
   const printedOf = (
     paper: string,
-    printed: ReturnType<typeof templates.render>
+    printed: ReturnType<typeof templates.render>,
+    title?: string
   ) => ({
     html: printed.html,
+    // The document's name on screen and as a file when its output words it (a work order's).
+    ...(title === undefined ? {} : { title }),
     paper,
     widthMm: printed.widthMm,
     heightMm: printed.heightMm,
@@ -189,6 +192,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           };
         }
         const { paper, template } = layoutOf(provider, layout);
+        const title = provider.title?.();
         return printedOf(
           paper,
           templates.render(
@@ -198,8 +202,9 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
               record,
               provider.data(record, companyOf(), params ?? {}, paper)
             ),
-            { title: template.name, stylesheet: world.stylesheet }
-          )
+            { title: title ?? template.name, stylesheet: world.stylesheet }
+          ),
+          title
         );
       },
     }),
@@ -224,6 +229,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
             details: { reason: "mergeMixed" },
           });
         const company = companyOf();
+        const title = provider.title?.();
         return printedOf(
           paper,
           templates.renderPages(
@@ -235,8 +241,9 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
                 provider.data(other.record, company, other.params ?? {}, paper)
               )
             ),
-            { title: template.name, stylesheet: world.stylesheet }
-          )
+            { title: title ?? template.name, stylesheet: world.stylesheet }
+          ),
+          title
         );
       },
     }),

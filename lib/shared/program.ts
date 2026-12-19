@@ -58,6 +58,19 @@ const MODULE_NEEDS: Readonly<
   Partial<Record<ServiceModuleId, ServiceModuleId>>
 > = Object.freeze({ commission: "personnel" });
 
+/**
+ * A field of the intake beyond the engine's (a phone's screen lock, the accessories a device came
+ * with): plain text kept with the work order (`workorder.fields.*`), asked at the complaint step,
+ * shown on the work order's Özet.
+ */
+type IntakeField = {
+  /** The stored key, lower-case ASCII (`screen_lock`). */
+  readonly key: string;
+  /** The field's label ("Ekran kilidi"). */
+  readonly label: string;
+  readonly placeholder?: string;
+};
+
 /** The identity of the object a program receives: a plate, an IMEI, a serial number. */
 type ServiceIntake = {
   /** The wizard's and the home button's name: "Araç kabul", "Cihaz kabul". */
@@ -75,16 +88,25 @@ type ServiceIntake = {
    * order).
    */
   readonly receives?: "work-order" | "tyre-set";
+  /** The program's own intake fields, in order (none by default). */
+  readonly fields?: readonly IntakeField[];
+  /**
+   * The identity in a list's search hint ("IMEI": "Onarım no, IMEI, müşteri ya da telefon");
+   * default the identity's label in the sentence (`inSentence(codeLabel)`).
+   */
+  readonly searchHint?: string;
 };
 
 /**
  * A tile of Bugün (12.0, the home's figures), each its module's: the workshop's (inside, approval,
- * arrived, ready, receivables) and the tyre hotel's (storage.out: the sets going out today,
- * storage.appointments: today's appointments, storage.uncollected, storage.free: the free bins).
+ * parts: waiting for a part, arrived, ready, receivables) and the tyre hotel's (storage.out: the
+ * sets going out today, storage.appointments: today's appointments, storage.uncollected,
+ * storage.free: the free bins).
  */
 type HomeTileId =
   | "inside"
   | "approval"
+  | "parts"
   | "arrived"
   | "ready"
   | "receivables"
@@ -115,6 +137,87 @@ type ServiceHome = {
   readonly nextUp: "work-orders" | "storage";
 };
 
+/**
+ * A label inside a sentence: its first letter lower case the Turkish way ("Plaka" → "plaka"); an
+ * abbreviation stays as it is ("IMEI ya da seri no").
+ */
+const inSentence = (label: string): string =>
+  /^\p{Lu}{2}/u.test(label)
+    ? label
+    : `${label.charAt(0).toLocaleLowerCase("tr-TR")}${label.slice(1)}`;
+
+/** The identity in a list's search hint (`ServiceIntake.searchHint`). */
+const searchHintOf = (
+  intake: Pick<ServiceIntake, "codeLabel" | "searchHint">
+): string => intake.searchHint ?? inSentence(intake.codeLabel);
+
+/**
+ * A tab of the work order list (`ux/service-and-work-order.md` section 1): the open ones (inside
+ * the shop), those waiting for the customer's approval, for parts, those whose part has arrived,
+ * those at an outside service, the ready ones, the lines the customers deferred, all.
+ */
+type WorkOrderTabId =
+  | "open"
+  | "approval"
+  | "parts"
+  | "arrived"
+  | "external"
+  | "ready"
+  | "deferred"
+  | "all";
+
+/** A work order tab by its id, or with the program's own name ("Açık" for the open ones). */
+type WorkOrderTab =
+  WorkOrderTabId | { readonly id: WorkOrderTabId; readonly label: string };
+
+const WORK_ORDER_TAB_IDS: readonly WorkOrderTabId[] = Object.freeze([
+  "open",
+  "approval",
+  "parts",
+  "arrived",
+  "external",
+  "ready",
+  "deferred",
+  "all",
+]);
+
+/** The oto servis tabs (`ux/oto-servis.md` section 1), every program's unless it names its own. */
+const DEFAULT_WORK_ORDER_TABS: readonly WorkOrderTab[] = Object.freeze([
+  "open",
+  "approval",
+  "parts",
+  "arrived",
+  "ready",
+  "deferred",
+  "all",
+]);
+
+/**
+ * A tab of Parça ve stok: the parts, the model prices (a phone repair's prices of its repairs by
+ * device model), the stock movements, what is to be ordered, the supplier orders, the goods to
+ * receive.
+ */
+type PartsTabId =
+  "products" | "model-prices" | "movements" | "to-order" | "orders" | "receive";
+
+const PARTS_TAB_IDS: readonly PartsTabId[] = Object.freeze([
+  "products",
+  "model-prices",
+  "movements",
+  "to-order",
+  "orders",
+  "receive",
+]);
+
+/** The oto servis tabs (`ux/oto-servis.md` section 1), every program's unless it names its own. */
+const DEFAULT_PARTS_TABS: readonly PartsTabId[] = Object.freeze([
+  "products",
+  "movements",
+  "to-order",
+  "orders",
+  "receive",
+]);
+
 /** A service program's profile. */
 type ServiceProgramProfile = {
   /** The sector's id (`otoservis`). */
@@ -137,6 +240,44 @@ type ServiceProgramProfile = {
   readonly home?: ServiceHome;
   /** The modules the program has (`has(module)` in the screens); the others it does not have. */
   readonly modules: readonly ServiceModuleId[];
+  /** The work order list's tabs, in order, "all" last (default the oto servis tabs). */
+  readonly workOrderTabs?: readonly WorkOrderTab[];
+  /** The work order list has a Pano view beside the list: the open ones by stage. */
+  readonly workOrderBoard?: boolean;
+  /** Parça ve stok's tabs, in order (default the oto servis tabs). */
+  readonly partsTabs?: readonly PartsTabId[];
+  /**
+   * Parts and repairs carry a quality class (Orijinal, Servis paketi, Muadil) and its support
+   * period (`catalog.qualityClasses`): the part's form and list show it, Ayarlar sets each
+   * class's days, the delivery slip prints them and an object's page says whether its last
+   * repair is still in its support period.
+   */
+  readonly qualityClasses?: boolean;
+  /**
+   * Ayarlar has "Onay eşiği" (`approval.autoThreshold`): lines sent for approval below it are
+   * approved without asking.
+   */
+  readonly approvalThreshold?: boolean;
+};
+
+/** A work order tab's id. */
+const workOrderTabId = (tab: WorkOrderTab): WorkOrderTabId =>
+  typeof tab === "string" ? tab : tab.id;
+
+/** Checks a list of tabs: known ids, each once, and (for the work orders) "all" last. */
+const checkTabs = (
+  kind: string,
+  ids: readonly string[],
+  known: readonly string[],
+  last?: string
+): void => {
+  for (const id of ids)
+    if (!known.includes(id))
+      throw new Error(`defineServiceProgram: no ${kind} tab "${id}"`);
+  if (new Set(ids).size !== ids.length)
+    throw new Error(`defineServiceProgram: a ${kind} tab twice`);
+  if (last !== undefined && ids.at(-1) !== last)
+    throw new Error(`defineServiceProgram: the last ${kind} tab is ${last}`);
 };
 
 /**
@@ -187,6 +328,21 @@ const defineServiceProgram = (
     throw new Error("defineServiceProgram: the last menu item is reports");
   if (new Set(menu).size !== menu.length)
     throw new Error("defineServiceProgram: a menu item twice");
+  if (profile.workOrderTabs !== undefined)
+    checkTabs(
+      "work order",
+      profile.workOrderTabs.map(workOrderTabId),
+      WORK_ORDER_TAB_IDS,
+      "all"
+    );
+  if (profile.partsTabs !== undefined)
+    checkTabs("parts", profile.partsTabs, PARTS_TAB_IDS);
+  const keys = (profile.intake.fields ?? []).map((field) => field.key);
+  for (const key of keys)
+    if (!/^[a-z][a-z0-9_]*$/.test(key))
+      throw new Error(`defineServiceProgram: no intake field key "${key}"`);
+  if (new Set(keys).size !== keys.length)
+    throw new Error("defineServiceProgram: an intake field twice");
   return Object.freeze({ ...profile, modules: Object.freeze([...modules]) });
 };
 
@@ -327,6 +483,8 @@ const SERVICE_BRIDGE_EXTRA: {
 export type {
   CustomerTabId,
   HomeTileId,
+  IntakeField,
+  PartsTabId,
   ServiceHome,
   ServiceIntake,
   ServiceModuleId,
@@ -334,20 +492,27 @@ export type {
   ServiceProgramProfile,
   Status,
   StatusTone,
+  WorkOrderTab,
+  WorkOrderTabId,
 };
 export {
   appointmentStatus,
   approvalStatus,
+  DEFAULT_PARTS_TABS,
+  DEFAULT_WORK_ORDER_TABS,
   defineServiceProgram,
   hasModule,
+  inSentence,
   invoiceStatus,
   lineApprovalStatus,
   partWaitStatus,
   purchaseOrderStatus,
   recallStatus,
   safekeepingStatus,
+  searchHintOf,
   SERVICE_BRIDGE_EXTRA,
   SERVICE_EXTENSION_CHANNELS,
   SERVICE_PROFILE_MODULES,
   workOrderStatus,
+  workOrderTabId,
 };

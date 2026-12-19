@@ -69,7 +69,7 @@ describe("the migration chain", () => {
         "service",
       ]
     `);
-    // Section 3.1: eleven work tables, the stage work and the version row.
+    // Section 3.1: eleven work tables, the stage work, the intake fields and the version row.
     const tables = (
       db
         .prepare(
@@ -77,8 +77,9 @@ describe("the migration chain", () => {
         )
         .all() as { name: string }[]
     ).map((row) => row.name);
-    expect(tables).toHaveLength(13);
+    expect(tables).toHaveLength(14);
     expect(tables).toContain("service_stage_work");
+    expect(tables).toContain("service_work_order_field");
     expect(tables).toContain("service_schema");
     // A second run finds every module up to date and changes nothing.
     expect(
@@ -170,7 +171,7 @@ describe("the engine's second step (7.0.0: no lift, no satisfaction call)", () =
 
 describe("the engine's third step (7.0.0: no complaints)", () => {
   it("keeps the earlier steps as they were released", () => {
-    expect(SERVICE_MODULE.steps).toHaveLength(5);
+    expect(SERVICE_MODULE.steps).toHaveLength(6);
     expect(SERVICE_MODULE.steps.slice(0, 2)).toEqual([
       SERVICE_SCHEMA_SQL,
       SERVICE_STEP_2_SQL,
