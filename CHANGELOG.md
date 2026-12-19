@@ -7,6 +7,41 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [11.2.0] - 2026-12-20
+
+Çağrılar: the request module (engine document section 5.2 request; ux/service-and-work-order.md
+1.2), and the sample of a device program.
+
+### Added
+
+- **The request module** (`request`): `request.create` records a call (its number `TL-000001`,
+  the customer found by the phone, the caller's address and device, the program's triage, when a
+  visit suits); the queue orders the open calls by domain-sla's priority over the program's rules
+  (setting `request.priorityRules`, installed once per condition when a file opens), one point an
+  hour waited, at most 48, a grade by hand with its reason (`request.priority.override`), kept in
+  `service_request_priority` and scored again hourly (job `request.refresh`). A call is called
+  back (`request.callback.add`), waits for an appointment (`request.awaitAppointment`), is lost
+  with its reason (`request.markLost`) or becomes a service slip (`request.convert`: the caller
+  made a customer when none is known, the device and the complaint, the call its origin, a field
+  job planned for a technician). `request.queue`, `request.get`, `request.priority.explain`,
+  `request.triage`; the record `request.request` (`REQUEST`).
+- The call dialog's triage is a setting (`request.triage`: choices as chips, flags as boxes, a
+  warning said while an answer holds); the engine's is "Aciliyet" (Normal, Bugün, Acil; Acil 80,
+  Bugün 50 points).
+- **Çağrılar** (menu `calls`, `CallsPage`): counted tabs Yeni, Geri aranacak, Randevu bekleyen,
+  Tümü, the priority's order, "Yeni çağrı" (FormDialog), a call's page (`call`: its words, its
+  priority explained; "Servis fişine çevir", Geri aranacak, Randevu bekliyor, Önceliği değiştir,
+  Kaybedildi) and its help article.
+- A schema step: `service_request.address` and `service_request.device`.
+- **A device program's sample**: `workshopSampleScript` takes `devices` (a type code, a brand
+  and a model each, serials `<serialPrefix>-1000` on) instead of the vehicles, with no meter, no
+  kilometre plan and no tyre set, and the open `calls` of the day (with `request` on).
+- Scenario S06 (the priority queue).
+
+### Changed
+
+- `vehicles` and `platePrefix` of `WorkshopSampleData` are optional (a device program has none).
+
 ## [11.1.0] - 2026-12-20
 
 The migration chain of every program of the engine: the six domain packages of the request,

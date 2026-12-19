@@ -102,7 +102,8 @@ const countsOf = (world: TestWorld): Record<string, number> =>
 
 /**
  * What a restore must bring over: every table's rows. The program that opens the file installs
- * its own modules' printout templates (journaled), so those tables and the journal may only grow.
+ * its own modules' printout templates and its calls' priority rules (journaled), so those tables
+ * and the journal may only grow.
  */
 const expectWhole = (
   restored: Record<string, number>,
@@ -112,6 +113,7 @@ const expectWhole = (
     "doctemplate_template",
     "doctemplate_revision",
     "data_journal",
+    "sla_priority_rule",
   ];
   expect(Object.keys(restored).sort()).toEqual(Object.keys(source).sort());
   for (const [name, count] of Object.entries(source)) {

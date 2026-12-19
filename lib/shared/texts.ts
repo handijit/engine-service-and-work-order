@@ -109,6 +109,12 @@ const SERVICE_TEXTS = Object.freeze({
   intakeDeclaration:
     "{term:object} yukarıda yazılı durumda servise teslim edildi. Onayım alınmadan ek iş yapılmaz; içinde bırakılan eşyadan servis sorumlu değildir.",
   informCustomer: "Müşteriye bilgi ver: {code} ({template})",
+  requestFromCall:
+    "Çağrı yalnız Yeni çağrı ile kaydedilir; kayıtta arayanın söyledikleri değişir.",
+  requestClosed:
+    "Bu çağrı servis fişine dönmüş ya da kaybedilmiş; artık değişmez.",
+  requestChanged:
+    "Çağrı siz açtıktan sonra değişmiş; yeniden açıp tekrar deneyin.",
   recallFromScan:
     "Hatırlatma satırı taramayla açılır; listeden vazgeçebilir ya da davet edebilirsiniz.",
   recallStatus:

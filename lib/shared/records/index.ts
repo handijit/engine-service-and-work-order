@@ -10,6 +10,7 @@ import { ACCOUNT, CONTACT_PERSON, LOCATION, TAG } from "./party";
 import { PART_WAIT, PURCHASE_ORDER } from "./parts";
 import { APPOINTMENT, RESOURCE } from "./planning";
 import { RECALL } from "./recall";
+import { REQUEST } from "./request";
 import { SAFEKEEPING_ITEM } from "./safekeeping";
 import { EMPLOYEE, SKILL } from "./staff";
 import { VEHICLE } from "./vehicle";
@@ -51,6 +52,7 @@ const SERVICE_RECORDS: readonly RecordDefinition[] = Object.freeze([
   SAFEKEEPING_ITEM,
   RECALL,
   COMMISSION_RULE,
+  REQUEST,
 ] as unknown as readonly RecordDefinition[]);
 
 /** A record of the engine by its id (`account`), or undefined. */

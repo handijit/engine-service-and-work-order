@@ -85,6 +85,26 @@ export {
   RECALL_REASON_OPTIONS,
   RECALL_STATUS_OPTIONS,
 } from "./shared/records/recall";
+export { REQUEST, REQUEST_CHANNEL_OPTIONS } from "./shared/records/request";
+export type {
+  PriorityRuleSpec,
+  RequestGrade,
+  RequestStatus,
+  RequestTone,
+  TriageField,
+} from "./shared/request";
+export {
+  DEFAULT_PRIORITY_RULES,
+  DEFAULT_TRIAGE,
+  OPEN_REQUEST_STATUSES,
+  REQUEST_GRADE_ORDER,
+  REQUEST_GRADES,
+  REQUEST_STATUSES,
+  REQUEST_WINDOWS,
+  triageFact,
+  triageFacts,
+  triageWarnings,
+} from "./shared/request";
 export {
   COMMISSION_METHOD_OPTIONS,
   COMMISSION_PERIOD_STATUS_OPTIONS,

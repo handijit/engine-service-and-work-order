@@ -201,6 +201,16 @@ CREATE TABLE service_stage_work (
 ${liveUniqueIndexSql("service_stage_work_idx", "service_stage_work", ["work_order_id", "stage", "employee_id"])};
 `;
 
+/**
+ * The call's own words (the request module): the caller's address and the device as
+ * said on the phone, kept until the call becomes a service slip; an older file's calls get them
+ * empty.
+ */
+const SERVICE_STEP_REQUEST_SQL = `
+ALTER TABLE service_request ADD COLUMN address TEXT NOT NULL DEFAULT '';
+ALTER TABLE service_request ADD COLUMN device TEXT NOT NULL DEFAULT '';
+`;
+
 const table = (
   name: string,
   spec: Omit<Parameters<typeof defineTable>[0], "name" | "prefix">
@@ -344,8 +354,17 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
       lost_reason: text,
       converted_type: optionalText,
       converted_id: optionalText,
+      address: text,
+      device: text,
     },
-    search: ["code", "caller_name", "phone_e164", "description"],
+    search: [
+      "code",
+      "caller_name",
+      "phone_e164",
+      "description",
+      "address",
+      "device",
+    ],
   }),
   table("service_request_priority", {
     class: "derived",
@@ -505,6 +524,7 @@ export {
   SERVICE_STEP_2_SQL,
   SERVICE_STEP_3_SQL,
   SERVICE_STEP_4_SQL,
+  SERVICE_STEP_REQUEST_SQL,
   SERVICE_TABLE,
   SERVICE_TABLES,
 };

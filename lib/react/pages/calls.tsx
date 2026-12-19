@@ -1,0 +1,1279 @@
+import {
+  ContentCard,
+  ListPage,
+  RecordPage,
+  useNavigation,
+} from "@handijitcom/app-kit/react";
+import {
+  REQUEST_GRADES,
+  REQUEST_STATUSES,
+  REQUEST_WINDOWS,
+  triageWarnings,
+} from "@handijitcom/engine-service-and-work-order";
+import type {
+  RequestGrade,
+  RequestStatus,
+  TriageField,
+} from "@handijitcom/engine-service-and-work-order";
+import {
+  Alert,
+  Checkbox,
+  ChipGroup,
+  ConfirmDialog,
+  DataTable,
+  Field,
+  FormDialog,
+  FormGrid,
+  FormGridItem,
+  formatDateTime,
+  formatPhone,
+  Input,
+  ReadOnlyValue,
+  Select,
+  StatusBadge,
+  Textarea,
+  toast,
+} from "@handijitcom/ui";
+import type { ReactElement } from "react";
+import { useEffect, useState } from "react";
+
+import {
+  fieldError,
+  Reference,
+  sayError,
+  todayIso,
+  useLoad,
+  useOpen,
+  useService,
+} from "../kit";
+import type { Page } from "../kit";
+import type { ServiceRoute } from "../routes";
+
+/** A call as `request.queue` and `request.get` answer it. */
+type Call = {
+  readonly id: string;
+  readonly version: number;
+  readonly code: string;
+  readonly receivedAt: string;
+  readonly callerName: string;
+  readonly phone: string;
+  readonly account: { readonly id: string; readonly name: string } | null;
+  readonly address: string;
+  readonly device: string;
+  readonly object: { readonly id: string; readonly code: string } | null;
+  readonly description: string;
+  readonly window: string;
+  readonly status: RequestStatus;
+  readonly grade: RequestGrade;
+  readonly score: number;
+  readonly isOverridden: boolean;
+  readonly waitingHours: number;
+  readonly callbackDueAt: string | null;
+  readonly lostReason: string;
+  readonly workOrder: { readonly id: string; readonly code: string } | null;
+};
+
+type Queue = Page<Call> & { readonly counts: Readonly<Record<string, number>> };
+
+/** A call's score explained (`request.priority.explain`). */
+type Explained = {
+  readonly score: number;
+  readonly grade: RequestGrade;
+  readonly computedGrade: RequestGrade;
+  readonly isOverridden: boolean;
+  readonly overrideReason: string;
+  readonly rules: readonly {
+    readonly description: string;
+    readonly points: number;
+  }[];
+  readonly waitingHours: number;
+  readonly waitingPoints: number;
+};
+
+/** A known caller (`party.caller.lookup`): the customer, the addresses and the devices. */
+type Caller = {
+  readonly account: string | undefined;
+  readonly name: string;
+  readonly locations: readonly {
+    readonly id: string;
+    readonly label: string;
+  }[];
+  readonly objects: readonly string[];
+};
+
+/** Çağrılar's tabs (ux/service-and-work-order.md 1.2): open first, Tümü last. */
+const TABS = [
+  { id: "new", label: "Yeni" },
+  { id: "callback", label: "Geri aranacak" },
+  { id: "awaiting_appointment", label: "Randevu bekleyen" },
+  { id: "all", label: "Tümü" },
+] as const;
+
+/** Why a call is lost, offered as chips; "Diğer" asks for the reason. */
+const LOST_REASONS = [
+  "Fiyatı yüksek buldu",
+  "Başka servise gitti",
+  "Vazgeçti",
+  "Ulaşılamadı",
+  "Diğer",
+] as const;
+
+const isOpen = (status: RequestStatus): boolean =>
+  status === "new" ||
+  status === "callback" ||
+  status === "awaiting_appointment";
+
+/** How long a call has waited, in the user's words. */
+const waitedText = (hours: number): string =>
+  hours < 1
+    ? "1 saatten az"
+    : hours < 24
+      ? `${String(hours)} saat`
+      : `${String(Math.floor(hours / 24))} gün ${String(hours % 24)} saat`;
+
+/** A wall-clock moment (`YYYY-MM-DDTHH:MM`) as an instant of the computer's zone. */
+const wallToInstant = (wall: string): string => new Date(wall).toISOString();
+
+/** The time a callback is offered at: two hours on, on the hour. */
+const inTwoHours = (): string => {
+  const at = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  at.setMinutes(0, 0, 0);
+  const local = new Date(at.getTime() - at.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+};
+
+const GradeBadge = ({
+  grade,
+}: {
+  readonly grade: RequestGrade;
+}): ReactElement => (
+  <StatusBadge tone={REQUEST_GRADES[grade].tone}>
+    {REQUEST_GRADES[grade].label}
+  </StatusBadge>
+);
+
+const StatusOf = ({
+  status,
+}: {
+  readonly status: RequestStatus;
+}): ReactElement => (
+  <StatusBadge tone={REQUEST_STATUSES[status].tone}>
+    {REQUEST_STATUSES[status].label}
+  </StatusBadge>
+);
+
+/**
+ * Çağrılar (ListPage, ux/service-and-work-order.md 1.2): the calls in their priority's order,
+ * counted tabs Yeni, Geri aranacak, Randevu bekleyen, Tümü; "Yeni çağrı" records one; a row opens
+ * its call.
+ */
+const CallsPage = ({
+  tab: initial,
+}: {
+  readonly tab?: string;
+}): ReactElement => {
+  const { call, term } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
+  const [tab, setTab] = useState(initial ?? "new");
+  const [search, setSearch] = useState("");
+  const [isNew, setNew] = useState(false);
+  const [round, setRound] = useState(0);
+  const queue = useLoad(
+    () =>
+      call<Queue>("request.queue", {
+        tab,
+        ...(search === "" ? {} : { search }),
+      }),
+    [tab, search, round]
+  );
+  const rows = queue.data?.rows ?? [];
+  return (
+    <>
+      <ListPage
+        title={term("request.plural")}
+        primaryAction={{ label: "Yeni çağrı", onClick: () => setNew(true) }}
+        tabs={{
+          items: TABS.map((each) => ({
+            id: each.id,
+            label: each.label,
+            count: queue.data?.counts[each.id] ?? null,
+          })),
+          activeId: tab,
+          onChange: (id) => {
+            setTab(id);
+            navigation.replace({ view: "calls", tab: id });
+          },
+        }}
+        search={{
+          value: search,
+          onChange: setSearch,
+          placeholder: "Ad, telefon, adres ya da cihaz",
+        }}
+        isLoading={queue.isLoading && queue.data === null}
+        error={queue.error}
+        onRetry={queue.reload}
+        isEmpty={rows.length === 0}
+        isFiltered={search !== ""}
+        onClearFilter={() => setSearch("")}
+        empty={{
+          title: tab === "all" ? "Henüz çağrı yok." : "Bu sekmede çağrı yok.",
+          description:
+            "Telefonla ya da dükkâna gelen her isteği Yeni çağrı ile kaydedin; öncelik sırasıyla burada listelenir.",
+          action: { label: "Yeni çağrı", onClick: () => setNew(true) },
+        }}
+        testId="calls"
+      >
+        <DataTable<Call>
+          label={term("request.plural")}
+          rows={rows}
+          getRowKey={(row) => row.id}
+          onRowActivate={(row) =>
+            navigation.navigate({ view: "call", id: row.id })
+          }
+          columns={[
+            {
+              key: "grade",
+              label: "Öncelik",
+              isAlwaysVisible: true,
+              render: (row) =>
+                isOpen(row.status) ? <GradeBadge grade={row.grade} /> : "–",
+            },
+            {
+              key: "caller",
+              label: "Arayan",
+              isAlwaysVisible: true,
+              render: (row) =>
+                row.account === null ? (
+                  row.callerName
+                ) : (
+                  <Reference
+                    text={row.account.name}
+                    onOpen={open("customer", row.account.id)}
+                  />
+                ),
+            },
+            {
+              key: "phone",
+              label: "Telefon",
+              render: (row) =>
+                row.phone === "" ? "–" : formatPhone(row.phone),
+            },
+            {
+              key: "device",
+              label: term("object"),
+              render: (row) =>
+                row.object === null ? (
+                  row.device === "" ? (
+                    "–"
+                  ) : (
+                    row.device
+                  )
+                ) : (
+                  <Reference
+                    text={row.device === "" ? row.object.code : row.device}
+                    onOpen={open("object", row.object.id)}
+                  />
+                ),
+            },
+            {
+              key: "description",
+              label: "Şikâyet",
+              render: (row) => row.description,
+            },
+            {
+              key: "waited",
+              label: "Bekleme",
+              render: (row) =>
+                isOpen(row.status) ? waitedText(row.waitingHours) : "–",
+            },
+            {
+              key: "status",
+              label: "Durum",
+              isAlwaysVisible: true,
+              render: (row) => <StatusOf status={row.status} />,
+            },
+          ]}
+        />
+      </ListPage>
+      {isNew ? (
+        <NewCallDialog
+          onClose={() => setNew(false)}
+          onSaved={(code) => {
+            setNew(false);
+            toast.success(`${code} kaydedildi.`);
+            setTab((current) => (current === "all" ? current : "new"));
+            setRound((value) => value + 1);
+          }}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/**
+ * Yeni çağrı (FormDialog 640, ux/service-and-work-order.md section 2): the phone first (a known
+ * customer is found by it), the name, the address, the device, what is wrong, the program's triage
+ * as chips and flags (a warning said while it holds) and when a visit suits.
+ */
+const NewCallDialog = ({
+  onClose,
+  onSaved,
+}: {
+  readonly onClose: () => void;
+  readonly onSaved: (code: string) => void;
+}): ReactElement => {
+  const { call, term } = useService();
+  const [triageFields, setTriageFields] = useState<readonly TriageField[]>([]);
+  const [phone, setPhone] = useState("");
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [device, setDevice] = useState("");
+  const [description, setDescription] = useState("");
+  const [triage, setTriage] = useState<Record<string, string | boolean>>({});
+  const [window, setWindow] = useState("");
+  const [caller, setCaller] = useState<Caller | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [isSaving, setSaving] = useState(false);
+  useEffect(() => {
+    void call<readonly TriageField[]>("request.triage", {}).then(
+      (fields) => {
+        setTriageFields(fields);
+        // A choice starts on its first option (the calmest: "Normal").
+        setTriage(
+          Object.fromEntries(
+            fields.flatMap((field) =>
+              field.kind === "choice" && field.options?.[0] !== undefined
+                ? [[field.key, field.options[0].value]]
+                : []
+            )
+          )
+        );
+      },
+      () => undefined
+    );
+  }, [call]);
+  /** The caller by the phone just typed: a known customer fills the name and the address. */
+  const lookUp = async (): Promise<void> => {
+    if (phone.replace(/\D/g, "").length < 10) {
+      setCaller(null);
+      return;
+    }
+    try {
+      const [found] = await call<readonly Caller[]>("party.caller.lookup", {
+        phone,
+      });
+      setCaller(found ?? null);
+      if (found !== undefined) {
+        if (name === "") setName(found.name);
+        if (address === "" && found.locations[0] !== undefined)
+          setAddress(found.locations[0].label);
+      }
+    } catch {
+      setCaller(null);
+    }
+  };
+  const warnings = triageWarnings(triageFields, triage);
+  const submit = async (): Promise<void> => {
+    setSaving(true);
+    setError(null);
+    try {
+      const saved = await call<{ code: string }>("request.create", {
+        phone,
+        name,
+        ...(caller?.account === undefined ? {} : { account: caller.account }),
+        address,
+        device,
+        description,
+        triage,
+        window,
+      });
+      onSaved(saved.code);
+    } catch (cause) {
+      setError(cause);
+      setSaving(false);
+    }
+  };
+  const message = error === null ? null : sayError(error);
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title="Yeni çağrı"
+      submitLabel="Çağrıyı kaydet"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      isDirty={phone !== "" || name !== "" || description !== ""}
+      error={fieldError(error, "") === null ? message : null}
+      testId="new-call"
+    >
+      <FormGrid>
+        <FormGridItem span={6}>
+          <Field label="Telefon" error={fieldError(error, "phone")}>
+            {(props) => (
+              <Input
+                {...props}
+                type="tel"
+                placeholder="0532 123 45 67"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                onBlur={() => void lookUp()}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field
+            label="Ad"
+            isRequired
+            error={fieldError(error, "name")}
+            {...(caller === null
+              ? {}
+              : {
+                  hint: `Kayıtlı ${term("account").toLocaleLowerCase("tr-TR")}: ${caller.name}`,
+                })}
+          >
+            {(props) => (
+              <Input
+                {...props}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <Field label="Adres" error={fieldError(error, "address")}>
+            {(props) => (
+              <Input
+                {...props}
+                placeholder="Mahalle, sokak, no, ilçe"
+                value={address}
+                onChange={(event) => setAddress(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <Field label={term("object")} error={fieldError(error, "device")}>
+            {(props) => (
+              <Input
+                {...props}
+                placeholder="Marka, model ya da cihazın türü"
+                value={device}
+                onChange={(event) => setDevice(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <Field
+            label="Şikâyet"
+            isRequired
+            error={fieldError(error, "description")}
+          >
+            {(props) => (
+              <Textarea
+                {...props}
+                rows={2}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        {triageFields.map((field) => (
+          <FormGridItem key={field.key} span={field.kind === "flag" ? 6 : 12}>
+            {field.kind === "flag" ? (
+              <Checkbox
+                label={field.label}
+                checked={triage[field.key] === true}
+                onChange={(event) =>
+                  setTriage((current) => ({
+                    ...current,
+                    [field.key]: event.target.checked,
+                  }))
+                }
+              />
+            ) : (
+              <Field label={field.label}>
+                {(props) => (
+                  <ChipGroup
+                    id={props.id}
+                    label={field.label}
+                    options={(field.options ?? []).map((option) => ({
+                      value: option.value,
+                      label: option.label,
+                    }))}
+                    value={String(triage[field.key] ?? "")}
+                    onChange={(value) =>
+                      setTriage((current) => ({
+                        ...current,
+                        [field.key]: value ?? "",
+                      }))
+                    }
+                  />
+                )}
+              </Field>
+            )}
+          </FormGridItem>
+        ))}
+        {warnings.map((warning) => (
+          <FormGridItem key={warning} span={12}>
+            <Alert tone="danger">{warning}</Alert>
+          </FormGridItem>
+        ))}
+        <FormGridItem span={12}>
+          <Field label="Uygun zaman">
+            {(props) => (
+              <ChipGroup
+                id={props.id}
+                label="Uygun zaman"
+                options={REQUEST_WINDOWS.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                }))}
+                value={window}
+                onChange={(value) => setWindow(value ?? "")}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+/** A work type the conversion offers (`workorder.type:list`). */
+type WorkType = {
+  readonly id: string;
+  readonly name: string;
+  readonly flow: string;
+};
+
+/** A technician the plan may take (`planning.resource:list`). */
+type Technician = { readonly id: string; readonly name: string };
+
+/** Tomorrow at ten on the wall clock: a field job's first offer. */
+const tomorrowAtTen = (): string => {
+  const today = todayIso();
+  const next = new Date(`${today}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return `${next.toISOString().slice(0, 10)}T10:00`;
+};
+
+/**
+ * Servis fişine çevir (FormDialog): the work type, and for a field job the technician, the start
+ * and the hours; the service slip opens planned.
+ */
+const ConvertDialog = ({
+  request,
+  onClose,
+  onConverted,
+}: {
+  readonly request: Call;
+  readonly onClose: () => void;
+  readonly onConverted: (workOrder: string) => void;
+}): ReactElement => {
+  const { call, term } = useService();
+  const [types, setTypes] = useState<readonly WorkType[]>([]);
+  const [technicians, setTechnicians] = useState<readonly Technician[]>([]);
+  const [type, setType] = useState<string | null>(null);
+  const [technician, setTechnician] = useState<string | null>(null);
+  const [startsAt, setStartsAt] = useState(tomorrowAtTen);
+  const [hours, setHours] = useState("1");
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  useEffect(() => {
+    void Promise.all([
+      call<Page<WorkType>>("workorder.type:list", { limit: 200 }),
+      call<Page<Technician>>("planning.resource:list", { limit: 200 }),
+    ]).then(
+      ([found, people]) => {
+        setTypes(found.rows);
+        setType(found.rows[0]?.id ?? null);
+        setTechnicians(people.rows);
+        setTechnician(people.rows[0]?.id ?? null);
+      },
+      (cause: unknown) => setError(sayError(cause))
+    );
+  }, [call]);
+  const chosen = types.find((each) => each.id === type);
+  const isField = chosen?.flow === "field";
+  const technicianWord = term("resource");
+  const submit = async (): Promise<void> => {
+    if (type === null) {
+      setError("Bir iş türü seçin.");
+      return;
+    }
+    const wholeHours = Number(hours);
+    if (isField) {
+      if (technician === null) {
+        setError(`Bir ${technicianWord.toLocaleLowerCase("tr-TR")} seçin.`);
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(startsAt)) {
+        setError("Gidilecek günü ve saati seçin.");
+        return;
+      }
+      if (!Number.isInteger(wholeHours) || wholeHours < 1 || wholeHours > 12) {
+        setError("Süreyi tam saat olarak yazın (1, 2, 3…).");
+        return;
+      }
+    }
+    setSaving(true);
+    try {
+      const done = await call<{ workOrder: { id: string; code: string } }>(
+        "request.convert",
+        {
+          id: request.id,
+          version: request.version,
+          type,
+          ...(isField && technician !== null
+            ? {
+                plan: {
+                  resource: technician,
+                  startsAt,
+                  durationMin: wholeHours * 60,
+                },
+              }
+            : {}),
+        }
+      );
+      toast.success(`${done.workOrder.code} açıldı.`);
+      onConverted(done.workOrder.id);
+    } catch (cause) {
+      setError(sayError(cause));
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title={`${term("workOrder")}ne çevir`}
+      submitLabel={`${term("workOrder")} aç`}
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      error={error}
+      testId="convert-call"
+    >
+      <FormGrid>
+        <FormGridItem span={12}>
+          <Field label="İş türü" isRequired>
+            {(props) => (
+              <Select<string>
+                id={props.id}
+                label="İş türü"
+                placeholder="Seçin"
+                options={types.map((each) => ({
+                  value: each.id,
+                  label: each.name,
+                }))}
+                value={type}
+                onChange={setType}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        {isField ? (
+          <>
+            <FormGridItem span={12}>
+              <Field label={technicianWord} isRequired>
+                {(props) => (
+                  <Select<string>
+                    id={props.id}
+                    label={technicianWord}
+                    placeholder="Seçin"
+                    options={technicians.map((each) => ({
+                      value: each.id,
+                      label: each.name,
+                    }))}
+                    value={technician}
+                    onChange={setTechnician}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            <FormGridItem span={6}>
+              <Field label="Gidilecek gün ve saat" isRequired>
+                {(props) => (
+                  <Input
+                    {...props}
+                    type="datetime-local"
+                    step={3600}
+                    value={startsAt}
+                    onChange={(event) =>
+                      setStartsAt(event.target.value.slice(0, 16))
+                    }
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            <FormGridItem span={6}>
+              <Field label="Süre (saat)" isRequired>
+                {(props) => (
+                  <Input
+                    {...props}
+                    inputMode="numeric"
+                    value={hours}
+                    onChange={(event) =>
+                      setHours(event.target.value.replace(/\D/g, ""))
+                    }
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+          </>
+        ) : null}
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+/** Geri aranacak (FormDialog 480): when to call back. */
+const CallbackDialog = ({
+  request,
+  onClose,
+  onDone,
+}: {
+  readonly request: Call;
+  readonly onClose: () => void;
+  readonly onDone: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const [at, setAt] = useState(inTwoHours);
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  const submit = async (): Promise<void> => {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at)) {
+      setError("Geri aranacak günü ve saati seçin.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await call("request.callback.add", {
+        id: request.id,
+        version: request.version,
+        dueAt: wallToInstant(at),
+      });
+      toast.success("Geri aranacaklara eklendi.");
+      onDone();
+    } catch (cause) {
+      setError(sayError(cause));
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title="Geri aranacak"
+      submitLabel="Kaydet"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      error={error}
+      testId="callback-call"
+    >
+      <FormGrid>
+        <FormGridItem span={12}>
+          <Field label="Ne zaman aranacak" isRequired>
+            {(props) => (
+              <Input
+                {...props}
+                type="datetime-local"
+                value={at}
+                onChange={(event) => setAt(event.target.value.slice(0, 16))}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+/** Kaybedildi (FormDialog 480): why, from the usual reasons or in the user's words. */
+const LostDialog = ({
+  request,
+  onClose,
+  onDone,
+}: {
+  readonly request: Call;
+  readonly onClose: () => void;
+  readonly onDone: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const [reason, setReason] = useState<string>(LOST_REASONS[0]);
+  const [other, setOther] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  const submit = async (): Promise<void> => {
+    const said = reason === "Diğer" ? other.trim() : reason;
+    if (said === "") {
+      setError("Nedenini yazın.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await call("request.markLost", {
+        id: request.id,
+        version: request.version,
+        reason: said,
+      });
+      toast.success("Çağrı kaybedildi olarak kapatıldı.");
+      onDone();
+    } catch (cause) {
+      setError(sayError(cause));
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title="Çağrı kaybedildi"
+      submitLabel="Kaybedildi olarak kapat"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      error={error}
+      testId="lost-call"
+    >
+      <FormGrid>
+        <FormGridItem span={12}>
+          <Field label="Neden" isRequired>
+            {(props) => (
+              <ChipGroup
+                id={props.id}
+                label="Neden"
+                options={LOST_REASONS.map((each) => ({
+                  value: each,
+                  label: each,
+                }))}
+                value={reason}
+                onChange={(value) => setReason(value ?? LOST_REASONS[0])}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        {reason === "Diğer" ? (
+          <FormGridItem span={12}>
+            <Field label="Nedeni" isRequired>
+              {(props) => (
+                <Input
+                  {...props}
+                  value={other}
+                  onChange={(event) => setOther(event.target.value)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        ) : null}
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+/** Önceliği değiştir (FormDialog 480): a grade by hand with its reason, or the score's again. */
+const PriorityDialog = ({
+  request,
+  onClose,
+  onDone,
+}: {
+  readonly request: Call;
+  readonly onClose: () => void;
+  readonly onDone: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const [grade, setGrade] = useState<string>(
+    request.isOverridden ? request.grade : "high"
+  );
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [isSaving, setSaving] = useState(false);
+  const isComputed = grade === "computed";
+  const submit = async (): Promise<void> => {
+    setSaving(true);
+    setError(null);
+    try {
+      await call("request.priority.override", {
+        id: request.id,
+        version: request.version,
+        grade: isComputed ? null : grade,
+        reason,
+      });
+      toast.success("Öncelik değiştirildi.");
+      onDone();
+    } catch (cause) {
+      setError(cause);
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title="Önceliği değiştir"
+      submitLabel="Önceliği kaydet"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      error={
+        error === null || fieldError(error, "reason") !== null
+          ? null
+          : sayError(error)
+      }
+      testId="priority-call"
+    >
+      <FormGrid>
+        <FormGridItem span={12}>
+          <Field label="Öncelik" isRequired>
+            {(props) => (
+              <ChipGroup
+                id={props.id}
+                label="Öncelik"
+                options={[
+                  ...(["urgent", "high", "normal", "low"] as const).map(
+                    (each) => ({
+                      value: each,
+                      label: REQUEST_GRADES[each].label,
+                    })
+                  ),
+                  ...(request.isOverridden
+                    ? [{ value: "computed", label: "Puandan hesaplansın" }]
+                    : []),
+                ]}
+                value={grade}
+                onChange={(value) => setGrade(value ?? grade)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        {isComputed ? null : (
+          <FormGridItem span={12}>
+            <Field
+              label="Gerekçe"
+              isRequired
+              error={fieldError(error, "reason")}
+            >
+              {(props) => (
+                <Textarea
+                  {...props}
+                  rows={2}
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        )}
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+type CallDialog =
+  "convert" | "callback" | "lost" | "priority" | "remove" | null;
+
+/**
+ * A call's page (RecordPage): who called, where, which device, what is wrong, when a visit suits;
+ * its priority explained. The next step is "Servis fişine çevir" (its service slip once converted);
+ * Geri aranacak beside it; Randevu bekliyor, Önceliği değiştir, Kaybedildi and Sil under Diğer
+ * işlemler.
+ */
+const CallPage = ({ id }: { readonly id: string }): ReactElement => {
+  const { call, term } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
+  const [round, setRound] = useState(0);
+  const [dialog, setDialog] = useState<CallDialog>(null);
+  const load = useLoad(
+    () =>
+      Promise.all([
+        call<Call>("request.get", { id }),
+        call<Explained>("request.priority.explain", { id }),
+      ]),
+    [id, round]
+  );
+  const [request, explained] = load.data ?? [null, null];
+  const reload = (): void => {
+    setDialog(null);
+    setRound((value) => value + 1);
+  };
+  const awaitAppointment = async (): Promise<void> => {
+    if (request === null) return;
+    try {
+      await call("request.awaitAppointment", {
+        id: request.id,
+        version: request.version,
+      });
+      toast.success("Randevu bekleyenlere alındı.");
+      reload();
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+  };
+  const remove = async (): Promise<void> => {
+    if (request === null) return;
+    try {
+      await call("request.request:remove", {
+        id: request.id,
+        version: request.version,
+      });
+      toast.success(`${request.code} silindi.`);
+      navigation.navigate({ view: "calls" });
+    } catch (cause) {
+      toast.error(sayError(cause));
+      setDialog(null);
+    }
+  };
+  const active = request !== null && isOpen(request.status);
+  const workOrderWord = term("workOrder");
+  const summary =
+    request === null || explained === null ? null : (
+      <>
+        <ContentCard title="Çağrı">
+          <FormGrid>
+            <FormGridItem span={4}>
+              <ReadOnlyValue
+                label="Arayan"
+                value={request.account?.name ?? request.callerName}
+                {...(request.account === null
+                  ? {}
+                  : { onOpen: open("customer", request.account.id) })}
+              />
+            </FormGridItem>
+            <FormGridItem span={4}>
+              <ReadOnlyValue
+                label="Telefon"
+                value={request.phone === "" ? "–" : formatPhone(request.phone)}
+              />
+            </FormGridItem>
+            <FormGridItem span={4}>
+              <ReadOnlyValue
+                label="Uygun zaman"
+                value={
+                  REQUEST_WINDOWS.find((each) => each.value === request.window)
+                    ?.label ?? "Fark etmez"
+                }
+              />
+            </FormGridItem>
+            <FormGridItem span={12}>
+              <ReadOnlyValue label="Adres" value={request.address} />
+            </FormGridItem>
+            <FormGridItem span={12}>
+              <ReadOnlyValue
+                label={term("object")}
+                value={
+                  request.device === ""
+                    ? (request.object?.code ?? "")
+                    : request.device
+                }
+                {...(request.object === null
+                  ? {}
+                  : { onOpen: open("object", request.object.id) })}
+              />
+            </FormGridItem>
+            <FormGridItem span={12}>
+              <ReadOnlyValue label="Şikâyet" value={request.description} />
+            </FormGridItem>
+            {request.callbackDueAt === null ? null : (
+              <FormGridItem span={6}>
+                <ReadOnlyValue
+                  label="Geri aranacak"
+                  value={formatDateTime(request.callbackDueAt)}
+                />
+              </FormGridItem>
+            )}
+            {request.lostReason === "" ? null : (
+              <FormGridItem span={6}>
+                <ReadOnlyValue
+                  label="Kayıp nedeni"
+                  value={request.lostReason}
+                />
+              </FormGridItem>
+            )}
+            {request.workOrder === null ? null : (
+              <FormGridItem span={6}>
+                <ReadOnlyValue
+                  label={workOrderWord}
+                  value={request.workOrder.code}
+                  onOpen={open("work-order", request.workOrder.id)}
+                />
+              </FormGridItem>
+            )}
+          </FormGrid>
+        </ContentCard>
+        <ContentCard title="Öncelik">
+          <FormGrid>
+            <FormGridItem span={4}>
+              <ReadOnlyValue
+                label="Derece"
+                value={<GradeBadge grade={explained.grade} />}
+              />
+            </FormGridItem>
+            <FormGridItem span={4}>
+              <ReadOnlyValue label="Puan" value={String(explained.score)} />
+            </FormGridItem>
+            <FormGridItem span={4}>
+              <ReadOnlyValue
+                label="Bekleme"
+                value={`${waitedText(explained.waitingHours)} (${String(explained.waitingPoints)} puan)`}
+              />
+            </FormGridItem>
+            <FormGridItem span={12}>
+              <ReadOnlyValue
+                label="Kurallar"
+                value={
+                  explained.rules.length === 0
+                    ? "Eşleşen kural yok"
+                    : explained.rules
+                        .map(
+                          (rule) =>
+                            `${rule.description} (${String(rule.points)} puan)`
+                        )
+                        .join(", ")
+                }
+              />
+            </FormGridItem>
+            {explained.isOverridden ? (
+              <FormGridItem span={12}>
+                <ReadOnlyValue
+                  label="Elle verilen derecenin gerekçesi"
+                  value={explained.overrideReason}
+                />
+              </FormGridItem>
+            ) : null}
+          </FormGrid>
+        </ContentCard>
+      </>
+    );
+  return (
+    <>
+      <RecordPage
+        title={
+          request === null
+            ? term("request")
+            : `${request.account?.name ?? request.callerName} · ${request.description}`
+        }
+        reference={request?.code ?? term("request")}
+        back={{
+          label: term("request.plural"),
+          onClick: () => navigation.navigate({ view: "calls" }),
+        }}
+        {...(request === null
+          ? {}
+          : {
+              meta: `${request.code} · ${formatDateTime(request.receivedAt)}`,
+              status: {
+                label: REQUEST_STATUSES[request.status].label,
+                tone: REQUEST_STATUSES[request.status].tone,
+              },
+              nextStep:
+                request.workOrder !== null
+                  ? {
+                      label: `${workOrderWord}ni aç`,
+                      onClick: () =>
+                        navigation.navigate({
+                          view: "work-order",
+                          id: (request.workOrder as { id: string }).id,
+                        }),
+                    }
+                  : {
+                      label: `${workOrderWord}ne çevir`,
+                      onClick: () => setDialog("convert"),
+                      isDisabled: !active,
+                      disabledReason: `Kaybedilen çağrı ${workOrderWord.toLocaleLowerCase("tr-TR")}ne çevrilmez.`,
+                    },
+            })}
+        secondaryActions={
+          active
+            ? [
+                {
+                  id: "callback",
+                  label: "Geri aranacak",
+                  onSelect: () => setDialog("callback"),
+                },
+              ]
+            : []
+        }
+        actions={[
+          ...(active
+            ? [
+                {
+                  id: "appointment",
+                  label: "Randevu bekliyor",
+                  onSelect: () => void awaitAppointment(),
+                },
+                {
+                  id: "priority",
+                  label: "Önceliği değiştir",
+                  onSelect: () => setDialog("priority"),
+                },
+                {
+                  id: "lost",
+                  label: "Kaybedildi",
+                  onSelect: () => setDialog("lost"),
+                },
+              ]
+            : []),
+          {
+            id: "remove",
+            label: "Çağrıyı sil",
+            isDanger: true,
+            onSelect: () => setDialog("remove"),
+          },
+        ]}
+        isLoading={load.isLoading && load.data === null}
+        error={load.error}
+        onRetry={load.reload}
+        testId="call"
+        tabs={[
+          { id: "summary", label: "Özet", content: summary, frame: "cards" },
+        ]}
+      />
+      {request !== null && dialog === "convert" ? (
+        <ConvertDialog
+          request={request}
+          onClose={() => setDialog(null)}
+          onConverted={(workOrder) =>
+            navigation.navigate({ view: "work-order", id: workOrder })
+          }
+        />
+      ) : null}
+      {request !== null && dialog === "callback" ? (
+        <CallbackDialog
+          request={request}
+          onClose={() => setDialog(null)}
+          onDone={reload}
+        />
+      ) : null}
+      {request !== null && dialog === "lost" ? (
+        <LostDialog
+          request={request}
+          onClose={() => setDialog(null)}
+          onDone={reload}
+        />
+      ) : null}
+      {request !== null && dialog === "priority" ? (
+        <PriorityDialog
+          request={request}
+          onClose={() => setDialog(null)}
+          onDone={reload}
+        />
+      ) : null}
+      {request !== null && dialog === "remove" ? (
+        <ConfirmDialog
+          isOpen
+          title="Çağrı silinsin mi?"
+          description={`${request.code} çağrılardan kalkar.`}
+          confirmLabel="Çağrıyı sil"
+          variant="destructive"
+          onClose={() => setDialog(null)}
+          onConfirm={remove}
+        />
+      ) : null}
+    </>
+  );
+};
+
+export { CallPage, CallsPage };

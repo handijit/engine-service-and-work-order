@@ -35,6 +35,8 @@ export type {
   SampleJob,
   SamplePart,
   SampleScript,
+  SampleDevice,
+  SampleRequest,
   SampleVehicle,
   WorkshopSampleData,
 } from "./sqlite/modules/sample-script";

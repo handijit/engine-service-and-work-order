@@ -6,6 +6,7 @@ type ServiceRoute =
   | { readonly view: "service"; readonly id: string }
   | { readonly view: "intake"; readonly code?: string }
   | { readonly view: "calls"; readonly tab?: string }
+  | { readonly view: "call"; readonly id: string }
   | { readonly view: "work-orders"; readonly tab?: string }
   | { readonly view: "work-order"; readonly id: string; readonly tab?: string }
   | { readonly view: "workshop"; readonly tab?: string }

@@ -28,6 +28,12 @@ const SERVICE_JOBS: readonly JobSpec[] = Object.freeze([
     schedule: { kind: "daily", at: "02:00" },
   },
   {
+    module: "request",
+    channel: "request.refresh",
+    label: "Çağrı öncelikleri",
+    schedule: { kind: "every", minutes: 60 },
+  },
+  {
     module: "approval",
     channel: "approval.remind",
     label: "Yanıtsız onaylar",

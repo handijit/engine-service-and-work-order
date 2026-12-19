@@ -223,6 +223,7 @@ describe("the pure surface", () => {
       "safekeeping_item",
       "recall",
       "commission_rule",
+      "request",
     ]);
     expect(serviceRecord("brand")?.channel).toBe("catalog.brand");
     expect(serviceRecord("nothing")).toBeUndefined();

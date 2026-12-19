@@ -15,6 +15,7 @@ import {
   SERVICE_SCHEMA_SQL,
   SERVICE_STEP_2_SQL,
   SERVICE_STEP_3_SQL,
+  SERVICE_STEP_4_SQL,
   SERVICE_TABLE,
 } from "../../lib/sqlite/schema";
 
@@ -169,7 +170,7 @@ describe("the engine's second step (7.0.0: no lift, no satisfaction call)", () =
 
 describe("the engine's third step (7.0.0: no complaints)", () => {
   it("keeps the earlier steps as they were released", () => {
-    expect(SERVICE_MODULE.steps).toHaveLength(4);
+    expect(SERVICE_MODULE.steps).toHaveLength(5);
     expect(SERVICE_MODULE.steps.slice(0, 2)).toEqual([
       SERVICE_SCHEMA_SQL,
       SERVICE_STEP_2_SQL,
@@ -307,4 +308,32 @@ describe("the engine's fourth step (10.0.0, ux/oto-servis.md 1.5–1.8)", () => 
       { code: "BAKIM", status: "active" },
     ]);
   }, 60_000);
+});
+
+describe("the call's step (the request module)", () => {
+  it("gives an older file's calls an empty address and device", () => {
+    const db = new DatabaseSync(":memory:");
+    // A file as 11.1 left it: the first four steps.
+    migrateModules(
+      db,
+      chainUpTo([
+        SERVICE_SCHEMA_SQL,
+        SERVICE_STEP_2_SQL,
+        SERVICE_STEP_3_SQL,
+        SERVICE_STEP_4_SQL,
+      ])
+    );
+    db.exec("PRAGMA foreign_keys = OFF");
+    const at = "2026-12-01T09:00:00.000Z";
+    db.exec(`
+      INSERT INTO service_request (id, created_at, updated_at, code, code_key, received_at,
+          channel, description, status)
+        VALUES ('00000000-0000-7000-8000-000000000001', '${at}', '${at}', 'TL-000001',
+                'tl-000001', '${at}', 'phone', 'Soğutmuyor', 'new');
+    `);
+    migrateModules(db, SERVICE_MIGRATION_CHAIN);
+    expect(
+      db.prepare("SELECT address, device FROM service_request").all()
+    ).toEqual([{ address: "", device: "" }]);
+  });
 });

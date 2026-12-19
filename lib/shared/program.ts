@@ -59,7 +59,6 @@ const MODULE_NEEDS: Readonly<
  * put them in its menu (a menu item that opens nothing is a defect).
  */
 const MENU_WITHOUT_SCREEN: readonly ServiceMenuId[] = Object.freeze([
-  "calls",
   "storage",
   "shipments",
 ]);

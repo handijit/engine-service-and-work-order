@@ -149,6 +149,16 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
     group: "Planlama",
   },
   {
+    key: "service.request.read",
+    label: "Çağrıları görme",
+    group: "Talep ve çağrı",
+  },
+  {
+    key: "service.request.write",
+    label: "Çağrı kaydetme, önceliği değiştirme ve servis fişine çevirme",
+    group: "Talep ve çağrı",
+  },
+  {
     key: "service.approval.read",
     label: "Onay kuyruğunu görme",
     group: "Müşteri onayı",

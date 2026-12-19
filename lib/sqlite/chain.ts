@@ -39,13 +39,14 @@ import {
   SERVICE_STEP_2_SQL,
   SERVICE_STEP_3_SQL,
   SERVICE_STEP_4_SQL,
+  SERVICE_STEP_REQUEST_SQL,
   SERVICE_TABLES,
 } from "./schema";
 
 /**
  * The engine's own module: section 3.1's tables (1.0.0), then 7.0.0's steps (no lift, no call;
- * no complaints) and 10.0.0's (Hizmet lines are İşçilik; no signature, no intake form; a
- * maintenance reminder's postponement).
+ * no complaints), 10.0.0's (Hizmet lines are İşçilik; no signature, no intake form; a
+ * maintenance reminder's postponement) and the call's address and device (the request module).
  */
 const SERVICE_MODULE: EngineModule = defineEngineModule({
   name: "service",
@@ -56,6 +57,7 @@ const SERVICE_MODULE: EngineModule = defineEngineModule({
     SERVICE_STEP_2_SQL,
     SERVICE_STEP_3_SQL,
     SERVICE_STEP_4_SQL,
+    SERVICE_STEP_REQUEST_SQL,
   ],
   after: [
     "access",

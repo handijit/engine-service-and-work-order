@@ -33,7 +33,7 @@ try {
   if (
     found.owner !== owner.id ||
     SERVICE_MIGRATION_CHAIN.at(-1).name !== "service" ||
-    SERVICE_RECORDS.length !== 29 ||
+    SERVICE_RECORDS.length !== 30 ||
     typeof ServiceProgram !== "function"
   )
     throw new Error("ESM: the entries are broken");

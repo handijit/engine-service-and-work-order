@@ -54,6 +54,24 @@ type SampleVehicle = {
   readonly year: number;
 };
 
+/** A device the sample's customers own: its type (the sector's object type code), brand and model. */
+type SampleDevice = {
+  readonly type: string;
+  readonly brand: string;
+  readonly model: string;
+};
+
+/** A call the sample keeps open (the request module's): who, the device, what is wrong, how urgent. */
+type SampleRequest = {
+  readonly name: string;
+  readonly phone: string;
+  readonly address: string;
+  readonly device: string;
+  readonly description: string;
+  /** The answer of the engine's triage "Aciliyet" (`normal`, `today`, `urgent`). */
+  readonly urgency: string;
+};
+
 /**
  * What a workshop's sample is made of (section 10, oto servis: 25 vehicles, 40 past work orders,
  * 4 technicians, 60 part cards, 6 deferred jobs, 8 tyre sets). A sector gives its own
@@ -75,9 +93,18 @@ type WorkshopSampleData = {
   readonly customers: readonly string[];
   readonly fleet: string;
   readonly supplier: string;
-  readonly vehicles: readonly SampleVehicle[];
+  readonly vehicles?: readonly SampleVehicle[];
   /** The plates' prefix: `34 ORN` gives `34 ORN 100` to `34 ORN 124`. */
-  readonly platePrefix: string;
+  readonly platePrefix?: string;
+  /**
+   * A device program's objects instead of the vehicles (teknik servis, kombi, telefon): the 25
+   * devices take these in turn, each its type, brand and model, its serial number the prefix and
+   * a number (`ORN-1000` to `ORN-1024`). No meter, no kilometre plan.
+   */
+  readonly devices?: readonly SampleDevice[];
+  readonly serialPrefix?: string;
+  /** The calls still to be handled (the request module's, with `request` on), called in today. */
+  readonly calls?: readonly SampleRequest[];
   /**
    * A tyre set's size and brand, the eight sets take in turn: the tyre hotel's sample, loaded only
    * when the program has `safekeeping`. Left out or empty, the sample keeps no tyre set.
@@ -138,12 +165,27 @@ const workshopSampleScript =
     const get = (channel: string, id: string) =>
       call<{ row: Row }>(`${channel}:get`, id).row;
     const start = addDays(today, -SETUP_DAYS);
+    /** A device type's id by its code: the sector's installed one, else made here. */
+    const typeIds = new Map<string, string>();
+    const objectType = (code: string): string => {
+      const known = typeIds.get(code);
+      if (known !== undefined) return known;
+      const listed = call<{ rows: Row[] }>("asset.type:list", {
+        limit: 1000,
+      }).rows.find((type) => type.code === code);
+      const found = listed?.id ?? save("asset.type", { code, name: code }).id;
+      typeIds.set(code, found);
+      return found;
+    };
 
     let technicians: string[] = [];
     let resources: string[] = [];
     let cards: string[] = [];
     let supplier = "";
+    // The 25 objects: vehicles by their plates, or a device program's devices by their serials.
     const vehicles: { owner: string; object: string; plate: string }[] = [];
+    const devices = data.devices ?? [];
+    const isDevices = devices.length > 0;
     on(start, () => {
       // Four technicians, each an usta in the plan (7.0: the plan books staff only).
       technicians = data.technicians.map(
@@ -248,10 +290,24 @@ const workshopSampleScript =
                   : {}),
               }).id
             : fleet;
-        const model = data.vehicles[
-          index % data.vehicles.length
-        ] as SampleVehicle;
-        const plate = `${data.platePrefix} ${String(100 + index)}`;
+        if (isDevices) {
+          const device = devices[index % devices.length] as SampleDevice;
+          const object = save("asset.object", {
+            type: objectType(device.type),
+            code: `${data.serialPrefix ?? "ORN"}-${String(1000 + index)}`,
+            name: `${device.brand} ${device.model}`,
+            owner,
+          }).id;
+          vehicles.push({
+            owner,
+            object,
+            plate: `${device.brand} ${device.model}`,
+          });
+          continue;
+        }
+        const vehicleList = data.vehicles ?? [];
+        const model = vehicleList[index % vehicleList.length] as SampleVehicle;
+        const plate = `${data.platePrefix ?? "34 ORN"} ${String(100 + index)}`;
         const car = save("vehicle.profile", {
           plate,
           owner,
@@ -310,12 +366,13 @@ const workshopSampleScript =
             object: vehicle.object,
             complaint: (data.jobs[job] as SampleJob).complaint,
           }).id;
-          call("asset.meter.post", {
-            object: vehicle.object,
-            value: meter,
-            at: `${opened}T06:00:00.000Z`,
-            source: { type: WORK_ORDER_TYPE, id: order },
-          });
+          if (!isDevices)
+            call("asset.meter.post", {
+              object: vehicle.object,
+              value: meter,
+              at: `${opened}T06:00:00.000Z`,
+              source: { type: WORK_ORDER_TYPE, id: order },
+            });
           call("workorder.line.add", {
             workOrder: order,
             kind: "labour",
@@ -389,6 +446,8 @@ const workshopSampleScript =
     // are due in the coming weeks, the rest later in the year (section 10: the reminder list
     // holds what is due, not every plan overdue).
     on(addDays(today, -1), () => {
+      // A device's plan is its sector's (a kombi's yearly maintenance), not a car's.
+      if (isDevices) return;
       vehicles.forEach(({ object }, index) => {
         save("asset.plan", {
           object,
@@ -406,7 +465,7 @@ const workshopSampleScript =
     // Eight tyre sets of four, each on its bin of the tyre hotel's two racks, taken in on days
     // of their own over the last two months: only a program with the tyre hotel (`safekeeping`)
     // and a sector that gives the sets keeps them.
-    const tyres = has("safekeeping") ? (data.tyres ?? []) : [];
+    const tyres = has("safekeeping") && !isDevices ? (data.tyres ?? []) : [];
     let bins: string[] = [];
     if (tyres.length > 0)
       on(addDays(today, -62), () => {
@@ -470,9 +529,29 @@ const workshopSampleScript =
         account: vehicle.owner,
         object: vehicle.object,
         title: vehicle.plate,
-        note: "Periyodik bakım randevusu (örnek)",
+        note: isDevices
+          ? "Servis randevusu (örnek)"
+          : "Periyodik bakım randevusu (örnek)",
       });
     }
+    // The calls of the day still to be handled, a few hours apart (the queue's waiting differs).
+    if (has("request"))
+      (data.calls ?? []).forEach((each, index) =>
+        on(
+          today,
+          () => {
+            call("request.create", {
+              phone: each.phone,
+              name: `${each.name}${MARK}`,
+              address: each.address,
+              device: each.device,
+              description: each.description,
+              triage: { urgency: each.urgency },
+            });
+          },
+          `${two(8 + index)}:${two((index * 13) % 60)}`
+        )
+      );
     if (has("personnel"))
       staffSample(call, {
         today,
@@ -711,6 +790,8 @@ export type {
   SampleJob,
   SamplePart,
   SampleScript,
+  SampleDevice,
+  SampleRequest,
   SampleVehicle,
   WorkshopSampleData,
 };

@@ -40,6 +40,7 @@ import {
 
 import { ServiceProvider } from "./kit";
 import { BillingPage, InvoicePage } from "./pages/billing";
+import { CallPage, CallsPage } from "./pages/calls";
 import { CustomerPage, CustomersPage, ObjectPage } from "./pages/customers";
 import { IntakeWizard } from "./pages/intake";
 import { PartPage } from "./pages/part";
@@ -85,6 +86,15 @@ const screenOf = (
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
+    case "calls":
+      return (
+        <CallsPage
+          key={route.tab ?? "new"}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "call":
+      return <CallPage key={route.id} id={route.id} />;
     case "maintenance":
       return <MaintenancePage />;
     case "services":
@@ -195,7 +205,7 @@ const screenOf = (
     case "commission-month":
       if (!hasModule(profile, "commission")) return <TodayPage />;
       return <CommissionMonthWizard />;
-    // The routes reserved for a screen to come (`calls`, `storage`, `shipments`): no profile
+    // The routes reserved for a screen to come (`storage`, `shipments`): no profile
     // puts them in its menu (`defineServiceProgram`).
     default:
       return <TodayPage />;
@@ -215,7 +225,7 @@ const MENU: Readonly<
 > = {
   today: { route: { view: "today" }, matches: [], icon: <House /> },
   intake: { route: { view: "intake" }, matches: [], icon: <PlusSquare /> },
-  calls: { route: { view: "calls" }, matches: [], icon: <Telephone /> },
+  calls: { route: { view: "calls" }, matches: ["call"], icon: <Telephone /> },
   "work-orders": {
     route: { view: "work-orders" },
     matches: ["work-order"],
@@ -330,6 +340,8 @@ const helpScreenOf = (route: ServiceRoute): string => {
     case "person":
     case "commission-month":
       return "staff";
+    case "call":
+      return "calls";
     default:
       return route.view;
   }
@@ -407,6 +419,29 @@ const serviceHelp = (
       screens: ["billing"],
       route: { view: "billing", tab: "cash" },
     },
+    ...(profile.menu.includes("calls")
+      ? [
+          {
+            id: "calls",
+            title: "Çağrı kaydetmek ve öncelik sırası",
+            summary: `${term("request.plural")} > Yeni çağrı; en acil çağrı en üsttedir.`,
+            body: (
+              <p>
+                {term("request.plural")} sayfasında Yeni çağrı&apos;ya basın.
+                Telefonu yazın; kayıtlı müşteri ise adı ve adresi gelir. Cihazı,
+                şikâyeti, aciliyeti ve uygun zamanı yazıp kaydedin. Liste
+                aciliyete, puana ve bekleme süresine göre sıralanır. Çağrıyı
+                açıp {term("workOrder").toLocaleLowerCase("tr-TR")}ne çevirin;
+                saha işinde {term("resource").toLocaleLowerCase("tr-TR")} ve
+                gidilecek gün de seçilir.
+              </p>
+            ),
+            keywords: ["çağrı", "telefon", "öncelik", "acil", "geri arama"],
+            screens: ["calls"],
+            route: { view: "calls" } as ServiceRoute,
+          },
+        ]
+      : []),
     ...(hasModule(profile, "personnel")
       ? ([
           {

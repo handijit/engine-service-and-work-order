@@ -75,6 +75,8 @@ const ALLOWED = {
     "@handijitcom/domain-product",
     "@handijitcom/domain-safekeeping",
     "@handijitcom/domain-scheduling",
+    // 11.2: a grade by hand checked as domain-sla checks it (its pure entry).
+    "@handijitcom/domain-sla",
     "@handijitcom/domain-stock",
     "@handijitcom/domain-treasury",
     "@handijitcom/domain-vehicle",

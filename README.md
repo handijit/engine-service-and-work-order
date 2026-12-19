@@ -11,6 +11,7 @@ with program-docs `ORTAK.md`; this README says what the package has.
   section 3.3, those of the request, field, contract and sales modules included; a package joins
   only forward and only by adding its own tables, and the data host copies an older file first.
 - **Modules.** `core`, `party`, `attachments`, `catalog`, `asset`, `vehicle`, `forms`,
+  `request` (Çağrılar: the call, its priority, its service slip),
   `workorder`, `parts`, `billing`, `messaging` (ready texts, tasks, triggers), `staff`,
   `planning`, `approval`, `safekeeping`, `recall`, `commission` (with the stage share),
   `personnel`, `dashboard` (with the Reports screen: section 6.5's reports), `intake`, `outputs`,

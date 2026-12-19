@@ -35,6 +35,7 @@ import { partyOperations } from "./modules/party";
 import { personnelOperations } from "./modules/personnel";
 import { planningOperations } from "./modules/planning";
 import { recallOperations } from "./modules/recall";
+import { requestOperations } from "./modules/request";
 import { safekeepingOperations } from "./modules/safekeeping";
 import { createSampleClock, sampleOperations } from "./modules/sample";
 import { SERVICE_SAMPLE_SCRIPT } from "./modules/sample-script";
@@ -179,6 +180,7 @@ const createServiceDataHost = ({
       return Object.assign(
         ops,
         intakeOperations(world, ops),
+        requestOperations(world, ops),
         outputsOperations(world),
         transferOperations(world, ops),
         sampleOperations(world, ops, {

@@ -1,5 +1,7 @@
 import type { JsonValue } from "@handijitcom/data";
 
+import { DEFAULT_PRIORITY_RULES, DEFAULT_TRIAGE } from "./request";
+
 /**
  * The engine's settings and their defaults (`core.settings.get`; a sector's defaults lie over
  * them, a saved `service_setting` row over both):
@@ -21,6 +23,11 @@ import type { JsonValue } from "@handijitcom/data";
  *   30).
  * - `maintenance.workTypes`: the work type codes whose job, delivered or closed, completes the
  *   vehicle's maintenance plan (a sector's: oto servis `BAKIM`).
+ * - `request.triage`: the questions of the call dialog (section 8 `priorityRules`, the triage's
+ *   schema: `{ key, label, kind: "choice" | "flag", options?, warning? }` each), the engine's
+ *   "Aciliyet" (Normal, Bugün, Acil) unless a sector gives its own.
+ * - `request.priorityRules`: the priority rules over the triage's facts (`triage.<key>`), installed
+ *   once per condition when a file opens (domain-sla's `installPriorityRules`): Acil 80, Bugün 50.
  * - `recall.deferredLeadDays`: a deferred line comes on the recall list this many days before its
  *   day. TODO(owner): the document names the plan's reminder days (S05: 15), not the deferred
  *   line's; the same 15 until it does.
@@ -45,6 +52,8 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "maintenance.dueWithinDays": 30,
   "maintenance.workTypes": [],
   "recall.deferredLeadDays": 15,
+  "request.priorityRules": DEFAULT_PRIORITY_RULES as unknown as JsonValue,
+  "request.triage": DEFAULT_TRIAGE as unknown as JsonValue,
 });
 
 export { SERVICE_SETTINGS };
