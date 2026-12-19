@@ -207,9 +207,20 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "request.awaitAppointment": op("request", "write"),
     "request.markLost": op("request", "write"),
     "request.convert": op("request", "write"),
+    // ux/service-and-work-order.md 1.1, Lastik deposu: the kept sets with their owner, vehicle
+    // and bin, one set's page, Bugün's figures, the rack layout, a move and the free bins.
+    "safekeeping.view.list": op("safekeeping", "read"),
+    "safekeeping.view.get": op("safekeeping", "read"),
+    "safekeeping.view.today": op("safekeeping", "read"),
+    "safekeeping.layout": op("safekeeping", "read"),
+    "safekeeping.layout.addBlock": op("safekeeping", "write"),
+    "safekeeping.layout.removeBlock": op("safekeeping", "write"),
+    "safekeeping.move": op("safekeeping", "write"),
+    "safekeeping.bins.free": op("safekeeping", "read"),
     "recall.scan": op("recall", "write"),
     "recall.markInvited": op("recall", "write"),
     "recall.markBooked": op("recall", "write"),
+    "recall.season.slot": op("recall", "read"),
     "recall.conversion": op("recall", "read"),
     // ux/oto-servis.md 1.8: Bakımı gelenler, the vehicle's maintenance interval and card.
     "maintenance.plans.ensure": op("recall", "write"),

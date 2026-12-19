@@ -50,7 +50,7 @@ import { CollectFor } from "./account";
 import { ContractsTab } from "./contracts";
 import type { AccountStateRow } from "./account";
 import { usePrintCard, VehicleMaintenance } from "./maintenance";
-import { ReleaseDialog, StoreTyresDialog } from "./storage-dialogs";
+import { ReleaseDialog } from "./storage-dialogs";
 
 type Account = {
   readonly id: string;
@@ -931,11 +931,16 @@ const ObjectPage = ({
   const open = useOpen();
   const printCard = usePrintCard();
   const [tab, setTab] = useState(initialTab ?? "summary");
-  const [isStoring, setStoring] = useState(false);
   const [releasing, setReleasing] = useState<KeptItem | null>(null);
   const [round, setRound] = useState(0);
   const orderColumns = useOrderColumns("object");
   const hasStorage = has("safekeeping");
+  // A vehicle's maintenance (its interval, its card) is a workshop's with Bakımı gelenler.
+  const hasMaintenance =
+    profile.intake.isVehicle && profile.menu.includes("maintenance");
+  // A tyre hotel takes a set in with its wizard (Takım kabul), the vehicle's plate filled in.
+  const store = (code: string): void =>
+    navigation.navigate({ view: "intake", code });
   const load = useLoad(async () => {
     const [objects, orders, kept] = await Promise.all([
       call<Page<ObjectRow>>("workorder.view.objects", { limit: 500 }),
@@ -989,7 +994,7 @@ const ObjectPage = ({
         actions={[
           // ux/oto-servis.md 1.10: the maintenance card, a visible print beside the next step
           // (TASARIM §6).
-          ...(profile.intake.isVehicle && object !== null
+          ...(hasMaintenance && object !== null
             ? [
                 {
                   id: "maintenance-card",
@@ -998,12 +1003,14 @@ const ObjectPage = ({
                 },
               ]
             : []),
-          ...(hasStorage
+          ...(hasStorage &&
+          profile.intake.receives === "tyre-set" &&
+          object !== null
             ? [
                 {
                   id: "store",
                   label: `${term("custody")} al`,
-                  onSelect: () => setStoring(true),
+                  onSelect: () => store(object.code),
                 },
               ]
             : []),
@@ -1050,7 +1057,7 @@ const ObjectPage = ({
                       }
                     />
                   </FormGridItem>
-                  {profile.intake.isVehicle ? (
+                  {hasMaintenance ? (
                     <FormGridItem span={12}>
                       <VehicleMaintenance object={object.id} />
                     </FormGridItem>
@@ -1085,40 +1092,47 @@ const ObjectPage = ({
                   ).length,
                   content: (
                     <TableCard
-                      toolbar={
-                        <Button
-                          variant={UIVariant.SECONDARY}
-                          onClick={() => setStoring(true)}
-                        >
-                          {`${term("custody")} al`}
-                        </Button>
-                      }
+                      {...(profile.intake.receives === "tyre-set" &&
+                      object !== null
+                        ? {
+                            toolbar: (
+                              <Button
+                                variant={UIVariant.SECONDARY}
+                                onClick={() => store(object.code)}
+                              >
+                                {profile.intake.title}
+                              </Button>
+                            ),
+                          }
+                        : {})}
                     >
                       {(load.data?.kept ?? []).length === 0 ? (
                         <EmptyState
                           title={`Rafta ${term("custody").toLocaleLowerCase("tr-TR")} yok.`}
-                          description={`${term("custody")} al ile rafa koyun; etiketi yazıcıya gider.`}
+                          description={`${profile.intake.title} ile rafa koyun; etiketi yazıcıya gider.`}
                         />
                       ) : (
                         <DataTable<KeptItem>
                           label={term("custody.plural")}
                           rows={load.data?.kept ?? []}
                           getRowKey={(row) => row.id}
-                          onRowActivate={(row) => {
-                            if (
-                              row.status === "stored" ||
-                              row.status === "received" ||
-                              row.status === "out"
-                            )
-                              setReleasing(row);
-                            // A set handed back: its delivery slip again.
-                            else
-                              void print({
-                                output: "safekeeping-receipt",
-                                record: row.id,
-                                layout: "A5:release",
-                              });
-                          }}
+                          onRowActivate={(row) =>
+                            profile.intake.receives === "tyre-set"
+                              ? navigation.navigate({
+                                  view: "storage-item",
+                                  id: row.id,
+                                })
+                              : row.status === "stored" ||
+                                  row.status === "received" ||
+                                  row.status === "out"
+                                ? setReleasing(row)
+                                : // A set handed back: its delivery slip again.
+                                  void print({
+                                    output: "safekeeping-receipt",
+                                    record: row.id,
+                                    layout: "A5:release",
+                                  })
+                          }
                           columns={[
                             {
                               key: "label",
@@ -1164,18 +1178,6 @@ const ObjectPage = ({
           }}
         />
       )}
-      {isStoring && object !== null ? (
-        <StoreTyresDialog
-          object={object.id}
-          {...(object.ownerId === null ? {} : { account: object.ownerId })}
-          onClose={() => setStoring(false)}
-          onStored={() => {
-            setStoring(false);
-            setTab("storage");
-            setRound((value) => value + 1);
-          }}
-        />
-      ) : null}
     </>
   );
 };

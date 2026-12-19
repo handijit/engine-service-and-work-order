@@ -92,6 +92,12 @@ const SERVICE_TEXTS = Object.freeze({
   approvalUnanswered: "{code} iş emrinin onay isteği yanıtsız",
   notAnswered: "Kanıt yalnız yanıtlanmış onaya eklenir.",
   itemRemoved: "Emanet kaydı silindi.",
+  recallSeason: "{season} {size} ({label})",
+  seasonWinter: "Kış lastikleri",
+  seasonSummer: "Yaz lastikleri",
+  blockTaken: "Bu adla bir raf bloğu zaten var; başka bir ad yazın.",
+  blockInUse:
+    "Bu bloğun gözlerinde lastik takımı var; önce takımları başka gözlere taşıyın.",
   labelMismatch: "Okutulan etiket bu iş emrinin değil; doğru etiketi okutun.",
   labelKindUnknown: "Bu etiket türü tanımlı değil.",
   notProforma: "Bu belge proforma fatura değil.",

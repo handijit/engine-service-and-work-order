@@ -1,12 +1,26 @@
 import type { Job } from "@handijitcom/app-kit/main";
 import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
 
+/** The sector's settings (`ServiceSector.settings`) as the main process gets them. */
+type SectorSettings = Readonly<Record<string, unknown>>;
+
 /** A scheduled job of a module: its operation in the data process and when it runs. */
 type JobSpec = {
   readonly module: string;
   readonly channel: string;
   readonly label: string;
   readonly schedule: Job["schedule"];
+  /** Whether the sector's settings want it (default: whenever its module is on). */
+  readonly when?: (settings: SectorSettings) => boolean;
+};
+
+/**
+ * Whether a contract kind of the sector covers objects (default `maintenance`): a tyre hotel's
+ * storage contracts alone plan no visits.
+ */
+const contractsVisit = (settings: SectorSettings): boolean => {
+  const kinds = settings["contract.kinds"];
+  return !Array.isArray(kinds) || kinds.some((kind) => kind !== "safekeeping");
 };
 
 /**
@@ -38,6 +52,7 @@ const SERVICE_JOBS: readonly JobSpec[] = Object.freeze([
     channel: "contract.visits.generate",
     label: "Sözleşme ziyaretleri",
     schedule: { kind: "daily", at: "02:00" },
+    when: contractsVisit,
   },
   {
     module: "contract",
@@ -54,14 +69,18 @@ const SERVICE_JOBS: readonly JobSpec[] = Object.freeze([
 ]);
 
 /**
- * The jobs of the modules that are on (a module that is off has none), for app-kit's scheduler:
- * each asks the data process for its operation and fails with the refusal's sentence.
+ * The jobs of the modules that are on (a module that is off has none) that the sector's settings
+ * want, for app-kit's scheduler: each asks the data process for its operation and fails with the
+ * refusal's sentence.
  */
 const serviceJobs = (
   data: BackupRequester,
-  modules: readonly string[]
+  modules: readonly string[],
+  settings: SectorSettings = {}
 ): Job[] =>
-  SERVICE_JOBS.filter((spec) => modules.includes(spec.module)).map((spec) => ({
+  SERVICE_JOBS.filter(
+    (spec) => modules.includes(spec.module) && (spec.when?.(settings) ?? true)
+  ).map((spec) => ({
     id: spec.channel,
     label: spec.label,
     schedule: spec.schedule,
@@ -77,5 +96,5 @@ const serviceJobs = (
     },
   }));
 
-export type { JobSpec };
+export type { JobSpec, SectorSettings };
 export { SERVICE_JOBS, serviceJobs };

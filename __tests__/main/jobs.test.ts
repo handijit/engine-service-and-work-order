@@ -33,6 +33,17 @@ describe("the scheduler's jobs of the modules", () => {
         expect(
           serviceJobs(world.data, ["core", "recall"]).map((job) => job.id)
         ).toEqual(["recall.scan"]);
+        // Storage contracts alone (a tyre hotel's fees) plan no visits: no visits' job.
+        expect(
+          serviceJobs(world.data, ["core", "contract"], {
+            "contract.kinds": ["safekeeping"],
+          }).map((job) => job.id)
+        ).toEqual(["contract.renewal.scan"]);
+        expect(
+          serviceJobs(world.data, ["core", "contract"], {
+            "contract.kinds": ["maintenance", "safekeeping"],
+          }).map((job) => job.id)
+        ).toEqual(["contract.visits.generate", "contract.renewal.scan"]);
         // A refusal fails the run with its sentence.
         const [failing] = serviceJobs(
           {

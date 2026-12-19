@@ -11,7 +11,7 @@ export {
   createServiceExtensionHandlers,
   MAX_IMPORT_ROWS,
 } from "./main/handlers";
-export type { JobSpec } from "./main/jobs";
+export type { JobSpec, SectorSettings } from "./main/jobs";
 export { SERVICE_JOBS, serviceJobs } from "./main/jobs";
 export type { OperationCall } from "./main/operation-call";
 export { operationCall } from "./main/operation-call";

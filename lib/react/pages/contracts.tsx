@@ -184,6 +184,21 @@ const StatusOf = ({ shown }: { readonly shown: string }): ReactElement => {
   return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
 };
 
+/** A storage contract (a tyre hotel's fee) covers no objects and plans no visits. */
+const isStorage = (kind: string): boolean => kind === "safekeeping";
+
+/** The program's contract kinds (setting `contract.kinds`); null while it loads. */
+const useContractKinds = (): readonly string[] | null => {
+  const { call } = useService();
+  const [kinds, setKinds] = useState<readonly string[] | null>(null);
+  useEffect(() => {
+    void readSetting<string[]>(call, "contract.kinds").then((found) => {
+      setKinds(found ?? ["maintenance"]);
+    });
+  }, [call]);
+  return kinds;
+};
+
 /**
  * Müşteriler ve cihazlar > Sözleşmeler (ListPage, `ux/service-and-work-order.md` section 2):
  * the customers' contracts, their days left and their state; "Yeni sözleşme" and the month's
@@ -210,6 +225,8 @@ const ContractsTab = ({
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<"new" | "accrual" | null>(null);
+  // Visits only where a contract kind covers objects (not a tyre hotel's storage fees).
+  const visits = useContractKinds()?.some((kind) => !isStorage(kind)) ?? false;
   const list = useLoad(
     () =>
       call<Page<ContractRow>>("contract.list", {
@@ -248,8 +265,9 @@ const ContractsTab = ({
         onClearFilter={() => setSearch("")}
         empty={{
           title: "Henüz sözleşme yok.",
-          description:
-            "Bakım sözleşmesini müşterisi, süresi, bedeli ve kapsamdaki cihazlarıyla açın; ziyaretleri program planlar.",
+          description: visits
+            ? "Bakım sözleşmesini müşterisi, süresi, bedeli ve kapsamdaki cihazlarıyla açın; ziyaretleri program planlar."
+            : "Saklama sözleşmesini müşterisi, süresi ve dönem bedeliyle açın; dönem bedelleri Tahakkuk et ile müşterinin hesabına yazılır.",
           action: { label: "Yeni sözleşme", onClick: () => setDialog("new") },
         }}
         testId="contracts"
@@ -296,12 +314,16 @@ const ContractsTab = ({
               label: "Dönem bedeli",
               render: (row) => feeText(row),
             },
-            {
-              key: "next",
-              label: "Sıradaki ziyaret",
-              render: (row) =>
-                row.nextVisit === null ? "–" : formatDate(row.nextVisit),
-            },
+            ...(visits
+              ? [
+                  {
+                    key: "next",
+                    label: "Sıradaki ziyaret",
+                    render: (row: ContractRow) =>
+                      row.nextVisit === null ? "–" : formatDate(row.nextVisit),
+                  },
+                ]
+              : []),
             {
               key: "status",
               label: "Durum",
@@ -382,8 +404,8 @@ const useCustomerSearch = (): {
 
 /**
  * Yeni sözleşme (FormDialog 640): the customer, its term, its period fee and how it is paid,
- * how often its objects are visited and which of them it covers (all of them chosen). Saved as
- * a draft; its page's next step puts it in force.
+ * how often its objects are visited and which of them it covers (all of them chosen; a storage
+ * contract has neither). Saved as a draft; its page's next step puts it in force.
  */
 const ContractDialog = ({
   account: fixed,
@@ -397,8 +419,9 @@ const ContractDialog = ({
 }): ReactElement => {
   const { call, term } = useService();
   const customers = useCustomerSearch();
-  const [kinds, setKinds] = useState<readonly string[]>(["maintenance"]);
-  const [kind, setKind] = useState("maintenance");
+  const kinds = useContractKinds() ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const kind = picked ?? kinds[0] ?? null;
   const [account, setAccount] = useState<string | null>(fixed ?? null);
   const [startsOn, setStartsOn] = useState(todayIso());
   const [endsOn, setEndsOn] = useState(yearAfter(todayIso()));
@@ -409,14 +432,9 @@ const ContractDialog = ({
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
-  useEffect(() => {
-    void readSetting<string[]>(call, "contract.kinds").then((found) => {
-      const list = found ?? ["maintenance"];
-      setKinds(list);
-      setKind(list[0] ?? "maintenance");
-    });
-  }, [call]);
   const submit = async (): Promise<void> => {
+    // The kinds are still loading.
+    if (kind === null) return;
     if (account === null) {
       setError("Müşteriyi seçin.");
       return;
@@ -435,10 +453,14 @@ const ContractDialog = ({
         endsOn,
         amount: fee,
         paymentTerms,
-        frequency,
-        objects: objects
-          .filter((object) => !left.has(object.id))
-          .map((object) => object.id),
+        ...(isStorage(kind)
+          ? {}
+          : {
+              frequency,
+              objects: objects
+                .filter((object) => !left.has(object.id))
+                .map((object) => object.id),
+            }),
       });
       toast.success("Sözleşme kaydedildi.");
       onSaved(saved.id);
@@ -499,7 +521,7 @@ const ContractDialog = ({
                   }))}
                   value={kind}
                   onChange={(chosen) => {
-                    if (chosen !== null) setKind(chosen);
+                    if (chosen !== null) setPicked(chosen);
                   }}
                 />
               )}
@@ -565,56 +587,60 @@ const ContractDialog = ({
             )}
           </Field>
         </FormGridItem>
-        <FormGridItem span={6}>
-          <Field label="Bakım sıklığı" isRequired>
-            {(props) => (
-              <ChipGroup<string>
-                id={props.id}
-                label="Bakım sıklığı"
-                options={VISIT_FREQUENCY_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                }))}
-                value={frequency}
-                onChange={(chosen) => {
-                  if (chosen !== null) setFrequency(chosen);
-                }}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={12}>
-          <Field
-            label={`Kapsamdaki ${term("object.plural").toLocaleLowerCase("tr-TR")}`}
-            hint={
-              account === null
-                ? "Müşteriyi seçince cihazları burada listelenir."
-                : objects.length === 0
-                  ? "Bu müşterinin kayıtlı cihazı yok; sözleşmenin sayfasından eklenir."
-                  : "İşaretli olanlar bakım ziyaretine girer."
-            }
-          >
-            {() => (
-              <div className="hd-contract-objects">
-                {objects.map((object) => (
-                  <Checkbox
-                    key={object.id}
-                    label={[object.code, object.name]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    checked={!left.has(object.id)}
-                    onChange={(event) => {
-                      const next = new Set(left);
-                      if (event.target.checked) next.delete(object.id);
-                      else next.add(object.id);
-                      setLeft(next);
-                    }}
-                  />
-                ))}
-              </div>
-            )}
-          </Field>
-        </FormGridItem>
+        {kind === null || isStorage(kind) ? null : (
+          <FormGridItem span={6}>
+            <Field label="Bakım sıklığı" isRequired>
+              {(props) => (
+                <ChipGroup<string>
+                  id={props.id}
+                  label="Bakım sıklığı"
+                  options={VISIT_FREQUENCY_OPTIONS.map((option) => ({
+                    value: option.value,
+                    label: option.label,
+                  }))}
+                  value={frequency}
+                  onChange={(chosen) => {
+                    if (chosen !== null) setFrequency(chosen);
+                  }}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        )}
+        {kind === null || isStorage(kind) ? null : (
+          <FormGridItem span={12}>
+            <Field
+              label={`Kapsamdaki ${term("object.plural").toLocaleLowerCase("tr-TR")}`}
+              hint={
+                account === null
+                  ? `Müşteriyi seçince ${term("object.plural").toLocaleLowerCase("tr-TR")} burada listelenir.`
+                  : objects.length === 0
+                    ? `Bu müşterinin kayıtlı ${term("object").toLocaleLowerCase("tr-TR")} kaydı yok; sözleşmenin sayfasından eklenir.`
+                    : "İşaretli olanlar bakım ziyaretine girer."
+              }
+            >
+              {() => (
+                <div className="hd-contract-objects">
+                  {objects.map((object) => (
+                    <Checkbox
+                      key={object.id}
+                      label={[object.code, object.name]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      checked={!left.has(object.id)}
+                      onChange={(event) => {
+                        const next = new Set(left);
+                        if (event.target.checked) next.delete(object.id);
+                        else next.add(object.id);
+                        setLeft(next);
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+            </Field>
+          </FormGridItem>
+        )}
       </FormGrid>
     </FormDialog>
   );
@@ -746,9 +772,10 @@ const AccrualDialog = ({
 };
 
 /**
- * A contract (RecordPage, section 2): Özet, Kapsam, Ziyaretler, Tahakkuk. Its next step follows
- * its state: a draft comes into force, a renewal due or an ended one is renewed, a late fee is
- * collected, one in force takes another object into its scope.
+ * A contract (RecordPage, section 2): Özet, Kapsam, Ziyaretler, Tahakkuk (a storage contract:
+ * Özet and Tahakkuk). Its next step follows its state: a draft comes into force, a renewal due or
+ * an ended one is renewed, a late fee is collected, one in force takes another object into its
+ * scope.
  */
 const ContractPage = ({
   id,
@@ -843,7 +870,7 @@ const ContractPage = ({
             }
           : contract.shown === "renewal_due" || contract.status === "ended"
             ? { label: "Yenile", onClick: () => setDialog("renew") }
-            : isInForce
+            : isInForce && !isStorage(contract.kind)
               ? {
                   label: `Kapsama ${lower("object")} ekle`,
                   onClick: () => setDialog("scope"),
@@ -982,16 +1009,18 @@ const ContractPage = ({
                       value={`Bitişten ${String(contract.renewalTaskDays)} gün önce`}
                     />
                   </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Sıradaki ziyaret"
-                      value={
-                        contract.nextVisit === null
-                          ? "–"
-                          : formatDate(contract.nextVisit)
-                      }
-                    />
-                  </FormGridItem>
+                  {isStorage(contract.kind) ? null : (
+                    <FormGridItem span={4}>
+                      <ReadOnlyValue
+                        label="Sıradaki ziyaret"
+                        value={
+                          contract.nextVisit === null
+                            ? "–"
+                            : formatDate(contract.nextVisit)
+                        }
+                      />
+                    </FormGridItem>
+                  )}
                   <FormGridItem span={4}>
                     <ReadOnlyValue
                       label="Gecikmiş bedel"
@@ -1033,190 +1062,208 @@ const ContractPage = ({
                 </FormGrid>
               ),
           },
-          {
-            id: "scope",
-            frame: "cards",
-            label: "Kapsam",
-            count: contract?.scope.length ?? 0,
-            content: (
-              <TableCard
-                toolbar={
-                  contract !== null &&
-                  (isDraft || isInForce) &&
-                  nextStep?.label !== `Kapsama ${lower("object")} ekle` ? (
-                    <Button
-                      variant={UIVariant.SECONDARY}
-                      onClick={() => setDialog("scope")}
+          ...(contract !== null && isStorage(contract.kind)
+            ? []
+            : [
+                {
+                  id: "scope",
+                  frame: "cards" as const,
+                  label: "Kapsam",
+                  count: contract?.scope.length ?? 0,
+                  content: (
+                    <TableCard
+                      toolbar={
+                        contract !== null &&
+                        (isDraft || isInForce) &&
+                        nextStep?.label !==
+                          `Kapsama ${lower("object")} ekle` ? (
+                          <Button
+                            variant={UIVariant.SECONDARY}
+                            onClick={() => setDialog("scope")}
+                          >
+                            {`Kapsama ${lower("object")} ekle`}
+                          </Button>
+                        ) : undefined
+                      }
                     >
-                      {`Kapsama ${lower("object")} ekle`}
-                    </Button>
-                  ) : undefined
-                }
-              >
-                <DataTable<ContractDetail["scope"][number]>
-                  label="Kapsam"
-                  rows={contract?.scope ?? []}
-                  getRowKey={(row) => row.id}
-                  emptyMessage={`Kapsamda ${lower("object")} yok.`}
-                  onRowActivate={(row) =>
-                    navigation.navigate({ view: "object", id: row.object })
-                  }
-                  columns={[
-                    {
-                      key: "object",
-                      label: term("object"),
-                      isAlwaysVisible: true,
-                      render: (row) =>
-                        [row.objectCode, row.objectName]
-                          .filter(Boolean)
-                          .join(" · "),
-                    },
-                    {
-                      key: "type",
-                      label: "Ziyaret işi",
-                      render: (row) => row.workType,
-                    },
-                    {
-                      key: "frequency",
-                      label: "Sıklık",
-                      render: (row) =>
-                        optionLabel(VISIT_FREQUENCY_OPTIONS, row.frequency),
-                    },
-                    {
-                      key: "start",
-                      label: "İlk ziyaret",
-                      render: (row) => formatDate(row.start),
-                    },
-                    {
-                      key: "note",
-                      label: "Not",
-                      render: (row) => row.note || "–",
-                    },
-                    ...(isDraft || isInForce
-                      ? [
+                      <DataTable<ContractDetail["scope"][number]>
+                        label="Kapsam"
+                        rows={contract?.scope ?? []}
+                        getRowKey={(row) => row.id}
+                        emptyMessage={`Kapsamda ${lower("object")} yok.`}
+                        onRowActivate={(row) =>
+                          navigation.navigate({
+                            view: "object",
+                            id: row.object,
+                          })
+                        }
+                        columns={[
                           {
-                            key: "remove",
-                            label: "İşlem",
-                            render: (row: ContractDetail["scope"][number]) => (
-                              <Button
-                                variant={UIVariant.SECONDARY}
-                                size={UISize.SMALL}
-                                onClick={() =>
-                                  void call("contract.scope.remove", {
-                                    id: row.id,
-                                    version: row.version,
-                                  }).then(
-                                    () => {
-                                      toast.success("Kapsamdan çıkarıldı.");
-                                      reload();
-                                    },
-                                    (cause: unknown) =>
-                                      toast.error(sayError(cause))
-                                  )
-                                }
-                              >
-                                Kapsamdan çıkar
-                              </Button>
+                            key: "object",
+                            label: term("object"),
+                            isAlwaysVisible: true,
+                            render: (row) =>
+                              [row.objectCode, row.objectName]
+                                .filter(Boolean)
+                                .join(" · "),
+                          },
+                          {
+                            key: "type",
+                            label: "Ziyaret işi",
+                            render: (row) => row.workType,
+                          },
+                          {
+                            key: "frequency",
+                            label: "Sıklık",
+                            render: (row) =>
+                              optionLabel(
+                                VISIT_FREQUENCY_OPTIONS,
+                                row.frequency
+                              ),
+                          },
+                          {
+                            key: "start",
+                            label: "İlk ziyaret",
+                            render: (row) => formatDate(row.start),
+                          },
+                          {
+                            key: "note",
+                            label: "Not",
+                            render: (row) => row.note || "–",
+                          },
+                          ...(isDraft || isInForce
+                            ? [
+                                {
+                                  key: "remove",
+                                  label: "İşlem",
+                                  render: (
+                                    row: ContractDetail["scope"][number]
+                                  ) => (
+                                    <Button
+                                      variant={UIVariant.SECONDARY}
+                                      size={UISize.SMALL}
+                                      onClick={() =>
+                                        void call("contract.scope.remove", {
+                                          id: row.id,
+                                          version: row.version,
+                                        }).then(
+                                          () => {
+                                            toast.success(
+                                              "Kapsamdan çıkarıldı."
+                                            );
+                                            reload();
+                                          },
+                                          (cause: unknown) =>
+                                            toast.error(sayError(cause))
+                                        )
+                                      }
+                                    >
+                                      Kapsamdan çıkar
+                                    </Button>
+                                  ),
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
+                    </TableCard>
+                  ),
+                },
+                {
+                  id: "visits",
+                  frame: "cards" as const,
+                  label: "Ziyaretler",
+                  count:
+                    contract?.visits.filter(
+                      (visit) => visit.status === "planned"
+                    ).length ?? 0,
+                  content: (
+                    <TableCard>
+                      <DataTable<ContractDetail["visits"][number]>
+                        label="Ziyaretler"
+                        rows={contract?.visits ?? []}
+                        getRowKey={(row) => row.id}
+                        emptyMessage={
+                          isDraft
+                            ? "Sözleşme yürürlüğe alınınca önümüzdeki 90 günün ziyaretleri planlanır."
+                            : "Önümüzdeki 90 günde ziyaret yok."
+                        }
+                        onRowActivate={(row) => {
+                          if (row.workOrder !== null)
+                            navigation.navigate({
+                              view: "work-order",
+                              id: row.workOrder.id,
+                            });
+                        }}
+                        columns={[
+                          {
+                            key: "day",
+                            label: "Gün",
+                            isAlwaysVisible: true,
+                            render: (row) =>
+                              row.holiday
+                                ? `${formatDate(row.dueOn)} (tatilden kaydı)`
+                                : formatDate(row.dueOn),
+                          },
+                          {
+                            key: "object",
+                            label: term("object"),
+                            render: (row) => (
+                              <Reference
+                                text={[row.objectCode, row.objectName]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                                onOpen={open("object", row.object)}
+                              />
                             ),
                           },
-                        ]
-                      : []),
-                  ]}
-                />
-              </TableCard>
-            ),
-          },
-          {
-            id: "visits",
-            frame: "cards",
-            label: "Ziyaretler",
-            count:
-              contract?.visits.filter((visit) => visit.status === "planned")
-                .length ?? 0,
-            content: (
-              <TableCard>
-                <DataTable<ContractDetail["visits"][number]>
-                  label="Ziyaretler"
-                  rows={contract?.visits ?? []}
-                  getRowKey={(row) => row.id}
-                  emptyMessage={
-                    isDraft
-                      ? "Sözleşme yürürlüğe alınınca önümüzdeki 90 günün ziyaretleri planlanır."
-                      : "Önümüzdeki 90 günde ziyaret yok."
-                  }
-                  onRowActivate={(row) => {
-                    if (row.workOrder !== null)
-                      navigation.navigate({
-                        view: "work-order",
-                        id: row.workOrder.id,
-                      });
-                  }}
-                  columns={[
-                    {
-                      key: "day",
-                      label: "Gün",
-                      isAlwaysVisible: true,
-                      render: (row) =>
-                        row.holiday
-                          ? `${formatDate(row.dueOn)} (tatilden kaydı)`
-                          : formatDate(row.dueOn),
-                    },
-                    {
-                      key: "object",
-                      label: term("object"),
-                      render: (row) => (
-                        <Reference
-                          text={[row.objectCode, row.objectName]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          onOpen={open("object", row.object)}
-                        />
-                      ),
-                    },
-                    {
-                      key: "order",
-                      label: term("workOrder"),
-                      render: (row) =>
-                        row.workOrder === null ? (
-                          "–"
-                        ) : (
-                          <Reference
-                            text={row.workOrder.code}
-                            onOpen={open("work-order", row.workOrder.id)}
-                          />
-                        ),
-                    },
-                    {
-                      key: "orderStatus",
-                      label: `${term("workOrder")} durumu`,
-                      render: (row) => {
-                        if (row.workOrder === null) return "–";
-                        const shown = workOrderStatus(row.workOrder.status);
-                        return (
-                          <StatusBadge tone={shown.tone}>
-                            {shown.label}
-                          </StatusBadge>
-                        );
-                      },
-                    },
-                    {
-                      key: "status",
-                      label: "Durum",
-                      isAlwaysVisible: true,
-                      render: (row) => {
-                        const shown = visitStatus(row.status);
-                        return (
-                          <StatusBadge tone={shown.tone}>
-                            {shown.label}
-                          </StatusBadge>
-                        );
-                      },
-                    },
-                  ]}
-                />
-              </TableCard>
-            ),
-          },
+                          {
+                            key: "order",
+                            label: term("workOrder"),
+                            render: (row) =>
+                              row.workOrder === null ? (
+                                "–"
+                              ) : (
+                                <Reference
+                                  text={row.workOrder.code}
+                                  onOpen={open("work-order", row.workOrder.id)}
+                                />
+                              ),
+                          },
+                          {
+                            key: "orderStatus",
+                            label: `${term("workOrder")} durumu`,
+                            render: (row) => {
+                              if (row.workOrder === null) return "–";
+                              const shown = workOrderStatus(
+                                row.workOrder.status
+                              );
+                              return (
+                                <StatusBadge tone={shown.tone}>
+                                  {shown.label}
+                                </StatusBadge>
+                              );
+                            },
+                          },
+                          {
+                            key: "status",
+                            label: "Durum",
+                            isAlwaysVisible: true,
+                            render: (row) => {
+                              const shown = visitStatus(row.status);
+                              return (
+                                <StatusBadge tone={shown.tone}>
+                                  {shown.label}
+                                </StatusBadge>
+                              );
+                            },
+                          },
+                        ]}
+                      />
+                    </TableCard>
+                  ),
+                },
+              ]),
           {
             id: "accruals",
             frame: "cards",

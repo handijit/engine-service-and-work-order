@@ -294,4 +294,4 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
 };
 
 export type { ObjectView, WorkOrderView };
-export { viewsOperations };
+export { searchAny, viewsOperations };

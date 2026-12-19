@@ -21,6 +21,7 @@ import { app, nativeImage } from "electron";
 import { SERVICE_CONTRACT } from "./contract";
 import { createServiceExtensionHandlers } from "./handlers";
 import { serviceJobs } from "./jobs";
+import type { SectorSettings } from "./jobs";
 import { operationCall } from "./operation-call";
 import type { OperationCall } from "./operation-call";
 
@@ -83,6 +84,11 @@ const serviceExtensionHandlers = (
 type ServiceStartOptions = {
   /** The program's module set (the data process gets the same one). */
   readonly modules: readonly string[];
+  /**
+   * The sector's settings (`ServiceSector.settings`): the scheduled jobs they leave out (storage
+   * contracts alone plan no visits). Default none.
+   */
+  readonly settings?: SectorSettings;
   /** The sector's install in the company's file, through the engine's operations. */
   readonly setup?: (call: OperationCall) => Promise<void>;
   /** The company's time zone. Default `Europe/Istanbul`. */
@@ -98,6 +104,7 @@ type ServiceStartOptions = {
  */
 const serviceProgramOptions = ({
   modules,
+  settings = {},
   setup,
   timeZone = "Europe/Istanbul",
 }: ServiceStartOptions): Pick<
@@ -113,7 +120,7 @@ const serviceProgramOptions = ({
   return {
     channels: serviceChannels().filter((channel) => !internal.has(channel)),
     writeChannels: [...serviceWriteChannels(), ...MAIN_WRITE_CHANNELS],
-    jobs: (client) => serviceJobs(client, modules) as Job[],
+    jobs: (client) => serviceJobs(client, modules, settings) as Job[],
     backupAttachments: (folder) => backupAttachments({ directory: folder }),
     extension: {
       contract: SERVICE_EXTENSION_CONTRACT,

@@ -148,7 +148,7 @@ const PartsPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term } = useService();
+  const { call, term, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "products");
@@ -279,10 +279,12 @@ const PartsPage = ({
   return (
     <>
       <ListPage
+        // The menu item's own name (a tyre hotel's "Ürün ve stok"), else the sector's word.
         title={
-          term("part.plural") === "Parçalar"
+          profile.labels?.parts ??
+          (term("part.plural") === "Parçalar"
             ? "Parça ve stok"
-            : `${term("part.plural")} ve stok`
+            : `${term("part.plural")} ve stok`)
         }
         primaryAction={
           tab === "to-order" && toOrderLines.length === 0
@@ -295,7 +297,8 @@ const PartsPage = ({
         tabs={{
           items: TABS.map((each) => ({
             id: each.id,
-            label: each.label,
+            // The first tab is the sector's word for its goods ("Parçalar", "Ürünler").
+            label: each.id === "products" ? term("part.plural") : each.label,
             count: counts[each.id] ?? 0,
           })),
           activeId: tab,
@@ -353,7 +356,7 @@ const PartsPage = ({
       >
         {tab === "products" ? (
           <DataTable<Product>
-            label="Parçalar"
+            label={term("part.plural")}
             rows={products.data?.rows ?? []}
             getRowKey={(row) => row.id}
             // A part opens its page (ux/oto-servis.md 1.3), not a dialog.
@@ -405,7 +408,7 @@ const PartsPage = ({
               { key: "code", label: "Kod", render: (row) => row.code },
               {
                 key: "product",
-                label: "Parça",
+                label: term("part"),
                 isAlwaysVisible: true,
                 render: (row) => (
                   <Reference
@@ -472,7 +475,7 @@ const PartsPage = ({
               },
               {
                 key: "description",
-                label: "Parça",
+                label: term("part"),
                 isAlwaysVisible: true,
                 render: (row) => (
                   <Reference

@@ -12,13 +12,15 @@ const BUDGETS = {
   "build/index.mjs": 44_000,
   // Every module's operations and views, the reports' SQL, the sample (a device program's too),
   // Personel, the customer account, the part page, the maintenance card, the labels, the calls,
-  // the contracts and the migration steps (measured 157.7 kB).
-  "build/sqlite.mjs": 162_000,
+  // the contracts, the tyre hotel's storage, rack layout and season, and the migration steps
+  // (measured 164.6 kB).
+  "build/sqlite.mjs": 168_000,
   // The screens on app-kit's templates: work orders, approval, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
-  // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar and the contracts'
-  // list and page (measured 88.1 kB).
-  "build/react.mjs": 92_000,
+  // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar, the contracts' list
+  // and page, Bugün's tiles, and the tyre hotel's Takım kabul, Lastik deposu, set page and
+  // settings (measured 110.4 kB).
+  "build/react.mjs": 114_000,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

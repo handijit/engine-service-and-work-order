@@ -18,6 +18,7 @@ import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 import { shownCode } from "../object-card";
 import { maintenanceOperations } from "./maintenance";
+import { ITEM_SOURCE, seasonRows, seasonSlot } from "./season";
 
 type RecallRaw = {
   id: string;
@@ -43,7 +44,7 @@ type Found = {
   sourceId: string;
   account: string;
   object: string | null;
-  reason: "maintenance" | "deferred";
+  reason: "maintenance" | "deferred" | "season";
   dueOn: string;
 };
 
@@ -67,8 +68,10 @@ const LINE_SOURCE = "workorder.line";
  * and each deferred line near its day, once per source and due day (section 3.1's unique key),
  * for the object's owner or the work order's customer. The list is called by phone (`call-list`);
  * an invitation and a booking are marked on the row, and a work order opened for the object after
- * them converts it. The contract's and the
- * safekeeping's sources (`renewal`, `season`) come with their modules (wave 2).
+ * them converts it. With `safekeeping`, a tyre set still on the shelf is listed for its season's
+ * invitation (`season`, `recall.seasons`); its booking plans the set out on the appointment's day,
+ * and its hand-back closes its rows as converted. The contract's source (`renewal`) comes with
+ * its module.
  */
 const recallOperations = (world: ServiceWorld): ModuleOps => {
   const { asset } = world.services;
@@ -85,8 +88,24 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       >
     )(account);
 
-  /** The row's subject in words: the plan's name and the plate, or the deferred line. */
+  /** The row's subject in words: the plan's name and the plate, the deferred line, the set. */
   const titleOf = (raw: RecallRaw): string => {
+    if (raw.source_type === ITEM_SOURCE) {
+      const set = (
+        world.registry.safekeeping as NonNullable<
+          typeof world.registry.safekeeping
+        >
+      ).describe(raw.source_id);
+      return world.texts.recallSeason
+        .replace(
+          "{season}",
+          set.season === "winter"
+            ? world.texts.seasonWinter
+            : world.texts.seasonSummer
+        )
+        .replace("{size}", set.size)
+        .replace("{label}", set.label);
+    }
     if (raw.source_type === LINE_SOURCE) {
       const line = db
         .prepare("SELECT description FROM workorder_line WHERE id = ?")
@@ -106,6 +125,15 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
   // An account's recipient always names its phone (null without one).
   const phoneOf = (account: string): string | null =>
     recipientOf(account).phone as string | null;
+  /** The object's identity as shown (a plate spaced), "" without one. */
+  const plateOf = (object: string | null): string => {
+    if (object === null) return "";
+    // The row's object is a live foreign key of asset_object.
+    const found = db
+      .prepare("SELECT code FROM asset_object WHERE id = ?")
+      .get(object) as { code: string };
+    return shownCode(world, object, found.code);
+  };
   const recallRow = (raw: RecallRaw): RecordServiceRow => ({
     id: raw.id,
     version: raw.version,
@@ -113,6 +141,12 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
     updated_at: raw.updated_at,
     deleted_at: raw.deleted_at,
     account: raw.account_id,
+    // The names a list reads beside the ids (Sezon daveti: the customer, the plate, the set).
+    customer: (
+      world.services.party.accounts.get(raw.account_id) as { name: string }
+    ).name,
+    plate: plateOf(raw.object_id),
+    source: raw.source_id,
     object: raw.object_id,
     reason: raw.reason_code,
     title: titleOf(raw),
@@ -236,7 +270,10 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       reason: "deferred" as const,
       dueOn: line.due_on,
     }));
-    return [...plans, ...lines];
+    // A tyre set's season, while the tyre hotel is in the program (its optional dependency).
+    const sets =
+      world.registry.safekeeping === null ? [] : seasonRows(world, today);
+    return [...plans, ...lines, ...sets];
   };
 
   /** A booked or invited row of the object converts when a work order is opened for it. */
@@ -267,6 +304,18 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
           status: "converted",
           work_order_id: event.workOrderId,
         });
+    });
+
+  /** A set handed back closes its season rows: it is on its car (no call to make). */
+  if (world.isModuleOn("recall"))
+    world.engine.context.events.on("safekeeping.item.released", (raised) => {
+      const itemId = (raised as unknown as { id: string }).id;
+      for (const raw of rows.list({
+        where:
+          "deleted_at IS NULL AND source_type = ? AND source_id = ? AND status IN ('listed', 'invited', 'booked')",
+        params: [ITEM_SOURCE, itemId],
+      }))
+        rows.update(raw.id, raw.version, { status: "converted" });
     });
 
   if (world.isModuleOn("recall")) {
@@ -358,11 +407,36 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       run: ({ id: rowId, version: stored, appointment }) => {
         const raw = requiredRow(rowId);
         if (!["listed", "invited"].includes(raw.status)) wrongStatus();
+        // A season's set goes out on its appointment's day (Bugün's sets to hand out).
+        if (raw.source_type === ITEM_SOURCE && appointment !== undefined) {
+          const booked = ((): { startsAt: string } | null => {
+            try {
+              return world.services.scheduling.appointments.get(appointment);
+            } catch {
+              return null;
+            }
+          })();
+          if (booked === null) notFound(world, "appointment");
+          (
+            world.registry.safekeeping as NonNullable<
+              typeof world.registry.safekeeping
+            >
+          ).planOut(
+            raw.source_id,
+            (booked as { startsAt: string }).startsAt.slice(0, 10)
+          );
+        }
         return rows.update(rowId, stored, {
           status: "booked",
           ...(appointment === undefined ? {} : { appointment_id: appointment }),
         }).version;
       },
+    }),
+    // The next season appointment's place by the day's capacity (Sezon daveti's Randevu ver).
+    "recall.season.slot": operation({
+      input: z.object({ from: day.optional() }).optional(),
+      run: (input) =>
+        seasonSlot(world, input?.from ?? addDays(world.today(), 1)),
     }),
     "recall.conversion": operation({
       input: z.object({ from: day, to: day }),

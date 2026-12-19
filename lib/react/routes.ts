@@ -5,6 +5,8 @@ type ServiceRoute =
   | { readonly view: "services" }
   | { readonly view: "service"; readonly id: string }
   | { readonly view: "intake"; readonly code?: string }
+  /** İş emirleri's "Yeni …" when the intake takes in a tyre set (lastik oteli's Araç kabul). */
+  | { readonly view: "work-order-intake"; readonly code?: string }
   | { readonly view: "calls"; readonly tab?: string }
   | { readonly view: "call"; readonly id: string }
   | { readonly view: "work-orders"; readonly tab?: string }
@@ -12,6 +14,11 @@ type ServiceRoute =
   | { readonly view: "workshop"; readonly tab?: string }
   | { readonly view: "day-plan"; readonly tab?: string }
   | { readonly view: "storage"; readonly tab?: string }
+  | {
+      readonly view: "storage-item";
+      readonly id: string;
+      readonly tab?: string;
+    }
   | { readonly view: "customers"; readonly tab?: string }
   | { readonly view: "customer"; readonly id: string; readonly tab?: string }
   | { readonly view: "contract"; readonly id: string; readonly tab?: string }

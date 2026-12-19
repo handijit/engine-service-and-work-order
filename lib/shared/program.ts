@@ -31,15 +31,17 @@ type CustomerTabId =
 /**
  * A module a program has or does not have (7.0): fixed by its profile at build time, never
  * switched by the user. A module the profile leaves out has no screens, tabs, menu items or
- * reports.
+ * reports. `approval` (12.0): the customer's approval of a work order's lines; a program without
+ * it (kombi, lastik oteli) draws no Onaya gönder, Müşteri onayı or Onay bekleyen.
  */
-type ServiceModuleId = "safekeeping" | "commission" | "personnel";
+type ServiceModuleId = "safekeeping" | "commission" | "personnel" | "approval";
 
 /** Every module a profile may name. */
 const SERVICE_PROFILE_MODULES: readonly ServiceModuleId[] = Object.freeze([
   "safekeeping",
   "commission",
   "personnel",
+  "approval",
 ]);
 
 /** The menu items that belong to a module: the profile has to have it. */
@@ -59,7 +61,6 @@ const MODULE_NEEDS: Readonly<
  * put them in its menu (a menu item that opens nothing is a defect).
  */
 const MENU_WITHOUT_SCREEN: readonly ServiceMenuId[] = Object.freeze([
-  "storage",
   "shipments",
 ]);
 
@@ -72,8 +73,50 @@ type ServiceIntake = {
   readonly codePlaceholder: string;
   /** A vehicle gets its vehicle card (make, model), another object its type. */
   readonly isVehicle: boolean;
-  /** The last step's button: "İş emrini aç", "Servis fişini aç". */
+  /** The last step's button: "İş emrini aç", "Servis fişini aç", "Takımı rafa koy". */
   readonly finishLabel: string;
+  /**
+   * What the intake takes in (12.0): a work order (default) or a tyre set into the hotel
+   * (Takım kabul: the vehicle and its owner, the set, its photos, its bin and label; no work
+   * order).
+   */
+  readonly receives?: "work-order" | "tyre-set";
+};
+
+/**
+ * A tile of Bugün (12.0, the home's figures), each its module's: the workshop's (inside, approval,
+ * arrived, ready, receivables) and the tyre hotel's (storage.out: the sets going out today,
+ * storage.appointments: today's appointments, storage.uncollected, storage.free: the free bins).
+ */
+type HomeTileId =
+  | "inside"
+  | "approval"
+  | "arrived"
+  | "ready"
+  | "receivables"
+  | "storage.out"
+  | "storage.appointments"
+  | "storage.uncollected"
+  | "storage.free";
+
+/** The tiles that need a module of the profile. */
+const TILE_MODULE: Readonly<Partial<Record<HomeTileId, ServiceModuleId>>> =
+  Object.freeze({
+    approval: "approval",
+    "storage.out": "safekeeping",
+    "storage.appointments": "safekeeping",
+    "storage.uncollected": "safekeeping",
+    "storage.free": "safekeeping",
+  });
+
+/**
+ * Bugün as the profile draws it (12.0): its figures in order and its "Bekleyenler" list (the work
+ * orders waiting, or the tyre sets going out today). Left out, the workshop's: its five figures
+ * (Onay bekleyen with `approval` only) and the work orders.
+ */
+type ServiceHome = {
+  readonly tiles: readonly HomeTileId[];
+  readonly nextUp: "work-orders" | "storage";
 };
 
 /** A service program's profile. */
@@ -89,6 +132,13 @@ type ServiceProgramProfile = {
   readonly intake: ServiceIntake;
   /** The Müşteriler page's tabs, in order. */
   readonly customerTabs: readonly CustomerTabId[];
+  /**
+   * İş emirleri's "Yeni …" wizard when the intake takes in something else (a tyre set): the
+   * vehicle's intake that opens a work order (lastik oteli's "Araç kabul").
+   */
+  readonly workOrderIntake?: ServiceIntake;
+  /** Bugün's figures and list (default the workshop's). */
+  readonly home?: ServiceHome;
   /** The modules the program has (`has(module)` in the screens); the others it does not have. */
   readonly modules: readonly ServiceModuleId[];
 };
@@ -125,6 +175,20 @@ const defineServiceProgram = (
         `defineServiceProgram: the menu item ${id} has no screen yet`
       );
   }
+  for (const tile of profile.home?.tiles ?? []) {
+    const module = TILE_MODULE[tile];
+    if (module !== undefined && !modules.includes(module))
+      throw new Error(
+        `defineServiceProgram: the tile ${tile} needs the module ${module}`
+      );
+  }
+  if (
+    profile.intake.receives === "tyre-set" &&
+    !modules.includes("safekeeping")
+  )
+    throw new Error(
+      "defineServiceProgram: a tyre set's intake needs the module safekeeping"
+    );
   if (menu[0] !== "today")
     throw new Error("defineServiceProgram: the first menu item is today");
   if (menu.at(-1) !== "reports")
@@ -196,7 +260,8 @@ const partWaitStatus = tone({
 
 /** A kept item (a tyre set, a device on the shelf). */
 const safekeepingStatus = tone({
-  received: { label: "Teslim alındı", tone: "info" },
+  // Taken in, not on a bin yet: Rafa koy is its next step.
+  received: { label: "Rafa konmadı", tone: "warning" },
   stored: { label: "Rafta", tone: "info" },
   out: { label: "Teslime hazır", tone: "warning" },
   released: { label: "Teslim edildi", tone: "success" },
@@ -269,6 +334,8 @@ const SERVICE_BRIDGE_EXTRA: {
 
 export type {
   CustomerTabId,
+  HomeTileId,
+  ServiceHome,
   ServiceIntake,
   ServiceModuleId,
   ServiceMenuId,

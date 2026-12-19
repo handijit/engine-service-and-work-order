@@ -29,6 +29,8 @@ type Board = {
   readonly resources: readonly { readonly id: string; readonly name: string }[];
   readonly items: readonly {
     readonly ownerId: string;
+    /** What holds the time: a work order's plan entry or an appointment. */
+    readonly ownerType: string;
     readonly workOrder: string | null;
     readonly resourceId: string;
     readonly startsAt: string;
@@ -45,6 +47,16 @@ type Appointment = {
   readonly starts_at: string;
   readonly status: string;
 };
+
+/** An appointment's record as its dialog edits it. */
+type AppointmentRow = Readonly<Record<string, unknown>> & {
+  readonly id: string;
+  readonly version: number;
+  readonly title?: string | null;
+};
+
+/** domain-scheduling's holding of an appointment on the plan. */
+const APPOINTMENT_HOLDING = "scheduling.appointment";
 
 const APPOINTMENT_FIELDS = [
   "starts_at",
@@ -94,7 +106,15 @@ const WorkshopPage = ({
   const [date, setDate] = useState(todayIso);
   const [view, setView] = useState<"day" | "week" | "month">("day");
   const [isBooking, setBooking] = useState(false);
+  const [opened, setOpened] = useState<AppointmentRow | null>(null);
   const [round, setRound] = useState(0);
+  // An appointment opens in its own dialog (its day, hour, usta and note), never as a work order.
+  const openAppointment = (id: string): void => {
+    call<AppointmentRow>("planning.appointment:get", id).then(
+      setOpened,
+      (cause: unknown) => toast.error(sayError(cause))
+    );
+  };
   const board = useLoad(
     () =>
       call<{ columns: { key: string; label: string }[]; cards: Card[] }>(
@@ -258,9 +278,15 @@ const WorkshopPage = ({
             }))}
             onPoolDrop={(id, slot) => void assign(id, slot)}
             onEventChange={(change) => void assign(change.id, change)}
-            onEventOpen={(id) =>
-              navigation.navigate({ view: "work-order", id })
-            }
+            onEventOpen={(id) => {
+              const item = plan.data?.items.find(
+                (each) => (each.workOrder ?? each.ownerId) === id
+              );
+              if (item?.workOrder != null)
+                navigation.navigate({ view: "work-order", id });
+              else if (item?.ownerType === APPOINTMENT_HOLDING)
+                openAppointment(id);
+            }}
             testId="workshop-calendar"
           />
         ) : (
@@ -268,6 +294,7 @@ const WorkshopPage = ({
             label="Randevular"
             rows={appointments.data?.rows ?? []}
             getRowKey={(row) => row.id}
+            onRowActivate={(row) => openAppointment(row.id)}
             columns={[
               {
                 key: "when",
@@ -294,6 +321,20 @@ const WorkshopPage = ({
           />
         )}
       </ListPage>
+      {opened === null ? null : (
+        <ServiceRecordDialog
+          record="appointment"
+          fields={APPOINTMENT_FIELDS}
+          row={opened}
+          title={opened.title ?? "Randevu"}
+          submitLabel="Kaydet"
+          onClose={() => setOpened(null)}
+          onSaved={() => {
+            setOpened(null);
+            setRound((value) => value + 1);
+          }}
+        />
+      )}
       {isBooking ? (
         <ServiceRecordDialog
           record="appointment"

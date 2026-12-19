@@ -125,6 +125,13 @@ type WorkshopSampleBase = {
   readonly tyres?: readonly { readonly size: string; readonly brand: string }[];
   /** The six jobs the customers deferred, one each (default: a general workshop's). */
   readonly deferred?: readonly string[];
+  /**
+   * Whether each vehicle gets its periodic maintenance plan (default yes, the workshop's
+   * Bakımı gelenler); a program without maintenance reminders (a tyre hotel) says no.
+   */
+  readonly maintenancePlans?: boolean;
+  /** The coming days' appointments' note (default the workshop's periodic maintenance). */
+  readonly appointmentNote?: string;
 };
 
 /** A general workshop's deferred jobs (section 10: six, each its own). */
@@ -463,6 +470,7 @@ const workshopSampleScript =
     on(addDays(today, -1), () => {
       // A device's plan is its sector's (a kombi's yearly maintenance), not a car's.
       if (isDevices) return;
+      if (data.maintenancePlans === false) return;
       vehicles.forEach(({ object }, index) => {
         save("asset.plan", {
           object,
@@ -540,13 +548,16 @@ const workshopSampleScript =
       save("planning.appointment", {
         starts_at: `${addDays(today, day)}T09:00`,
         ends_at: `${addDays(today, day)}T10:30`,
-        resources: [resources[day]],
+        // The ustas in turn: a shop of two has them too.
+        resources: [resources[day % resources.length]],
         account: vehicle.owner,
         object: vehicle.object,
         title: vehicle.plate,
-        note: isDevices
-          ? "Servis randevusu (örnek)"
-          : "Periyodik bakım randevusu (örnek)",
+        note:
+          data.appointmentNote ??
+          (isDevices
+            ? "Servis randevusu (örnek)"
+            : "Periyodik bakım randevusu (örnek)"),
       });
     }
     // The calls of the day still to be handled, a few hours apart (the queue's waiting differs).
@@ -611,7 +622,10 @@ const staffSample = (
     readonly hasCommission: boolean;
   }
 ): void => {
-  const [first, second, third] = technicians as [string, string, string];
+  // The staff in turn: a shop of two has its third's entries on its first.
+  const [first, second, third] = [0, 1, 2].map(
+    (index) => technicians[index % technicians.length] as string
+  ) as [string, string, string];
   const thisMonth = monthStart(today, 0);
   for (
     let month = monthStart(start, 0);

@@ -335,6 +335,14 @@ type SafekeepingPort = {
     label: string,
     handedTo?: string
   ) => string;
+  /** A kept item as a recall row names it (its label, its tyres' size and season). */
+  readonly describe: (itemId: string) => {
+    label: string;
+    size: string;
+    season: string | null;
+  };
+  /** The day an item is planned to leave (a season appointment's), or none. */
+  readonly planOut: (itemId: string, day: string | null) => void;
 };
 
 /** A work order's plan entry (`planning.assign`'s fields). */

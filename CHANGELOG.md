@@ -7,6 +7,82 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [12.0.0] - 2026-12-20
+
+Lastik oteli (ux/service-and-work-order.md 1.1): the tyre hotel's screens, the season's
+invitations, Bugün and the staff as a profile draws them, and the customer's approval as a module
+of the profile.
+
+### Changed
+
+- **Breaking: `approval` is a module of the profile** (`ServiceModuleId`,
+  `SERVICE_PROFILE_MODULES`). A program without it (kombi servis, lastik oteli) draws no Onaya
+  gönder, Müşteri onayı tab, Onay stage or column, Onay bekleyen tab or tile, and never calls
+  `approval.*`. A profile whose program asks the customer's approval lists `"approval"` in its
+  `modules` (oto servis, teknik servis, telefon tamiri).
+- A kept item taken in but not yet on a bin reads "Rafa konmadı" (amber); one taken out of its
+  bin "Teslime hazır".
+- A tyre hotel's vehicle page takes a set in with the intake's own button ("Takım kabul"), the
+  plate filled in, and a kept set's row opens its page; the old dialog is gone. A vehicle's
+  maintenance interval and card show only in a program with Bakımı gelenler (`maintenance` in
+  its menu).
+- The parts page takes its menu item's name and the sector's word for its goods ("Ürün ve stok",
+  "Ürünler").
+- The help article "Sıradaki adım" names the steps of a program without the approval.
+- Sözleşmeler where the contracts are storage fees (`contract.kinds` `["safekeeping"]`): Yeni
+  sözleşme asks no Bakım sıklığı and covers no objects, the list has no Sıradaki ziyaret column,
+  a storage contract's page has no Kapsam or Ziyaretler tab and no "Kapsama … ekle".
+- The safekeeping slips take the program's word for a kept item and print no signature boxes
+  (peer `@handijitcom/domain-safekeeping` ^1.1.0). A kept item's label names its vehicle's plate
+  before its owner.
+
+### Added
+
+- **Takım kabul** (`ServiceIntake.receives: "tyre-set"`, `TyreIntakeWizard`): the vehicle and its
+  owner (found by the plate or registered on the spot; the sets it keeps are said), the set (its
+  size with its load index as the sidewall writes it, brand, season, count, DOT week, tread,
+  rims), its photos, then its bin (the first free one suggested; typed or scanned) and its label;
+  "Takımı rafa koy" places it, prints the label and opens the set's page. No work order.
+- `profile.workOrderIntake`: İş emirleri's "Yeni …" when the intake keeps a set (lastik oteli's
+  "Araç kabul"), the route `work-order-intake`.
+- **Lastik deposu** (menu `storage`, `StoragePage`): Saklanan takımlar, Bugün çıkacak, Raf
+  doluluğu (a row per shelf, a column per bin, the free bins under it), Sezon daveti (Davet
+  metni, Aradım, Randevu ver, Arama listesini yazdır) and Teslim alınmayanlar (Bildirim kaydı,
+  one or the chosen sets). A set's page (`storage-item`, `StorageItemPage`): Rafa koy or Teslim et
+  (the label scanned), Etiketi yazdır, Fişi yazdır, Gözü değiştir, Teslime hazırla, Araç kabul,
+  Düzenle; Özet, Fotoğraflar, Geçmiş.
+- **Bugün from the profile** (`profile.home`: `tiles`, `nextUp`; `HomeTileId`): each tile is its
+  module's (the workshop's inside, approval, arrived, ready, receivables; the tyre hotel's
+  storage.out, storage.appointments, storage.uncollected, storage.free); the list is the work
+  orders or the sets going out today. Left out, the workshop's Bugün.
+- **Ayarlar > Personel ve usta** in a program without Personel: the staff and their place in the
+  plan. A tyre hotel's Raf düzeni (blocks of shelves and bins at once, `A-01-01`), Sezon ve
+  eşikler and Mesaj metinleri.
+- **The season's invitations** (`recall`, with `safekeeping`): a tyre set still on the shelf is
+  listed in its season's window (`recall.seasons`, `recall.seasonLeadDays`), once a season; a set
+  taken in after its season began is not; `recall.season.slot` suggests the first day under the
+  day's capacity (`recall.seasonCapacity`, `recall.seasonSlotMinutes`, Sunday left out); a booking
+  plans the set out on its day; a hand-back closes its rows (event `safekeeping.item.released`).
+  Recall rows name their customer, plate and source.
+- Operations `safekeeping.view.list` / `.get` / `.today`, `safekeeping.layout` /
+  `.layout.addBlock` / `.layout.removeBlock`, `safekeeping.move`, `safekeeping.bins.free`;
+  `safekeeping.occupancy`'s cells name their shelf.
+- Settings `safekeeping.kind`, `safekeeping.treadMin` (3 mm), `safekeeping.maxAgeYears` (6),
+  `safekeeping.noticeText`, `recall.seasonText`: a set at or under the tread, or that old by its
+  DOT week, reads "Değişim önerilir".
+- Report R41 "Diş derinliği geçmişi" in a program that keeps tyre sets.
+- `WorkshopSampleData.maintenancePlans` and `.appointmentNote`.
+- `ServiceStartOptions.settings` (the sector's settings, `JobSpec.when`): where the contracts
+  are storage fees alone, the scheduler runs no contract visits' job.
+
+### Fixed
+
+- Atölye's Takvim and Randevular open an appointment in its own dialog (its day, hour, usta and
+  note); the calendar opened an empty work order page.
+- A list row's buttons keep their labels on one line (Bakımı gelenler, Sezon daveti).
+- The workshop sample works with fewer than four technicians (the coming days' appointments and
+  the staff's entries take them in turn).
+
 ## [11.3.0] - 2026-12-20
 
 Contracts (engine document section 5.2 `contract`): a customer's maintenance contract with its

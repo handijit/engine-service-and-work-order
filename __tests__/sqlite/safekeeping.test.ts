@@ -247,6 +247,13 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
         );
         expect(refusalOf(label("bin", MISSING)).reason).toBe("binNotFound");
         expect(refusalOf(label("item", MISSING)).reason).toBe("itemNotFound");
+        // An item's label names its vehicle's plate before its owner; goods without one, the owner.
+        expect(valueOf<{ html: string }>(label("item", set.id)).html).toMatch(
+          /06 ?ABC ?06 · /u
+        );
+        expect(
+          valueOf<{ html: string }>(label("item", box.id)).html
+        ).not.toContain("ABC");
         expect(refusalOf(label("nothing", set.id)).reason).toBe(
           "labelKindUnknown"
         );

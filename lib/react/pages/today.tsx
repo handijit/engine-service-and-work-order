@@ -5,13 +5,15 @@ import {
   useNavigation,
 } from "@handijitcom/app-kit/react";
 import { useSeen } from "@handijitcom/app-kit/program-react";
+import { safekeepingStatus } from "@handijitcom/engine-service-and-work-order";
 import { formatDate } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 
+import { homeOf, homeTiles, loadHome } from "../home-tiles";
 import { todayIso, useLoad, useService } from "../kit";
+import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import {
-  countOf,
   listWorkOrders,
   objectText,
   OPEN_STATES,
@@ -19,13 +21,8 @@ import {
   workOrderStatus,
 } from "../views";
 import type { WorkOrderRow } from "../views";
-
-/** What the customers owe (`billing.receivables`): Bugün's "Ödenmemiş alacaklar". */
-type Receivables = {
-  readonly count: number;
-  readonly amount: number;
-  readonly overdue: { readonly count: number; readonly amount: number };
-};
+import { setText } from "./storage-kit";
+import type { StoredItem } from "./storage-kit";
 
 /** The order the waiting work is shown in: what needs the counter first. */
 const URGENCY: Readonly<Record<string, number>> = {
@@ -38,38 +35,53 @@ const URGENCY: Readonly<Record<string, number>> = {
 };
 
 /**
- * Bugün (HomePage): the objects in the shop, those waiting for the customer's approval or a part,
- * those ready to hand back, the waiting work most urgent first and the one main action, the
- * intake.
+ * Bugün (HomePage): the profile's figures (12.0, `profile.home`; the workshop's by default: the
+ * objects in the shop, those waiting for the customer's approval or a part, those ready to hand
+ * back, what the customers owe), its waiting list (the work orders most urgent first, or a tyre
+ * hotel's sets going out today) and the one main action, the intake.
  */
 const TodayPage = (): ReactElement => {
   const { call, has, lower, profile, program } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const checklistSeen = useSeen("service.home.checklist");
   const tipSeen = useSeen("service.home.tip");
+  const home = homeOf(profile);
+  const isStorage = home.nextUp === "storage";
   const load = useLoad(async () => {
-    const [counts, open, company, backups, staff, receivables] =
-      await Promise.all([
-        call<Record<string, number>>("workorder.view.counts", {}),
-        listWorkOrders(call, {
-          statuses: [...OPEN_STATES, "completed"],
-          limit: 100,
-        }),
-        call<{ name?: string; phone?: string | null } | null>(
-          "shell.company.get",
-          {}
-        ).catch(() => null),
-        program.backups.list().catch(() => []),
-        has("personnel")
-          ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
-              (summary) => summary.counts.active,
-              () => 0
-            )
-          : Promise.resolve(0),
-        call<Receivables>("billing.receivables", {}).catch(() => null),
-      ]);
+    const [data, open, company, backups, staff, sets] = await Promise.all([
+      loadHome(call, profile),
+      isStorage
+        ? Promise.resolve({ rows: [] as WorkOrderRow[], total: 0 })
+        : listWorkOrders(call, {
+            statuses: [...OPEN_STATES, "completed"],
+            limit: 100,
+          }),
+      call<{ name?: string; phone?: string | null } | null>(
+        "shell.company.get",
+        {}
+      ).catch(() => null),
+      program.backups.list().catch(() => []),
+      has("personnel")
+        ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
+            (summary) => summary.counts.active,
+            () => 0
+          )
+        : call<Page<unknown>>("staff.employee:list", { limit: 1 }).then(
+            (page) => page.total,
+            () => 0
+          ),
+      isStorage
+        ? call<Page<unknown>>("safekeeping.view.list", {
+            statuses: ["received", "stored", "out", "released"],
+            limit: 1,
+          }).then(
+            (page) => page.total,
+            () => 0
+          )
+        : Promise.resolve(0),
+    ]);
     return {
-      counts,
+      data,
       waiting: [...open.rows].sort(
         (a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9)
       ),
@@ -77,13 +89,11 @@ const TodayPage = (): ReactElement => {
         company !== null && (company.phone ?? "") !== "" && company.name !== "",
       hasBackup: backups.length > 0,
       hasStaff: staff > 0,
-      receivables,
+      hasSets: sets > 0,
     };
   }, []);
-  const counts = load.data?.counts ?? {};
+  const counts = load.data?.data.counts ?? {};
   const intake = (): void => navigation.navigate({ view: "intake" });
-  const orders = (tab: string): void =>
-    navigation.navigate({ view: "work-orders", tab });
   const checklist = [
     {
       id: "company",
@@ -93,25 +103,47 @@ const TodayPage = (): ReactElement => {
       onSelect: () =>
         navigation.navigate({ view: "settings", section: "company" }),
     },
-    {
-      id: "intake",
-      label: `İlk ${lower("object.acc")} kabul edin`,
-      hint: `${profile.intake.title} düğmesiyle.`,
-      isDone: (counts.all ?? 0) > 0,
-      onSelect: intake,
-    },
-    // Personel (7.0): the ustas with their net salaries, planned in the calendar.
-    ...(has("personnel")
+    // A tyre hotel places its sets in its racks: the layout comes first.
+    ...(isStorage
       ? [
           {
-            id: "staff",
-            label: "Ustalarınızı ekleyin",
-            hint: "Personel > Yeni personel: aylık net maaşıyla.",
-            isDone: load.data?.hasStaff === true,
-            onSelect: () => navigation.navigate({ view: "staff" }),
+            id: "racks",
+            label: "Raf düzeninizi tanımlayın",
+            hint: "Ayarlar > Raf düzeni: bloklar, raflar ve gözler.",
+            isDone: (load.data?.data.storage?.bins ?? 0) > 0,
+            onSelect: () =>
+              navigation.navigate({ view: "settings", section: "racks" }),
+          },
+          {
+            id: "intake",
+            label: "İlk takımı rafa koyun",
+            hint: `${profile.intake.title} düğmesiyle.`,
+            isDone: load.data?.hasSets === true,
+            onSelect: intake,
           },
         ]
-      : []),
+      : [
+          {
+            id: "intake",
+            label: `İlk ${lower("object.acc")} kabul edin`,
+            hint: `${profile.intake.title} düğmesiyle.`,
+            isDone: (counts.all ?? 0) > 0,
+            onSelect: intake,
+          },
+        ]),
+    // The ustas, planned in the calendar: Personel's, or Ayarlar' without it.
+    {
+      id: "staff",
+      label: "Ustalarınızı ekleyin",
+      hint: has("personnel")
+        ? "Personel > Yeni personel: aylık net maaşıyla."
+        : "Ayarlar > Personel ve usta.",
+      isDone: load.data?.hasStaff === true,
+      onSelect: () =>
+        has("personnel")
+          ? navigation.navigate({ view: "staff" })
+          : navigation.navigate({ view: "settings", section: "staff" }),
+    },
     {
       id: "backup",
       label: "İlk yedeği alın",
@@ -124,102 +156,102 @@ const TodayPage = (): ReactElement => {
   const isChecklistShown =
     checklistSeen.isSeen === false && checklist.some((item) => !item.isDone);
   const waiting: readonly WorkOrderRow[] = load.data?.waiting ?? [];
-  const receivables = load.data?.receivables ?? null;
-  const debtors = (): void =>
-    navigation.navigate({ view: "customers", tab: "debtors" });
+  const goingOut: readonly StoredItem[] =
+    load.data?.data.storage?.goingOut ?? [];
+  const tiles =
+    load.data === null
+      ? []
+      : homeTiles(profile, {
+          data: load.data.data,
+          navigate: (route) => navigation.navigate(route),
+          lower,
+        });
   return (
     <HomePage
       subtitle={formatDate(todayIso())}
       primaryAction={{ label: profile.intake.title, onClick: intake }}
-      tiles={[
-        {
-          id: "inside",
-          label: `İçerideki ${lower("object.plural")}`,
-          count: countOf(counts, OPEN_STATES),
-          tone: "info",
-          onOpen: () => orders("open"),
-        },
-        {
-          id: "approval",
-          label: "Onay bekleyen",
-          count: counts.awaiting_approval ?? 0,
-          tone: "warning",
-          onOpen: () => orders("approval"),
-        },
-        {
-          id: "parts",
-          label: "Parçası gelen",
-          count: counts.arrived ?? 0,
-          tone: "info",
-          onOpen: () => orders("arrived"),
-        },
-        {
-          id: "ready",
-          label: "Teslime hazır",
-          count: counts.completed ?? 0,
-          tone: "success",
-          onOpen: () => orders("ready"),
-        },
-        // ORTAK §17: the customers who owe, what they owe and a warning for the overdue (red);
-        // no reminders.
-        ...(receivables === null
-          ? []
-          : [
-              {
-                id: "receivables",
-                label: "Ödenmemiş alacaklar",
-                count: receivables.count,
-                tone:
-                  receivables.overdue.count > 0
-                    ? ("danger" as const)
-                    : ("warning" as const),
-                // The way on, the overdue said first: the amounts are in Borçlular.
-                hint:
-                  receivables.overdue.count > 0
-                    ? `${String(receivables.overdue.count)} vadesi geçti · Borçlular`
-                    : "Borçlular",
-                onOpen: debtors,
-              },
-            ]),
-      ]}
-      nextUpTitle="Bekleyen işler"
-      nextUp={waiting.slice(0, 10).map((row) => ({
-        id: row.id,
-        title: row.code,
-        // TASARIM §6: the vehicle and the customer open their own pages; the title the work order.
-        references: [
-          ...(row.objectId === null || objectText(row) === ""
-            ? []
-            : [
+      tiles={tiles}
+      nextUpTitle={isStorage ? "Bugün çıkacak" : "Bekleyen işler"}
+      nextUp={
+        isStorage
+          ? goingOut.slice(0, 10).map((item) => ({
+              id: item.id,
+              title: item.label,
+              references: [
+                ...(item.objectId === null || item.objectCode === ""
+                  ? []
+                  : [
+                      {
+                        label: item.objectCode,
+                        onOpen: () =>
+                          navigation.navigate({
+                            view: "object",
+                            id: item.objectId as string,
+                          }),
+                      },
+                    ]),
                 {
-                  label: objectText(row),
-                  onOpen: () =>
-                    navigation.navigate({
-                      view: "object",
-                      id: row.objectId as string,
-                    }),
-                },
-              ]),
-          ...(row.customerId === null || row.customer === ""
-            ? []
-            : [
-                {
-                  label: row.customer,
+                  label: item.account,
                   onOpen: () =>
                     navigation.navigate({
                       view: "customer",
-                      id: row.customerId as string,
+                      id: item.accountId,
                     }),
                 },
-              ]),
-        ],
-        meta: workOrderMeta(row),
-        status: workOrderStatus(row.status),
-        onOpen: () => navigation.navigate({ view: "work-order", id: row.id }),
-      }))}
-      onShowAll={() => orders("all")}
+              ],
+              meta: [setText(item), item.bin === null ? "" : `Göz ${item.bin}`]
+                .filter(Boolean)
+                .join(" · "),
+              status: safekeepingStatus(item.status),
+              onOpen: () =>
+                navigation.navigate({ view: "storage-item", id: item.id }),
+            }))
+          : waiting.slice(0, 10).map((row) => ({
+              id: row.id,
+              title: row.code,
+              // TASARIM §6: the vehicle and the customer open their own pages; the title the work order.
+              references: [
+                ...(row.objectId === null || objectText(row) === ""
+                  ? []
+                  : [
+                      {
+                        label: objectText(row),
+                        onOpen: () =>
+                          navigation.navigate({
+                            view: "object",
+                            id: row.objectId as string,
+                          }),
+                      },
+                    ]),
+                ...(row.customerId === null || row.customer === ""
+                  ? []
+                  : [
+                      {
+                        label: row.customer,
+                        onOpen: () =>
+                          navigation.navigate({
+                            view: "customer",
+                            id: row.customerId as string,
+                          }),
+                      },
+                    ]),
+              ],
+              meta: workOrderMeta(row),
+              status: workOrderStatus(row.status),
+              onOpen: () =>
+                navigation.navigate({ view: "work-order", id: row.id }),
+            }))
+      }
+      {...(isStorage
+        ? {}
+        : {
+            onShowAll: () =>
+              navigation.navigate({ view: "work-orders", tab: "all" }),
+          })}
       emptyNextUp={{
-        text: `Bekleyen ${lower("workOrder")} yok. Yeni ${lower("object")} geldiğinde ${profile.intake.title.toLocaleLowerCase("tr-TR")} ile başlayın.`,
+        text: isStorage
+          ? "Bugün çıkacak takım yok. Sezon davetinden randevu verdiğiniz takımlar o gün burada görünür."
+          : `Bekleyen ${lower("workOrder")} yok. Yeni ${lower("object")} geldiğinde ${profile.intake.title.toLocaleLowerCase("tr-TR")} ile başlayın.`,
       }}
       {...(isChecklistShown
         ? {
@@ -239,7 +271,9 @@ const TodayPage = (): ReactElement => {
                 title="Kutulara tıklayın"
                 onDismiss={() => void tipSeen.markSeen()}
               >
-                Her kutu o durumdaki {lower("workOrder.plural")} listesini açar.
+                {isStorage
+                  ? "Her kutu saydığı listeyi açar."
+                  : `Her kutu o durumdaki ${lower("workOrder.plural")} listesini açar.`}
               </ContextualTip>
             ),
           })}

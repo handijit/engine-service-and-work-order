@@ -42,10 +42,20 @@ import { sayError, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
+import {
+  RacksSection,
+  StaffSection,
+  useSeasonSection,
+  useTextsSection,
+} from "./settings-sections";
 
 type SectionId =
   | "company"
   | typeof LICENSE_SECTION
+  | "staff"
+  | "racks"
+  | "season"
+  | "texts"
   | "work-types"
   | "prim-rules"
   | "backup"
@@ -407,19 +417,22 @@ const SampleSection = (): ReactElement => {
 };
 
 /**
- * Ayarlar (SettingsPage): Firma, Lisans, İş türleri, Prim kuralları (with the commission
- * module), Yedekleme, İçe aktarma and Örnek veri. No
- * feature switches (7.0): the program's profile decides its modules; the staff are a page of the
- * menu (Personel), not a section here.
+ * Ayarlar (SettingsPage): Firma, Lisans, Personel ve usta (without the Personel module: the staff
+ * are a page of the menu when it is there), a tyre hotel's Raf düzeni, Sezon ve eşikler and Mesaj
+ * metinleri, İş türleri, Prim kuralları (with the commission module), Yedekleme, İçe aktarma and
+ * Örnek veri. No feature switches (7.0): the program's profile decides its modules.
  */
 const ServiceSettingsPage = ({
   section: initial,
 }: {
   readonly section?: string;
 }): ReactElement => {
-  const { call, bridge, has } = useService();
+  const { call, bridge, has, profile, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [section, setSection] = useState<string>(initial ?? "company");
+  const isTyreHotel = profile.intake.receives === "tyre-set";
+  const season = useSeasonSection();
+  const texts = useTextsSection();
   const [company, setCompany] = useState<Readonly<Record<string, string>>>({});
   const [stored, setStored] = useState<Company | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -497,6 +510,26 @@ const ServiceSettingsPage = ({
           label: "Lisans",
           content: <LicenseSettingsSection />,
         },
+        ...(has("personnel")
+          ? []
+          : [
+              {
+                id: "staff" as const,
+                label: `Personel ve ${term("resource").toLocaleLowerCase("tr-TR")}`,
+                content: <StaffSection />,
+              },
+            ]),
+        ...(isTyreHotel
+          ? [
+              {
+                id: "racks" as const,
+                label: "Raf düzeni",
+                content: <RacksSection />,
+              },
+              { id: "season" as const, label: "Sezon ve eşikler", ...season },
+              { id: "texts" as const, label: "Mesaj metinleri", ...texts },
+            ]
+          : []),
         {
           id: "work-types",
           label: "İş türleri",

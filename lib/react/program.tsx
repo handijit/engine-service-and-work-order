@@ -58,9 +58,13 @@ import { TodayPage } from "./pages/today";
 import { WorkOrderPage } from "./pages/work-order";
 import { MaintenancePage } from "./pages/maintenance";
 import { ServicePage, ServicesPage } from "./pages/services";
+import { StoragePage } from "./pages/storage";
+import { TyreIntakeWizard } from "./pages/storage-intake";
+import { StorageItemPage } from "./pages/storage-item";
 import { WorkOrdersPage } from "./pages/work-orders";
 import { WorkshopPage } from "./pages/workshop";
 import type { ServiceRoute } from "./routes";
+import { storageHelp } from "./storage-help";
 
 /**
  * One screen per route; a module the profile does not have has no screen (its routes fall back
@@ -74,10 +78,41 @@ const screenOf = (
     case "today":
       return <TodayPage />;
     case "intake":
-      return (
+      // A tyre hotel's intake takes a set into the rack (Takım kabul), the others open a work order.
+      return profile.intake.receives === "tyre-set" ? (
+        <TyreIntakeWizard
+          key={route.code ?? "new"}
+          {...(route.code === undefined ? {} : { code: route.code })}
+        />
+      ) : (
         <IntakeWizard
           key={route.code ?? "new"}
           {...(route.code === undefined ? {} : { code: route.code })}
+        />
+      );
+    case "work-order-intake":
+      return (
+        <IntakeWizard
+          key={route.code ?? "new"}
+          intake={profile.workOrderIntake ?? profile.intake}
+          {...(route.code === undefined ? {} : { code: route.code })}
+        />
+      );
+    case "storage":
+      if (!hasModule(profile, "safekeeping")) return <TodayPage />;
+      return (
+        <StoragePage
+          key={route.tab ?? "sets"}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "storage-item":
+      if (!hasModule(profile, "safekeeping")) return <TodayPage />;
+      return (
+        <StorageItemPage
+          key={route.id}
+          id={route.id}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
     case "work-orders":
@@ -214,8 +249,8 @@ const screenOf = (
     case "commission-month":
       if (!hasModule(profile, "commission")) return <TodayPage />;
       return <CommissionMonthWizard />;
-    // The routes reserved for a screen to come (`storage`, `shipments`): no profile
-    // puts them in its menu (`defineServiceProgram`).
+    // The route reserved for a screen to come (`shipments`): no profile puts it in its menu
+    // (`defineServiceProgram`).
     default:
       return <TodayPage />;
   }
@@ -237,7 +272,7 @@ const MENU: Readonly<
   calls: { route: { view: "calls" }, matches: ["call"], icon: <Telephone /> },
   "work-orders": {
     route: { view: "work-orders" },
-    matches: ["work-order"],
+    matches: ["work-order", "work-order-intake"],
     icon: <ClipboardCheck />,
   },
   maintenance: {
@@ -251,7 +286,11 @@ const MENU: Readonly<
     matches: [],
     icon: <CalendarWeek />,
   },
-  storage: { route: { view: "storage" }, matches: [], icon: <Archive /> },
+  storage: {
+    route: { view: "storage" },
+    matches: ["storage-item"],
+    icon: <Archive />,
+  },
   customers: {
     route: { view: "customers" },
     matches: ["customer", "object", "contract"],
@@ -331,7 +370,10 @@ const labelOf = (
 const helpScreenOf = (route: ServiceRoute): string => {
   switch (route.view) {
     case "work-order":
+    case "work-order-intake":
       return "work-orders";
+    case "storage-item":
+      return "storage";
     case "customer":
     case "object":
     case "contract":
@@ -364,15 +406,24 @@ const serviceHelp = (
 ): HelpArticle<ServiceRoute>[] => {
   const order = term("workOrder").toLocaleLowerCase("tr-TR");
   const object = term("object").toLocaleLowerCase("tr-TR");
+  // The intake that opens a work order: the program's own, or İş emirleri's of a tyre hotel.
+  const workIntake = profile.workOrderIntake ?? profile.intake;
+  const steps = hasModule(profile, "approval")
+    ? "Kalem ekle, Onaya gönder, Onayı kaydet, Tamamla, Fatura kes, Tahsil et, Teslim et"
+    : "Kalem ekle, İşe başla, Tamamla, Fatura kes, Teslim et, Tahsil et";
   return [
+    ...storageHelp(profile, term),
     {
-      id: "intake",
-      title: `${profile.intake.title} ve ${order} açmak`,
-      summary: `${profile.intake.codeLabel}, şikâyet, fotoğraf, özet: dört adım.`,
+      id:
+        profile.intake.receives === "tyre-set" ? "work-order-intake" : "intake",
+      title: `${workIntake.title} ve ${order} açmak`,
+      summary: `${workIntake.codeLabel}, şikâyet, fotoğraf, özet: dört adım.`,
       body: (
         <p>
-          Bugün sayfasındaki {profile.intake.title} düğmesine basın.{" "}
-          {profile.intake.codeLabel} yazın; kayıtlı değilse sahibinin adı ve
+          {profile.intake.receives === "tyre-set"
+            ? `${term("workOrder.plural")} sayfasındaki ${workIntake.title} düğmesine basın.`
+            : `Bugün sayfasındaki ${workIntake.title} düğmesine basın.`}{" "}
+          {workIntake.codeLabel} yazın; kayıtlı değilse sahibinin adı ve
           telefonuyla orada kaydedilir. İş türünü, kilometreyi, şikâyet
           kategorisini ve şikâyeti yazın, istenirse fotoğraf ekleyin; son adımda{" "}
           {order} açılır, kabul fişi ve etiket yazıcıya gider.
@@ -380,7 +431,10 @@ const serviceHelp = (
       ),
       keywords: ["kabul", object, "plaka", "yeni"],
       screens: ["today", "intake", "work-orders"],
-      route: { view: "intake" },
+      route:
+        profile.intake.receives === "tyre-set"
+          ? { view: "work-order-intake" }
+          : { view: "intake" },
     },
     {
       id: "next-step",
@@ -389,12 +443,11 @@ const serviceHelp = (
       body: (
         <p>
           {term("workOrder")} sayfasında sağ üstteki düğme sıradaki adımı
-          söyler: Kalem ekle, Onaya gönder, Onayı kaydet, Tamamla, Fatura kes,
-          Tahsil et, Teslim et. Planlama, parça bekleme, yazdırma ve iptal ⋯
+          söyler: {steps}. Planlama, parça bekleme, yazdırma ve iptal ⋯
           menüsündedir.
         </p>
       ),
-      keywords: ["onay", "tamamla", "fatura", "tahsil", "teslim"],
+      keywords: ["tamamla", "fatura", "tahsil", "teslim"],
       screens: ["work-orders"],
       route: { view: "work-orders" },
     },

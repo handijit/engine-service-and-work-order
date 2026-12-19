@@ -50,7 +50,7 @@ const WorkOrdersPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term, lower, profile } = useService();
+  const { call, term, lower, profile, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "open");
@@ -92,7 +92,18 @@ const WorkOrdersPage = ({
         : Promise.resolve({ rows: [] as readonly DeferredLine[] }),
     [tab, round]
   );
-  const intake = (): void => navigation.navigate({ view: "intake" });
+  // A tyre hotel's intake keeps a set; its work orders open with the vehicle's intake.
+  const opener = profile.workOrderIntake ?? profile.intake;
+  const intake = (): void =>
+    navigation.navigate(
+      profile.workOrderIntake === undefined
+        ? { view: "intake" }
+        : { view: "work-order-intake" }
+    );
+  // A program without the customer's approval has no Onay bekleyen tab.
+  const tabs = WORK_ORDER_TABS.filter(
+    (each) => each.id !== "approval" || has("approval")
+  );
   const columns: DataTableColumn<WorkOrderRow>[] = [
     {
       key: "code",
@@ -189,9 +200,9 @@ const WorkOrdersPage = ({
     <>
       <ListPage
         title={term("workOrder.plural")}
-        primaryAction={{ label: profile.intake.title, onClick: intake }}
+        primaryAction={{ label: opener.title, onClick: intake }}
         tabs={{
-          items: WORK_ORDER_TABS.map((each) => ({
+          items: tabs.map((each) => ({
             id: each.id,
             label: each.label,
             count:
@@ -230,8 +241,8 @@ const WorkOrdersPage = ({
               }
             : {
                 title: `Bu durumda ${lower("workOrder")} yok.`,
-                description: `${profile.intake.title} ile yeni ${lower("workOrder")} açın.`,
-                action: { label: profile.intake.title, onClick: intake },
+                description: `${opener.title} ile yeni ${lower("workOrder")} açın.`,
+                action: { label: opener.title, onClick: intake },
               }
         }
         testId="work-orders"

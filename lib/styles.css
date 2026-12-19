@@ -116,6 +116,24 @@
   flex-wrap: nowrap;
 }
 
+/* A row's buttons keep their labels on one line: the column widens, never a two-line button. */
+.hd-service-nowrap > * {
+  flex-shrink: 0;
+}
+
+/* A cell of two facts: the record's name over its secondary line (a call list's phone). */
+.hd-service-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hd-service-sub {
+  color: var(--hd-text-2);
+  font-size: var(--hd-type-small-size);
+  white-space: nowrap;
+}
+
 /* Hizmet ekle's parts (ux/oto-servis.md 1.11): a part, its quantity and its remove button on one row. */
 /* The new contract's objects (Kapsamdaki cihazlar): one box a line. */
 .hd-contract-objects {

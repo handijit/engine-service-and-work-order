@@ -165,6 +165,8 @@ export type { ServiceTexts } from "./shared/texts";
 export { SERVICE_TEXTS, serviceTexts } from "./shared/texts";
 export type {
   CustomerTabId,
+  HomeTileId,
+  ServiceHome,
   ServiceIntake,
   ServiceModuleId,
   ServiceMenuId,

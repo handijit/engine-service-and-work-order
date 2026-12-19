@@ -101,6 +101,13 @@ const STOCK_ROW_OPTIONS = [
   { value: "usage", label: "Eksik parçanın kullanıldığı iş emri" },
 ] as const;
 
+/** A tyre set's seasons as the reports name them. */
+const TIRE_SEASON_OPTIONS = [
+  { value: "summer", label: "Yaz" },
+  { value: "winter", label: "Kış" },
+  { value: "all_season", label: "Dört mevsim" },
+] as const;
+
 /** The work order states that are done (no longer open work). */
 const DONE = `('completed', 'delivered', 'closed', 'cancelled')`;
 const COMPLETED = `('completed', 'delivered', 'closed')`;
@@ -312,11 +319,16 @@ const ORDER_VIEW = [
  */
 const serviceReports = ({
   stages,
+  treadMin,
 }: {
   /** The stage sets' stages as `<set>|<stage>` and their labels (the sector's flows). */
   readonly stages: () => readonly { value: string; label: string }[];
+  /** The tread a tyre set is worn at (`safekeeping.treadMin`, `Qty4` mm). */
+  readonly treadMin: () => number;
 }): readonly (ReportDefinition & {
   readonly module: string;
+  /** Listed only in a program that keeps tyre sets (`safekeeping.kind`). */
+  readonly tyresOnly?: true;
 })[] => {
   const report = (
     module: string,
@@ -929,6 +941,64 @@ const serviceReports = ({
       ],
       sort: { key: "received_on", direction: "asc" },
     }),
+    // Lastik oteli's own (engine document section 6.5): each tyre set's tread at its intake,
+    // vehicle by vehicle, season after season.
+    {
+      ...report("safekeeping", "R41", {
+        title: "Diş derinliği geçmişi",
+        description:
+          "Her aracın lastik takımlarının girişteki diş derinliği, sezon sezon; eşiğin altındakiler.",
+        keywords: "lastik diş derinliği sezon",
+        source: () => ({
+          sql: `SELECT i.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS plate,
+              a.name AS account, a.search AS account_search, i.tire_season AS season,
+              ${labelSql("i.tire_season", TIRE_SEASON_OPTIONS)} AS season_label,
+              i.tire_size AS size, COALESCE(i.tire_brand, '') AS brand,
+              COALESCE(i.tire_week, '') AS week, i.tire_tread AS tread,
+              service_day(p.received_at) AS received_on,
+              CASE WHEN i.tire_tread IS NOT NULL AND i.tire_tread <= ? THEN 1 ELSE 0 END AS worn
+            FROM safekeeping_item i JOIN safekeeping_position p ON p.item_id = i.id
+            JOIN party_account a ON a.id = i.account_id
+            LEFT JOIN asset_object o ON o.id = i.asset_id
+            WHERE i.deleted_at IS NULL AND i.type = 'tire_set'`,
+          params: [treadMin()],
+        }),
+        rowKey: "id",
+        columns: [
+          code("plate", OBJECT_CODE),
+          text("account", "Müşteri", 28),
+          text("season_label", "Sezon"),
+          code("size", "Ebat"),
+          text("brand", "Marka"),
+          code("week", "Üretim haftası"),
+          day("received_on", "Giriş"),
+          {
+            key: "tread",
+            label: "Diş derinliği",
+            kind: "quantity",
+            decimals: 1,
+            unit: "mm",
+            aggregate: "min",
+            sort: true,
+          },
+          integer("worn", "Eşiğin altında", "sum"),
+        ],
+        filters: [
+          period("received_on", "Giriş"),
+          choice("season", "Sezon", "season", TIRE_SEASON_OPTIONS),
+          {
+            key: "worn",
+            label: "Eşiğin altındakiler",
+            type: "boolean",
+            column: "worn",
+          },
+          ACCOUNT,
+        ],
+        groupings: [{ key: "plate", label: "Araca göre", columns: ["plate"] }],
+        sort: { key: "received_on", direction: "desc" },
+      }),
+      tyresOnly: true,
+    },
     report("planning", "R24", {
       title: "Usta performansı",
       description:
@@ -1417,11 +1487,17 @@ const reportOperations = (
             }))
           )
       ),
+    treadMin: () => Number(world.setting("safekeeping.treadMin")),
   });
   const on = () => {
     const known = reportWords(world);
     return definitions
-      .filter((definition) => world.isModuleOn(definition.module))
+      .filter(
+        (definition) =>
+          world.isModuleOn(definition.module) &&
+          (definition.tyresOnly !== true ||
+            world.setting("safekeeping.kind") === "tire_set")
+      )
       .map((definition) => localized(definition, known));
   };
   const definitionOf = (id: string) =>

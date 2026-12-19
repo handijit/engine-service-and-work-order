@@ -37,6 +37,18 @@ import { DEFAULT_PRIORITY_RULES, DEFAULT_TRIAGE } from "./request";
  * - `recall.deferredLeadDays`: a deferred line comes on the recall list this many days before its
  *   day. TODO(owner): the document names the plan's reminder days (S05: 15), not the deferred
  *   line's; the same 15 until it does.
+ * - `recall.seasons`: the tyre seasons a kept set is invited for (`{ season, startsOn }`, the day
+ *   as `MM-DD`); none by default, a tyre hotel gives its own (lastik oteli: winter 11-15, summer
+ *   04-01). `recall.seasonLeadDays`: the invitation list opens this many days before a season.
+ *   `recall.seasonCapacity`: the season appointments a day takes; `recall.seasonSlotMinutes`:
+ *   each one's length. `recall.seasonText`: the invitation's ready text ({müşteri}, {plaka},
+ *   {sezon}, {firma}, {telefon}).
+ * - `safekeeping.kind`: the goods a program keeps, `general` (a device on the shelf) or `tire_set`
+ *   (a tyre hotel: Diş derinliği geçmişi is its report).
+ * - `safekeeping.treadMin`: a tyre set at or below this tread (`Qty4` millimetres) is suggested
+ *   for replacement; `safekeeping.maxAgeYears`: one this old or older by its DOT week. 0 is off.
+ *   `safekeeping.noticeText`: an uncollected item's ready notice ({müşteri}, {etiket}, {gün},
+ *   {firma}, {telefon}).
  */
 const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "approval.autoThreshold": 0,
@@ -62,6 +74,17 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "recall.deferredLeadDays": 15,
   "request.priorityRules": DEFAULT_PRIORITY_RULES as unknown as JsonValue,
   "request.triage": DEFAULT_TRIAGE as unknown as JsonValue,
+  "recall.seasons": [],
+  "recall.seasonLeadDays": 30,
+  "recall.seasonCapacity": 16,
+  "recall.seasonSlotMinutes": 30,
+  "recall.seasonText":
+    "Sayın {müşteri}, {sezon} lastiği değişim zamanı geldi. {plaka} aracınızın lastikleri hazır; randevu için bizi arayabilirsiniz. {firma} {telefon}",
+  "safekeeping.kind": "general",
+  "safekeeping.treadMin": 30_000,
+  "safekeeping.maxAgeYears": 6,
+  "safekeeping.noticeText":
+    "Sayın {müşteri}, {etiket} etiketli emanetiniz {gün} gündür teslim alınmayı bekliyor. Teslim almak için bizi arayabilirsiniz. {firma} {telefon}",
 });
 
 export { SERVICE_SETTINGS };

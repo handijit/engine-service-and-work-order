@@ -18,9 +18,9 @@ const TIRE_SEASON_OPTIONS = Object.freeze([
 
 /** Where an item stands (domain-safekeeping `ITEM_STATUSES`). */
 const SAFEKEEPING_STATUS_OPTIONS = Object.freeze([
-  { value: "received", label: "Teslim alındı" },
+  { value: "received", label: "Rafa konmadı" },
   { value: "stored", label: "Rafta" },
-  { value: "out", label: "Raftan çıktı" },
+  { value: "out", label: "Teslime hazır" },
   { value: "released", label: "Teslim edildi" },
   { value: "cancelled", label: "İptal" },
 ] as const);

@@ -24,7 +24,10 @@ import type { ModuleOps } from "../operation";
 import { readablePhone } from "../company";
 import { allOf, inClause, readPage } from "../read";
 import { fieldOf, textOf } from "../values";
+import { safekeepingPrintTexts } from "../safekeeping-texts";
+import { storageOperations } from "./storage";
 import { notFound } from "../world";
+import { shownCode } from "../object-card";
 import type { SafekeepingPort, ServiceWorld } from "../world";
 
 const id = z.string().min(1);
@@ -137,6 +140,11 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
           withRim: value("with_rim") === true,
           loadIndex: textOf(value("load_index")),
         };
+  };
+  /** A hand-back told on the engine's bus (a season's recall rows close on it). */
+  const released = (itemId: string): string => {
+    world.emit({ type: "safekeeping.item.released", id: itemId });
+    return itemId;
   };
   const assetOf = (object: unknown) =>
     typeof object === "string" ? { type: OBJECT_ENTITY, id: object } : null;
@@ -271,16 +279,36 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
         })),
     receive: (input) => receive(input as Parameters<typeof receive>[0]),
     releaseByScan: (workOrder, label, handedTo) =>
-      safekeeping.releaseByScan({
-        job: { type: WORK_ORDER_TYPE, id: workOrder },
-        labelScan: label,
-        ...(handedTo === undefined ? {} : { handedTo }),
-      }).id,
+      released(
+        safekeeping.releaseByScan({
+          job: { type: WORK_ORDER_TYPE, id: workOrder },
+          labelScan: label,
+          ...(handedTo === undefined ? {} : { handedTo }),
+        }).id
+      ),
+    // A season row's set is a tyre set (only tyre sets have a season).
+    describe: (itemId) => {
+      const item = requiredItem(itemId);
+      const tire = item.tire as NonNullable<Item["tire"]>;
+      return { label: item.labelCode, size: tire.size, season: tire.season };
+    },
+    planOut: (itemId, day) => {
+      const item = requiredItem(itemId);
+      safekeeping.update({
+        id: item.id,
+        version: item.version,
+        plannedOutOn: day,
+      });
+    },
   };
 
   if (world.isModuleOn("safekeeping")) {
     world.registry.safekeeping = port;
-    const templates = safekeepingTemplates();
+    // The engine takes no signature (no boxes on the slips); the words are the sector's.
+    const templates = safekeepingTemplates(
+      safekeepingPrintTexts((key) => world.term(key)),
+      { signatures: false }
+    );
     world.registry.outputs.set("safekeeping-receipt", {
       code: "safekeeping-receipt",
       module: "safekeeping",
@@ -315,9 +343,18 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
     world.registry.labels.set("item", (itemId) => {
       const item = requiredItem(itemId);
       const data = itemLabelData(item, { owner: item.accountName });
+      // The vehicle's plate first (the line is cut at its end): how a set finds its car.
+      const objectId = item.asset?.id ?? null;
+      const object =
+        objectId === null
+          ? null
+          : world.services.asset.objects.get(objectId as never);
       return {
         title: data.label,
-        text: data.owner,
+        text:
+          object === null
+            ? data.owner
+            : `${shownCode(world, object.id, object.code)} · ${data.owner}`,
         meta: [data.line1, data.line2]
           .filter((line) => line !== "")
           .join(" · "),
@@ -393,7 +430,7 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
         ),
       write: true,
       run: ({ item, workOrder, labelScan, override, handedTo }) => {
-        const released =
+        const done =
           workOrder === undefined
             ? safekeeping.release({
                 itemId: item as never,
@@ -408,7 +445,7 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
                 labelScan: labelScan ?? "",
                 ...(handedTo === undefined ? {} : { handedTo }),
               });
-        return { id: released.id, status: released.status };
+        return { id: released(done.id), status: done.status };
       },
     }),
     // Ready to be taken (a device repaired, a set to be fitted): its waiting starts, and the
@@ -529,6 +566,8 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
             id: cell.id,
             code: cell.code,
             zone: cell.zone,
+            // The shelf it is on (Raf doluluğu draws a block's shelves as its rows).
+            shelf: cell.parentId,
             item:
               cell.item === null
                 ? null
@@ -562,7 +601,15 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
     }),
   });
 
-  return { ...itemOps, ...handwritten };
+  return {
+    ...itemOps,
+    ...handwritten,
+    ...operationTable(
+      world,
+      "safekeeping",
+      storageOperations(world, warehouse)
+    ),
+  };
 };
 
 export { SAFEKEEPING_WAREHOUSE, safekeepingOperations };

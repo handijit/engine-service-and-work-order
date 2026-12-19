@@ -194,11 +194,16 @@ describe("sample: the frame of a program's sample data", () => {
         now: () => Date.parse("2026-12-14T09:00:00.000Z"),
         sector: {
           sample: workshopSampleScript(
-            Object.fromEntries(
-              Object.entries(SERVICE_SAMPLE_DATA).filter(
+            Object.fromEntries([
+              ...Object.entries(SERVICE_SAMPLE_DATA).filter(
                 ([key]) => key !== "tyres"
-              )
-            ) as unknown as WorkshopSampleData
+              ),
+              // A tyre hotel keeps no maintenance plans either; its two ustas take the
+              // coming days' appointments in turn.
+              ["maintenancePlans", false],
+              ["technicians", ["Kemal Usta", "Yusuf Usta"]],
+              ["appointmentNote", "Sezon değişimi randevusu (örnek)"],
+            ]) as unknown as WorkshopSampleData
           ),
         },
       });
@@ -209,6 +214,16 @@ describe("sample: the frame of a program's sample data", () => {
             "SELECT COUNT(*) AS n FROM safekeeping_item"
           )
         ).toEqual([{ n: 0 }]);
+        expect(
+          untyred.read<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM asset_plan_rule"
+          )
+        ).toEqual([{ n: 0 }]);
+        expect(
+          untyred.read<{ note: string }>(
+            "SELECT DISTINCT note FROM scheduling_appointment WHERE deleted_at IS NULL"
+          )
+        ).toEqual([{ note: "Sezon değişimi randevusu (örnek)" }]);
       } finally {
         untyred.close();
       }

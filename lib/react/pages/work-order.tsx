@@ -187,7 +187,10 @@ const WorkOrderPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, bridge, term, lower, print, printAll } = useService();
+  const { call, bridge, term, lower, print, printAll, has } = useService();
+  // A program without the customer's approval (kombi, lastik oteli) never asks for it: no
+  // Onaya gönder, no Müşteri onayı tab, no Onay stage or column.
+  const hasApproval = has("approval");
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initialTab ?? "summary");
@@ -217,11 +220,13 @@ const WorkOrderPage = ({
           filters: { "work-order": [id] },
           limit: 20,
         }).catch(() => ({ rows: [] as Invoice[], total: 0 })),
-        call<Page<Queued>>("approval.queue", {
-          workOrder: id,
-          status: "pending",
-          limit: 5,
-        }).catch(() => ({ rows: [] as Queued[], total: 0 })),
+        hasApproval
+          ? call<Page<Queued>>("approval.queue", {
+              workOrder: id,
+              status: "pending",
+              limit: 5,
+            }).catch(() => ({ rows: [] as Queued[], total: 0 }))
+          : Promise.resolve({ rows: [] as Queued[], total: 0 }),
         call<{ name: string }>("workorder.type:get", order.type).catch(() => ({
           name: "",
         })),
@@ -258,7 +263,7 @@ const WorkOrderPage = ({
   const issued = (data?.invoices ?? []).filter(isIssued);
   const proformas = data?.proformas ?? [];
   const openInvoice = issued.find((invoice) => invoice.open_amount > 0);
-  const askable = lines.filter(isAskable);
+  const askable = hasApproval ? lines.filter(isAskable) : [];
 
   /** A step of the flow; a refusal is said, the page is read again either way. */
   const transit = async (
@@ -576,14 +581,20 @@ const WorkOrderPage = ({
         />
       ),
     },
-    {
-      key: "approval",
-      label: "Onay",
-      render: (line) => {
-        const status = lineApprovalStatus(line.approvalStatus);
-        return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
-      },
-    },
+    ...(hasApproval
+      ? [
+          {
+            key: "approval",
+            label: "Onay",
+            render: (line: Line) => {
+              const status = lineApprovalStatus(line.approvalStatus);
+              return (
+                <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+              );
+            },
+          },
+        ]
+      : []),
     {
       key: "net",
       label: LINE_PRICE_LABELS.amount,
@@ -643,7 +654,11 @@ const WorkOrderPage = ({
                 .filter(Boolean)
                 .join(" · "),
             })}
-        stages={STAGES}
+        stages={
+          hasApproval
+            ? STAGES
+            : STAGES.filter((stage) => stage.id !== "approval")
+        }
         {...(order === null || STAGE_OF[order.status] === undefined
           ? {}
           : { currentStageId: STAGE_OF[order.status] as string })}
@@ -856,22 +871,29 @@ const WorkOrderPage = ({
               </TableCard>
             ),
           },
-          {
-            id: "approval",
-            label: "Müşteri onayı",
-            content: (
-              <ApprovalTab
-                lines={lines}
-                pending={(data?.pending.length ?? 0) > 0}
-                onAnswer={() => void answer()}
-                onPrint={() => {
-                  const request = data?.pending[0];
-                  if (request !== undefined)
-                    void print({ output: "approval-list", record: request.id });
-                }}
-              />
-            ),
-          },
+          ...(hasApproval
+            ? [
+                {
+                  id: "approval",
+                  label: "Müşteri onayı",
+                  content: (
+                    <ApprovalTab
+                      lines={lines}
+                      pending={(data?.pending.length ?? 0) > 0}
+                      onAnswer={() => void answer()}
+                      onPrint={() => {
+                        const request = data?.pending[0];
+                        if (request !== undefined)
+                          void print({
+                            output: "approval-list",
+                            record: request.id,
+                          });
+                      }}
+                    />
+                  ),
+                },
+              ]
+            : []),
           {
             id: "photos",
             label: "Fotoğraflar",
@@ -1153,8 +1175,13 @@ const ApprovalTab = ({
 const PhotosTab = ({
   workOrder,
   bridge,
+  entityType = "workorder.work_order",
+  emptyText = "Kabulde ya da işin sonunda çekilen fotoğrafları ekleyin.",
 }: {
+  /** The record the photos are of: a work order, or another (a tyre set) with its type. */
   readonly workOrder: string;
+  readonly entityType?: string;
+  readonly emptyText?: string;
   readonly bridge: {
     readonly invoke: (channel: string, input?: unknown) => Promise<unknown>;
   };
@@ -1165,9 +1192,9 @@ const PhotosTab = ({
   const photos = useLoad(
     () =>
       call<readonly Photo[]>("attachments.list", {
-        entity: { type: "workorder.work_order", id: workOrder },
+        entity: { type: entityType, id: workOrder },
       }),
-    [workOrder, round]
+    [workOrder, entityType, round]
   );
   useEffect(() => {
     for (const photo of photos.data ?? [])
@@ -1190,7 +1217,7 @@ const PhotosTab = ({
   const add = async (): Promise<void> => {
     try {
       const added = (await bridge.invoke("attachments:add", {
-        entity: { type: "workorder.work_order", id: workOrder },
+        entity: { type: entityType, id: workOrder },
         tag: "photo",
       })) as { outcomes: { status: string; message?: string }[] };
       const rejected = added.outcomes.find(
@@ -1220,10 +1247,7 @@ const PhotosTab = ({
       }
     >
       {list.length === 0 ? (
-        <EmptyState
-          title="Fotoğraf yok."
-          description="Kabulde ya da işin sonunda çekilen fotoğrafları ekleyin."
-        />
+        <EmptyState title="Fotoğraf yok." description={emptyText} />
       ) : (
         <FormGrid>
           {list.map((photo) => (
@@ -1248,4 +1272,4 @@ const PhotosTab = ({
   );
 };
 
-export { WorkOrderPage };
+export { PhotosTab, WorkOrderPage };

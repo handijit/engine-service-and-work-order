@@ -1,4 +1,7 @@
+import { mergeSafekeepingTexts } from "@handijitcom/domain-safekeeping";
+import type { SafekeepingTexts } from "@handijitcom/domain-safekeeping";
 import type { SafekeepingServiceOptions } from "@handijitcom/domain-safekeeping/sqlite";
+import { toUpperTr } from "@handijitcom/tr";
 
 /**
  * domain-safekeeping's sentences the counter reads (placing, the delivery's label check, a job
@@ -44,4 +47,26 @@ const safekeepingTexts = (
   };
 };
 
-export { safekeepingTexts };
+/**
+ * The slips' and labels' words in the sector's word for a kept item ("LASTİK TAKIMI FİŞİ",
+ * "Lastik takımı etiketi"); the hand-back's closing line says no word of it.
+ */
+const safekeepingPrintTexts = (
+  term: (key: string) => string
+): SafekeepingTexts => {
+  const word = term("custody");
+  return mergeSafekeepingTexts({
+    print: {
+      intakeTitle: `${toUpperTr(word)} FİŞİ`,
+      intakeName: `${word} fişi`,
+      intakeRollName: `${word} fişi (80 mm)`,
+      itemLabelName: `${word} etiketi (60 × 40 mm)`,
+      itemLabelLargeName: `${word} etiketi (100 × 50 mm)`,
+      goods: word,
+      releaseFooter: "Eksiksiz teslim aldım.",
+      pickCount: `${word} sayısı`,
+    },
+  });
+};
+
+export { safekeepingPrintTexts, safekeepingTexts };

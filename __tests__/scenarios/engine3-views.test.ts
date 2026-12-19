@@ -94,6 +94,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       "safekeeping",
       "commission",
       "personnel",
+      "approval",
     ]);
     // The usta primi is Personel's (7.0): a profile with the prim has Personel.
     expect(() =>
@@ -117,13 +118,40 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       })
     ).toThrow(/storage needs the module safekeeping/);
     // A reserved route without its screen never reaches a menu; Personel's item needs its module.
-    expect(() =>
+    expect(
       defineServiceProgram({
         ...PROFILE,
         modules: ["safekeeping"],
         menu: ["today", "storage", "reports"],
+      }).menu
+    ).toEqual(["today", "storage", "reports"]);
+    expect(() =>
+      defineServiceProgram({
+        ...PROFILE,
+        menu: ["today", "shipments", "reports"],
       })
-    ).toThrow(/storage has no screen yet/);
+    ).toThrow(/shipments has no screen yet/);
+    // 12.0: Bugün's tiles are their modules'; a tyre set's intake is the tyre hotel's.
+    expect(() =>
+      defineServiceProgram({
+        ...PROFILE,
+        home: { tiles: ["inside", "approval"], nextUp: "work-orders" },
+      })
+    ).toThrow(/tile approval needs the module approval/);
+    expect(() =>
+      defineServiceProgram({
+        ...PROFILE,
+        intake: { ...PROFILE.intake, receives: "tyre-set" },
+      })
+    ).toThrow(/tyre set's intake needs the module safekeeping/);
+    expect(
+      defineServiceProgram({
+        ...PROFILE,
+        modules: ["safekeeping"],
+        intake: { ...PROFILE.intake, receives: "tyre-set" },
+        home: { tiles: ["storage.out", "storage.free"], nextUp: "storage" },
+      }).home?.tiles
+    ).toEqual(["storage.out", "storage.free"]);
     expect(() =>
       defineServiceProgram({ ...PROFILE, menu: ["today", "staff", "reports"] })
     ).toThrow(/staff needs the module personnel/);
