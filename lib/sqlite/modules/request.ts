@@ -504,6 +504,22 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           const phone = input.phone === "" ? "" : phoneOf(input.phone);
           const account =
             input.account ?? (phone === "" ? null : accountByPhone(phone));
+          // A known customer's only device is the call's (its job, its measurements, its
+          // history); with several, the call names it in words and the job takes it later.
+          const owned =
+            account === null
+              ? []
+              : (db
+                  .prepare(
+                    `SELECT o.id AS id FROM asset_object o
+                      WHERE o.deleted_at IS NULL AND (SELECT s.party_id FROM asset_ownership s
+                        WHERE s.object_id = o.id AND s.role = 'owner' AND s.deleted_at IS NULL
+                          AND s.to_date IS NULL ORDER BY s.from_date DESC LIMIT 1) = ?`
+                  )
+                  .all(account) as { id: string }[]);
+          const object =
+            input.object ??
+            (owned.length === 1 ? (owned[0] as { id: string }).id : undefined);
           const number = sequences.next(REQUEST_SERIES.key, {
             prefix: REQUEST_SERIES.prefix,
             width: REQUEST_SERIES.width,
@@ -520,8 +536,9 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             location_id: null,
             address: input.address,
             device: input.device,
-            object_type: input.object === undefined ? null : OBJECT_ENTITY,
-            object_id: input.object ?? null,
+            object_type: object === undefined ? null : OBJECT_ENTITY,
+            object_id: object ?? null,
+
             work_order_type_id: null,
             channel: input.channel,
             source: "",

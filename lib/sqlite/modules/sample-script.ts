@@ -1,6 +1,9 @@
 import { addDays } from "@handijitcom/date";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 
+import { contractSample, packageSample } from "./sample-contracts";
+import type { SampleContract, SamplePackage } from "./sample-contracts";
+
 /**
  * Calls one of the engine's operations from a sample script: its value, or its refusal thrown
  * (the whole load is then undone).
@@ -47,10 +50,22 @@ type SampleJob = {
    * job without a part (software). Left out, any part of the stock in turn.
    */
   readonly part?: string | null;
+  /** A device program's job of one object type (a kombi's, a klima's); left out, any object's. */
+  readonly objectType?: string;
 };
 
 /** A part the catalog carries, once per brand: its name and its sale price in lira. */
 type SamplePart = { readonly name: string; readonly lira: number };
+
+/**
+ * A material the catalog carries once, of no brand (a klima installation's copper pipe by the
+ * metre): its name, its sale price in lira per unit, its unit (`m`; default `adet`) and the
+ * stock received (default ten).
+ */
+type SampleMaterial = SamplePart & {
+  readonly unit?: string;
+  readonly stock?: number;
+};
 
 /** A vehicle's make, model and model year, the sample's cars take in turn. */
 type SampleVehicle = {
@@ -64,6 +79,8 @@ type SampleDevice = {
   readonly type: string;
   readonly brand: string;
   readonly model: string;
+  /** Its type's own fields (a klima's unit, capacity and refrigerant), as the device form takes them. */
+  readonly custom?: Readonly<Record<string, string | number | boolean | null>>;
 };
 
 /** A call the sample keeps open (the request module's): who, the device, what is wrong, how urgent. */
@@ -75,6 +92,8 @@ type SampleRequest = {
   readonly description: string;
   /** The answer of the engine's triage "Aciliyet" (`normal`, `today`, `urgent`). */
   readonly urgency: string;
+  /** A sector's own triage answers instead (kombi: `{ gaz_kokusu: true }`). */
+  readonly triage?: Readonly<Record<string, string | boolean>>;
 };
 
 /**
@@ -152,6 +171,29 @@ type WorkshopSampleBase = {
   readonly maintenancePlans?: boolean;
   /** The coming days' appointments' note (default the workshop's periodic maintenance). */
   readonly appointmentNote?: string;
+  /** The maintenance contracts (with the `contract` module), made today (kombi servis: three). */
+  readonly contracts?: readonly SampleContract[];
+  /** The montaj paketleri, made with the catalog (kombi servis: two). */
+  readonly packages?: readonly SamplePackage[];
+  /** The materials of no brand, stocked with the parts (a package's pipe, cable, bracket). */
+  readonly materials?: readonly SampleMaterial[];
+};
+
+/**
+ * The job of the sample's `index`th work order: the jobs in turn, a device's among its type's own
+ * (no klima job on a kombi) when the jobs name their types.
+ */
+const jobOf = (
+  jobs: readonly SampleJob[],
+  index: number,
+  objectType: string | undefined
+): number => {
+  const own = jobs
+    .map((job, at) => ({ job, at }))
+    .filter(
+      ({ job }) => job.objectType === undefined || job.objectType === objectType
+    );
+  return (own[index % own.length] as { at: number }).at;
 };
 
 /** A general workshop's deferred jobs (section 10: six, each its own). */
@@ -221,6 +263,8 @@ const workshopSampleScript =
     let technicians: string[] = [];
     let resources: string[] = [];
     let cards: string[] = [];
+    let materials: string[] = [];
+    const named = new Map<string, string>();
     let supplier = "";
     // The 25 objects: vehicles by their plates, or a device program's devices by their serials.
     const vehicles: {
@@ -228,6 +272,8 @@ const workshopSampleScript =
       object: string;
       plate: string;
       device?: SampleDevice;
+      /** A device's object type code (its jobs are its type's). */
+      type?: string;
     }[] = [];
     const isDevices = data.devices !== undefined;
     on(start, () => {
@@ -277,18 +323,39 @@ const workshopSampleScript =
             }).id
         )
       );
-      // The stock: ten of each card, ordered from the supplier and received.
+      // The materials of no brand, each once.
+      const materialList = data.materials ?? [];
+      materials = materialList.map(
+        ({ name, lira, unit }, index) =>
+          save("catalog.product", {
+            code: `ORN-M${two(index + 1)}`,
+            name: `${name}${MARK}`,
+            kind: "stock",
+            unit: unit ?? "adet",
+            sale_price: lira * 10_000,
+            purchase_price: lira * 6_000,
+            vat_rate: 2000,
+          }).id
+      );
+      // The stock: ten of each card (a material its own), ordered from the supplier and received.
       supplier = save("party.account", {
         name: `${data.supplier}${MARK}`,
         kind: "supplier",
         phone: "0216 555 40 40",
       }).id;
       const [order] = call<string[]>("parts.purchaseOrder.draft", {
-        items: cards.map((product) => ({
-          supplier,
-          product,
-          quantity: 10 * PIECE,
-        })),
+        items: [
+          ...cards.map((product) => ({
+            supplier,
+            product,
+            quantity: 10 * PIECE,
+          })),
+          ...materialList.map((material, index) => ({
+            supplier,
+            product: materials[index] as string,
+            quantity: (material.stock ?? 10) * PIECE,
+          })),
+        ],
       }) as [string];
       call("parts.purchaseOrder.issue", {
         id: order,
@@ -296,7 +363,15 @@ const workshopSampleScript =
       });
       // Each card's shelf (ten to a shelf; the goods come in onto it), its supplier and its
       // critical level; every ninth is below it (amber on its page).
-      cards.forEach((product, index) =>
+      // A card by its name, as a package names its parts: a material, or the first brand's part
+      // (the first brand's cards come first).
+      data.parts.forEach(({ name }, index) =>
+        named.set(name, cards[index] as string)
+      );
+      materialList.forEach(({ name }, index) =>
+        named.set(name, materials[index] as string)
+      );
+      [...cards, ...materials].forEach((product, index) =>
         call("parts.part.settings", {
           product,
           shelf: `A-${two(Math.floor(index / 10) + 1)}`,
@@ -338,19 +413,30 @@ const workshopSampleScript =
           const device = data.devices[
             index % data.devices.length
           ] as SampleDevice;
-          const object = save("asset.object", {
+          const card = {
             type: objectType(device.type),
             code: `${data.serialPrefix}-${String(1000 + index)}`,
             name: `${device.brand} ${device.model}`,
             owner,
-            // Installed or sold a month to two years and more ago: some still under warranty.
-            in_service_on: addDays(today, -(30 + index * 31)),
-          }).id;
+          };
+          // Installed or sold a month to two years and more ago: some still under warranty.
+          const since = addDays(today, -(30 + index * 31));
+          // A device with its type's own fields is saved as the device form saves it.
+          const object =
+            device.custom === undefined
+              ? save("asset.object", { ...card, in_service_on: since }).id
+              : call<{ id: string }>("asset.device.save", {
+                  ...card,
+                  inServiceOn: since,
+                  custom: device.custom,
+                }).id;
+
           vehicles.push({
             owner,
             object,
             plate: `${device.brand} ${device.model}`,
             device,
+            type: device.type,
           });
           continue;
         }
@@ -430,7 +516,7 @@ const workshopSampleScript =
       const vehicle = vehicles[
         index % vehicles.length
       ] as (typeof vehicles)[number];
-      const job = index % data.jobs.length;
+      const job = jobOf(data.jobs, index, vehicle.type);
       const opened = addDays(today, -(118 - index * 3));
       const meter = 20_000 + (index % vehicles.length) * 3_000 + index * 400;
       meters.set(vehicle.object, meter);
@@ -530,8 +616,17 @@ const workshopSampleScript =
     // are due in the coming weeks, the rest later in the year (section 10: the reminder list
     // holds what is due, not every plan overdue).
     on(addDays(today, -1), () => {
-      // A device's plan is its sector's (a kombi's yearly maintenance), not a car's.
-      if (isDevices) return;
+      // A device's plan is its type's (a kombi's yearly maintenance, a klima's season), counted
+      // from staggered days a year back, so a few are due in the coming weeks.
+      if (isDevices) {
+        vehicles.forEach(({ object }, index) => {
+          call("asset.device.plan.start", {
+            object,
+            startOn: addDays(today, -372 + index * 9),
+          });
+        });
+        return;
+      }
       if (data.maintenancePlans === false) return;
       vehicles.forEach(({ object }, index) => {
         save("asset.plan", {
@@ -634,7 +729,7 @@ const workshopSampleScript =
               address: each.address,
               device: each.device,
               description: each.description,
-              triage: { urgency: each.urgency },
+              triage: each.triage ?? { urgency: each.urgency },
             });
           },
           `${two(8 + index)}:${two((index * 13) % 60)}`
@@ -724,6 +819,29 @@ const workshopSampleScript =
         on,
         technicians,
         hasCommission: has("commission"),
+      });
+    if (has("contract") && data.contracts !== undefined)
+      contractSample(call, {
+        today,
+        on,
+        contracts: data.contracts,
+        owners: () => ({
+          customers: vehicles.slice(0, 20).map(({ owner, object }) => ({
+            account: owner,
+            objects: [object],
+          })),
+          fleet: {
+            account: (vehicles[20] as (typeof vehicles)[number]).owner,
+            objects: vehicles.slice(20).map(({ object }) => object),
+          },
+        }),
+      });
+    if (data.packages !== undefined)
+      packageSample(call, {
+        on,
+        day: start,
+        packages: data.packages,
+        cardOf: (name) => named.get(name) as string,
       });
     // The reminders of a program that keeps them.
     if (has("recall")) call("recall.scan", {});
@@ -960,6 +1078,7 @@ export type {
   SamplePart,
   SampleScript,
   SampleDevice,
+  SampleMaterial,
   SampleRequest,
   SampleVehicle,
   WorkshopSampleData,

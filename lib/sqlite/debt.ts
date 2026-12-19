@@ -17,6 +17,8 @@ const SALES_INVOICE = "sales_invoice";
 
 /** The setting that says the source debts of the work orders before 8.0.0 were posted. */
 const POSTED_KEY = "billing.debtsPosted";
+/** The ledger source of a contract fee's accrual line (domain-billing-schedule). */
+const ACCRUAL_SOURCE = "billingschedule.accrual";
 
 /** An amount as the screens write it ("1.388,00 TL"). */
 const lira = (kurus: number): string =>
@@ -77,6 +79,8 @@ type AccountState = {
   readonly workshop: number;
   readonly delivered: number;
   readonly opening: number;
+  /** A contract's fee charged and still open (its accrual lines). */
+  readonly contracts: number;
 };
 
 /** The live source debts of a work order: one per payer account. */
@@ -287,15 +291,17 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
              THEN o.open_amount END), 0) AS delivered,
            COALESCE(SUM(CASE WHEN m.source_type = ? AND (w.status IS NULL
              OR w.status NOT IN ('delivered', 'closed')) THEN o.open_amount END), 0) AS workshop,
-           COALESCE(SUM(CASE WHEN m.kind = 'opening' THEN o.open_amount END), 0) AS opening
+           COALESCE(SUM(CASE WHEN m.kind = 'opening' THEN o.open_amount END), 0) AS opening,
+           COALESCE(SUM(CASE WHEN m.source_type = ? THEN o.open_amount END), 0) AS contracts
          FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
          LEFT JOIN workorder_work_order w ON w.id = m.source_id
          WHERE o.account_id = ? AND m.side = 'debit'`
       )
-      .get(WORK_ORDER_TYPE, WORK_ORDER_TYPE, accountId) as {
+      .get(WORK_ORDER_TYPE, WORK_ORDER_TYPE, ACCRUAL_SOURCE, accountId) as {
       delivered: number;
       workshop: number;
       opening: number;
+      contracts: number;
     };
     return {
       balance: summary.balance,

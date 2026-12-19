@@ -1,5 +1,9 @@
 import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
-import { searchHintOf } from "@handijitcom/engine-service-and-work-order";
+import {
+  inSentence,
+  objectIdentity,
+  searchHintOf,
+} from "@handijitcom/engine-service-and-work-order";
 import {
   ConfirmDialog,
   DataTable,
@@ -92,14 +96,24 @@ const WorkOrdersPage = ({
         : Promise.resolve({ rows: [] as readonly DeferredLine[] }),
     [tab, round]
   );
-  // A tyre hotel's intake keeps a set; its work orders open with the vehicle's intake.
+  // The main action: a tyre hotel's work orders open with the vehicle's intake (its own intake
+  // keeps a set); a program without an intake starts its job with a new call.
   const opener = profile.workOrderIntake ?? profile.intake;
-  const intake = (): void =>
-    navigation.navigate(
-      profile.workOrderIntake === undefined
-        ? { view: "intake" }
-        : { view: "work-order-intake" }
-    );
+  const start =
+    opener === undefined
+      ? {
+          label: "Yeni çağrı",
+          onClick: () => navigation.navigate({ view: "calls", isNew: true }),
+        }
+      : {
+          label: opener.title,
+          onClick: () =>
+            navigation.navigate(
+              profile.workOrderIntake === undefined
+                ? { view: "intake" }
+                : { view: "work-order-intake" }
+            ),
+        };
   const columns: DataTableColumn<WorkOrderRow>[] = [
     {
       key: "code",
@@ -185,7 +199,7 @@ const WorkOrdersPage = ({
     <>
       <ListPage
         title={term("workOrder.plural")}
-        primaryAction={{ label: opener.title, onClick: intake }}
+        primaryAction={start}
         {...(profile.workOrderBoard === true
           ? {
               actions: (
@@ -207,7 +221,11 @@ const WorkOrdersPage = ({
         search={{
           value: search,
           onChange: setSearch,
-          placeholder: `${term("workOrder")} no, ${searchHintOf(profile.intake)}, müşteri ya da telefon`,
+          placeholder: `${term("workOrder")} no, ${
+            profile.intake === undefined
+              ? inSentence(objectIdentity(profile).codeLabel)
+              : searchHintOf(profile.intake)
+          }, müşteri ya da telefon`,
         }}
         isLoading={
           isBoard
@@ -228,7 +246,7 @@ const WorkOrdersPage = ({
             ? {
                 title: `Açık ${lower("workOrder")} yok.`,
                 description: `Açık ${lower("workOrder.plural")} durumlarına göre burada dizilir.`,
-                action: { label: opener.title, onClick: intake },
+                action: start,
               }
             : isDeferred
               ? {
@@ -237,8 +255,8 @@ const WorkOrdersPage = ({
                 }
               : {
                   title: `Bu durumda ${lower("workOrder")} yok.`,
-                  description: `${opener.title} ile yeni ${lower("workOrder")} açın.`,
-                  action: { label: opener.title, onClick: intake },
+                  description: `${start.label} ile yeni ${lower("workOrder")} açın.`,
+                  action: start,
                 }
         }
         testId="work-orders"

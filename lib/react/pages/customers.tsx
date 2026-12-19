@@ -11,6 +11,9 @@ import {
 } from "@handijitcom/app-kit/react";
 import type { StatementRange, StatementRow } from "@handijitcom/app-kit/react";
 import {
+  inSentence,
+  intakeOf,
+  objectIdentity,
   recallStatus,
   safekeepingStatus,
   searchHintOf,
@@ -28,6 +31,7 @@ import {
   ReadOnlyValue,
   StatusBadge,
   toast,
+  UISize,
   UIVariant,
 } from "@handijitcom/ui";
 import type { DataTableColumn, MenuItem } from "@handijitcom/ui";
@@ -60,6 +64,8 @@ import type { ObjectRow, WorkOrderRow } from "../views";
 import { CollectFor } from "./account";
 import { ContractsTab } from "./contracts";
 import { QuotesTab } from "./quotes";
+import { DeviceDialog, DeviceFields, useDevice } from "./devices";
+import { ObjectMeasurementsTab } from "./measurements";
 import type { AccountStateRow } from "./account";
 import { usePrintCard, VehicleMaintenance } from "./maintenance";
 import { ReleaseDialog } from "./storage-dialogs";
@@ -83,6 +89,8 @@ type Account = {
 type Recall = {
   readonly id: string;
   readonly version: number;
+  readonly account: string | null;
+  readonly object: string | null;
   readonly title: string;
   readonly due_on: string | null;
   readonly status: string;
@@ -179,7 +187,8 @@ const useOrderColumns = (
 
 /**
  * Müşteriler ve araçlar (ListPage): the customers, their objects and the follow-ups (recalls), one
- * search each; a customer's row opens the customer, an object's the object.
+ * search each; a customer's row opens the customer, an object's the object, a follow-up's its
+ * object (else its customer). A follow-up still to call is marked "Aradım" on its row.
  */
 const CustomersPage = ({
   tab: initial,
@@ -198,6 +207,10 @@ const CustomersPage = ({
   const [tab, setTab] = useState(initial ?? tabs[0] ?? "customers");
   const [search, setSearch] = useState("");
   const [isAdding, setAdding] = useState(false);
+  const [isAddingObject, setAddingObject] = useState(false);
+  const identity = objectIdentity(profile);
+  // A program without an intake adds its objects on their own (Yeni cihaz).
+  const addsObjects = profile.intake === undefined;
   const [round, setRound] = useState(0);
   const counts = useLoad(async () => {
     const hasContracts = profile.customerTabs.includes("contracts");
@@ -381,10 +394,14 @@ const CustomersPage = ({
     <>
       <ListPage
         title={title}
-        primaryAction={{
-          label: "Yeni müşteri",
-          onClick: () => setAdding(true),
-        }}
+        primaryAction={
+          tab === "objects" && addsObjects
+            ? {
+                label: `Yeni ${lower("object")}`,
+                onClick: () => setAddingObject(true),
+              }
+            : { label: "Yeni müşteri", onClick: () => setAdding(true) }
+        }
         // A strip of one tab is no choice (TASARIM §3: 2–7 tabs): a profile of customers only
         // shows the list without one.
         {...(tabs.length < 2 ? {} : { tabs: tabsProp })}
@@ -393,7 +410,11 @@ const CustomersPage = ({
           onChange: setSearch,
           placeholder:
             tab === "objects"
-              ? `${sentenceOf(searchHintOf(profile.intake))}, müşteri ya da telefon`
+              ? `${sentenceOf(
+                  profile.intake === undefined
+                    ? inSentence(identity.codeLabel)
+                    : searchHintOf(profile.intake)
+                )}, müşteri ya da telefon`
               : "Ad ya da telefon",
         }}
         moreActions={moreActions}
@@ -415,14 +436,23 @@ const CustomersPage = ({
                   description: `Bakımı yaklaşan ${lower("object.plural")} ve ertelenen işler burada listelenir.`,
                 }
               : tab === "objects"
-                ? {
-                    title: `Henüz ${lower("object")} yok.`,
-                    description: `${profile.intake.title} ile ilk ${lower("object.acc")} kaydedin.`,
-                    action: {
-                      label: profile.intake.title,
-                      onClick: () => navigation.navigate({ view: "intake" }),
-                    },
-                  }
+                ? profile.intake === undefined
+                  ? {
+                      title: `Henüz ${lower("object")} yok.`,
+                      description: `Yeni ${lower("object")} ile ilk ${lower("object.acc")} kaydedin.`,
+                      action: {
+                        label: `Yeni ${lower("object")}`,
+                        onClick: () => setAddingObject(true),
+                      },
+                    }
+                  : {
+                      title: `Henüz ${lower("object")} yok.`,
+                      description: `${profile.intake.title} ile ilk ${lower("object.acc")} kaydedin.`,
+                      action: {
+                        label: profile.intake.title,
+                        onClick: () => navigation.navigate({ view: "intake" }),
+                      },
+                    }
                 : {
                     title: "Henüz müşteri yok.",
                     description:
@@ -548,15 +578,24 @@ const CustomersPage = ({
             columns={[
               {
                 key: "code",
-                label: profile.intake.codeLabel,
+                label: identity.codeLabel,
                 isAlwaysVisible: true,
                 render: (row) => row.code,
               },
               {
                 key: "name",
-                label: intakeNameLabel(profile.intake.isVehicle),
+                label: intakeNameLabel(identity.isVehicle),
                 render: (row) => row.name || "–",
               },
+              ...(addsObjects
+                ? [
+                    {
+                      key: "type",
+                      label: "Tür",
+                      render: (row: ObjectRow) => row.type,
+                    },
+                  ]
+                : []),
               {
                 key: "owner",
                 label: "Müşteri",
@@ -608,7 +647,13 @@ const CustomersPage = ({
             label={term("recall.plural")}
             rows={recalls.data?.rows ?? []}
             getRowKey={(row) => row.id}
-            onRowActivate={(row) => void markInvited(row)}
+            onRowActivate={(row) =>
+              row.object === null
+                ? row.account === null
+                  ? undefined
+                  : navigation.navigate({ view: "customer", id: row.account })
+                : navigation.navigate({ view: "object", id: row.object })
+            }
             columns={[
               {
                 key: "title",
@@ -638,10 +683,36 @@ const CustomersPage = ({
                   );
                 },
               },
+              {
+                key: "actions",
+                label: "İşlemler",
+                isPrintHidden: true,
+                render: (row) =>
+                  row.status === "listed" ? (
+                    <Button
+                      variant={UIVariant.SECONDARY}
+                      size={UISize.SMALL}
+                      onClick={() => void markInvited(row)}
+                    >
+                      Aradım
+                    </Button>
+                  ) : (
+                    "–"
+                  ),
+              },
             ]}
           />
         )}
       </ListPage>
+      {isAddingObject ? (
+        <DeviceDialog
+          onClose={() => setAddingObject(false)}
+          onSaved={(id) => {
+            setAddingObject(false);
+            navigation.navigate({ view: "object", id });
+          }}
+        />
+      ) : null}
       {isAdding ? (
         <ServiceRecordDialog
           record="account"
@@ -694,12 +765,13 @@ const CustomerPage = ({
   const { call, term, profile, print, excel } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [tab, setTab] = useState(initialTab ?? "summary");
-  const [dialog, setDialog] = useState<"edit" | "invoice" | "collect" | null>(
-    null
-  );
+  const [dialog, setDialog] = useState<
+    "edit" | "invoice" | "collect" | "object" | null
+  >(null);
   const [round, setRound] = useState(0);
   const [range, setRange] = useState<StatementRange>(statementRange);
   const orderColumns = useOrderColumns("customer");
+  const identity = objectIdentity(profile);
   const load = useLoad(async () => {
     const [account, objects, orders, state] = await Promise.all([
       call<Account>("party.account:get", id),
@@ -730,8 +802,18 @@ const CustomerPage = ({
     dueDate: state?.dueDate ?? null,
     today: todayIso(),
     parts: [
-      { label: "Atölyede devam eden işler", amount: state?.workshop ?? 0 },
+      {
+        label:
+          profile.intake === undefined
+            ? "Devam eden işler"
+            : "Atölyede devam eden işler",
+        amount: state?.workshop ?? 0,
+      },
       { label: "Teslim edilmiş", amount: state?.delivered ?? 0 },
+      // A contract's fee charged and still open (ORTAK §17).
+      ...((state?.contracts ?? 0) > 0
+        ? [{ label: "Sözleşme bedelleri", amount: state?.contracts ?? 0 }]
+        : []),
       ...((state?.opening ?? 0) > 0
         ? [{ label: "Devir", amount: state?.opening ?? 0 }]
         : []),
@@ -740,6 +822,14 @@ const CustomerPage = ({
   const status = useAccountStatus(balance);
   const owes = balance.balance > 0;
   const intake = (): void => navigation.navigate({ view: "intake" });
+  // The next step when nothing is owed: the intake, else (a program without one) a new object.
+  const start =
+    profile.intake === undefined
+      ? {
+          label: `Yeni ${term("object").toLocaleLowerCase("tr-TR")}`,
+          onClick: () => setDialog("object"),
+        }
+      : { label: profile.intake.title, onClick: intake };
   const reload = (): void => {
     setDialog(null);
     setRound((value) => value + 1);
@@ -798,11 +888,11 @@ const CustomerPage = ({
         nextStep={
           owes
             ? { label: "Tahsil et", onClick: () => setDialog("collect") }
-            : { label: profile.intake.title, onClick: intake }
+            : start
         }
         actions={[
           ...(owes
-            ? [{ id: "intake", label: profile.intake.title, onSelect: intake }]
+            ? [{ id: "intake", label: start.label, onSelect: start.onClick }]
             : []),
           { id: "edit", label: "Düzenle", onSelect: () => setDialog("edit") },
           {
@@ -931,13 +1021,13 @@ const CustomerPage = ({
                 columns={[
                   {
                     key: "code",
-                    label: profile.intake.codeLabel,
+                    label: identity.codeLabel,
                     isAlwaysVisible: true,
                     render: (row) => row.code,
                   },
                   {
                     key: "name",
-                    label: intakeNameLabel(profile.intake.isVehicle),
+                    label: intakeNameLabel(identity.isVehicle),
                     render: (row) => row.name || "–",
                   },
                   {
@@ -1021,6 +1111,16 @@ const CustomerPage = ({
           onSaved={reload}
         />
       ) : null}
+      {dialog === "object" ? (
+        <DeviceDialog
+          account={id}
+          onClose={() => setDialog(null)}
+          onSaved={(objectId) => {
+            setDialog(null);
+            navigation.navigate({ view: "object", id: objectId });
+          }}
+        />
+      ) : null}
       {dialog === "collect" && account !== null ? (
         <CollectFor
           target={{ account: id }}
@@ -1061,17 +1161,22 @@ const ObjectPage = ({
   const printCard = usePrintCard();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [releasing, setReleasing] = useState<KeptItem | null>(null);
+  const [isEditing, setEditing] = useState(false);
   const [round, setRound] = useState(0);
   const orderColumns = useOrderColumns("object");
   const hasStorage = has("safekeeping");
+  const identity = objectIdentity(profile);
   // A vehicle's maintenance (its interval, its card) is a workshop's with Bakımı gelenler.
   const hasMaintenance =
-    profile.intake.isVehicle && profile.menu.includes("maintenance");
+    identity.isVehicle && profile.menu.includes("maintenance");
   // A tyre hotel takes a set in with its wizard (Takım kabul), the vehicle's plate filled in.
   const store = (code: string): void =>
     navigation.navigate({ view: "intake", code });
   // The work its customer put off (ux/oto-servis.md 1.2: "Ertelenen işler" on its page).
   const deferred = useObjectDeferred(id);
+  // A program without an intake keeps its devices' cards here: their type and own fields.
+  const isDevice = profile.intake === undefined;
+  const device = useDevice(isDevice ? id : null, round);
   const load = useLoad(async () => {
     const [objects, orders, kept] = await Promise.all([
       call<Page<ObjectRow>>("workorder.view.objects", { limit: 500 }),
@@ -1115,13 +1220,20 @@ const ObjectPage = ({
         }}
         {...(object === null
           ? {}
-          : {
-              nextStep: {
-                label: profile.intake.title,
-                onClick: () =>
-                  navigation.navigate({ view: "intake", code: object.code }),
-              },
-            })}
+          : profile.intake === undefined
+            ? {
+                nextStep: {
+                  label: "Düzenle",
+                  onClick: () => setEditing(true),
+                },
+              }
+            : {
+                nextStep: {
+                  label: profile.intake.title,
+                  onClick: () =>
+                    navigation.navigate({ view: "intake", code: object.code }),
+                },
+              })}
         actions={[
           // ux/oto-servis.md 1.10: the maintenance card, a visible print beside the next step
           // (TASARIM §6).
@@ -1135,7 +1247,7 @@ const ObjectPage = ({
               ]
             : []),
           ...(hasStorage &&
-          profile.intake.receives === "tyre-set" &&
+          profile.intake?.receives === "tyre-set" &&
           object !== null
             ? [
                 {
@@ -1161,13 +1273,15 @@ const ObjectPage = ({
                 <FormGrid>
                   <FormGridItem span={4}>
                     <ReadOnlyValue
-                      label={profile.intake.codeLabel}
+                      label={
+                        device.data?.type.identityLabel ?? identity.codeLabel
+                      }
                       value={object.code}
                     />
                   </FormGridItem>
                   <FormGridItem span={4}>
                     <ReadOnlyValue
-                      label={intakeNameLabel(profile.intake.isVehicle)}
+                      label={intakeNameLabel(identity.isVehicle)}
                       value={object.name || "–"}
                     />
                   </FormGridItem>
@@ -1191,6 +1305,27 @@ const ObjectPage = ({
                   {profile.qualityClasses === true ? (
                     <SupportPeriodFields object={object.id} />
                   ) : null}
+                  {device.data === null ? null : (
+                    <>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Tür"
+                          value={device.data.type.name}
+                        />
+                      </FormGridItem>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Kurulum tarihi"
+                          value={
+                            device.data.inServiceOn === null
+                              ? "–"
+                              : formatDate(device.data.inServiceOn)
+                          }
+                        />
+                      </FormGridItem>
+                      <DeviceFields device={device.data} />
+                    </>
+                  )}
                   {hasMaintenance ? (
                     <FormGridItem span={12}>
                       <VehicleMaintenance object={object.id} />
@@ -1222,6 +1357,17 @@ const ObjectPage = ({
             count: deferred.rows.length,
             content: <ObjectDeferredWork rows={deferred.rows} />,
           },
+          // A device's measurements over its visits (its type's forms).
+          ...(isDevice
+            ? [
+                {
+                  id: "measurements",
+                  label: "Ölçümler",
+                  frame: "cards" as const,
+                  content: <ObjectMeasurementsTab object={id} />,
+                },
+              ]
+            : []),
           ...(hasStorage
             ? [
                 {
@@ -1232,7 +1378,7 @@ const ObjectPage = ({
                   ).length,
                   content: (
                     <TableCard
-                      {...(profile.intake.receives === "tyre-set" &&
+                      {...(profile.intake?.receives === "tyre-set" &&
                       object !== null
                         ? {
                             toolbar: (
@@ -1249,7 +1395,7 @@ const ObjectPage = ({
                       {(load.data?.kept ?? []).length === 0 ? (
                         <EmptyState
                           title={`Rafta ${term("custody").toLocaleLowerCase("tr-TR")} yok.`}
-                          description={`${profile.intake.title} ile rafa koyun; etiketi yazıcıya gider.`}
+                          description={`${intakeOf(profile).title} ile rafa koyun; etiketi yazıcıya gider.`}
                         />
                       ) : (
                         <DataTable<KeptItem>
@@ -1257,7 +1403,7 @@ const ObjectPage = ({
                           rows={load.data?.kept ?? []}
                           getRowKey={(row) => row.id}
                           onRowActivate={(row) =>
-                            profile.intake.receives === "tyre-set"
+                            profile.intake?.receives === "tyre-set"
                               ? navigation.navigate({
                                   view: "storage-item",
                                   id: row.id,
@@ -1307,6 +1453,16 @@ const ObjectPage = ({
             : []),
         ]}
       />
+      {isEditing && device.data !== null ? (
+        <DeviceDialog
+          device={device.data}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            setRound((value) => value + 1);
+          }}
+        />
+      ) : null}
       {releasing === null ? null : (
         <ReleaseDialog
           item={releasing.id}

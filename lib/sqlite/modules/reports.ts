@@ -6,6 +6,7 @@ import {
   WORKSHOP_FLOW,
 } from "@handijitcom/domain-work-order";
 import {
+  CONTRACT_KIND_OPTIONS,
   COVERAGE_TYPE_OPTIONS,
   LINE_KIND_OPTIONS,
   PART_WAIT_STATUS_OPTIONS,
@@ -117,6 +118,29 @@ const TIRE_SEASON_OPTIONS = [
 ] as const;
 
 /** The work order states that are done (no longer open work). */
+/** A contract's stored status (domain-contract's) in words, as the reports show it. */
+const STORED_CONTRACT_STATUS_OPTIONS = [
+  { value: "active", label: "Yürürlükte" },
+  { value: "ended", label: "Bitti" },
+  { value: "terminated", label: "Feshedildi" },
+  { value: "not_renewed", label: "Yenilenmedi" },
+] as const;
+/** A contract visit's status in words (a cancelled one is no visit to keep). */
+const VISIT_STATUS_OPTIONS = [
+  { value: "planned", label: "Planlandı" },
+  { value: "done", label: "Yapıldı" },
+  { value: "missed", label: "Yapılmadı" },
+] as const;
+/** An accrual line's age: paid, not yet due, or how long past its day. */
+const ACCRUAL_AGING_OPTIONS = [
+  { value: "paid", label: "Ödendi" },
+  { value: "not_due", label: "Vadesi gelmedi" },
+  { value: "d30", label: "1–30 gün" },
+  { value: "d60", label: "31–60 gün" },
+  { value: "d90", label: "61–90 gün" },
+  { value: "d90plus", label: "90 günden fazla" },
+] as const;
+
 const DONE = `('completed', 'delivered', 'closed', 'cancelled')`;
 const COMPLETED = `('completed', 'delivered', 'closed')`;
 /** A line that counts in a work order's totals. */
@@ -361,6 +385,37 @@ const ORDER_VIEW = [
  * vehicle stock and the external service), each its owner module's,
  * guarded by that module's read key. `R0n` is the document's code, in the keywords.
  */
+/**
+ * A report a sector defines on the engine's query (section 6.5, "Sektör paketinde tanımlanan
+ * raporlar": kombi servis's fault codes and gas refills): its owner module, its code (`R42`),
+ * and its definition as the engine's own.
+ */
+type SectorReport = Omit<
+  ReportDefinition,
+  "id" | "group" | "restricted" | "description" | "keywords"
+> & {
+  readonly module: string;
+  readonly no: string;
+  readonly description: string;
+  readonly keywords: string;
+};
+
+/** A report of a module: its id from its code, guarded by its module's read key. */
+const report = (
+  module: string,
+  no: string,
+  definition: Omit<SectorReport, "module" | "no">
+): ReportDefinition & { readonly module: string } => ({
+  ...defineReport({
+    ...definition,
+    id: `service.${no.toLowerCase()}`,
+    group: module,
+    restricted: `service.${module}.read`,
+    keywords: `${no} ${definition.keywords}`,
+  }),
+  module,
+});
+
 const serviceReports = ({
   stages,
   treadMin,
@@ -374,24 +429,6 @@ const serviceReports = ({
   /** Listed only in a program that keeps tyre sets (`safekeeping.kind`). */
   readonly tyresOnly?: true;
 })[] => {
-  const report = (
-    module: string,
-    no: string,
-    definition: Omit<
-      ReportDefinition,
-      "id" | "group" | "restricted" | "description" | "keywords"
-    > & { readonly description: string; readonly keywords: string }
-  ) => ({
-    ...defineReport({
-      ...definition,
-      id: `service.${no.toLowerCase()}`,
-      group: module,
-      restricted: `service.${module}.read`,
-      keywords: `${no} ${definition.keywords}`,
-    }),
-    module,
-  });
-
   return [
     report("workorder", "R01", {
       title: "Günlük iş özeti",
@@ -1438,6 +1475,141 @@ const serviceReports = ({
       defaultGrouping: "year",
       sort: { key: "day", direction: "desc" },
     }),
+    // The contract module's (section 6.5): the renewals, the visits kept, the fee's accruals.
+    report("contract", "R12", {
+      title: "Sözleşme yenileme takvimi",
+      description:
+        "Bitişi dönemde olan sözleşmeler: kalan gün, durum; yenilenmeyenin ve feshedilenin nedeni.",
+      keywords: "sözleşme yenileme bitiş kayıp neden fesih",
+      source: (values) => ({
+        sql: `SELECT c.id AS id, c.contract_no AS code, COALESCE(a.name, '') AS account,
+            COALESCE(a.search, '') AS account_search,
+            ${labelSql("c.kind", CONTRACT_KIND_OPTIONS)} AS kind_label, c.ends_on AS ends_on,
+            CAST(julianday(c.ends_on) - julianday(?) AS INTEGER) AS days_left,
+            c.status AS status, ${labelSql("c.status", STORED_CONTRACT_STATUS_OPTIONS)} AS status_label,
+            COALESCE(NULLIF(c.lost_reason, ''), NULLIF(c.termination_reason, ''), '') AS reason,
+            COALESCE(c.lost_to, '') AS lost_to, COALESCE(c.amount, 0) AS amount,
+            c.currency AS currency
+          FROM contract_contract c LEFT JOIN party_account a ON a.id = c.account_id
+          WHERE c.deleted_at IS NULL AND c.status <> 'draft'`,
+        params: [asOf(values)],
+      }),
+      rowKey: "id",
+      columns: [
+        code("code", "Sözleşme"),
+        text("account", "Müşteri", 28),
+        text("kind_label", "Tür"),
+        day("ends_on", "Bitiş"),
+        integer("days_left", "Kalan gün", "min"),
+        text("status_label", "Durum"),
+        text("reason", "Neden", 28),
+        text("lost_to", "Geçilen firma"),
+        money("amount", "Dönem bedeli"),
+      ],
+      filters: [
+        period("ends_on", "Bitiş"),
+        choice("status", "Durum", "status", STORED_CONTRACT_STATUS_OPTIONS),
+        ACCOUNT,
+        AS_OF,
+      ],
+      sort: { key: "ends_on", direction: "asc" },
+    }),
+    report("contract", "R13", {
+      title: "Ziyaret uyumu",
+      description:
+        "Sözleşme ziyaretleri: planlanan gün, yapıldığı gün ve gecikmesi, yapılmayanlar, iş emri.",
+      keywords: "sözleşme ziyaret plan yapılan bakım",
+      source: () => ({
+        sql: `SELECT v.id AS id, c.contract_no AS code, COALESCE(a.name, '') AS account,
+            COALESCE(a.search, '') AS account_search,
+            COALESCE(service_object_code(o.id, o.code), '') AS object, v.due_on AS due_on,
+            v.status AS status, ${labelSql("v.status", VISIT_STATUS_OPTIONS)} AS status_label,
+            v.done_on AS done_on,
+            CASE WHEN v.done_on IS NULL THEN NULL
+              ELSE CAST(julianday(v.done_on) - julianday(v.due_on) AS INTEGER) END AS late_days,
+            COALESCE(w.code, '') AS work_order, 1 AS count,
+            CASE WHEN v.status = 'done' THEN 1 ELSE 0 END AS done
+          FROM contract_visit v JOIN contract_contract c ON c.id = v.contract_id
+          LEFT JOIN party_account a ON a.id = c.account_id
+          JOIN contract_scope_line s ON s.id = v.scope_line_id
+          LEFT JOIN asset_object o ON o.id = s.subject_id
+          LEFT JOIN workorder_work_order w ON w.id = v.work_order_id
+          WHERE v.deleted_at IS NULL AND v.status <> 'cancelled'`,
+        params: [],
+      }),
+      rowKey: "id",
+      columns: [
+        code("code", "Sözleşme"),
+        text("account", "Müşteri", 28),
+        code("object", OBJECT_CODE),
+        day("due_on", "Plan günü"),
+        text("status_label", "Durum"),
+        day("done_on", "Yapıldığı gün"),
+        integer("late_days", "Gecikme (gün)", "max"),
+        code("work_order", "İş emri"),
+        integer("done", "Yapılan", "sum"),
+        COUNT,
+      ],
+      filters: [
+        period("due_on", "Plan günü"),
+        choice("status", "Durum", "status", VISIT_STATUS_OPTIONS),
+        ACCOUNT,
+      ],
+      sort: { key: "due_on", direction: "asc" },
+    }),
+    report("contract", "R25", {
+      title: "Sözleşme tahakkuk ve tahsilatı",
+      description:
+        "Sözleşme bedelinin dönem satırları: tutar, ödenen, kalan; vadesi geçenler gecikme gününe göre.",
+      keywords: "sözleşme tahakkuk tahsilat geciken yaşlandırma borç",
+      source: (values) => {
+        const today = asOf(values);
+        const late = `julianday(?) - julianday(x.due_date)`;
+        return {
+          sql: `SELECT q.*, ${labelSql("q.aging", ACCRUAL_AGING_OPTIONS)} AS aging_label FROM (
+            SELECT x.id AS id, c.contract_no AS code, COALESCE(a.name, '') AS account,
+              COALESCE(a.search, '') AS account_search, x.period AS period,
+              x.due_date AS due_on, x.amount AS amount,
+              x.amount - COALESCE(o.open_amount, 0) AS paid, COALESCE(o.open_amount, 0) AS open,
+              CASE WHEN COALESCE(o.open_amount, 0) > 0 AND x.due_date < ?
+                THEN CAST(${late} AS INTEGER) ELSE 0 END AS late_days,
+              CASE WHEN COALESCE(o.open_amount, 0) = 0 THEN 'paid'
+                WHEN x.due_date >= ? THEN 'not_due'
+                WHEN ${late} <= 30 THEN 'd30' WHEN ${late} <= 60 THEN 'd60'
+                WHEN ${late} <= 90 THEN 'd90' ELSE 'd90plus' END AS aging,
+              c.currency AS currency
+            FROM billingschedule_accrual x JOIN contract_contract c ON c.id = x.source_id
+            LEFT JOIN party_account a ON a.id = c.account_id
+            LEFT JOIN party_open_item o ON o.movement_id = x.party_movement_id
+            WHERE x.deleted_at IS NULL AND x.source_type = 'contract.contract'
+              AND x.reversal_of IS NULL AND x.reversed_by IS NULL) q`,
+          params: [today, today, today, today, today, today],
+        };
+      },
+      rowKey: "id",
+      columns: [
+        code("code", "Sözleşme"),
+        text("account", "Müşteri", 28),
+        code("period", "Dönem"),
+        day("due_on", "Vade"),
+        money("amount", "Tutar"),
+        money("paid", "Ödenen"),
+        money("open", "Kalan"),
+        integer("late_days", "Gecikme (gün)", "max"),
+        {
+          key: "aging_label",
+          label: "Yaş",
+          kind: "text",
+        },
+      ],
+      filters: [
+        period("due_on", "Vade"),
+        choice("aging", "Yaş", "aging", ACCRUAL_AGING_OPTIONS),
+        ACCOUNT,
+        AS_OF,
+      ],
+      sort: { key: "due_on", direction: "asc" },
+    }),
   ];
 };
 
@@ -1513,20 +1685,29 @@ const reportOperations = (
         })[0] as { cost: number | null }
       ).cost
   );
-  const definitions = serviceReports({
-    stages: () =>
-      [WORKSHOP_FLOW, FIELD_FLOW].flatMap((flow) =>
-        world.services.workflow
-          .getWorkflow(SYSTEM_ACTOR, { workflow: flow })
-          .stageSets.flatMap((set) =>
-            set.stages.map((stage) => ({
-              value: `${set.key}|${stage.key}`,
-              label: stage.label,
-            }))
-          )
-      ),
-    treadMin: () => Number(world.setting("safekeeping.treadMin")),
-  });
+  const definitions: readonly (ReportDefinition & {
+    readonly module: string;
+    readonly tyresOnly?: true;
+  })[] = [
+    ...serviceReports({
+      stages: () =>
+        [WORKSHOP_FLOW, FIELD_FLOW].flatMap((flow) =>
+          world.services.workflow
+            .getWorkflow(SYSTEM_ACTOR, { workflow: flow })
+            .stageSets.flatMap((set) =>
+              set.stages.map((stage) => ({
+                value: `${set.key}|${stage.key}`,
+                label: stage.label,
+              }))
+            )
+        ),
+      treadMin: () => Number(world.setting("safekeeping.treadMin")),
+    }),
+    // The sector's own reports, as the engine's (section 6.5).
+    ...world.sectorReports.map(({ module, no, ...definition }) =>
+      report(module, no, definition)
+    ),
+  ];
   const on = () => {
     const known = reportWords(world);
     return definitions
@@ -1689,6 +1870,7 @@ const reportOperations = (
   };
 };
 
+export type { SectorReport };
 export {
   localized,
   OBJECT,

@@ -7,6 +7,71 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.2.0] - 2026-12-20
+
+Kombi servis's modules (program-docs `ux/service-and-work-order.md` 1.4): a call-led program
+without an intake, devices with their type's own fields, the measurement forms, the fault code
+library, the montaj paketleri, Öncelik kuralları, the sector's own reports and Bugün's call tiles.
+
+### Added
+
+- **A program without an intake** (`ServiceProgramProfile.intake` optional; kombi servis): its job
+  starts with a call. Bugün's and İş emirleri's main action is "Yeni çağrı"
+  (`{ view: "calls", isNew: true }` opens the dialog at once); an object's identity is its serial number
+  (`objectIdentity`); `intakeOf(profile)` for the screens of a program that keeps objects in
+  custody (`safekeeping` needs the intake). A known caller's only device becomes the call's
+  (`request.create`), so the job converted from it has its device.
+- **Devices** (`ServiceSector.objectTypes`, defined at every start with their own fields,
+  `domain-custom-field`): Müşteriler › Cihazlar and the customer's page add a device with "Yeni
+  cihaz" (type, serial number, brand and model, the type's fields); the device's page shows them
+  (`asset.device.types`, `.get`, `.save`). A device type's maintenance (`asset.planDefaults` with
+  `objectType`: every N months, or every year before a season day, `seasonStart`) is every device's
+  (`asset.device.plans.ensure`, `.plan.start`).
+- **Measurement forms** (profile module `measurements`): a work order's and a device's Ölçümler
+  (each form of the device's type, this job's values beside the previous ones and the band, only
+  what is out of normal typed; `forms.measurement.*`), Ayarlar › Ölçüm formları ve sınırları
+  (`forms.limits.save` publishes a new revision), a form filled again within a sector's days marks
+  the device (`forms.repeatWarnings`: kombi's leak suspicion). A measurement form holds at most
+  seven fields (one dialog's). Saha dönüşü has "Ölçüm" and "Parça" on an open job's row.
+- **Fault codes** (profile module `faults`): Ayarlar › Markalar ve arıza kodları (with `warranty`
+  the brand's warranty months too: "Markalar, garanti ve arıza kodları"), a work order's Arıza
+  kodu on its Özet (`catalog.faultCode.search`, `workorder.fault.get`, `.set`).
+- **Montaj paketleri** (Parça ve stok's `partsTabs` id `packages`, the `package` page): a Hizmet
+  card whose price includes its parts up to their quantities (`catalog.service.save` `isPackage`,
+  code `MP-000001`). Picked on a work order its parts come at no price; a part used beyond the
+  package gets its "Paket aşımı" line (kind `surcharge`) at the part's price, set again as the
+  line changes; the package's line takes its parts' lines with it (`workorder.line.remove` answers
+  `{ along }`).
+- **Ayarlar › Öncelik kuralları** (a program with Çağrılar): the points of each answer of the call
+  form, on or off, a new rule for an answer (`request.rule.list`, `.save`); a change scores the open
+  calls again. The setting `request.workType` preselects a call's "… çevir".
+- **Bugün of a call-led program**: the tiles `calls.urgent` (Acil çağrılar), `calls.callback`
+  (Geri aranacaklar) and `recalls` (the reminder list), read by `request.today`; a tile names the
+  screen it opens (`field.today` reads "Gün planı"). A tile that opens a screen the profile has not
+  is refused (`defineServiceProgram`).
+- **Sector reports** (`ServiceSector.reports`, `SectorReport`): a sector's own reports on the
+  engine's query, listed under their modules (kombi servis: R42 Arıza kodu ve parça sıklığı, R43
+  Gaz dolumu ve kaçak şüphesi). The contract module's R12 (renewals and the lost), R13 (visits
+  kept) and R25 (the fee's accruals by age).
+- **Sample**: a device's own fields (`SampleDevice.custom`), its type's jobs (`SampleJob.objectType`),
+  materials of no brand (`materials`), maintenance contracts (`contracts`) and montaj paketleri
+  (`packages`).
+- Schema step `SERVICE_STEP_FAULT_PACKAGE_SQL`: `service_work_order_fault`, `service_package`,
+  `service_package_use`.
+
+### Changed
+
+- A new work type from Ayarlar › İş türleri takes the sector's flow and first stage set
+  (`workorder.type.defaults`).
+- Gün planı opens the tab its route names; Saha dönüşü's technician and day stand at the title's
+  right, the first technician by name with jobs that day chosen (as a call's "… çevir" offers
+  them).
+- A brand's warranty months read "Garanti süresi (ay)" with the legal two years' note.
+- "Bakım kartı yazdır" is a vehicle's only; a contract's paid fee shows its remainder as 0,00 TL;
+  a fault code reads its meaning first ("İlk çalıştırmada ateşleme olmadı. (Vaillant, kod F.28)").
+- Müşteriler › Hatırlatmalar: a row opens its object (else its customer); a row still to call is
+  marked with its "Aradım" button (a double-click no longer marks it).
+
 ## [13.1.1] - 2026-12-20
 
 ### Fixed

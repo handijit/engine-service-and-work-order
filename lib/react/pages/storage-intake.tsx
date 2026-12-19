@@ -4,6 +4,7 @@ import {
   Wizard,
 } from "@handijitcom/app-kit/react";
 import type { PhotoItem } from "@handijitcom/app-kit/react";
+import { intakeOf } from "@handijitcom/engine-service-and-work-order";
 import {
   Alert,
   Field,
@@ -70,7 +71,7 @@ const TyreIntakeWizard = ({
 }): ReactElement => {
   const { call, bridge, term, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
-  const { intake } = profile;
+  const intake = intakeOf(profile);
   const [fields, setFields] = useState<SetFields>(fieldsOf());
   const [received, setReceived] = useState<{
     readonly id: string;

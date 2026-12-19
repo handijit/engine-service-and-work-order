@@ -163,12 +163,14 @@ const BRAND = defineRecord({
     name: { kind: "text", label: "Ad", required: true, search: true },
     warranty_months: {
       kind: "integer",
-      label: "Güvence süresi (ay)",
+      label: "Garanti süresi (ay)",
+      help: "Kanuni süre en az 24 ay (6502 m.56).",
       required: true,
       default: 24,
       min: 0,
       max: 240,
     },
+
     visit_fee_text: {
       kind: "text",
       label: "Ziyaret ücreti metni",

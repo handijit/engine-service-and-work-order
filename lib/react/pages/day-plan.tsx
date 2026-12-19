@@ -28,6 +28,7 @@ import {
 } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { workOrderStatus } from "../views";
+import { FieldReturnExtras } from "./field-return-extras";
 import { usePlanCalendar } from "./plan-calendar";
 
 /** A field job of a day (`field.day`). */
@@ -193,7 +194,7 @@ const DayPlanPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term } = useService();
+  const { call, term, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial === "return" ? "return" : "calendar");
@@ -213,10 +214,13 @@ const DayPlanPage = ({
   // The whole day, read once; a technician's jobs are its part.
   const load = useLoad(() => call<Day>("field.day", { day }), [day, round]);
   const technicians = load.data?.technicians ?? [];
-  // The technician chosen, else the first with jobs that day.
+  // The technician chosen, else the first by name (as a call's "… çevir" offers them) with jobs
+  // that day.
   const shown =
     technician ??
-    load.data?.jobs.find((job) => job.technician !== null)?.technician?.id ??
+    technicians.find((each) =>
+      (load.data?.jobs ?? []).some((job) => job.technician?.id === each.id)
+    )?.id ??
     null;
   const query = search.trim().toLocaleLowerCase("tr-TR");
   const jobs = (load.data?.jobs ?? []).filter(
@@ -329,6 +333,39 @@ const DayPlanPage = ({
           title: "Bu gün için saha işi yok.",
           description: `${term("workOrder.plural")} ${word.toLocaleLowerCase("tr-TR")}e ve güne Takvim'de planlanır; dönüşü burada yazılır.`,
         }}
+        // Saha dönüşü's technician and day stand at the title's right (the list is theirs).
+        {...(tab === "return"
+          ? {
+              actions: (
+                <div className="hd-service-row">
+                  <Select<string>
+                    label={word}
+                    placeholder="Hepsi"
+                    options={technicians.map((each) => ({
+                      value: each.id,
+                      label: each.name,
+                    }))}
+                    value={shown}
+                    onChange={(value) => {
+                      setTechnician(value);
+                      setEntries({});
+                    }}
+                    size="sm"
+                  />
+                  <Input
+                    aria-label="Gün"
+                    type="date"
+                    value={day}
+                    onChange={(event) => {
+                      setDay(event.target.value);
+                      setEntries({});
+                    }}
+                    size="sm"
+                  />
+                </div>
+              ),
+            }
+          : {})}
         testId="day-plan"
       >
         {tab === "calendar" ? (
@@ -339,43 +376,6 @@ const DayPlanPage = ({
           />
         ) : (
           <>
-            <FormGrid>
-              <FormGridItem span={4}>
-                <Field label={word}>
-                  {(props) => (
-                    <Select<string>
-                      id={props.id}
-                      label={word}
-                      placeholder="Hepsi"
-                      options={technicians.map((each) => ({
-                        value: each.id,
-                        label: each.name,
-                      }))}
-                      value={shown}
-                      onChange={(value) => {
-                        setTechnician(value);
-                        setEntries({});
-                      }}
-                    />
-                  )}
-                </Field>
-              </FormGridItem>
-              <FormGridItem span={4}>
-                <Field label="Gün">
-                  {(props) => (
-                    <Input
-                      {...props}
-                      type="date"
-                      value={day}
-                      onChange={(event) => {
-                        setDay(event.target.value);
-                        setEntries({});
-                      }}
-                    />
-                  )}
-                </Field>
-              </FormGridItem>
-            </FormGrid>
             <DataTable<Job>
               label="Saha dönüşü"
               rows={jobs}
@@ -470,6 +470,22 @@ const DayPlanPage = ({
                       "–"
                     ),
                 },
+                // A job's measurement form and its parts, on its row (the `measurements` module).
+                ...(has("measurements")
+                  ? [
+                      {
+                        key: "extras",
+                        label: "Ölçüm ve parça",
+                        isPrintHidden: true,
+                        render: (row: Job) =>
+                          OPEN.includes(row.workOrder.status) ? (
+                            <FieldReturnExtras workOrder={row.workOrder.id} />
+                          ) : (
+                            "–"
+                          ),
+                      },
+                    ]
+                  : []),
               ]}
             />
           </>

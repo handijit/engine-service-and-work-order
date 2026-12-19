@@ -35,7 +35,13 @@ type CustomerTabId =
  * it (kombi, lastik oteli) draws no Onaya gönder, Müşteri onayı or Onay bekleyen.
  */
 type ServiceModuleId =
-  "safekeeping" | "commission" | "personnel" | "approval" | "warranty";
+  | "safekeeping"
+  | "commission"
+  | "personnel"
+  | "approval"
+  | "warranty"
+  | "faults"
+  | "measurements";
 
 /** Every module a profile may name. */
 const SERVICE_PROFILE_MODULES: readonly ServiceModuleId[] = Object.freeze([
@@ -44,6 +50,11 @@ const SERVICE_PROFILE_MODULES: readonly ServiceModuleId[] = Object.freeze([
   "personnel",
   "approval",
   "warranty",
+  // The fault code library on the job (kombi servis): Ayarlar › Markalar ve arıza kodları, a
+  // work order's Arıza kodu.
+  "faults",
+  // The measurement forms' limits (kombi servis): Ayarlar › Ölçüm formları ve sınırları.
+  "measurements",
 ]);
 
 /** The menu items that belong to a module: the profile has to have it. */
@@ -115,7 +126,10 @@ type HomeTileId =
   | "storage.uncollected"
   | "storage.free"
   | "calls.new"
-  | "field.today";
+  | "calls.urgent"
+  | "calls.callback"
+  | "field.today"
+  | "recalls";
 
 /** The tiles that need a module of the profile. */
 const TILE_MODULE: Readonly<Partial<Record<HomeTileId, ServiceModuleId>>> =
@@ -126,6 +140,17 @@ const TILE_MODULE: Readonly<Partial<Record<HomeTileId, ServiceModuleId>>> =
     "storage.uncollected": "safekeeping",
     "storage.free": "safekeeping",
   });
+
+/** The tiles that open a screen of the menu, or a tab of Müşteriler: the profile has to have it. */
+const TILE_SCREEN: Readonly<
+  Partial<Record<HomeTileId, ServiceMenuId | `customers.${CustomerTabId}`>>
+> = Object.freeze({
+  "calls.new": "calls",
+  "calls.urgent": "calls",
+  "calls.callback": "calls",
+  "field.today": "day-plan",
+  recalls: "customers.recalls",
+});
 
 /**
  * Bugün as the profile draws it (12.0): its figures in order and its "Bekleyenler" list (the work
@@ -194,15 +219,23 @@ const DEFAULT_WORK_ORDER_TABS: readonly WorkOrderTab[] = Object.freeze([
 
 /**
  * A tab of Parça ve stok: the parts, the model prices (a phone repair's prices of its repairs by
- * device model), the stock movements, what is to be ordered, the supplier orders, the goods to
- * receive.
+ * device model), the montaj paketleri (a klima's installation with the parts its price includes),
+ * the stock movements, what is to be ordered, the supplier orders, the goods to receive.
  */
 type PartsTabId =
-  "products" | "model-prices" | "movements" | "to-order" | "orders" | "receive";
+  | "products"
+  | "model-prices"
+  | "packages"
+  | "movements"
+  | "to-order"
+  | "orders"
+  | "receive";
 
 const PARTS_TAB_IDS: readonly PartsTabId[] = Object.freeze([
   "products",
   "model-prices",
+  "packages",
+
   "movements",
   "to-order",
   "orders",
@@ -228,7 +261,11 @@ type ServiceProgramProfile = {
   readonly menu: readonly ServiceMenuId[];
   /** A menu item's own name in this program ("Müşteriler ve araçlar", "Lastik deposu"). */
   readonly labels?: Readonly<Partial<Record<ServiceMenuId, string>>>;
-  readonly intake: ServiceIntake;
+  /**
+   * The wizard that receives an object; none for a program whose job starts with a call (kombi
+   * servis): its objects are added on their own (Yeni cihaz) and its menu has no intake.
+   */
+  readonly intake?: ServiceIntake;
   /** The Müşteriler page's tabs, in order. */
   readonly customerTabs: readonly CustomerTabId[];
   /**
@@ -314,13 +351,33 @@ const defineServiceProgram = (
       throw new Error(
         `defineServiceProgram: the tile ${tile} needs the module ${module}`
       );
+    const screen = TILE_SCREEN[tile];
+    const [item, customerTab] = (screen ?? "").split(".");
+    if (
+      screen !== undefined &&
+      (!menu.includes(item as ServiceMenuId) ||
+        (customerTab !== undefined &&
+          !profile.customerTabs.includes(customerTab as CustomerTabId)))
+    )
+      throw new Error(
+        `defineServiceProgram: the tile ${tile} opens ${screen}, which the program has not`
+      );
   }
+
   if (
-    profile.intake.receives === "tyre-set" &&
+    profile.intake?.receives === "tyre-set" &&
     !modules.includes("safekeeping")
   )
     throw new Error(
       "defineServiceProgram: a tyre set's intake needs the module safekeeping"
+    );
+  if (menu.includes("intake") && profile.intake === undefined)
+    throw new Error(
+      "defineServiceProgram: the menu item intake needs the intake"
+    );
+  if (modules.includes("safekeeping") && profile.intake === undefined)
+    throw new Error(
+      "defineServiceProgram: the module safekeeping needs the intake"
     );
   if (menu[0] !== "today")
     throw new Error("defineServiceProgram: the first menu item is today");
@@ -337,13 +394,36 @@ const defineServiceProgram = (
     );
   if (profile.partsTabs !== undefined)
     checkTabs("parts", profile.partsTabs, PARTS_TAB_IDS);
-  const keys = (profile.intake.fields ?? []).map((field) => field.key);
+  const keys = (profile.intake?.fields ?? []).map((field) => field.key);
   for (const key of keys)
     if (!/^[a-z][a-z0-9_]*$/.test(key))
       throw new Error(`defineServiceProgram: no intake field key "${key}"`);
   if (new Set(keys).size !== keys.length)
     throw new Error("defineServiceProgram: an intake field twice");
   return Object.freeze({ ...profile, modules: Object.freeze([...modules]) });
+};
+
+/**
+ * The words of an object's identity on every screen: its intake's ("Plaka", a vehicle), else a
+ * device's serial number (a program without an intake).
+ */
+const objectIdentity = (
+  profile: Pick<ServiceProgramProfile, "intake">
+): { readonly codeLabel: string; readonly isVehicle: boolean } => ({
+  codeLabel: profile.intake?.codeLabel ?? "Seri no",
+  isVehicle: profile.intake?.isVehicle ?? false,
+});
+
+/**
+ * The intake of a program that keeps objects in custody (a tyre hotel takes its sets in with it):
+ * `defineServiceProgram` makes `safekeeping` need one, so its screens always find it.
+ */
+const intakeOf = (
+  profile: Pick<ServiceProgramProfile, "intake">
+): ServiceIntake => {
+  if (profile.intake === undefined)
+    throw new Error("intakeOf: the program has no intake");
+  return profile.intake;
 };
 
 /** Whether a profile has a module (the screens' `has`). */
@@ -504,8 +584,10 @@ export {
   defineServiceProgram,
   hasModule,
   inSentence,
+  intakeOf,
   invoiceStatus,
   lineApprovalStatus,
+  objectIdentity,
   partWaitStatus,
   purchaseOrderStatus,
   recallStatus,

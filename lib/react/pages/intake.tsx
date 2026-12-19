@@ -1,10 +1,10 @@
+import type { ServiceIntake } from "@handijitcom/engine-service-and-work-order";
 import {
   PhotoDropZone,
   useNavigation,
   Wizard,
 } from "@handijitcom/app-kit/react";
 import type { PhotoItem } from "@handijitcom/app-kit/react";
-import type { ServiceIntake } from "@handijitcom/engine-service-and-work-order";
 import {
   Alert,
   Button,
@@ -80,7 +80,8 @@ const IntakeWizard = ({
   const { call, bridge, term, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const openRecord = useOpen();
-  const intake = given ?? profile.intake;
+  // The route draws the wizard only for a profile with an intake (`screenOf`).
+  const intake = given ?? (profile.intake as ServiceIntake);
   const [types, setTypes] = useState<readonly WorkType[]>([]);
   const [type, setType] = useState<string | null>(null);
   const [meter, setMeter] = useState("");

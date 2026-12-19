@@ -39,6 +39,7 @@ import { useEffect, useState } from "react";
 
 import {
   fieldError,
+  readSetting,
   Reference,
   sayError,
   sentenceOf,
@@ -182,15 +183,18 @@ const StatusOf = ({ request }: { readonly request: Call }): ReactElement => {
  */
 const CallsPage = ({
   tab: initial,
+  isNew: opensNew = false,
 }: {
   readonly tab?: string;
+  /** Opens "Yeni çağrı" at once. */
+  readonly isNew?: boolean;
 }): ReactElement => {
   const { call, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "new");
   const [search, setSearch] = useState("");
-  const [isNew, setNew] = useState(false);
+  const [isNew, setNew] = useState(opensNew);
   const [round, setRound] = useState(0);
   const queue = useLoad(
     () =>
@@ -560,6 +564,7 @@ const NewCallDialog = ({
 /** A work type the conversion offers (`workorder.type:list`). */
 type WorkType = {
   readonly id: string;
+  readonly code: string;
   readonly name: string;
   readonly flow: string;
 };
@@ -601,10 +606,16 @@ const ConvertDialog = ({
     void Promise.all([
       call<Page<WorkType>>("workorder.type:list", { limit: 200 }),
       call<Page<Technician>>("planning.resource:list", { limit: 200 }),
+      // The sector's usual job of a call (kombi servis: Kombi arızası), else the list's first.
+      readSetting<string>(call, "request.workType").catch(() => null),
     ]).then(
-      ([found, people]) => {
+      ([found, people, usual]) => {
         setTypes(found.rows);
-        setType(found.rows[0]?.id ?? null);
+        setType(
+          (found.rows.find((each) => each.code === usual) ?? found.rows[0])
+            ?.id ?? null
+        );
+
         setTechnicians(people.rows);
         setTechnician(people.rows[0]?.id ?? null);
       },

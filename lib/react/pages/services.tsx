@@ -41,6 +41,8 @@ type Service = {
   readonly vatRate: number;
   readonly description: string;
   readonly workHours: number | null;
+  /** A montaj paketi: its price includes its parts up to their quantities. */
+  readonly isPackage: boolean;
   readonly parts: readonly {
     readonly product: string;
     readonly code: string;
@@ -78,6 +80,7 @@ const ServicesPage = (): ReactElement => {
     () =>
       call<Page<Service>>("catalog.service.list", {
         ...(search === "" ? {} : { search }),
+        packages: false,
       }),
     [search, round]
   );
@@ -162,8 +165,17 @@ const ServicesPage = (): ReactElement => {
   );
 };
 
-/** A service's page: its price, kind of work, hours, what is done and its parts. */
-const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
+/**
+ * A service's page: its price, kind of work, hours, what is done and its parts; a montaj
+ * paketi's (`route` "package") with the parts its price includes.
+ */
+const ServicePage = ({
+  id,
+  route = "service",
+}: {
+  readonly id: string;
+  readonly route?: "service" | "package";
+}): ReactElement => {
   const { call, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [round, setRound] = useState(0);
@@ -173,6 +185,11 @@ const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
     [id, round]
   );
   const service = load.data;
+  // A montaj paketi's page belongs to Parça ve stok › Montaj paketleri, in its words.
+  const isPackage = service?.isPackage ?? route === "package";
+  const list: ServiceRoute = isPackage
+    ? { view: "parts", tab: "packages" }
+    : { view: "services" };
   const remove = async (): Promise<void> => {
     if (service === null) return;
     try {
@@ -181,7 +198,7 @@ const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
         version: service.version,
       });
       toast.success(`${service.name} silindi.`);
-      navigation.navigate({ view: "services" });
+      navigation.navigate(list);
     } catch (cause) {
       toast.error(sayError(cause));
       setDialog(null);
@@ -190,7 +207,7 @@ const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
   return (
     <>
       <RecordPage
-        title={service?.name ?? "Hizmet"}
+        title={service?.name ?? (isPackage ? "Montaj paketi" : "Hizmet")}
         {...(service === null
           ? {}
           : {
@@ -201,13 +218,13 @@ const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
               },
             })}
         back={{
-          label: "Hizmetler",
-          onClick: () => navigation.navigate({ view: "services" }),
+          label: isPackage ? "Montaj paketleri" : "Hizmetler",
+          onClick: () => navigation.navigate(list),
         }}
         actions={[
           {
             id: "remove",
-            label: "Hizmeti sil",
+            label: isPackage ? "Paketi sil" : "Hizmeti sil",
             isDanger: true,
             onSelect: () => setDialog("remove"),
           },
@@ -264,10 +281,14 @@ const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
                   </FormGridItem>
                   <FormGridItem span={12}>
                     <DataTable<Service["parts"][number]>
-                      label="Parçalar"
+                      label={isPackage ? "Pakete dahil parçalar" : "Parçalar"}
                       rows={service.parts}
                       getRowKey={(row) => row.product}
-                      emptyMessage="Bu hizmetle parça eklenmez."
+                      emptyMessage={
+                        isPackage
+                          ? "Pakete parça dahil değil."
+                          : "Bu hizmetle parça eklenmez."
+                      }
                       onRowActivate={(row) =>
                         navigation.navigate({ view: "part", id: row.product })
                       }
@@ -286,7 +307,7 @@ const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
                         },
                         {
                           key: "quantity",
-                          label: "Adet",
+                          label: isPackage ? "Dahil miktar" : "Adet",
                           isNumeric: true,
                           render: (row) => pieces(row.quantity),
                         },
@@ -300,7 +321,9 @@ const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
       />
       {dialog === "edit" && service !== null ? (
         <ServiceDialog
+          isPackage={isPackage}
           service={service}
+
           onClose={() => setDialog(null)}
           onSaved={() => {
             setDialog(null);
@@ -310,9 +333,9 @@ const ServicePage = ({ id }: { readonly id: string }): ReactElement => {
       ) : null}
       <ConfirmDialog
         isOpen={dialog === "remove"}
-        title="Hizmet silinsin mi?"
-        description={`${service?.name ?? ""} Hizmetler'den çıkarılır; eklendiği ${lower("workOrder.plural")} değişmez.`}
-        confirmLabel="Hizmeti sil"
+        title={isPackage ? "Paket silinsin mi?" : "Hizmet silinsin mi?"}
+        description={`${service?.name ?? ""} ${isPackage ? "Montaj paketleri" : "Hizmetler"}'den çıkarılır; eklendiği ${lower("workOrder.plural")} değişmez.`}
+        confirmLabel={isPackage ? "Paketi sil" : "Hizmeti sil"}
         variant="destructive"
         onClose={() => setDialog(null)}
         onConfirm={remove}
@@ -327,14 +350,17 @@ type PartRow = { readonly product: string | null; readonly quantity: string };
 /**
  * Hizmet ekle / Düzenle (FormDialog 640): ad, iş türü, fiyat (KDV dahil), KDV oranı, yapılan
  * işler, süre (tam saat) and the parts it brings along (a part from the stock list and its
- * quantity; no price is kept on the service).
+ * quantity; no price is kept on the service). Paket ekle (`isPackage`): a montaj paketi, whose
+ * price includes those quantities of its parts.
  */
 const ServiceDialog = ({
   service,
+  isPackage = false,
   onClose,
   onSaved,
 }: {
   readonly service?: Service;
+  readonly isPackage?: boolean;
   readonly onClose: () => void;
   readonly onSaved: (id: string) => void;
 }): ReactElement => {
@@ -413,7 +439,9 @@ const ServiceDialog = ({
     const workHours = hours.trim() === "" ? null : Number(hours.trim());
     const rows = parts.filter((row) => row.product !== null);
     const found = {
-      ...(name.trim() === "" ? { name: "Hizmetin adını yazın." } : {}),
+      ...(name.trim() === ""
+        ? { name: isPackage ? "Paketin adını yazın." : "Hizmetin adını yazın." }
+        : {}),
       ...(price === null ? { price: "Fiyatı yazın." } : {}),
       ...(Number.isFinite(vatRate) && vatRate >= 0 && vatRate <= 100
         ? {}
@@ -427,7 +455,11 @@ const ServiceDialog = ({
         return Number.isFinite(count) && count > 0;
       })
         ? {}
-        : { parts: "Her parçanın adedini sıfırdan büyük yazın." }),
+        : {
+            parts: isPackage
+              ? "Her parçanın dahil miktarını sıfırdan büyük yazın."
+              : "Her parçanın adedini sıfırdan büyük yazın.",
+          }),
     };
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -447,6 +479,7 @@ const ServiceDialog = ({
           product: row.product as string,
           quantity: Math.round(Number(row.quantity.replace(",", ".")) * 10_000),
         })),
+        ...(service === undefined && isPackage ? { isPackage: true } : {}),
       });
       toast.success(`${name.trim()} kaydedildi.`);
       onSaved(service?.id ?? saved);
@@ -459,7 +492,13 @@ const ServiceDialog = ({
     <FormDialog
       isOpen
       onClose={onClose}
-      title={service === undefined ? "Hizmet ekle" : service.name}
+      title={
+        service !== undefined
+          ? service.name
+          : isPackage
+            ? "Paket ekle"
+            : "Hizmet ekle"
+      }
       submitLabel="Kaydet"
       onSubmit={submit}
       isSubmitting={isSaving}
@@ -547,9 +586,13 @@ const ServiceDialog = ({
         </FormGridItem>
         <FormGridItem span={12}>
           <Field
-            label="Parçalar"
+            label={isPackage ? "Pakete dahil parçalar" : "Parçalar"}
             error={errors.parts}
-            hint={`Hizmet seçilince bu parçalar ${lower("workOrder.dat")} eklenir.`}
+            hint={
+              isPackage
+                ? "Fiyat bu miktarları kapsar. Fazlası kullanılırsa kalemlere “Paket aşımı” ek ücreti parçanın fiyatıyla eklenir."
+                : `Hizmet seçilince bu parçalar ${lower("workOrder.dat")} eklenir.`
+            }
           >
             {() => (
               <div className="hd-service-parts">
@@ -590,7 +633,8 @@ const ServiceDialog = ({
                       }}
                     />
                     <Input
-                      aria-label={`Parça ${String(index + 1)} adedi`}
+                      aria-label={`Parça ${String(index + 1)} ${isPackage ? "dahil miktarı" : "adedi"}`}
+
                       inputMode="decimal"
                       value={row.quantity}
                       onChange={(event) =>
@@ -632,5 +676,59 @@ const ServiceDialog = ({
   );
 };
 
+/**
+ * Parça ve stok › Montaj paketleri (kombi servis): each package with the parts its price includes
+ * and its price; a row opens its page.
+ */
+const PackageTable = ({
+  rows,
+}: {
+  readonly rows: readonly Service[];
+}): ReactElement => {
+  const navigation = useNavigation<ServiceRoute>();
+  return (
+    <DataTable<Service>
+      label="Montaj paketleri"
+      rows={[...rows]}
+      getRowKey={(row) => row.id}
+      onRowActivate={(row) =>
+        navigation.navigate({ view: "package", id: row.id })
+      }
+      columns={[
+        {
+          key: "name",
+          label: "Paket",
+          isAlwaysVisible: true,
+          render: (row) => row.name,
+        },
+        {
+          key: "parts",
+          label: "Dahil parçalar",
+          render: (row) =>
+            row.parts.length === 0
+              ? "–"
+              : row.parts
+                  .map((part) => `${part.name} × ${pieces(part.quantity)}`)
+                  .join(", "),
+        },
+        {
+          key: "price",
+          label: "Fiyat (KDV dahil)",
+          isNumeric: true,
+          isMoney: true,
+          render: (row) => formatMoney(toKurus(row.price)),
+        },
+      ]}
+    />
+  );
+};
+
 export type { Service };
-export { ServicePage, ServicesPage, toKurus, toPrice4 };
+export {
+  PackageTable,
+  ServiceDialog,
+  ServicePage,
+  ServicesPage,
+  toKurus,
+  toPrice4,
+};

@@ -185,6 +185,11 @@ const SERVICE_TEXTS = Object.freeze({
     "Garantili dönüşe ertelenen iş eklenmez; ertelenen işler için ayrı kabul yapın.",
   imeiInvalid:
     "IMEI 15 haneli olmalı ve son hanesi tutmalı. IMEI'yi kutusundan ya da *#06# ile yeniden okuyun.",
+  measurementObject:
+    "Ölçüm girmek için iş emrine önce {term:object.acc} ekleyin.",
+  measurementFields: "Bir ölçüm formu en çok yedi alan alır.",
+  packageSurcharge: "Paket aşımı:",
+  packageIncluded: "(pakete dahil)",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };

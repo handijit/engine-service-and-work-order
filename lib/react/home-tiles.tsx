@@ -32,10 +32,16 @@ type HomeData = {
   readonly counts: Readonly<Record<string, number>>;
   readonly receivables: Receivables | null;
   readonly storage: StorageToday | null;
-  /** The calls still new (`request.queue`), the request module's. */
-  readonly calls: number | null;
+  /** The calls still new, the urgent ones among them and the calls to ring back (`request.today`). */
+  readonly calls: {
+    readonly new: number;
+    readonly urgent: number;
+    readonly callbacks: number;
+  } | null;
   /** Today's field jobs (`field.day`), the field module's. */
   readonly field: number | null;
+  /** The reminder list's rows still to call (`recall.recall:list`: listed, invited). */
+  readonly recalls: number | null;
 };
 type HomeSource = keyof HomeData;
 
@@ -44,6 +50,7 @@ type TileContext = {
   readonly data: HomeData;
   readonly navigate: (route: ServiceRoute) => void;
   readonly lower: (key: string) => string;
+  readonly term: (key: string) => string;
 };
 
 /**
@@ -181,9 +188,50 @@ const HOME_TILES: Readonly<
         : {
             id: "calls-new",
             label: "Yeni çağrılar",
-            count: data.calls,
+            count: data.calls.new,
             tone: "info",
             onOpen: () => navigate({ view: "calls", tab: "new" }),
+          },
+  },
+  // The urgent new calls (a gas smell first; kombi servis): red while there is one.
+  "calls.urgent": {
+    source: "calls",
+    tile: ({ data, navigate }) =>
+      data.calls === null
+        ? null
+        : {
+            id: "calls-urgent",
+            label: "Acil çağrılar",
+            count: data.calls.urgent,
+            tone: data.calls.urgent > 0 ? "danger" : "success",
+            onOpen: () => navigate({ view: "calls", tab: "new" }),
+          },
+  },
+  "calls.callback": {
+    source: "calls",
+    tile: ({ data, navigate }) =>
+      data.calls === null
+        ? null
+        : {
+            id: "calls-callback",
+            label: "Geri aranacaklar",
+            count: data.calls.callbacks,
+            tone: data.calls.callbacks > 0 ? "warning" : "success",
+            onOpen: () => navigate({ view: "calls", tab: "callback" }),
+          },
+  },
+  // The reminder list (the recall module's: the maintenance due, the deferred jobs near).
+  recalls: {
+    source: "recalls",
+    tile: ({ data, navigate, term }) =>
+      data.recalls === null
+        ? null
+        : {
+            id: "recalls",
+            label: term("recall.plural"),
+            count: data.recalls,
+            tone: "info",
+            onOpen: () => navigate({ view: "customers", tab: "recalls" }),
           },
   },
   // The field module's: the technicians' jobs at the customers today (Gün planı).
@@ -194,9 +242,11 @@ const HOME_TILES: Readonly<
         ? null
         : {
             id: "field-today",
-            label: "Bugünkü saha işleri",
+            // The screen it opens by its name; what it counts in its hint.
+            label: "Gün planı",
             count: data.field,
             tone: "info",
+            hint: "bugünkü saha işi",
             onOpen: () => navigate({ view: "day-plan", tab: "calendar" }),
           },
   },
@@ -229,33 +279,39 @@ const loadHome = async (
   if (home.nextUp === "storage") needs.add("storage");
   // The checklist counts the work orders whatever the tiles.
   needs.add("counts");
-  const [counts, receivables, storage, calls, field] = await Promise.all([
-    call<Record<string, number>>("workorder.view.counts", {}),
-    needs.has("receivables")
-      ? call<Receivables>("billing.receivables", {}).catch(() => null)
-      : Promise.resolve(null),
-    needs.has("storage")
-      ? call<StorageToday>("safekeeping.view.today", {}).catch(() => null)
-      : Promise.resolve(null),
-    needs.has("calls")
-      ? call<{ counts: Readonly<Record<string, number>> }>("request.queue", {
-          tab: "new",
-          limit: 1,
-        }).then(
-          (queue) => queue.counts.new ?? 0,
-          () => null
-        )
-      : Promise.resolve(null),
-    needs.has("field")
-      ? call<{ jobs: readonly unknown[] }>("field.day", {
-          day: todayIso(),
-        }).then(
-          (day) => day.jobs.length,
-          () => null
-        )
-      : Promise.resolve(null),
-  ]);
-  return { counts, receivables, storage, calls, field };
+  const [counts, receivables, storage, calls, field, recalls] =
+    await Promise.all([
+      call<Record<string, number>>("workorder.view.counts", {}),
+      needs.has("receivables")
+        ? call<Receivables>("billing.receivables", {}).catch(() => null)
+        : Promise.resolve(null),
+      needs.has("storage")
+        ? call<StorageToday>("safekeeping.view.today", {}).catch(() => null)
+        : Promise.resolve(null),
+      needs.has("calls")
+        ? call<NonNullable<HomeData["calls"]>>("request.today", {}).catch(
+            () => null
+          )
+        : Promise.resolve(null),
+      needs.has("field")
+        ? call<{ jobs: readonly unknown[] }>("field.day", {
+            day: todayIso(),
+          }).then(
+            (day) => day.jobs.length,
+            () => null
+          )
+        : Promise.resolve(null),
+      needs.has("recalls")
+        ? call<{ total: number }>("recall.recall:list", {
+            filters: { status: ["listed", "invited"] },
+            limit: 1,
+          }).then(
+            (page) => page.total,
+            () => null
+          )
+        : Promise.resolve(null),
+    ]);
+  return { counts, receivables, storage, calls, field, recalls };
 };
 
 /** The profile's tiles drawn over the reads, in its order. */

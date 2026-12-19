@@ -1300,8 +1300,8 @@ const ContractPage = ({
                       label: "Kalan",
                       isNumeric: true,
                       isMoney: true,
-                      render: (row) =>
-                        row.open === 0 ? "–" : formatMoney(row.open),
+                      // A money column reads as money: a paid line's remainder is 0,00 TL.
+                      render: (row) => formatMoney(row.open),
                     },
                     {
                       key: "status",

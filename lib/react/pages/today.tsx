@@ -41,7 +41,7 @@ const URGENCY: Readonly<Record<string, number>> = {
  * hotel's sets going out today) and the one main action, the intake.
  */
 const TodayPage = (): ReactElement => {
-  const { call, has, lower, profile, program } = useService();
+  const { call, has, lower, profile, program, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const checklistSeen = useSeen("service.home.checklist");
   const tipSeen = useSeen("service.home.tip");
@@ -93,7 +93,17 @@ const TodayPage = (): ReactElement => {
     };
   }, []);
   const counts = load.data?.data.counts ?? {};
-  const intake = (): void => navigation.navigate({ view: "intake" });
+  // The one main action: the intake, else (a program whose job starts with a call) a new call.
+  const start =
+    profile.intake === undefined
+      ? {
+          label: "Yeni çağrı",
+          onClick: () => navigation.navigate({ view: "calls", isNew: true }),
+        }
+      : {
+          label: profile.intake.title,
+          onClick: () => navigation.navigate({ view: "intake" }),
+        };
   const checklist = [
     {
       id: "company",
@@ -117,18 +127,25 @@ const TodayPage = (): ReactElement => {
           {
             id: "intake",
             label: "İlk takımı rafa koyun",
-            hint: `${profile.intake.title} düğmesiyle.`,
+            hint: `${start.label} düğmesiyle.`,
             isDone: load.data?.hasSets === true,
-            onSelect: intake,
+            onSelect: start.onClick,
           },
         ]
       : [
           {
             id: "intake",
-            label: `İlk ${lower("object.acc")} kabul edin`,
-            hint: `${profile.intake.title} düğmesiyle.`,
+            // A program whose job starts with a call opens its first job from a call.
+            label:
+              profile.intake === undefined
+                ? `İlk ${lower("workOrder.acc")} açın`
+                : `İlk ${lower("object.acc")} kabul edin`,
+            hint:
+              profile.intake === undefined
+                ? `${start.label} düğmesiyle; çağrının sayfasından ${lower("workOrder")} açılır.`
+                : `${start.label} düğmesiyle.`,
             isDone: (counts.all ?? 0) > 0,
-            onSelect: intake,
+            onSelect: start.onClick,
           },
         ]),
     // The staff, planned in the calendar: Personel's, or Ayarlar' without it.
@@ -165,11 +182,12 @@ const TodayPage = (): ReactElement => {
           data: load.data.data,
           navigate: (route) => navigation.navigate(route),
           lower,
+          term,
         });
   return (
     <HomePage
       subtitle={formatDate(todayIso())}
-      primaryAction={{ label: profile.intake.title, onClick: intake }}
+      primaryAction={start}
       tiles={tiles}
       nextUpTitle={isStorage ? "Bugün çıkacak" : "Bekleyen işler"}
       nextUp={
@@ -251,7 +269,9 @@ const TodayPage = (): ReactElement => {
       emptyNextUp={{
         text: isStorage
           ? "Bugün çıkacak takım yok. Sezon davetinden randevu verdiğiniz takımlar o gün burada görünür."
-          : `Bekleyen ${lower("workOrder")} yok. Yeni ${lower("object")} geldiğinde ${profile.intake.title.toLocaleLowerCase("tr-TR")} ile başlayın.`,
+          : profile.intake === undefined
+            ? `Bekleyen ${lower("workOrder")} yok. Yeni iş geldiğinde ${start.label.toLocaleLowerCase("tr-TR")} ile başlayın.`
+            : `Bekleyen ${lower("workOrder")} yok. Yeni ${lower("object")} geldiğinde ${start.label.toLocaleLowerCase("tr-TR")} ile başlayın.`,
       }}
       {...(isChecklistShown
         ? {

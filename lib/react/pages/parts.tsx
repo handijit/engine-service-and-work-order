@@ -29,6 +29,8 @@ import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 import { ModelPriceDialog, ModelPricesTable } from "./model-prices";
 import type { ModelPrice } from "./model-prices";
+import { PackageTable, ServiceDialog } from "./services";
+import type { Service } from "./services";
 
 type Product = {
   readonly id: string;
@@ -138,6 +140,7 @@ const MOVEMENT_KINDS: Readonly<Record<string, string>> = {
 const TAB_LABELS: Readonly<Record<string, string>> = {
   products: "Parçalar",
   "model-prices": "Model fiyatları",
+  packages: "Montaj paketleri",
   movements: "Stok hareketleri",
   "to-order": "Sipariş edilecekler",
   orders: "Tedarikçi siparişleri",
@@ -171,9 +174,11 @@ const PartsPage = ({
     | { kind: "order" }
     | { kind: "receive"; order: PurchaseOrder }
     | { kind: "model-price"; price?: ModelPrice }
+    | { kind: "package" }
     | null
   >(null);
   const hasModelPrices = tabs.includes("model-prices");
+  const hasPackages = tabs.includes("packages");
   const hasQuality = profile.qualityClasses === true;
   const [round, setRound] = useState(0);
   const reload = (): void => {
@@ -217,10 +222,21 @@ const PartsPage = ({
       hasModelPrices
         ? call<{ rows: readonly ModelPrice[]; total: number }>(
             "catalog.service.list",
-            { ...(search === "" ? {} : { search }) }
+            { ...(search === "" ? {} : { search }), packages: false }
           )
         : Promise.resolve({ rows: [] as readonly ModelPrice[], total: 0 }),
     [search, round, hasModelPrices]
+  );
+  // Montaj paketleri: the installations with the parts their price includes.
+  const packages = useLoad(
+    () =>
+      hasPackages
+        ? call<{ rows: readonly Service[]; total: number }>(
+            "catalog.service.list",
+            { ...(search === "" ? {} : { search }), packages: true }
+          )
+        : Promise.resolve({ rows: [] as readonly Service[], total: 0 }),
+    [search, round, hasPackages]
   );
   const toOrderLines = (toOrder.data ?? []).flatMap((group) => group.lines);
   const toReceive = (orders.data?.rows ?? []).filter(
@@ -229,6 +245,7 @@ const PartsPage = ({
   const counts: Readonly<Record<string, number>> = {
     products: products.data?.total ?? 0,
     "model-prices": modelPrices.data?.total ?? 0,
+    packages: packages.data?.total ?? 0,
     movements: movements.data?.total ?? 0,
     "to-order": toOrderLines.length,
     orders: orders.data?.total ?? 0,
@@ -237,40 +254,46 @@ const PartsPage = ({
   const current =
     tab === "products"
       ? products
-      : tab === "model-prices"
-        ? modelPrices
-        : tab === "movements"
-          ? movements
-          : tab === "to-order"
-            ? toOrder
-            : orders;
+      : tab === "packages"
+        ? packages
+        : tab === "model-prices"
+          ? modelPrices
+          : tab === "movements"
+            ? movements
+            : tab === "to-order"
+              ? toOrder
+              : orders;
   const isEmpty =
     tab === "products"
       ? (products.data?.rows.length ?? 0) === 0
-      : tab === "model-prices"
-        ? (modelPrices.data?.rows.length ?? 0) === 0
-        : tab === "movements"
-          ? (movements.data?.rows.length ?? 0) === 0
-          : tab === "to-order"
-            ? toOrderLines.length === 0
-            : tab === "orders"
-              ? (orders.data?.rows.length ?? 0) === 0
-              : toReceive.length === 0;
+      : tab === "packages"
+        ? (packages.data?.rows.length ?? 0) === 0
+        : tab === "model-prices"
+          ? (modelPrices.data?.rows.length ?? 0) === 0
+          : tab === "movements"
+            ? (movements.data?.rows.length ?? 0) === 0
+            : tab === "to-order"
+              ? toOrderLines.length === 0
+              : tab === "orders"
+                ? (orders.data?.rows.length ?? 0) === 0
+                : toReceive.length === 0;
   const primary =
     tab === "to-order"
       ? {
           label: "Sipariş ver",
           onClick: () => setDialog({ kind: "order" }),
         }
-      : tab === "model-prices"
-        ? {
-            label: "Model fiyatı ekle",
-            onClick: () => setDialog({ kind: "model-price" }),
-          }
-        : {
-            label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
-            onClick: () => setDialog({ kind: "product" }),
-          };
+      : tab === "packages"
+        ? { label: "Paket ekle", onClick: () => setDialog({ kind: "package" }) }
+        : tab === "model-prices"
+          ? {
+              label: "Model fiyatı ekle",
+              onClick: () => setDialog({ kind: "model-price" }),
+            }
+          : {
+              label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
+              onClick: () => setDialog({ kind: "product" }),
+            };
   const orderColumns = [
     {
       key: "number",
@@ -354,7 +377,9 @@ const PartsPage = ({
           placeholder:
             tab === "model-prices"
               ? "Model ya da onarım"
-              : "Ad, kod ya da tedarikçi",
+              : tab === "packages"
+                ? "Paket adı"
+                : "Ad, kod ya da tedarikçi",
         }}
         isLoading={current.isLoading && current.data === null}
         error={current.error}
@@ -363,52 +388,64 @@ const PartsPage = ({
         isFiltered={search !== ""}
         onClearFilter={() => setSearch("")}
         empty={
-          tab === "model-prices"
+          tab === "packages"
             ? {
-                title: "Henüz model fiyatı yok.",
+                title: "Henüz montaj paketi yok.",
                 description:
-                  "Onarımların fiyatını modele ve parça kalitesine göre ekleyin; kalem eklerken cihazın modelinin fiyatları önce gelir.",
+                  "Montajı fiyatına dahil parçaları ve miktarlarıyla tanımlayın; kalem eklerken listeden seçilir, fazlası ek ücret olur.",
                 action: {
-                  label: "Model fiyatı ekle",
-                  onClick: () => setDialog({ kind: "model-price" }),
+                  label: "Paket ekle",
+                  onClick: () => setDialog({ kind: "package" }),
                 },
               }
-            : tab === "movements"
+            : tab === "model-prices"
               ? {
-                  title: "Stok hareketi yok.",
+                  title: "Henüz model fiyatı yok.",
                   description:
-                    "Mal kabul ve işe verilen parçalar burada listelenir.",
+                    "Onarımların fiyatını modele ve parça kalitesine göre ekleyin; kalem eklerken cihazın modelinin fiyatları önce gelir.",
+                  action: {
+                    label: "Model fiyatı ekle",
+                    onClick: () => setDialog({ kind: "model-price" }),
+                  },
                 }
-              : tab === "to-order"
+              : tab === "movements"
                 ? {
-                    title: "Sipariş edilecek parça yok.",
-                    description: `Stokta olmayan parça ${term("workOrder.dat").toLocaleLowerCase("tr-TR")} yazılınca burada listelenir.`,
+                    title: "Stok hareketi yok.",
+                    description:
+                      "Mal kabul ve işe verilen parçalar burada listelenir.",
                   }
-                : tab === "receive"
+                : tab === "to-order"
                   ? {
-                      title: "Gelmesi beklenen sipariş yok.",
-                      description:
-                        "Verilen siparişler gelince burada teslim alınır.",
+                      title: "Sipariş edilecek parça yok.",
+                      description: `Stokta olmayan parça ${term("workOrder.dat").toLocaleLowerCase("tr-TR")} yazılınca burada listelenir.`,
                     }
-                  : tab === "orders"
+                  : tab === "receive"
                     ? {
-                        title: "Tedarikçi siparişi yok.",
+                        title: "Gelmesi beklenen sipariş yok.",
                         description:
-                          "Sipariş edilecekler sekmesinden sipariş verin.",
+                          "Verilen siparişler gelince burada teslim alınır.",
                       }
-                    : {
-                        title: "Henüz parça yok.",
-                        description:
-                          "Sattığınız parça ve hizmetleri ekleyin; kalem eklerken listeden seçilir.",
-                        action: {
-                          label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
-                          onClick: () => setDialog({ kind: "product" }),
-                        },
-                      }
+                    : tab === "orders"
+                      ? {
+                          title: "Tedarikçi siparişi yok.",
+                          description:
+                            "Sipariş edilecekler sekmesinden sipariş verin.",
+                        }
+                      : {
+                          title: "Henüz parça yok.",
+                          description:
+                            "Sattığınız parça ve hizmetleri ekleyin; kalem eklerken listeden seçilir.",
+                          action: {
+                            label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
+                            onClick: () => setDialog({ kind: "product" }),
+                          },
+                        }
         }
         testId="parts"
       >
-        {tab === "model-prices" ? (
+        {tab === "packages" ? (
+          <PackageTable rows={packages.data?.rows ?? []} />
+        ) : tab === "model-prices" ? (
           <ModelPricesTable
             rows={modelPrices.data?.rows ?? []}
             classes={classes}
@@ -591,6 +628,16 @@ const PartsPage = ({
           }
           onClose={() => setDialog(null)}
           onSaved={reload}
+        />
+      ) : null}
+      {dialog?.kind === "package" ? (
+        <ServiceDialog
+          isPackage
+          onClose={() => setDialog(null)}
+          onSaved={(saved) => {
+            setDialog(null);
+            navigation.navigate({ view: "package", id: saved });
+          }}
         />
       ) : null}
       {dialog?.kind === "model-price" ? (

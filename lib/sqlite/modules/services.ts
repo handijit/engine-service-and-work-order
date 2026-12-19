@@ -1,5 +1,6 @@
 import type { ProductDetail } from "@handijitcom/domain-product";
 import { systemUnitId } from "@handijitcom/domain-product/sqlite";
+import { createStore } from "@handijitcom/data/sqlite";
 import {
   MODEL_CODE_KIND,
   modelFits,
@@ -9,6 +10,7 @@ import { z } from "zod";
 
 import { operation } from "../operation";
 import type { OperationSpec } from "../operation";
+import { SERVICE_TABLE } from "../schema";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
@@ -34,6 +36,11 @@ type ServiceView = {
   readonly qualityClass: string | null;
   /** Its own support period in days, over its class's; null for the class's. */
   readonly supportDays: number | null;
+  /**
+   * A montaj paketi (kombi servis): its price includes its parts up to their quantities; picked
+   * on a work order, they come at no price and what is used beyond them is charged.
+   */
+  readonly isPackage: boolean;
   readonly parts: readonly {
     readonly product: string;
     readonly code: string;
@@ -63,6 +70,11 @@ const serviceOperations = (
 ): Record<string, OperationSpec> => {
   const { product } = world.services;
   const db = world.engine.context.db;
+  const packages = createStore<{
+    id: string;
+    version: number;
+    product_id: string;
+  }>(world.engine.context.data, SERVICE_TABLE.service_package);
 
   const typeName = (code: string | null): string | null =>
     code === null
@@ -74,6 +86,13 @@ const serviceOperations = (
             )
             .get(code) as { name: string } | undefined
         )?.name ?? code);
+
+  const isPackage = (serviceId: string): boolean =>
+    db
+      .prepare(
+        "SELECT 1 FROM service_package WHERE product_id = ? AND deleted_at IS NULL"
+      )
+      .get(serviceId) !== undefined;
 
   const viewOf = (card: ProductDetail): ServiceView => ({
     id: card.id,
@@ -91,6 +110,7 @@ const serviceOperations = (
       card.codes.find((code) => code.kind === MODEL_CODE_KIND)?.code ?? null,
     qualityClass: card.qualityClass,
     supportDays: card.supportDays,
+    isPackage: isPackage(card.id),
     parts: card.components.map((component) => {
       const part = db
         .prepare(
@@ -119,15 +139,18 @@ const serviceOperations = (
     return card as ProductDetail;
   };
 
-  /** The next free service code: H-000001 after the highest H- number in the file. */
-  const nextCode = (): string => {
+  /**
+   * The next free code of a service (`H-000001`) or a package (`MP-000001`) after the highest
+   * number of its prefix in the file.
+   */
+  const nextCode = (prefix: "H" | "MP"): string => {
     const row = db
       .prepare(
-        `SELECT MAX(CAST(SUBSTR(code, 3) AS INTEGER)) AS last FROM product_product
-          WHERE code GLOB 'H-[0-9]*'`
+        `SELECT MAX(CAST(SUBSTR(code, ?) AS INTEGER)) AS last FROM product_product
+          WHERE code GLOB ?`
       )
-      .get() as { last: number | null };
-    return `H-${String((row.last ?? 0) + 1).padStart(6, "0")}`;
+      .get(prefix.length + 2, `${prefix}-[0-9]*`) as { last: number | null };
+    return `${prefix}-${String((row.last ?? 0) + 1).padStart(6, "0")}`;
   };
 
   return {
@@ -137,6 +160,8 @@ const serviceOperations = (
           search: z.string().optional(),
           // A work order's device name: the prices of its model come first, marked `fits`.
           device: z.string().optional(),
+          /** Only the montaj paketleri (true), only the other services (false); left out, both. */
+          packages: z.boolean().optional(),
         })
         .optional(),
       run: (input) => {
@@ -151,6 +176,10 @@ const serviceOperations = (
             .all() as { id: string }[]
         )
           .map(({ id: serviceId }) => viewOf(serviceOf(serviceId)))
+          .filter(
+            (row) =>
+              input?.packages === undefined || row.isPackage === input.packages
+          )
           .filter(
             (row) =>
               query === "" ||
@@ -196,6 +225,8 @@ const serviceOperations = (
         model: z.string().trim().max(80).nullable().optional(),
         qualityClass: z.string().min(1).nullable().optional(),
         supportDays: z.number().int().min(0).max(36_500).nullable().optional(),
+        /** A new card is a montaj paketi (its code `MP-`); a saved one stays what it is. */
+        isPackage: z.boolean().optional(),
       }),
       undo: "Hizmet kaydedildi",
       run: (input) => {
@@ -233,21 +264,25 @@ const serviceOperations = (
             quantity: part.quantity,
           })),
         };
-        if (before === null)
-          return product.products.save({
+        if (before === null) {
+          const code = nextCode(input.isPackage === true ? "MP" : "H");
+          const made = product.products.save({
             id: null,
-            code: nextCode(),
+            code,
             baseUnitId: systemUnitId("adet"),
             ...common,
             variants: [
               {
                 id: null,
                 key: "default",
-                sku: nextCode(),
+                sku: code,
                 salePrice: input.price as never,
               },
             ],
           });
+          if (input.isPackage === true) packages.insert({ product_id: made });
+          return made;
+        }
         return product.products.save({
           ...before,
           version: input.version ?? before.version,

@@ -75,6 +75,9 @@ import type { WorkflowEngine } from "@handijitcom/workflow";
 import { createWorkflowService } from "@handijitcom/workflow/sqlite";
 
 import type { Debts } from "./debt";
+import type { PackagePort } from "./modules/packages";
+import type { SectorReport } from "./modules/reports";
+
 import type { OperationWorld } from "./operation";
 import { safekeepingTexts } from "./safekeeping-texts";
 
@@ -202,6 +205,11 @@ type ServiceRegistry = {
    * `billing` is off: no debt is posted.
    */
   readonly debts: { port: Debts | null };
+  /**
+   * The installation packages (`packages.ts`): a package picked on a work order, the lines that
+   * go with a line removed, what a part line's package includes. Registered at every start.
+   */
+  readonly packages: { port: PackagePort | null };
   /**
    * A statement row's document by the ledger source it came from, beyond the work orders, the
    * collections and the devir (`contract` registers its fee's accrual lines). Null when the
@@ -379,6 +387,16 @@ type ServiceWorld = OperationWorld & {
   readonly setting: (key: string) => JsonValue;
   /** The document stylesheet (`@handijitcom/print/node`'s `readDocumentCss()`, given by main). */
   readonly stylesheet: string;
+  /**
+   * The flow and the stage set a new work type takes when none is named: the sector's first
+   * flow with a stage set and that set (kombi servis: the field flow), else the workshop flow.
+   */
+  readonly typeDefaults: {
+    readonly flow: "workshop" | "field";
+    readonly stageSet: string;
+  };
+  /** The sector's own reports (section 6.5), listed with the engine's. */
+  readonly sectorReports: readonly SectorReport[];
   /** Raises an event in the open write's transaction, where a sector's hooks may refuse it. */
   readonly emit: (event: { type: string; id: string }) => void;
   /**
@@ -402,6 +420,8 @@ type ServiceWorldOptions = {
   readonly workOrderFlows: WorkOrderLayers;
   /** The sector's defaults of the settings. */
   readonly settings?: Readonly<Record<string, JsonValue>>;
+  /** The sector's own reports (section 6.5). */
+  readonly reports?: readonly SectorReport[];
   /**
    * Milliseconds the company's moment is moved by (a sample load writing a moment of its past,
    * section 10; 0 otherwise). The company's day and the moments the services keep as business
@@ -421,6 +441,19 @@ const stageSetsOf = (
   (Object.values(flows) as NonNullable<WorkOrderLayers["workshop"]>[])
     .flat()
     .flatMap((layer) => layer.stageSets ?? []);
+
+/** A new work type's flow and stage set: the sector's first flow with a stage set. */
+const typeDefaultsOf = (
+  flows: WorkOrderLayers
+): { readonly flow: "workshop" | "field"; readonly stageSet: string } => {
+  for (const flow of ["workshop", "field"] as const) {
+    const set = (flows[flow] ?? []).flatMap(
+      (layer) => layer.stageSets ?? []
+    )[0];
+    if (set !== undefined) return { flow, stageSet: set.key };
+  }
+  return { flow: "workshop", stageSet: "" };
+};
 
 /** A text, or null for an empty one. */
 const orNull = (value: string): string | null => (value === "" ? null : value);
@@ -445,6 +478,7 @@ const createServiceWorld = (
     stylesheet,
     workOrderFlows,
     settings = {},
+    reports = [],
     clockShift,
   }: ServiceWorldOptions
 ): ServiceWorld => {
@@ -462,6 +496,7 @@ const createServiceWorld = (
     stock: { defaultWarehouse: null },
     parts: { sync: null },
     debts: { port: null },
+    packages: { port: null },
     statementSources: new Map(),
     tasks: { add: null },
     safekeeping: null,
@@ -708,6 +743,8 @@ const createServiceWorld = (
     texts,
     timeZone,
     stylesheet,
+    typeDefaults: typeDefaultsOf(workOrderFlows),
+    sectorReports: reports,
     track,
     emit,
     transaction: (work) => context.transaction(work),

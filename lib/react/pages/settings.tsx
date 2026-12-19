@@ -41,6 +41,9 @@ import { useEffect, useState } from "react";
 import { sayError, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
+import { FaultCodesSection } from "./faults";
+import { PriorityRulesSection } from "./priority-rules";
+import { useMeasurementLimits } from "./measurements";
 import type { ServiceRoute } from "../routes";
 import {
   RacksSection,
@@ -61,6 +64,9 @@ type SectionId =
   | "work-types"
   | "quality-classes"
   | "approval-threshold"
+  | "faults"
+  | "measurements"
+  | "priority"
   | "prim-rules"
   | "backup"
   | "import"
@@ -160,6 +166,12 @@ const WorkTypesSection = (): ReactElement => {
     () => call<Page<WorkType>>("workorder.type:list", { limit: 200 }),
     [round]
   );
+  // A new type takes the sector's flow and stage set (a kombi's field jobs, a workshop's).
+  const defaults = useLoad(
+    () =>
+      call<{ flow: string; stageSet: string }>("workorder.type.defaults", {}),
+    []
+  );
   return (
     <>
       <TableCard
@@ -191,7 +203,10 @@ const WorkTypesSection = (): ReactElement => {
           record="work_order_type"
           fields={["code", "name", "default_duration_min"]}
           {...(dialog.row === undefined ? {} : { row: dialog.row })}
-          initial={{ flow: "workshop", stage_set: "standart" }}
+          initial={{
+            flow: defaults.data?.flow ?? "workshop",
+            stage_set: defaults.data?.stageSet ?? "",
+          }}
           title={dialog.row === undefined ? "İş türü ekle" : dialog.row.name}
           onClose={() => setDialog(null)}
           onSaved={() => {
@@ -459,7 +474,7 @@ const ServiceSettingsPage = ({
   const { call, bridge, has, profile, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [section, setSection] = useState<string>(initial ?? "company");
-  const isTyreHotel = profile.intake.receives === "tyre-set";
+  const isTyreHotel = profile.intake?.receives === "tyre-set";
   const season = useSeasonSection();
   const texts = useTextsSection();
   const quality = useQualityClassesSection();
@@ -467,6 +482,7 @@ const ServiceSettingsPage = ({
   const [company, setCompany] = useState<Readonly<Record<string, string>>>({});
   const [stored, setStored] = useState<Company | null>(null);
   const [isSaving, setSaving] = useState(false);
+  const limits = useMeasurementLimits();
   useEffect(() => {
     void call<Company | null>("shell.company.get", {}).then(
       (found) => {
@@ -583,6 +599,42 @@ const ServiceSettingsPage = ({
                 id: "approval-threshold" as const,
                 label: "Onay eşiği",
                 ...threshold,
+              },
+            ]
+          : []),
+        // The brands: their warranty (`warranty`) and their fault codes (`faults`).
+        ...(has("faults") || has("warranty")
+          ? [
+              {
+                id: "faults" as const,
+                label: !has("warranty")
+                  ? "Markalar ve arıza kodları"
+                  : has("faults")
+                    ? "Markalar, garanti ve arıza kodları"
+                    : "Markalar ve garanti süreleri",
+                content: <FaultCodesSection />,
+              },
+            ]
+          : []),
+        ...(has("measurements")
+          ? [
+              {
+                id: "measurements" as const,
+                label: "Ölçüm formları ve sınırları",
+                content: limits.content,
+                onSave: limits.onSave,
+                isDirty: limits.isDirty,
+                isSaving: limits.isSaving,
+              },
+            ]
+          : []),
+        // The request module's rules (a program with Çağrılar).
+        ...(profile.menu.includes("calls")
+          ? [
+              {
+                id: "priority" as const,
+                label: "Öncelik kuralları",
+                content: <PriorityRulesSection />,
               },
             ]
           : []),

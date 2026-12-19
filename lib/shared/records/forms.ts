@@ -8,6 +8,7 @@ const FORM_KIND_OPTIONS = Object.freeze([
   { value: "field", label: "Saha" },
   { value: "maintenance", label: "Bakım" },
   { value: "measurement", label: "Ölçüm" },
+  { value: "gas_refill", label: "Gaz dolumu" },
   { value: "checklist", label: "Kontrol listesi" },
 ] as const);
 

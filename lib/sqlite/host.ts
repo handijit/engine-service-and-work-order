@@ -26,12 +26,22 @@ import { catalogOperations } from "./modules/catalog";
 import { commissionOperations } from "./modules/commission";
 import { contractOperations } from "./modules/contract";
 import { coreOperations } from "./modules/core";
+import { deviceOperations } from "./modules/devices";
+import { faultOperations } from "./modules/faults";
+import { registerPackages } from "./modules/packages";
+import { requestRuleOperations } from "./modules/request-rules";
+import { requestTodayOperations } from "./modules/request-today";
+
+import type { SectorObjectType } from "./modules/devices";
+import type { SectorReport } from "./modules/reports";
+
 import { dashboardOperations } from "./modules/dashboard";
 import { externalOperations } from "./modules/external";
 import { warrantyOperations } from "./modules/warranty";
 import { fieldOperations } from "./modules/field";
 import { salesOperations } from "./modules/sales";
 import { formsOperations } from "./modules/forms";
+import { measurementOperations } from "./modules/measurements";
 import { intakeOperations } from "./modules/intake";
 import { messagingOperations } from "./modules/messaging";
 import { outputsOperations } from "./modules/outputs";
@@ -81,6 +91,16 @@ type ServiceSector = {
   readonly terms?: Readonly<Record<string, string>>;
   /** The settings' defaults, the sector's under `sector.<id>.*`. */
   readonly settings?: Readonly<Record<string, JsonValue>>;
+  /**
+   * The sector's object types with their own fields (section 8 `assetTypes`: a kombi, a klima
+   * ünitesi), defined at every start; their devices are added and shown with those fields.
+   */
+  readonly objectTypes?: readonly SectorObjectType[];
+  /**
+   * The sector's own reports on the engine's query (section 6.5: kombi servis's fault code and
+   * part frequency, its gas refills), listed with the engine's under their modules.
+   */
+  readonly reports?: readonly SectorReport[];
   /** The program's sample script (`sample.load`); default the engine's workshop set. */
   readonly sample?: SampleScript;
 };
@@ -113,7 +133,10 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   catalog: catalogOperations,
   asset: assetOperations,
   vehicle: vehicleOperations,
-  forms: formsOperations,
+  forms: (world) => ({
+    ...formsOperations(world),
+    ...measurementOperations(world),
+  }),
   workorder: workorderOperations,
   parts: partsOperations,
   billing: billingOperations,
@@ -173,9 +196,11 @@ const createServiceDataHost = ({
         stylesheet: documentStylesheet,
         workOrderFlows: sector.workOrderFlows ?? {},
         settings: sector.settings ?? {},
+        reports: sector.reports ?? [],
         clockShift: sampleClock.offset,
       });
       registerObjectCode(world);
+      registerPackages(world);
       const ops: Record<string, (input?: unknown) => unknown> = Object.assign(
         {},
         coreOperations(world, {
@@ -191,11 +216,15 @@ const createServiceDataHost = ({
       return Object.assign(
         ops,
         intakeOperations(world, ops),
+        deviceOperations(world, sector.objectTypes ?? []),
+        faultOperations(world),
         requestOperations(world, ops),
         fieldOperations(world, ops),
         externalOperations(world, ops),
         warrantyOperations(world, ops),
         salesOperations(world, ops),
+        requestRuleOperations(world, ops),
+        requestTodayOperations(world),
         outputsOperations(world),
         transferOperations(world, ops),
         sampleOperations(world, ops, {

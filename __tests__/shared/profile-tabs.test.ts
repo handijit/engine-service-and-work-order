@@ -110,7 +110,7 @@ describe("a program's own tabs, intake fields and quality classes", () => {
       defineServiceProgram({
         ...PROFILE,
         intake: { ...PROFILE.intake, fields },
-      }).intake.fields
+      }).intake?.fields
     ).toEqual(fields);
     expect(() =>
       defineServiceProgram({

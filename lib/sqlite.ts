@@ -1,6 +1,13 @@
 // The data process of the engine (Electron's utility process, or Node in a test).
 export { SERVICE_MIGRATION_CHAIN, SERVICE_MODULE } from "./sqlite/chain";
 export type { ServiceDataHostOptions, ServiceSector } from "./sqlite/host";
+export type { SectorObjectType } from "./sqlite/modules/devices";
+export type { SectorReport } from "./sqlite/modules/reports";
+export type {
+  SampleContract,
+  SamplePackage,
+} from "./sqlite/modules/sample-contracts";
+
 export { createServiceDataHost } from "./sqlite/host";
 export type { OperationAnswer } from "./sqlite/operation";
 export {
@@ -36,6 +43,7 @@ export type {
   SamplePart,
   SampleScript,
   SampleDevice,
+  SampleMaterial,
   SampleRequest,
   SampleVehicle,
   WorkshopSampleData,

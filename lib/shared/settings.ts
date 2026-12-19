@@ -13,7 +13,10 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  * - `asset.planDefaults`: section 8 `planDefaults`, the plan rules suggested on an object
  *   (`asset.plan.suggest`): `{ name, interval_unit, interval_every, meter_every, reminder_days,
  *   label }` each, K7's "öneri" by default. The engine has none; a sector gives its own (oto
- *   servis: bakım 12 ay / 10.000 km).
+ *   servis: bakım 12 ay / 10.000 km). An entry with `objectType` is that device type's
+ *   maintenance, which every device of the type gets (`asset.device.plans.ensure`): every
+ *   `interval_every` months, or with `seasonStart` (`MM-DD`) every year on that day (kombi servis:
+ *   a kombi every 12 months, a klima before 1 April).
  * - `asset.imeiTypes`: the object type codes whose all-digit codes are IMEIs (a phone, a tablet):
  *   such a code must pass `@handijitcom/tr`'s `isImei` and is kept as its 15 bare digits; a code
  *   with letters is a serial number. None by default; a sector gives its own.
@@ -23,12 +26,15 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  *   `safekeeping`), the first one the default; a sector gives its own (lastik oteli:
  *   `safekeeping`).
  * - `contract.visitWorkTypes`: the work type code a contract's visit of an object type takes
- *   (`{ <object type code>: <work type code> }`, a sector's: kombi `KOMBI → KOMBI_BAKIM`); an
+ *   (`{ <object type code>: <work type code> }`, a sector's: kombi `kombi → KOMBI_BAKIM`); an
  *   object type it does not name takes the first of `maintenance.workTypes`.
  * - `catalog.qualityClasses`: the parts' quality classes with their support days
  *   (`shared/quality.ts`); domain-product's Orijinal and Muadil without days by default, a
  *   sector's own list over them (telefon tamiri: Orijinal, Servis paketi, Muadil), the days set in
  *   Ayarlar.
+ * - `forms.repeatWarnings`: a warning an object shows when one form is filled again on it within
+ *   some days (`{ template, withinDays, label, text }`, a sector's: kombi, a second refrigerant
+ *   refill of a klima within 365 days is "Kaçak şüphesi"); none by default.
  * - `intake.angles`: the tags a photo may carry (ux/oto-servis.md 1.5: Ön, Arka, Sol, Sağ, İç,
  *   Hasar; none required), a sector's list over them.
  * - `intake.complaintCategories`: Araç kabul's "Şikâyet kategorisi" choices (ux/oto-servis.md 1.5)
@@ -49,6 +55,8 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  *   "Aciliyet" (Normal, Bugün, Acil) unless a sector gives its own.
  * - `request.priorityRules`: the priority rules over the triage's facts (`triage.<key>`), installed
  *   once per condition when a file opens (domain-sla's `installPriorityRules`): Acil 80, Bugün 50.
+ * - `request.workType`: the work type code a call's "… çevir" starts with (a sector's: kombi servis
+ *   `KOMBI_ARIZA`); '' (default) the list's first.
  * - `recall.deferredLeadDays`: a deferred line comes on the recall list this many days before its
  *   day. TODO(owner): the document names the plan's reminder days (S05: 15), not the deferred
  *   line's; the same 15 until it does.
@@ -77,6 +85,7 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "contract.visitWorkTypes": {},
   // The parts' quality classes and their support days (shared/quality.ts); a sector gives its own.
   "catalog.qualityClasses": DEFAULT_QUALITY_CLASSES as unknown as JsonValue,
+  "forms.repeatWarnings": [],
   "intake.angles": [
     { code: "front", label: "Ön" },
     { code: "back", label: "Arka" },
@@ -94,6 +103,8 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "recall.deferredLeadDays": 15,
   "request.priorityRules": DEFAULT_PRIORITY_RULES as unknown as JsonValue,
   "request.triage": DEFAULT_TRIAGE as unknown as JsonValue,
+  "request.workType": "",
+
   "recall.seasons": [],
   "recall.seasonLeadDays": 30,
   "recall.seasonCapacity": 16,

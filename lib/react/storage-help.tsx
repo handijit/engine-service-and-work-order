@@ -12,21 +12,22 @@ const storageHelp = (
   profile: ServiceProgramProfile,
   term: (key: string) => string
 ): HelpArticle<ServiceRoute>[] => {
-  if (profile.intake.receives !== "tyre-set") return [];
+  if (profile.intake?.receives !== "tyre-set") return [];
+  const intake = profile.intake;
   const storage = profile.labels?.storage ?? term("custody.plural");
   return [
     {
       id: "intake",
-      title: `${profile.intake.title}: takımı rafa koymak`,
+      title: `${intake.title}: takımı rafa koymak`,
       summary: "Plaka, takım bilgisi, fotoğraf, göz ve etiket: dört adım.",
       body: (
         <p>
-          Bugün sayfasındaki {profile.intake.title} düğmesine basın. Plakayı
-          yazın; kayıtlı değilse sahibinin adı ve telefonuyla orada kaydedilir.
-          Ebadı lastiğin yanağındaki gibi (205/55 R16 91V), markayı, sezonu,
-          adedi, DOT üretim haftasını ve en düşük diş derinliğini yazın.
-          İsterseniz fotoğraf ekleyin. Son adımda program ilk uygun boş gözü
-          önerir; Takımı rafa koy ile takım göze konur ve etiketi yazdırılır.
+          Bugün sayfasındaki {intake.title} düğmesine basın. Plakayı yazın;
+          kayıtlı değilse sahibinin adı ve telefonuyla orada kaydedilir. Ebadı
+          lastiğin yanağındaki gibi (205/55 R16 91V), markayı, sezonu, adedi,
+          DOT üretim haftasını ve en düşük diş derinliğini yazın. İsterseniz
+          fotoğraf ekleyin. Son adımda program ilk uygun boş gözü önerir; Takımı
+          rafa koy ile takım göze konur ve etiketi yazdırılır.
         </p>
       ),
       keywords: ["takım", "kabul", "lastik", "raf", "etiket"],

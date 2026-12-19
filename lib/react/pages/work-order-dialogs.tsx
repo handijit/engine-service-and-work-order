@@ -66,6 +66,8 @@ type Line = {
   readonly vatRate: number;
   readonly approvalStatus: string;
   readonly net: number;
+  /** What its montaj paketi includes of a part line (`Qty4`); null for a line of none. */
+  readonly included?: number | null;
 };
 
 /** A stocked part line's stock as `parts.line.stockOptions` answers it. */
@@ -111,6 +113,8 @@ type ServiceOption = {
   readonly price: number;
   readonly vatRate: number;
   readonly description: string;
+  /** A montaj paketi: its parts come at no price, what is used beyond them is charged. */
+  readonly isPackage: boolean;
   readonly parts: readonly {
     readonly name: string;
     readonly quantity: number;
@@ -161,6 +165,7 @@ const LineDialog = ({
   workOrder,
   device,
   line,
+  kind: newKind = "labour",
   onClose,
   onSaved,
 }: {
@@ -169,6 +174,8 @@ const LineDialog = ({
   readonly device?: string;
   /** The line to change; none: a new one. */
   readonly line?: Line;
+  /** A new line's kind (Saha dönüşü's Parça opens a part line); default İşçilik. */
+  readonly kind?: "labour" | "part";
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
@@ -177,8 +184,13 @@ const LineDialog = ({
   const isModelPriced = profile.qualityClasses === true;
   const classes = useQualityClasses();
   const [kind, setKind] = useState<string>(
-    line === undefined || line.kind === "service" ? "labour" : line.kind
+    line === undefined
+      ? newKind
+      : line.kind === "service"
+        ? "labour"
+        : line.kind
   );
+
   const isLabour = kind === "labour";
   const [product, setProduct] = useState<string | null>(line?.itemId ?? null);
   const [products, setProducts] = useState<readonly Product[]>([]);
@@ -410,7 +422,13 @@ const LineDialog = ({
             ...(employee === null ? {} : { employee }),
           }
         );
-        toast.success(isModelPriced ? "Kalem eklendi." : "Hizmet eklendi.");
+        toast.success(
+          isModelPriced
+            ? "Kalem eklendi."
+            : pickedService?.isPackage === true
+              ? "Paket eklendi."
+              : "Hizmet eklendi."
+        );
         if (added.skipped.length > 0)
           toast.info(
             `Artık listede olmayan parça eklenmedi: ${added.skipped.join(", ")}.`
@@ -464,11 +482,16 @@ const LineDialog = ({
   const remove = async (): Promise<void> => {
     if (line === undefined) return;
     try {
-      await call("workorder.line.remove", {
+      const removed = await call<{ along: number }>("workorder.line.remove", {
         id: line.id,
         version: line.version,
       });
-      toast.success("Kalem silindi.");
+      // A package's line takes its parts' lines, a part line its surcharge.
+      toast.success(
+        removed.along === 0
+          ? "Kalem silindi."
+          : `Kalem ve bağlı ${String(removed.along)} kalem silindi.`
+      );
       onSaved();
     } catch (cause) {
       setError(cause);
@@ -592,12 +615,14 @@ const LineDialog = ({
                               )
                             )}. Değerler model fiyatından geldi; bu kalemde değiştirebilirsiniz.`
                           : "Değerler hizmetten geldi; bu kalemde değiştirebilirsiniz."
-                        : `Ayrıca eklenecek parçalar: ${pickedService.parts
+                        : `${pickedService.isPackage ? "Pakete dahil parçalar (ücretsiz eklenir)" : "Ayrıca eklenecek parçalar"}: ${pickedService.parts
                             .map(
                               (part) =>
                                 `${part.name} × ${formatQuantity(part.quantity as never, 2)}`
                             )
-                            .join(", ")}`
+                            .join(
+                              ", "
+                            )}${pickedService.isPackage ? ". Fazlası “Paket aşımı” ek ücreti olur." : ""}`
                   }
                 >
                   {(props) => (
@@ -623,8 +648,10 @@ const LineDialog = ({
                             ]
                               .filter(Boolean)
                               .join(" · ")
-                          : (each.workTypeName ??
-                            formatMoney(Math.round(each.price / 100))),
+                          : each.isPackage
+                            ? `Montaj paketi · ${formatMoney(Math.round(each.price / 100))}`
+                            : (each.workTypeName ??
+                              formatMoney(Math.round(each.price / 100))),
                       }))}
                       value={service}
                       onChange={pickService}
@@ -728,7 +755,15 @@ const LineDialog = ({
               </Field>
             </FormGridItem>
             <FormGridItem span={4}>
-              <Field label="Miktar" error={problem("quantity")}>
+              <Field
+                label="Miktar"
+                error={problem("quantity")}
+                {...(line?.included === null || line?.included === undefined
+                  ? {}
+                  : {
+                      hint: `Pakete dahil: ${formatQuantity(line.included as never, 2)}; fazlası ek ücret olur.`,
+                    })}
+              >
                 {(props) => (
                   <Input
                     {...props}

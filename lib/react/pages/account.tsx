@@ -14,6 +14,8 @@ type AccountStateRow = {
   readonly workshop: number;
   readonly delivered: number;
   readonly opening: number;
+  /** A contract's fee charged and still open. */
+  readonly contracts: number;
 };
 
 /** app-kit's way to pay as billing's method. */

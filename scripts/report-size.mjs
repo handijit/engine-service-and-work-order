@@ -8,16 +8,17 @@ import { brotliCompressSync, gzipSync } from "node:zlib";
 const BUDGETS = {
   // The records, texts, catalog and outputs with Personel's operations, words and statement
   // template, the call's statuses, grades and triage, the contract's words, the field, external
-  // service, brand claims and quote printouts, and the quality classes, model prices and the work
-  // order's case forms (measured 48.6 kB).
-  "build/index.mjs": 51_000,
+  // service, brand claims and quote printouts, the quality classes, model prices and the work
+  // order's case forms, and the profile's tiles, tabs and intake helpers (measured 51.4 kB).
+  "build/index.mjs": 54_000,
   // Every module's operations and views, the reports' SQL, the sample (a device program's too),
   // Personel, the customer account, the part page, the maintenance card, the labels, the calls,
   // the contracts, the tyre hotel's storage, rack layout and season, the field day and return,
   // the external service, the warranty and its brand claims, the quotes, the support periods, the
-  // intake's own fields and the model prices, the e-invoice file and the e-Fatura series, and the
-  // migration steps (measured 189.4 kB).
-  "build/sqlite.mjs": 196_000,
+  // intake's own fields and the model prices, the e-invoice file and the e-Fatura series, the
+  // devices, measurements, fault codes, montaj paketleri, priority rules and sector reports, and
+  // the migration steps (measured 201.9 kB).
+  "build/sqlite.mjs": 207_000,
   // The screens on app-kit's templates: work orders, approval, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
   // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar, the contracts' list
@@ -25,8 +26,9 @@ const BUDGETS = {
   // settings, Gün planı, Gönderimler and the external service's dialogs, Marka hakedişi,
   // Teklifler with the quote page, Model fiyatları, the quality and threshold sections, the work
   // order board, the support period, the deferred work, the invoice's e-Belge part and the
-  // customer's Fatura bilgileri (measured 139.0 kB).
-  "build/react.mjs": 144_000,
+  // customer's Fatura bilgileri, the devices, the measurement forms, the fault codes, the montaj
+  // paketleri and Öncelik kuralları (measured 151.6 kB).
+  "build/react.mjs": 157_000,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

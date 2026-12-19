@@ -36,6 +36,8 @@ type ObjectRow = {
   readonly id: string;
   readonly code: string;
   readonly name: string;
+  /** The object type's name (Kombi, Klima ünitesi). */
+  readonly type: string;
   readonly ownerId: string | null;
   readonly owner: string;
   readonly phone: string;

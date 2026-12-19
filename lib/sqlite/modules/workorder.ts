@@ -34,6 +34,7 @@ import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import { formAnswers } from "./intake-data";
+import type { PackagePort } from "./packages";
 import { netOf } from "./services";
 import { viewsOperations } from "./views";
 import type {
@@ -543,6 +544,9 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     });
   }
 
+  /** The installation packages' rules (`packages.ts`, registered at every start). */
+  const packages = (): PackagePort =>
+    world.registry.packages.port as PackagePort;
   /** The waits of an order's part lines follow them (`parts`, when it is on). */
   const syncParts = (orderId: string): void => {
     world.registry.parts.sync?.(orderId);
@@ -565,6 +569,11 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       );
 
   const handwritten = operationTable(world, "workorder", {
+    "workorder.type.defaults": operation({
+      input: z.object({}).optional(),
+      // A new work type's flow and stage set (Ayarlar › İş türleri): the sector's.
+      run: () => world.typeDefaults,
+    }),
     "workorder.transition": operation({
       input: z.object({
         id,
@@ -666,13 +675,15 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         const productOf = db.prepare(
           "SELECT product_id AS id FROM product_variant WHERE id = ?"
         );
+        const listed = workOrders.listLines({
+          workOrderId: workOrder,
+        }) as readonly LineView[];
+        const included = packages().included(listed.map((line) => line.id));
         return {
-          lines: (
-            workOrders.listLines({
-              workOrderId: workOrder,
-            }) as readonly LineView[]
-          ).map((line) => ({
+          lines: listed.map((line) => ({
             ...line,
+            // What its montaj paketi includes of a part line (`Qty4`); null for a line of none.
+            included: included.get(line.id) ?? null,
             productId:
               // A variant row is never removed, its card only marked.
               line.itemType === "product.variant" && line.itemId !== null
@@ -757,6 +768,10 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         } as never).id;
         const parts: string[] = [];
         const skipped: string[] = [];
+        // A montaj paketi's price includes its parts: they come at no price, kept with what it
+        // includes (`packages.ts`).
+        const isPackage = packages().isPackage(serviceId);
+        const included: { line: string; part: string; included: number }[] = [];
         for (const component of service.components) {
           const part = product.products.get(component.productId);
           if (part === null || part.status !== "active") {
@@ -770,20 +785,40 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             continue;
           }
           const partFields = lineFieldsOf(
-            { product: component.productId, deductStock: true },
+            {
+              product: component.productId,
+              deductStock: true,
+              ...(isPackage
+                ? {
+                    description: `${part.name} ${world.texts.packageIncluded}`,
+                    unitPrice: 0,
+                  }
+                : {}),
+            },
             true
           );
           requirePrice(partFields);
-          parts.push(
-            workOrders.addLine({
-              ...partFields,
-              workOrderId: workOrder,
-              kind: "part",
-              quantity: component.quantity,
-              unitCode: "C62",
-            } as never).id
-          );
+          const partLine = workOrders.addLine({
+            ...partFields,
+            workOrderId: workOrder,
+            kind: "part",
+            quantity: component.quantity,
+            unitCode: "C62",
+          } as never).id;
+          parts.push(partLine);
+          included.push({
+            line: partLine,
+            part: component.productId,
+            included: component.quantity,
+          });
         }
+        if (isPackage)
+          packages().added({
+            workOrder,
+            package: serviceId,
+            packageLine: labour,
+            parts: included,
+          });
         syncParts(workOrder);
         const short = parts.flatMap((lineId) => {
           const line = workOrders.getLine({ id: lineId }) as {
@@ -838,11 +873,21 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       undo: "Kalem silindi",
       run: (item) => {
         const orderId = orderOfLine(item.id);
+        // A package's line takes its parts' lines with it, a part line its surcharge.
+        const along = packages().removing(item.id);
         workOrders.removeLine(item);
+        // Each is there: a line removed by hand leaves no package's row naming it.
+        for (const lineId of along) {
+          const { version: current } = workOrders.getLine({
+            id: lineId,
+          }) as NonNullable<ReturnType<typeof workOrders.getLine>>;
+          workOrders.removeLine({ id: lineId, version: current });
+        }
+
         syncParts(orderId);
         // domain-work-order tells no event of a removed line: the debt is set again here.
         world.registry.debts.port?.sync(orderId);
-        return {};
+        return { along: along.length };
       },
     }),
     "workorder.line.setApproval": operation({

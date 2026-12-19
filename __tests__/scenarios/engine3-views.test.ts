@@ -14,6 +14,8 @@ import {
   SERVICE_BRIDGE_EXTRA,
   SERVICE_EXTENSION_CHANNELS,
   SERVICE_NAV,
+  intakeOf,
+  objectIdentity,
   SERVICE_PROFILE_MODULES,
   serviceShell,
   workOrderStatus,
@@ -96,6 +98,8 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       "personnel",
       "approval",
       "warranty",
+      "faults",
+      "measurements",
     ]);
     // The usta primi is Personel's (7.0): a profile with the prim has Personel.
     expect(() =>
@@ -140,6 +144,30 @@ describe("engine 3.0: the program's profile and the status colours", () => {
         home: { tiles: ["inside", "approval"], nextUp: "work-orders" },
       })
     ).toThrow(/tile approval needs the module approval/);
+    // A call-led program's tiles open their screens: Çağrılar, Gün planı, Müşteriler' reminders.
+    const callLed = {
+      ...PROFILE,
+      menu: ["today", "calls", "day-plan", "customers", "reports"] as const,
+      customerTabs: ["customers", "recalls"] as const,
+      home: {
+        tiles: ["calls.urgent", "field.today", "calls.callback", "recalls"],
+        nextUp: "work-orders",
+      },
+    } as const;
+    expect(defineServiceProgram(callLed).home?.tiles).toEqual([
+      "calls.urgent",
+      "field.today",
+      "calls.callback",
+      "recalls",
+    ]);
+    expect(() =>
+      defineServiceProgram({ ...callLed, menu: ["today", "reports"] })
+    ).toThrow(/tile calls.urgent opens calls, which the program has not/);
+    expect(() =>
+      defineServiceProgram({ ...callLed, customerTabs: ["customers"] })
+    ).toThrow(
+      /tile recalls opens customers.recalls, which the program has not/
+    );
     expect(() =>
       defineServiceProgram({
         ...PROFILE,
@@ -157,6 +185,39 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     expect(() =>
       defineServiceProgram({ ...PROFILE, menu: ["today", "staff", "reports"] })
     ).toThrow(/staff needs the module personnel/);
+    // A program whose job starts with a call has no intake: no Kabul in its menu, its objects'
+    // identity a serial number.
+    const devices = defineServiceProgram({
+      ...PROFILE,
+      intake: undefined,
+      menu: ["today", "customers", "reports"],
+    } as never);
+    expect(objectIdentity(devices)).toEqual({
+      codeLabel: "Seri no",
+      isVehicle: false,
+    });
+    expect(objectIdentity(PROFILE)).toEqual({
+      codeLabel: PROFILE.intake?.codeLabel,
+      isVehicle: PROFILE.intake?.isVehicle,
+    });
+    expect(() =>
+      defineServiceProgram({
+        ...PROFILE,
+        intake: undefined,
+        menu: ["today", "intake", "reports"],
+      } as never)
+    ).toThrow(/intake needs the intake/);
+    // What is kept in custody comes in with the intake: its screens always find it.
+    expect(() =>
+      defineServiceProgram({
+        ...PROFILE,
+        intake: undefined,
+        modules: ["safekeeping"],
+        menu: ["today", "customers", "reports"],
+      } as never)
+    ).toThrow(/safekeeping needs the intake/);
+    expect(intakeOf(PROFILE)).toBe(PROFILE.intake);
+    expect(() => intakeOf(devices)).toThrow(/no intake/);
   });
 
   it("colours every status by its meaning and says an unknown one as it is", () => {

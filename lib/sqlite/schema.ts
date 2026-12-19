@@ -211,6 +211,45 @@ ALTER TABLE service_request ADD COLUMN address TEXT NOT NULL DEFAULT '';
 ALTER TABLE service_request ADD COLUMN device TEXT NOT NULL DEFAULT '';
 `;
 
+/**
+ * A work order's fault code and the installation packages (kombi servis, engine document section
+ * 1.1: "marka arıza kodu kütüphanesi", "montaj paketi aşımında ek ücret kalemi"): the fault code
+ * the technician found on the job; the Hizmet cards that are packages (their price includes their
+ * parts); and each part a package picked on a work order includes, with the line it was added as
+ * and the surcharge line its quantity beyond the package makes.
+ */
+const SERVICE_STEP_FAULT_PACKAGE_SQL = `
+CREATE TABLE service_work_order_fault (
+  ${COMMON_COLUMNS_SQL},
+  work_order_id TEXT NOT NULL REFERENCES workorder_work_order (id),
+  fault_code_id TEXT NOT NULL REFERENCES service_fault_code (id)
+);
+${liveUniqueIndexSql("service_work_order_fault_order_idx", "service_work_order_fault", ["work_order_id"])};
+CREATE INDEX service_work_order_fault_code_idx
+  ON service_work_order_fault (fault_code_id) WHERE deleted_at IS NULL;
+
+CREATE TABLE service_package (
+  ${COMMON_COLUMNS_SQL},
+  product_id TEXT NOT NULL REFERENCES product_product (id)
+);
+${liveUniqueIndexSql("service_package_product_idx", "service_package", ["product_id"])};
+
+CREATE TABLE service_package_use (
+  ${COMMON_COLUMNS_SQL},
+  work_order_id TEXT NOT NULL REFERENCES workorder_work_order (id),
+  package_id TEXT NOT NULL REFERENCES product_product (id),
+  package_line_id TEXT NOT NULL REFERENCES workorder_line (id),
+  part_id TEXT NOT NULL REFERENCES product_product (id),
+  included INTEGER NOT NULL CHECK (included > 0),
+  line_id TEXT NOT NULL REFERENCES workorder_line (id),
+  surcharge_line_id TEXT REFERENCES workorder_line (id)
+);
+CREATE INDEX service_package_use_order_idx
+  ON service_package_use (work_order_id) WHERE deleted_at IS NULL;
+CREATE INDEX service_package_use_line_idx
+  ON service_package_use (line_id) WHERE deleted_at IS NULL;
+`;
+
 const table = (
   name: string,
   spec: Omit<Parameters<typeof defineTable>[0], "name" | "prefix">
@@ -520,6 +559,35 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     description:
       "A work order's own intake fields (a phone's screen lock), as the program names them (workorder).",
   }),
+  table("service_work_order_fault", {
+    class: "main",
+    columns: {
+      work_order_id: requiredRef("workorder_work_order"),
+      fault_code_id: requiredRef("service_fault_code"),
+    },
+    description:
+      "The fault code a work order's technician found (catalog's library).",
+  }),
+  table("service_package", {
+    class: "main",
+    columns: { product_id: requiredRef("product_product") },
+    description:
+      "A Hizmet card that is an installation package: its price includes its parts.",
+  }),
+  table("service_package_use", {
+    class: "main",
+    columns: {
+      work_order_id: requiredRef("workorder_work_order"),
+      package_id: requiredRef("product_product"),
+      package_line_id: requiredRef("workorder_line"),
+      part_id: requiredRef("product_product"),
+      included: { type: "integer" },
+      line_id: requiredRef("workorder_line"),
+      surcharge_line_id: ref("workorder_line"),
+    },
+    description:
+      "A part an installation package includes on a work order: its line and its surcharge line.",
+  }),
 ]);
 
 /** The declarations of the engine's tables by name. */
@@ -536,7 +604,10 @@ type ServiceTableName =
   | "service_recall"
   | "service_complaint"
   | "service_stage_work"
-  | "service_work_order_field";
+  | "service_work_order_field"
+  | "service_work_order_fault"
+  | "service_package"
+  | "service_package_use";
 
 const SERVICE_TABLE = Object.freeze(
   Object.fromEntries(
@@ -550,6 +621,7 @@ export {
   SERVICE_STEP_2_SQL,
   SERVICE_STEP_3_SQL,
   SERVICE_STEP_4_SQL,
+  SERVICE_STEP_FAULT_PACKAGE_SQL,
   SERVICE_STEP_REQUEST_SQL,
   SERVICE_STEP_INTAKE_FIELDS_SQL,
   SERVICE_TABLE,

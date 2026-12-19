@@ -10,7 +10,9 @@ with program-docs `ORTAK.md`; this README says what the package has.
   The chain (`SERVICE_MIGRATION_CHAIN`) migrates every domain package of the engine document's
   section 3.3, those of the request, field, contract and sales modules included; a package joins
   only forward and only by adding its own tables, and the data host copies an older file first.
-- **Modules.** `core`, `party`, `attachments`, `catalog`, `asset`, `vehicle`, `forms`,
+- **Modules.** `core`, `party`, `attachments`, `catalog` (with the montaj paketleri: a Hizmet card
+  whose price includes its parts, the overage charged), `asset` (with a device program's devices
+  and their type's own fields), `vehicle`, `forms` (with the measurement forms and their limits),
   `request` (Çağrılar: the call, its priority, its service slip or quote),
   `workorder` (with the external service: Dış servise gönder, its return, Gönderimler), `parts`,
   `billing`, `messaging` (ready texts, tasks, triggers), `staff`,
@@ -31,8 +33,9 @@ with program-docs `ORTAK.md`; this README says what the package has.
   in its preload.
 - **Scope.** No feature switches, no menu limit, no lift, no satisfaction call, no complaints
   (ORTAK §8, §14). A profile names its `modules` at build time (`"safekeeping"`, `"commission"`,
-  `"personnel"`, `"approval"`, `"warranty"`; the screens ask `has(module)`; the prim needs
-  Personel); the plan
+  `"personnel"`, `"approval"`, `"warranty"`, `"faults"`, `"measurements"`; the screens ask
+  `has(module)`; the prim needs Personel); a profile without an intake starts its jobs with a call
+  (kombi servis: Yeni çağrı, devices added on their own); the plan
   and the workshop calendar book staff (ustas) only; the work order's "Şikâyet", the customer's
   stated problem, stays. A profile draws its Bugün (`home`: its tiles and its list) and, when
   its intake keeps a tyre set (`intake.receives: "tyre-set"`), its work orders' own intake

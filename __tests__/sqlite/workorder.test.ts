@@ -354,7 +354,7 @@ describe("workorder: lines and the flow", () => {
         valueOf(
           world.call("workorder.line.remove", { id: fromCard, version: 1 })
         )
-      ).toEqual({});
+      ).toEqual({ along: 0 });
       expect(linesOf(order.id)).toHaveLength(1);
       expect(
         refusalOf(

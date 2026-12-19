@@ -4,10 +4,17 @@ type ServiceRoute =
   | { readonly view: "maintenance" }
   | { readonly view: "services" }
   | { readonly view: "service"; readonly id: string }
+  /** A montaj paketi's page (Parça ve stok › Montaj paketleri). */
+  | { readonly view: "package"; readonly id: string }
   | { readonly view: "intake"; readonly code?: string }
   /** İş emirleri's "Yeni …" when the intake takes in a tyre set (lastik oteli's Araç kabul). */
   | { readonly view: "work-order-intake"; readonly code?: string }
-  | { readonly view: "calls"; readonly tab?: string }
+  | {
+      readonly view: "calls";
+      readonly tab?: string;
+      /** Opens "Yeni çağrı" at once (Bugün's and the job list's main action without an intake). */
+      readonly isNew?: boolean;
+    }
   | { readonly view: "call"; readonly id: string }
   | { readonly view: "work-orders"; readonly tab?: string }
   | { readonly view: "work-order"; readonly id: string; readonly tab?: string }

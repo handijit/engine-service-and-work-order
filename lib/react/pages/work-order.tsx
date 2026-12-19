@@ -9,6 +9,7 @@ import {
   COVERAGE_TYPE_OPTIONS,
   invoiceStatus,
   lineApprovalStatus,
+  objectIdentity,
   workOrderStatus,
 } from "@handijitcom/engine-service-and-work-order";
 import {
@@ -48,6 +49,8 @@ import { CollectFor } from "./account";
 import { WarrantyDialog } from "./brand-claims";
 import { ExternalReturnDialog, ExternalSendDialog } from "./external";
 import type { External } from "./external";
+import { WorkOrderFault } from "./faults";
+import { MeasurementsTab, useMeasurementFormCount } from "./measurements";
 import type { AccountStateRow } from "./account";
 import {
   ApprovalAnswerDialog,
@@ -248,7 +251,7 @@ const WorkOrderPage = ({
       ]);
     // The program's own intake fields (a phone's screen lock), shown on Özet.
     const fields =
-      (profile.intake.fields ?? []).length === 0
+      (profile.intake?.fields ?? []).length === 0
         ? {}
         : await call<Readonly<Record<string, string>>>("workorder.fields.get", {
             workOrder: id,
@@ -474,9 +477,11 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          // ux/oto-servis.md 1.10: after a periodic maintenance job is handed over, its card is
-          // offered first, so it stands visible beside the next step (TASARIM §6).
+          // ux/oto-servis.md 1.10: after a vehicle's periodic maintenance job is handed over, its
+          // card is offered first, so it stands visible beside the next step (TASARIM §6); a
+          // device has no maintenance card.
           ...(isMaintenance &&
+          objectIdentity(profile).isVehicle &&
           ["delivered", "closed"].includes(order.status) &&
           data?.head?.object !== null &&
           data?.head?.object !== undefined
@@ -665,6 +670,7 @@ const WorkOrderPage = ({
   const isLocked =
     order !== null &&
     ["completed", "delivered", "closed", "cancelled"].includes(order.status);
+  const measurementForms = useMeasurementFormCount(order?.id ?? null);
 
   const lineColumns: DataTableColumn<Line>[] = [
     {
@@ -836,7 +842,7 @@ const WorkOrderPage = ({
                       onOpen={open("object", head.object?.id)}
                     />
                   </FormGridItem>
-                  {profile.intake.isVehicle ? (
+                  {profile.intake?.isVehicle === true ? (
                     <FormGridItem span={4}>
                       <ReadOnlyValue
                         label="Kilometre"
@@ -870,7 +876,7 @@ const WorkOrderPage = ({
                       }
                     />
                   </FormGridItem>
-                  {(profile.intake.fields ?? []).map((each) => (
+                  {(profile.intake?.fields ?? []).map((each) => (
                     <FormGridItem key={each.key} span={4}>
                       <ReadOnlyValue
                         label={each.label}
@@ -906,6 +912,13 @@ const WorkOrderPage = ({
                       </Button>
                     </FormGridItem>
                   )}
+                  {/* The fault code library on the job (the `faults` module). */}
+                  {has("faults") ? (
+                    <WorkOrderFault
+                      workOrder={order.id}
+                      isLocked={order.status === "cancelled"}
+                    />
+                  ) : null}
                 </FormGrid>
               ),
           },
@@ -1002,6 +1015,22 @@ const WorkOrderPage = ({
                             record: request.id,
                           });
                       }}
+                    />
+                  ),
+                },
+              ]
+            : []),
+          // The measurement forms of the job's object type (a kombi's combustion, a klima's).
+          ...(order !== null && measurementForms > 0
+            ? [
+                {
+                  id: "measurements",
+                  label: "Ölçümler",
+                  frame: "cards" as const,
+                  content: (
+                    <MeasurementsTab
+                      workOrder={order.id}
+                      isLocked={order.status === "cancelled"}
                     />
                   ),
                 },
@@ -1198,7 +1227,7 @@ const WorkOrderPage = ({
           {dialog?.kind === "summary" ? (
             <SummaryDialog
               order={order}
-              fields={profile.intake.fields ?? []}
+              fields={profile.intake?.fields ?? []}
               values={data?.fields ?? {}}
               onClose={() => setDialog(null)}
               onSaved={reload}

@@ -1,5 +1,6 @@
 import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
 import {
+  intakeOf,
   recallStatus,
   safekeepingStatus,
 } from "@handijitcom/engine-service-and-work-order";
@@ -300,7 +301,7 @@ const StoragePage = ({
     {
       sets: {
         title: `Rafta ${term("custody").toLocaleLowerCase("tr-TR")} yok.`,
-        description: `${profile.intake.title} ile ilk takımı rafa koyun; etiketi yazıcıya gider.`,
+        description: `${intakeOf(profile).title} ile ilk takımı rafa koyun; etiketi yazıcıya gider.`,
       },
       out: {
         title: "Bugün çıkacak takım yok.",
@@ -328,7 +329,7 @@ const StoragePage = ({
     <>
       <ListPage
         title={profile.labels?.storage ?? term("custody.plural")}
-        primaryAction={{ label: profile.intake.title, onClick: intake }}
+        primaryAction={{ label: intakeOf(profile).title, onClick: intake }}
         tabs={{
           items: TABS.map((id) => ({
             id,
@@ -386,7 +387,7 @@ const StoragePage = ({
         empty={{
           ...empty[tab],
           ...(tab === "sets"
-            ? { action: { label: profile.intake.title, onClick: intake } }
+            ? { action: { label: intakeOf(profile).title, onClick: intake } }
             : tab === "grid"
               ? {
                   action: {
@@ -446,7 +447,7 @@ const StoragePage = ({
               },
               {
                 key: "plate",
-                label: profile.intake.codeLabel,
+                label: intakeOf(profile).codeLabel,
                 render: (row) => (
                   <Reference
                     text={row.plate}

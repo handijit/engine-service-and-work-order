@@ -39,6 +39,7 @@ import {
   SERVICE_STEP_2_SQL,
   SERVICE_STEP_3_SQL,
   SERVICE_STEP_4_SQL,
+  SERVICE_STEP_FAULT_PACKAGE_SQL,
   SERVICE_STEP_REQUEST_SQL,
   SERVICE_STEP_INTAKE_FIELDS_SQL,
   SERVICE_TABLES,
@@ -47,8 +48,9 @@ import {
 /**
  * The engine's own module: section 3.1's tables (1.0.0), then 7.0.0's steps (no lift, no call;
  * no complaints), 10.0.0's (Hizmet lines are İşçilik; no signature, no intake form; a
- * maintenance reminder's postponement), the call's address and device (the request module) and the
- * program's own intake fields.
+ * maintenance reminder's postponement), the call's address and device (the request module), the
+ * program's own intake fields, and a work order's fault code and the installation packages (kombi
+ * servis).
  */
 const SERVICE_MODULE: EngineModule = defineEngineModule({
   name: "service",
@@ -61,6 +63,7 @@ const SERVICE_MODULE: EngineModule = defineEngineModule({
     SERVICE_STEP_4_SQL,
     SERVICE_STEP_REQUEST_SQL,
     SERVICE_STEP_INTAKE_FIELDS_SQL,
+    SERVICE_STEP_FAULT_PACKAGE_SQL,
   ],
   after: [
     "access",

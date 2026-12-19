@@ -25,6 +25,9 @@ const reference = z.object({ type: z.string().min(1), id: z.string().min(1) });
 /** A form's fields as domain-dynamic-form takes them (it checks each). */
 const fieldList = z.array(z.record(z.string(), z.unknown()));
 
+/** The fields a measurement form holds: one dialog's (TASARIM §4, FormDialog's seven). */
+const MEASUREMENT_FIELDS = 7;
+
 /**
  * The forms module (`forms`): domain-dynamic-form's templates (published as revisions) and the
  * responses of section 5.2. `forms.missingRequired`, the work order's completion check, is the
@@ -130,11 +133,26 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
           code: z.string().trim().min(1),
           name: z.string().trim().min(1),
           kind: z.string().min(1),
+          // The object type it is filled for (a sector's measurement form: its type's code).
+          objectType: z.string().min(1).optional(),
           fields: fieldList,
         }),
       ]),
       undo: "Form alanları değişti",
       run: (given) => {
+        // A measurement form is filled in one dialog: at most seven fields (TASARIM §4).
+        const kind =
+          "id" in given ? forms.templates.get(given.id)?.kind : given.kind;
+        if (
+          (kind === "measurement" || kind === "gas_refill") &&
+          given.fields.length > MEASUREMENT_FIELDS
+        )
+          throw serviceError("INVALID", world.texts.measurementFields, {
+            fields: [
+              { field: "fields", message: world.texts.measurementFields },
+            ],
+            details: { reason: "tooManyFields" },
+          });
         // The field editor's write (section 6.1 `form-templates`) and a sector's install
         // (section 8 `forms`): the draft's fields, which domain-dynamic-form checks (a template
         // has at least one); the next publish makes them a revision. Without an id, a new
@@ -146,6 +164,9 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
             name: given.name,
             kind: given.kind,
             targetType: OBJECT_ENTITY,
+            ...(given.objectType === undefined
+              ? {}
+              : { targetKind: given.objectType }),
             fields: given.fields as never,
           });
           return { id: made.id, version: made.version };

@@ -43,6 +43,13 @@
   gap: var(--hd-space-3);
 }
 
+/* Several cards in one section (a brand list and its fault codes): one rhythm apart. */
+.hd-service-cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-rhythm, var(--hd-space-4));
+}
+
 .hd-service-row {
   display: flex;
   flex-wrap: wrap;

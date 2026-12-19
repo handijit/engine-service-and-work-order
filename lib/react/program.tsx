@@ -9,6 +9,7 @@ import {
   termOf,
 } from "@handijitcom/engine-service-and-work-order";
 import type {
+  ServiceIntake,
   ServiceMenuId,
   ServiceProgramProfile,
 } from "@handijitcom/engine-service-and-work-order";
@@ -85,7 +86,9 @@ const screenOf = (
     case "today":
       return <TodayPage />;
     case "intake":
-      // A tyre hotel's intake takes a set into the rack (Takım kabul), the others open a work order.
+      // A program without an intake has no wizard to show; a tyre hotel's intake takes a set into
+      // the rack (Takım kabul), the others open a work order.
+      if (profile.intake === undefined) return <TodayPage />;
       return profile.intake.receives === "tyre-set" ? (
         <TyreIntakeWizard
           key={route.code ?? "new"}
@@ -132,8 +135,9 @@ const screenOf = (
     case "calls":
       return (
         <CallsPage
-          key={route.tab ?? "new"}
+          key={`${route.tab ?? "new"}:${String(route.isNew ?? false)}`}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
+          {...(route.isNew === true ? { isNew: true } : {})}
         />
       );
     case "call":
@@ -151,6 +155,8 @@ const screenOf = (
       return <ServicesPage />;
     case "service":
       return <ServicePage key={route.id} id={route.id} />;
+    case "package":
+      return <ServicePage key={route.id} id={route.id} route="package" />;
     case "work-order":
       return (
         <WorkOrderPage
@@ -166,8 +172,12 @@ const screenOf = (
         />
       );
     case "day-plan":
+      // A route to another tab (a tour's step, Bugün's figure) opens that tab.
       return (
-        <DayPlanPage {...(route.tab === undefined ? {} : { tab: route.tab })} />
+        <DayPlanPage
+          key={route.tab ?? "calendar"}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
       );
     case "customers":
       return (
@@ -316,7 +326,7 @@ const MENU: Readonly<
   },
   parts: {
     route: { view: "parts" },
-    matches: ["part", "purchase-order"],
+    matches: ["part", "purchase-order", "package"],
     icon: <BoxSeam />,
   },
   services: {
@@ -358,7 +368,8 @@ const labelOf = (
     case "today":
       return "Bugün";
     case "intake":
-      return profile.intake.title;
+      // defineServiceProgram: the menu has the intake only with an intake.
+      return (profile.intake as ServiceIntake).title;
     case "calls":
       return term("request.plural");
     case "work-orders":
@@ -405,7 +416,9 @@ const helpScreenOf = (route: ServiceRoute): string => {
       return "billing";
     case "part":
     case "purchase-order":
+    case "package":
       return "parts";
+
     case "service":
       return "services";
     case "report":
@@ -442,41 +455,50 @@ const serviceHelp = (
 ): HelpArticle<ServiceRoute>[] => {
   const order = term("workOrder").toLocaleLowerCase("tr-TR");
   const object = term("object").toLocaleLowerCase("tr-TR");
-  // The intake that opens a work order: the program's own, or İş emirleri's of a tyre hotel.
+  // The intake that opens a work order: the program's own, or İş emirleri's of a tyre hotel; none
+  // in a program whose job starts with a call.
   const workIntake = profile.workOrderIntake ?? profile.intake;
+  const isTyreHotel = profile.intake?.receives === "tyre-set";
   const steps = hasModule(profile, "approval")
     ? "Kalem ekle, Onaya gönder, Onayı kaydet, Tamamla, Fatura kes, Tahsil et, Teslim et"
     : "Kalem ekle, İşe başla, Tamamla, Fatura kes, Teslim et, Tahsil et";
   return [
     ...storageHelp(profile, term),
-    {
-      id:
-        profile.intake.receives === "tyre-set" ? "work-order-intake" : "intake",
-      title: `${workIntake.title} ve ${order} açmak`,
-      summary: `${workIntake.codeLabel}, şikâyet, fotoğraf, özet: dört adım.`,
-      body: (
-        <p>
-          {profile.intake.receives === "tyre-set"
-            ? `${term("workOrder.plural")} sayfasındaki ${workIntake.title} düğmesine basın.`
-            : `Bugün sayfasındaki ${workIntake.title} düğmesine basın.`}{" "}
-          {workIntake.codeLabel} yazın; kayıtlı değilse sahibinin adı ve
-          telefonuyla orada kaydedilir.{" "}
-          {workIntake.isVehicle
-            ? "İş türünü, kilometreyi, şikâyet kategorisini ve şikâyeti yazın."
-            : `İş türünü ve şikâyeti yazın${fieldsNote(
-                (workIntake.fields ?? []).map((field) => field.label)
-              )}.`}{" "}
-          İstenirse fotoğraf ekleyin; son adımda {order} açılır, kabul fişi ve
-          etiket yazıcıya gider.
-        </p>
-      ),
-      keywords: ["kabul", object, inSentence(profile.intake.codeLabel), "yeni"],
-      screens: ["today", "intake", "work-orders"],
-      route:
-        profile.intake.receives === "tyre-set"
-          ? { view: "work-order-intake" }
-          : { view: "intake" },
-    },
+    ...(workIntake === undefined
+      ? []
+      : ([
+          {
+            id: isTyreHotel ? "work-order-intake" : "intake",
+            title: `${workIntake.title} ve ${order} açmak`,
+            summary: `${workIntake.codeLabel}, şikâyet, fotoğraf, özet: dört adım.`,
+            body: (
+              <p>
+                {isTyreHotel
+                  ? `${term("workOrder.plural")} sayfasındaki ${workIntake.title} düğmesine basın.`
+                  : `Bugün sayfasındaki ${workIntake.title} düğmesine basın.`}{" "}
+                {workIntake.codeLabel} yazın; kayıtlı değilse sahibinin adı ve
+                telefonuyla orada kaydedilir.{" "}
+                {workIntake.isVehicle
+                  ? "İş türünü, kilometreyi, şikâyet kategorisini ve şikâyeti yazın."
+                  : `İş türünü ve şikâyeti yazın${fieldsNote(
+                      (workIntake.fields ?? []).map((field) => field.label)
+                    )}.`}{" "}
+                İstenirse fotoğraf ekleyin; son adımda {order} açılır, kabul
+                fişi ve etiket yazıcıya gider.
+              </p>
+            ),
+            keywords: [
+              "kabul",
+              object,
+              inSentence(workIntake.codeLabel),
+              "yeni",
+            ],
+            screens: ["today", "intake", "work-orders"],
+            route: isTyreHotel
+              ? { view: "work-order-intake" }
+              : { view: "intake" },
+          },
+        ] satisfies HelpArticle<ServiceRoute>[])),
     {
       id: "next-step",
       title: `${term("workOrder")} ilerletmek`,
