@@ -8,7 +8,7 @@ type Group = { supplier: string | null; lines: { line: string }[] };
 
 // S07 (engine document section 9): a part not in stock → "Sipariş edilecek" → a purchase order
 // drafted per supplier → goods receipt: the waiting lines reserve in their order. A short part
-// never moves the work order by itself (O10, owner 18 Dec 2026): the user puts it into "Parça
+// never moves the work order by itself (ux/oto-servis.md 1.7): the user puts it into "Parça
 // bekliyor" and takes it out with "Parça geldi, devam".
 describe("S07: a part waits, is ordered and arrives", () => {
   it(
@@ -39,7 +39,7 @@ describe("S07: a part waits, is ordered and arrives", () => {
         const pumpFirst = partLine(world, first.id, pump.id, 20_000);
         const pumpSecond = partLine(world, second.id, pump.id, 10_000);
         const filterSecond = partLine(world, second.id, filter.id, 10_000);
-        // A started job short of a part only says so (E05); the user puts it into waiting.
+        // A started job short of a part only says so; the user puts it into waiting.
         for (const order of [first.id, second.id]) {
           expect(
             step(world, order, "start").warnings.map(
@@ -55,7 +55,7 @@ describe("S07: a part waits, is ordered and arrives", () => {
           ).toBe("awaiting_parts");
         }
         // Each short line's wait is open to order: the waits' list, the dashboard's figure and
-        // "Sipariş edilecek" count the same three lines (E04).
+        // "Sipariş edilecek" count the same three lines.
         expect(
           world.read("SELECT status FROM service_part_wait ORDER BY created_at")
         ).toEqual([
@@ -84,7 +84,7 @@ describe("S07: a part waits, is ordered and arrives", () => {
           groups.flatMap((group) => group.lines.map((line) => line.line))
         ).toEqual([pumpFirst, pumpSecond, filterSecond]);
 
-        // One draft per supplier; the lines' waits stay to order until it is issued (audit N04),
+        // One draft per supplier; the lines' waits stay to order until it is issued,
         // but no line is offered again.
         const drafts = valueOf<string[]>(
           world.call("parts.purchaseOrder.draft", {

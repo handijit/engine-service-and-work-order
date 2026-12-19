@@ -1,7 +1,7 @@
 {
   "name": "@handijitcom/engine-service-host",
   "private": true,
-  "description": "The engine's host shell: every module on, a local license signed by a key made at start, a development data folder. Not part of the npm package (FAZ4 sections 1 and 5).",
+  "description": "The engine's host shell: every module on, a local license signed by a key made at start, a development data folder. Not part of the npm package (program-docs ORTAK.md section 18).",
   "type": "module",
   "main": "src/main.mjs",
   "scripts": {

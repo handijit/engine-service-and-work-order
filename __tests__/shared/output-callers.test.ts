@@ -18,7 +18,7 @@ const hasCaller = (code: string): boolean =>
   screens.includes(`output: "${code}"`) ||
   new RegExp(`(^|\\s)("${code}"|${code}): \\{\\s*name:`, "m").test(screens);
 
-describe("the printed outputs (section 6.4, audit N02)", () => {
+describe("the printed outputs (section 6.4)", () => {
   it("prints every wave 1 output from a screen, not only through main's channel", () => {
     const missing = Object.keys(SERVICE_OUTPUTS).filter(
       (code) => !hasCaller(code)

@@ -216,7 +216,8 @@ const createOutputHandlers = <Window>({
           )
       );
     },
-    // S5 / O3: the photos a drop zone handed over, each attached with its tag as its angle.
+    // ux/oto-servis.md 1.5: the photos a drop zone handed over, each attached with its tag as its
+    // angle.
     "attachments:photos": async ({
       entity,
       tag,

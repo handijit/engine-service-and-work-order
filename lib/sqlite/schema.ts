@@ -11,8 +11,8 @@ const PREFIX = "service_";
 /**
  * The engine's tables (engine document section 3.1), as one migration step: twelve work tables
  * (the eleven of section 3.1 and `service_stage_work`, the staff who worked a work order's stage
- * for a stage share prim, M4b) and, made by the migration itself, `service_schema` (thirteen with
- * it, FAZ4 R1), with the indexes of the lists, the scans and the reports. Frozen at 1.0.0
+ * for a stage share prim) and, made by the migration itself, `service_schema` (thirteen with
+ * it), with the indexes of the lists, the scans and the reports. Frozen at 1.0.0
  * (ORTAK section 8): every later change is a new step.
  */
 const SERVICE_SCHEMA_SQL = `
@@ -231,7 +231,7 @@ const keptUsesSql = (table: string): string =>
     WHERE json_extract(u.value, '$.resourceId') IN (${RETIRED_RESOURCES_SQL}))`;
 
 /**
- * The engine's second step (7.0.0, the owner's decisions of 15 Dec 2026): no lift and no
+ * The engine's second step (7.0.0): no lift and no
  * satisfaction call. The plan books staff only, so the lift, team and vehicle resources leave
  * every plan entry and appointment, their holdings go and they are deleted; the satisfaction
  * call's open tasks are cancelled, a complaint a low score opened counts as a call's, and the
@@ -255,7 +255,7 @@ WHERE key IN ('feedback.callAfterDays', 'feedback.lowScore') AND deleted_at IS N
 `;
 
 /**
- * The engine's third step (7.0.0, the owner's decision of 15 Dec 2026): no complaints. The
+ * The engine's third step (7.0.0): no complaints (ORTAK section 14). The
  * complaints' open tasks are cancelled. `service_complaint` and its rows are kept (the 1.0.0 step
  * is frozen and no user data is dropped without the owner's approval); nothing reads or writes it.
  */
@@ -266,13 +266,14 @@ WHERE kind = 'feedback.complaint' AND status = 'open' AND deleted_at IS NULL;
 `;
 
 /**
- * The engine's fourth step (10.0.0, the owner's brief of 18 Dec 2026):
- * - O8: a Hizmet line is an İşçilik line now (the line dialog offers İşçilik and Parça only).
- * - O3: no signature anywhere: the signature images and the signature answers are removed
+ * The engine's fourth step (10.0.0, program-docs ux/oto-servis.md 1.5–1.8):
+ * - Line kinds (1.6): a Hizmet line becomes an İşçilik line (the line dialog offers İşçilik and
+ *   Parça only).
+ * - No signature anywhere (1.5): the signature images and the signature answers are removed
  *   (soft-deleted; the rows stay in the file).
- * - O2: no intake form (no fuel level, no pre-checks): the intake forms' answers and responses
+ * - No intake form, no fuel level, no pre-checks (1.5): the intake forms' answers and responses
  *   are removed (soft-deleted) and the intake form templates set passive.
- * - O11: a maintenance reminder can be postponed (`service_recall.postponed_until`).
+ * - A maintenance reminder can be postponed (1.8) (`service_recall.postponed_until`).
  */
 const SERVICE_STEP_4_SQL = `
 ALTER TABLE service_recall ADD COLUMN postponed_until TEXT;
@@ -446,7 +447,7 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
       invited_at: optionalInstant,
       appointment_id: optionalText,
       work_order_id: ref("workorder_work_order"),
-      // 10.0.0 (O11): "Ertele" on Bakımı gelenler hides the row until this day.
+      // 10.0.0 (ux/oto-servis.md 1.8): "Ertele" on Bakımı gelenler hides the row until this day.
       postponed_until: optionalDate,
     },
   }),

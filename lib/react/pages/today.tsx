@@ -186,7 +186,7 @@ const TodayPage = (): ReactElement => {
       nextUp={waiting.slice(0, 10).map((row) => ({
         id: row.id,
         title: row.code,
-        // R5: the vehicle and the customer open their own pages; the title the work order.
+        // TASARIM §6: the vehicle and the customer open their own pages; the title the work order.
         references: [
           ...(row.objectId === null || objectText(row) === ""
             ? []

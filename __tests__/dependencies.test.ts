@@ -1,7 +1,7 @@
 // The engine's `@handijitcom/*` dependency ranges against what it was verified with. A range's
 // floor is the version the engine's own tests ran on (the lock), so a program that installs the
 // engine gets at least the packages whose fixes the engine counts on: a fix the engine needs is
-// taken by raising the floor and the lock together, never by the lock alone (audit N32: the
+// taken by raising the floor and the lock together, never by the lock alone (the
 // changelog required report ^1.1.1, the range said ^1.1.0 and a program kept 1.1.0). Every
 // "Requires …" / "Needs …" sentence of the changelog is a floor the range must still meet.
 import { readFileSync } from "node:fs";

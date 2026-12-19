@@ -12,7 +12,7 @@ const textOf = (html: string): string =>
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ");
 
-describe("an object as people read it (audit E22, E30)", () => {
+describe("an object as people read it", () => {
   it(
     "shows a vehicle's plate spaced, under its own name, with the order's kilometre, everywhere",
     () => {
@@ -99,7 +99,7 @@ describe("an object as people read it (audit E22, E30)", () => {
         expect(textOf(render("work-order", order).html)).toContain(
           "02 · CİHAZ"
         );
-        // The delivery names who takes it once; no slip has a signature (O3, 18 Dec 2026).
+        // The delivery names who takes it once; no slip has a signature (ux/oto-servis.md 1.5).
         const delivery = textOf(render("delivery-receipt", order).html);
         expect(delivery.match(/Teslim alan/g)).toHaveLength(1);
         expect(delivery).not.toContain("imza");

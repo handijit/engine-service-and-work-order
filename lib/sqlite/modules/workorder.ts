@@ -407,7 +407,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       .all(...where.params) as WorkOrderSummary[];
   };
 
-  /** The parts of an order whose stock went below zero (K-6: a warning, R37). */
+  /** The parts of an order whose stock went below zero (a warning, R37). */
   const negativeStock = (orderId: string) =>
     [
       ...new Map(
@@ -573,7 +573,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           version: seen,
           ...(reason === undefined ? {} : { reason }),
         });
-        // O10 (owner, 18 Dec 2026): a part the shop does not hold never moves the order; the
+        // ux/oto-servis.md 1.7: a part the shop does not hold never moves the order; the
         // start only says so, and the user puts the order into "Parça bekliyor" with its button.
         const short = transition === "start" ? shortParts(subjectId) : [];
         syncParts(subjectId);
@@ -654,7 +654,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({ workOrder: id }),
       run: ({ workOrder }) => {
         requiredOrder(workOrder);
-        // A part line names its card too: its name opens the part page (R5, engine 8.1).
+        // A part line names its card too: its name opens the part page (TASARIM §6, engine 8.1).
         const productOf = db.prepare(
           "SELECT product_id AS id FROM product_variant WHERE id = ?"
         );
@@ -695,18 +695,18 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           workOrderId: workOrder,
           kind,
           quantity,
-          // Labour is counted in hours: GİB's code of "saat" is HUR (the owner's decision, 15 Dec
-          // 2026); everything else is a piece (C62) unless the line names its unit.
+          // Labour is counted in hours: GİB's code of "saat" is HUR (engine document section
+          // 3.4); everything else is a piece (C62) unless the line names its unit.
           unitCode: input.unitCode ?? (kind === "labour" ? "HUR" : "C62"),
         } as never).id;
         syncParts(workOrder);
         return added;
       },
     }),
-    // O13 (owner, 18 Dec 2026): a service picked in Kalem ekle's İşçilik: its labour line (the
-    // values the user kept or changed) and one part line per part, as if added by hand (the
-    // part's sale price, the service's quantity, "Stoktan düş"); a part gone since is skipped and
-    // named, a part short of stock is named; neither changes the order's state (O10).
+    // ux/oto-servis.md 1.11: a service picked in Kalem ekle's İşçilik: its labour line (the values
+    // the user kept or changed) and one part line per part, as if added by hand (the part's sale
+    // price, the service's quantity, "Stoktan düş"); a part gone since is skipped and named, a part
+    // short of stock is named; neither changes the order's state (ux/oto-servis.md 1.7).
     "workorder.line.addService": operation({
       input: z.object({
         workOrder: id,
@@ -784,7 +784,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         return { labour, parts, skipped, short };
       },
     }),
-    // İşi planla's hours (O13): the hours of the services its labour lines came from.
+    // İşi planla's hours (ux/oto-servis.md 1.11): the hours of the services its labour lines came
+    // from.
     "workorder.serviceHours": operation({
       input: z.object({ workOrder: id }),
       run: ({ workOrder }) =>

@@ -105,7 +105,7 @@ type OutputProvider = {
   /** The template of each layout by its paper (`A4`, `A5-landscape`, `receipt-80`). */
   readonly layouts: Readonly<Record<string, TemplateDefinition>>;
   /**
-   * The record's data as its templates read it, the company's identity at its head (D30);
+   * The record's data as its templates read it, the company's identity at its head (ORTAK §15);
    * `params` are the output's own choices (a period report's days).
    */
   readonly data: (
@@ -184,7 +184,7 @@ type ServiceRegistry = {
    */
   readonly parts: { sync: ((workOrder: string) => void) | null };
   /**
-   * The customer account (D40, `billing` registers it): a work order's debt set again as it
+   * The customer account (ORTAK §17, `billing` registers it): a work order's debt set again as it
    * changes, its unpaid part and payment day, the account line of a printout. Null while
    * `billing` is off: no debt is posted.
    */
@@ -205,7 +205,7 @@ type ServiceRegistry = {
   readonly labels: Map<string, (id: string) => LabelData>;
   /**
    * A label kind printed as an approved design of `@handijitcom/barcode` instead of the generic
-   * label template (O12, owner 18 Dec 2026: the vehicle intake label): its whole document.
+   * label template (ux/oto-servis.md 1.10: the vehicle intake label): its whole document.
    */
   readonly labelDocuments: Map<string, (id: string) => PrintedDocument>;
   /** A work order's resource plan (`planning` registers it): intake's plan step. */
@@ -368,7 +368,7 @@ type ServiceWorldOptions = {
   /**
    * Milliseconds the company's moment is moved by (a sample load writing a moment of its past,
    * section 10; 0 otherwise). The company's day and the moments the services keep as business
-   * facts (a work order's transitions, a kept item's intake) follow it, audit N05; a row's
+   * facts (a work order's transitions, a kept item's intake) follow it; a row's
    * stamps and the journal stay the file's clock, which only goes forward.
    */
   readonly clockShift: () => number;
@@ -395,7 +395,7 @@ const SYSTEM_ACTOR = "system";
  * The services and helpers of one open file. A hook of the sector raised by a record write runs
  * in the write's transaction (`context.events`). The work order's flow is `@handijitcom/workflow`'s
  * over domain-work-order's two flows; a part's reservation is domain-stock's under the `warn`
- * negative stock policy (K-6, the package's engine duty); a collection posts to domain-party's
+ * negative stock policy (the package's engine duty); a collection posts to domain-party's
  * ledger through domain-treasury.
  */
 const createServiceWorld = (
@@ -518,7 +518,7 @@ const createServiceWorld = (
           texts.formIncomplete.replace("{fields}", missing.join(", "))
         );
       },
-      // Owner's decision (13 Dec 2026): a completion is refused in a period locked for the
+      // A completion is refused in a period locked for the
       // `stock` domain (access's domain of the stock ledger).
       isPeriodLocked: (day) => access.periods.isLocked("stock", day),
     },
@@ -562,7 +562,7 @@ const createServiceWorld = (
   flow.engine = workflow;
   const documents = createCommercialDocumentService(data, {
     ledger,
-    // D40 (ORTAK §17): a work order's lines are the customer's debt; its invoice is a document
+    // ORTAK §17: a work order's lines are the customer's debt; its invoice is a document
     // of that work and posts nothing again.
     // A proforma is an offer of those lines (ux/oto-servis.md 1.2): it never posts either.
     unpostedTypes: ["sales_invoice", "proforma"],

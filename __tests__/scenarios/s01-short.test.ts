@@ -13,8 +13,8 @@ type Lines = {
 };
 type Printed = { html: string; paper: string; missing: string[] };
 
-// S01-kısa (FAZ4 section 2, M1) up to printing: a plate typed at the counter → a work order on
-// the vehicle → labour from the catalog and a part with no card → complete → invoice → collect →
+// S01-kısa (engine document section 9) up to printing: a plate typed at the counter → a work order
+// on the vehicle → labour from the catalog and a part with no card → complete → invoice → collect →
 // print the work order and the receipt → take a backup and restore it into another folder.
 describe("S01-kısa: plate → work order → invoice → collection → printouts → backup", () => {
   it(
@@ -39,7 +39,7 @@ describe("S01-kısa: plate → work order → invoice → collection → printou
         );
         expect(found.map((row) => row.id)).toEqual([car.object]);
 
-        // The work order on the vehicle; labour is a service card of the catalog (FAZ4 §8).
+        // The work order on the vehicle; labour is a service card of the catalog.
         const type = save(world, "workorder.type", {
           code: "BAKIM",
           name: "Periyodik bakım",

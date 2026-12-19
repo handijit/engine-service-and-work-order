@@ -5,8 +5,9 @@ import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
 
 type Page = { rows: Record<string, unknown>[]; total: number };
 
-// The first step of S01-kısa (FAZ4 M1): a plate typed at the counter finds the vehicle, its
-// owner's account and the account's other vehicles; the vehicle fields of section 2 are kept.
+// The first step of S01-kısa (engine document section 9): a plate typed at the counter finds the
+// vehicle, its owner's account and the account's other vehicles; the vehicle fields of section 2
+// are kept.
 describe("plate → vehicle → account", () => {
   it(
     "finds a vehicle by any form of its plate, then its owner and what the owner has",

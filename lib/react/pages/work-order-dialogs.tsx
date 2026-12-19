@@ -47,7 +47,7 @@ type Line = {
   readonly kind: string;
   readonly description: string;
   readonly itemId: string | null;
-  /** The part's card (its page, R5); null for labour and free text. */
+  /** The part's card (its page); null for labour and free text. */
   readonly productId: string | null;
   /** Set on a part line of a card that keeps stock. */
   readonly warehouseId: string | null;
@@ -82,7 +82,7 @@ type StockOptions = {
 };
 
 /**
- * The kinds a counter adds (O8, owner 18 Dec 2026): İşçilik and Parça; the external service is a
+ * The kinds a counter adds (ux/oto-servis.md 1.6): İşçilik and Parça; the external service is a
  * transition's. A Hizmet line of an older file reads as İşçilik (engine 10 migrates it).
  */
 const KINDS = [
@@ -93,7 +93,9 @@ const KINDS = [
 /** The card kinds that keep no stock (domain-product's `STOCKLESS_KINDS`). */
 const STOCKLESS = new Set(["service", "labor"]);
 
-/** A service of Hizmetler as Kalem ekle offers it (`catalog.service.list`, O13). */
+/**
+ * A service of Hizmetler as Kalem ekle offers it (`catalog.service.list`, ux/oto-servis.md 1.11).
+ */
 type ServiceOption = {
   readonly id: string;
   readonly name: string;
@@ -112,7 +114,10 @@ type ServiceOption = {
 const netPrice = (gross: number, vatRate: number): number =>
   Math.round((gross * 10_000) / (10_000 + vatRate));
 
-/** A labour line, a Hizmet line of an older file among them (read as İşçilik, O8). */
+/**
+ * A labour line, a Hizmet line of an older file among them (read as İşçilik, ux/oto-servis.md
+ * 1.6).
+ */
 const isLabourLine = (line: Line): boolean =>
   line.kind === "labour" || line.kind === "service";
 
@@ -133,13 +138,13 @@ type Product = {
 };
 
 /**
- * Kalem ekle / Kalemi düzenle (FormDialog 640), O8 (owner, 18 Dec 2026): İşçilik asks for the
- * işçilik ücreti, the usta who did it and "Yapılan işler" (the line is one job: quantity 1, the
- * fee its price; the usta's prim computes from it); Parça for the part from the list or none,
- * its description, quantity, unit price and VAT (the list's when left empty); a part of a card
- * that keeps stock has "Stoktan düş" (ux/oto-servis.md 1.4, on for a new line), its only trace.
- * Adding a part the shop does not hold changes no state: the dialog only says so (O10). A line
- * already added is changed here, or deleted.
+ * Kalem ekle / Kalemi düzenle (FormDialog 640), ux/oto-servis.md 1.6: İşçilik asks for the işçilik
+ * ücreti, the usta who did it and "Yapılan işler" (the line is one job: quantity 1, the fee its
+ * price; the usta's prim computes from it); Parça for the part from the list or none, its
+ * description, quantity, unit price and VAT (the list's when left empty); a part of a card that
+ * keeps stock has "Stoktan düş" (ux/oto-servis.md 1.4, on for a new line), its only trace. Adding a
+ * part the shop does not hold changes no state: the dialog only says so (ux/oto-servis.md 1.7). A
+ * line already added is changed here, or deleted.
  */
 const LineDialog = ({
   workOrder,
@@ -187,8 +192,9 @@ const LineDialog = ({
       : formatPct(line.vatRate as never).replace("%", "")
   );
   const [error, setError] = useState<unknown>(null);
-  // O13: the service picked for a new labour line (its values fill the line; the line's own
-  // edits never change the service), and the text typed when none was picked (a free line).
+  // ux/oto-servis.md 1.11: the service picked for a new labour line (its values fill the line; the
+  // line's own edits never change the service), and the text typed when none was picked (a free
+  // line).
   const [services, setServices] = useState<readonly ServiceOption[]>([]);
   const [service, setService] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
@@ -278,7 +284,8 @@ const LineDialog = ({
         line.itemId !== null &&
         line.warehouseId !== null;
   const deducts = !isStockedPart || deductStock;
-  // O10: a new part line asks for more than the shop holds (the dialog says so, nothing else).
+  // ux/oto-servis.md 1.7: a new part line asks for more than the shop holds (the dialog says so,
+  // nothing else).
   const wanted = parseQuantity(quantity);
   const isShort =
     card !== null &&
@@ -423,7 +430,8 @@ const LineDialog = ({
       toast.success(
         line === undefined ? "Kalem eklendi." : "Kalem değiştirildi."
       );
-      // O10: a part the shop does not hold changes no state; the user is only told.
+      // ux/oto-servis.md 1.7: a part the shop does not hold changes no state; the user is only
+      // told.
       if (line === undefined && isStockedPart && deductStock && isShort)
         toast.info(
           "Bu parça stokta yok; sipariş edilecekler listesine eklendi. İşi bekletmek için Parça bekliyor'a basın."
@@ -828,7 +836,7 @@ const LineDialog = ({
 
 /**
  * Onaya gönder (FormDialog 480): the lines the customer has not answered, asked without a code
- * (no "Nasıl soruldu", O7, owner 18 Dec 2026); the answer is entered with Onayı kaydet. Under the
+ * (no "Nasıl soruldu", ux/oto-servis.md 1.6); the answer is entered with Onayı kaydet. Under the
  * program's threshold the lines are approved without asking (the answer says so).
  */
 const ApprovalRequestDialog = ({
@@ -1293,7 +1301,7 @@ const wallText = (wall: string): string => {
  */
 /**
  * A wall time on its hour ("2026-12-18T09:40" → "2026-12-18T10:00"): İş planla works in whole
- * hours on hour slots (O6, owner 18 Dec 2026); a time past the hour moves to the next one.
+ * hours on hour slots (ux/oto-servis.md 1.6); a time past the hour moves to the next one.
  */
 const onTheHour = (wall: string): string => {
   const found = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(wall);
@@ -1327,7 +1335,7 @@ const PlanDialog = ({
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const usta = term("resource");
-  // O13: the hours of the services its labour lines came from, offered.
+  // ux/oto-servis.md 1.11: the hours of the services its labour lines came from, offered.
   useEffect(() => {
     void call<number | null>("workorder.serviceHours", { workOrder }).then(
       (found) => {

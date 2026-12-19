@@ -18,8 +18,8 @@ type Coverage = {
   deductible?: number;
 };
 
-// S13 (engine document section 9; FAZ4 section 7 R4: without the brand claim's line, which comes
-// with `warranty` in wave 2): five work orders with the same lines, K = 10.000,00 TL inside the
+// S13 (engine document section 9; without the brand claim's line, which needs a `warranty` module
+// the engine does not have): five work orders with the same lines, K = 10.000,00 TL inside the
 // coverage and D = 1.500,00 TL outside it, VAT 20 %, each drafted by its coverage type.
 describe("S13: the payer split", () => {
   it(
@@ -112,7 +112,7 @@ describe("S13: the payer split", () => {
           expect(
             split.reduce((total, row) => total + (row.subtotal as number), 0)
           ).toBe(1_150_000);
-        // No brand claim row yet (R4: `warranty`, wave 2).
+        // No brand claim row yet (no `warranty` module in the engine).
         expect(
           world.read("SELECT COUNT(*) AS n FROM service_brand_claim")
         ).toEqual([{ n: 0 }]);

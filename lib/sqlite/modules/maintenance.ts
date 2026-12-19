@@ -28,7 +28,7 @@ const PLAN_KIND_OPTIONS = [
 /** A plan rule of domain-asset, as a recall row's source (the recall module's). */
 const PLAN_SOURCE = "asset.plan_rule";
 
-/** The default interval when the sector gives none (O11: 12 ay / 10.000 km). */
+/** The default interval when the sector gives none (ux/oto-servis.md 1.8: 12 ay / 10.000 km). */
 const DEFAULT_INTERVAL = { months: 12, km: 10_000 } as const;
 
 type RecallRaw = {
@@ -77,7 +77,7 @@ const oilOf = (description: string): string =>
   /\b\d{1,2}W-?\d{2}\b/i.exec(description)?.[0].toUpperCase() ?? description;
 
 /**
- * Bakımı gelenler (O11, owner 18 Dec 2026), on the recall module: each vehicle's maintenance
+ * Bakımı gelenler (ux/oto-servis.md 1.8), on the recall module: each vehicle's maintenance
  * plan (domain-asset's plan rule, default 12 ay / 10.000 km from the sector's `planDefaults`,
  * changed on the vehicle's card), due by the calendar or by the kilometres the visits' readings
  * estimate, whichever comes first; listed within `maintenance.dueWithinDays` days or overdue.
@@ -479,7 +479,8 @@ const maintenanceOperations = (
         });
       },
     }),
-    // Araç bakım kartı (O12, 100×50): the approved design of `@handijitcom/barcode`.
+    // Araç bakım kartı (ux/oto-servis.md 1.10, 100×50): the approved design of
+    // `@handijitcom/barcode`.
     "maintenance.card.render": operation({
       input: z.object({ object: id }),
       run: ({ object }) => {

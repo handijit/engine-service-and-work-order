@@ -52,7 +52,7 @@ const orderThrough = (
   return order.id;
 };
 
-// E12: the workshop board's columns are the sector's stages, not the engine's states.
+// The workshop board's columns are the sector's stages, not the engine's states.
 describe("the workshop board by stage", () => {
   it(
     "shows the sector's stages and puts each card in its stage, the delivered off the board",

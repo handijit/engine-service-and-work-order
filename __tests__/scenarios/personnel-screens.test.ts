@@ -21,7 +21,7 @@ const all = (readdirSync(LIB, { recursive: true }) as string[])
   .map((name) => source(name))
   .join("\n");
 
-// Personel (7.0, the owner's decisions of 15 Dec 2026; program-docs `ux/oto-servis.md` 1.1):
+// Personel (7.0, program-docs `ux/oto-servis.md` 1.1):
 // one account per person, the usta primi merged into it. The screens run in a built program (qa
 // measures them); their shape and the contract are guarded here.
 describe("Personel: the staff ledger's screens and contract", () => {
@@ -88,8 +88,8 @@ describe("Personel: the staff ledger's screens and contract", () => {
       "Kalan alacağa eklenir.",
     ])
       expect(page).toContain(label);
-    // The person: Ödeme yap as the next step, the statement printed in sight (R4), its tabs in
-    // cards (R2).
+    // The person: Ödeme yap as the next step, the statement printed in sight (TASARIM §6), its tabs
+    // in cards (TASARIM §6).
     expect(page).toMatch(/nextStep: \{\s*label: "Ödeme yap"/u);
     expect(page).toMatch(
       /secondaryActions=\{\[\s*\{\s*id: "print",\s*label: "Hesap dökümü yazdır"/u

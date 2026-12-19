@@ -4,7 +4,7 @@ import { dts } from "rollup-plugin-dts";
 // One build per entry and no chunks shared between them (section 21). The sqlite, react and
 // testing entries import the pure one by the package's own name, so a program that loads several
 // entries holds one copy of the engine's records, texts and catalog. `main` is a
-// program's main process (FAZ4 section 1).
+// program's main process.
 const ENTRIES = [
   { name: "index", isClient: false },
   { name: "sqlite", isClient: false },

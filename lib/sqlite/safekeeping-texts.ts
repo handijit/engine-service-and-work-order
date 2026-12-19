@@ -3,7 +3,7 @@ import type { SafekeepingServiceOptions } from "@handijitcom/domain-safekeeping/
 /**
  * domain-safekeeping's sentences the counter reads (placing, the delivery's label check, a job
  * closing) in the sector's word for a kept item (`custody`: "Emanet", oto servis "Lastik
- * takımı", audit N30). Each is said with the word as it stands or its accusative, so a sector
+ * takımı"). Each is said with the word as it stands or its accusative, so a sector
  * that renames the word gives no other form; the rest stay the package's.
  */
 const safekeepingTexts = (

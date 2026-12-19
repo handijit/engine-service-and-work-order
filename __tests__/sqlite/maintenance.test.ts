@@ -27,7 +27,8 @@ beforeEach(() => {
   clock = Date.parse("2026-12-18T09:00:00.000Z");
   world = createTestWorld({
     now: () => clock,
-    // The oto servis sector's (O11): 12 ay / 10.000 km, its BAKIM jobs complete the plan.
+    // The oto servis sector's (ux/oto-servis.md 1.8): 12 ay / 10.000 km, its BAKIM jobs complete
+    // the plan.
     sector: {
       terms: {},
       settings: {
@@ -64,7 +65,7 @@ const vehicle = (plate: string, phone: string): string => {
     .object as string;
 };
 
-describe("Bakımı gelenler (O11, owner 18 Dec 2026)", () => {
+describe("Bakımı gelenler (ux/oto-servis.md 1.8)", () => {
   it(
     "gives every vehicle its plan, lists it by day or by its estimated km, logs calls, postpones and books",
     () => {
@@ -238,7 +239,8 @@ describe("Bakımı gelenler (O11, owner 18 Dec 2026)", () => {
         nextOn: "2027-12-18",
         nextKm: 58_250,
       });
-      // Araç bakım kartı (O12): the approved 100×50 design with the plan's values.
+      // Araç bakım kartı (ux/oto-servis.md 1.10): the approved 100×50 design with the plan's
+      // values.
       const card = valueOf<{ title: string; html: string; widthMm: number }>(
         world.call("maintenance.card.render", { object: car })
       );
@@ -260,7 +262,7 @@ describe("Bakımı gelenler (O11, owner 18 Dec 2026)", () => {
   );
 });
 
-describe("Parça ve stok › Yeni parça (O5)", () => {
+describe("Parça ve stok › Yeni parça (ux/oto-servis.md 1.3)", () => {
   it(
     "makes the stock code (P-000001…), never changes it, keeps the OEM no apart",
     () => {

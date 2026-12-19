@@ -68,7 +68,7 @@ const draft = (
     : [];
 
 /**
- * The payer split of a work order (engine document section 5.2, K-1): its counted lines into the
+ * The payer split of a work order (engine document section 5.2): its counted lines into the
  * drafts of the customer and of the payer by the coverage type. K is the covered lines' net, D
  * the others', both net of VAT.
  *
@@ -77,7 +77,7 @@ const draft = (
  * - `insurance`: the insurer `max(0, min(K − deductible, cap))`; the customer D, the deductible
  *   and what passes the cap.
  * - `warranty`, `contract`: the customer D; K is not invoiced (the brand claim and the contract's
- *   accrual, wave 2: FAZ4 section 7 R4).
+ *   accrual are not in this engine's chain yet).
  * - `free_revisit`: no draft.
  *
  * The payer's part of K, and the customer's rest of it, are shared over the covered lines' VAT

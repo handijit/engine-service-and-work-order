@@ -1,4 +1,4 @@
-// S28 "Hacim ve hız" (engine document section 9, FAZ4 section 5): a separate measurement, not
+// S28 "Hacim ve hız" (engine document section 9, ORTAK.md section 18): a separate measurement, not
 // part of `npm run verify`. A small base is made through the operations (accounts, vehicles, work
 // order types, catalog cards), then 100,000 work orders and 1,000,000 lines (with their totals,
 // coverage, workflow history and the invoices of the finished ones) are written straight into the

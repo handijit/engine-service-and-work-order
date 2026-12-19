@@ -145,7 +145,7 @@ describe("S01: the workshop end to end", () => {
         );
 
         // Intake by the plate: the car found, the km, the complaint's category and the complaint
-        // (no fuel, no pre-checks, no signature: O2, O3, owner 18 Dec 2026).
+        // (no fuel, no pre-checks, no signature: ux/oto-servis.md 1.5).
         const found = valueOf<{ objects: { object: { id: string } }[] }>(
           world.call("intake.start", { code: "34abc123" })
         );
@@ -192,7 +192,7 @@ describe("S01: the workshop end to end", () => {
         expect(slip.html).not.toContain("imza");
         expect(
           valueOf<Printed>(world.call("outputs.render", intake.prints[1])).html
-          // The plate as people read it (audit E22).
+          // The plate as people read it.
         ).toContain("34 ABC 123");
 
         // The finding, two labour and two part lines.
@@ -299,7 +299,7 @@ describe("S01: the workshop end to end", () => {
             invoices: [{ id: invoice.id, version: invoice.version }],
           })
         );
-        // At the counter, what is owed for the order: its unpaid debt (audit N31, D40), the
+        // At the counter, what is owed for the order: its unpaid debt (ORTAK §17), the
         // invoice's amount while nothing is paid.
         expect(
           valueOf(

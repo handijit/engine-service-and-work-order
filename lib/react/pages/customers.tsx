@@ -100,7 +100,7 @@ const NEW_ACCOUNT_FIELDS = [...ACCOUNT_FIELDS, "opening_balance"] as const;
 
 /**
  * A customer's work orders and a vehicle's: the same columns; on the customer's page the object is
- * a link (R5), on the object's own page it is not shown.
+ * a link (TASARIM §6), on the object's own page it is not shown.
  */
 const useOrderColumns = (
   of: "customer" | "object"
@@ -641,11 +641,14 @@ const CustomerPage = ({
     setDialog(null);
     setRound((value) => value + 1);
   };
-  /** A statement row opens its document (R5): the work order, the invoice, the receipt, the devir. */
+  /**
+   * A statement row opens its document (TASARIM §6): the work order, the invoice, the receipt,
+   * the devir.
+   */
   const rowOf = (line: StatementLine): StatementRow => ({
     id: line.id,
     date: line.date,
-    // The link reads as the page it opens names it (R5): the document's own number.
+    // The link reads as the page it opens names it (TASARIM §6): the document's own number.
     document: {
       label: line.number,
       onOpen:
@@ -960,7 +963,8 @@ const ObjectPage = ({
               },
             })}
         actions={[
-          // O12: the maintenance card, a visible print beside the next step (R4).
+          // ux/oto-servis.md 1.10: the maintenance card, a visible print beside the next step
+          // (TASARIM §6).
           ...(profile.intake.isVehicle && object !== null
             ? [
                 {

@@ -1,7 +1,7 @@
 /*
  * @handijitcom/engine-service-and-work-order/styles.css: the one stylesheet of a service program.
  * It covers the UI closure of the engine's React entry and of the frame a program mounts it in
- * (`@handijitcom/electron/update-ui`, FAZ4 section 4), in cascade order: ui's tokens, fonts and
+ * (`@handijitcom/electron/update-ui`), in cascade order: ui's tokens, fonts and
  * page baseline, ui's components and its sub-entries, then the packages that build on ui. A
  * program imports this file and no other stylesheet. `__tests__/styles.test.ts` derives the set
  * from the dependencies' import graphs and their `exports`, so a dependency that adds a stylesheet
@@ -69,7 +69,7 @@
 /*
  * A form's fields side by side, as many as the width takes (the intake, the delivery). Each field
  * starts at its row's top, so a field's hint or error grows downwards and never pushes its
- * neighbours' labels and controls out of line (audit N09).
+ * neighbours' labels and controls out of line.
  */
 .hd-service-fields {
   display: grid;
@@ -98,7 +98,7 @@
   list-style: none;
 }
 
-/* Bakımı gelenler (O11): the plate on one line, the make and model under it. */
+/* Bakımı gelenler (ux/oto-servis.md 1.8): the plate on one line, the make and model under it. */
 .hd-service-vehicle {
   display: flex;
   flex-direction: column;
@@ -116,7 +116,7 @@
   flex-wrap: nowrap;
 }
 
-/* Hizmet ekle's parts (O13): a part, its quantity and its remove button on one row. */
+/* Hizmet ekle's parts (ux/oto-servis.md 1.11): a part, its quantity and its remove button on one row. */
 .hd-service-parts {
   display: flex;
   flex-direction: column;

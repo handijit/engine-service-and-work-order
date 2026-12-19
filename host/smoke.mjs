@@ -1,5 +1,5 @@
-// The host's spawn smoke test (FAZ4 section 5): Electron starts the host, which reports the
-// window, the bridge and the data process and quits by itself.
+// The host's spawn smoke test (program-docs ORTAK.md section 18): Electron starts the host, which
+// reports the window, the bridge and the data process and quits by itself.
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";

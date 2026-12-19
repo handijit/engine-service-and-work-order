@@ -384,7 +384,7 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         columns: { key: string }[];
         cards: { id: string; column: string; minutes: number }[];
       }>(world.call("planning.workshopBoard", {}));
-      // E12: the columns are the sector's stages (the test sector's `standart`), not the
+      // The columns are the sector's stages (the test sector's `standart`), not the
       // engine's states; a planned job, whose state has no stage, waits in the intake's.
       expect(byStatus.columns).toEqual([
         { key: "kabul", label: "Kabul" },
@@ -547,7 +547,7 @@ describe("staff and planning: people, resources, the day plan and the board", ()
     },
     SLOW
   );
-  it("keeps today's plan to the work still in the workshop (audit N22)", () => {
+  it("keeps today's plan to the work still in the workshop", () => {
     const lift = save(world, "planning.resource", {
       name: "Usta Bugün",
       employee: save(world, "staff.employee", { name: "Usta Bugün" }).id,

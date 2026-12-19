@@ -18,7 +18,7 @@ describe("S11: safekeeping, the bin and the label check", () => {
   it(
     "refuses a wrong label writing nothing, frees the bin on the right one, holds the close meanwhile",
     () => {
-      // Oto servis' word for a kept item (audit N30).
+      // Oto servis' word for a kept item.
       const world = createTestWorld({
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),
         sector: {

@@ -28,7 +28,7 @@ const fieldList = z.array(z.record(z.string(), z.unknown()));
 /**
  * The forms module (`forms`): domain-dynamic-form's templates (published as revisions) and the
  * responses of section 5.2. `forms.missingRequired`, the work order's completion check, is the
- * service's `responses.missingRequired`, which `workorder` (M1b) asks directly.
+ * service's `responses.missingRequired`, which `workorder` asks directly.
  */
 const formsOperations = (world: ServiceWorld): ModuleOps => {
   const { forms } = world.services;
@@ -178,7 +178,7 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
         workOrderType: z.string().optional(),
         objectType: z.string().optional(),
       }),
-      // The form a screen fills before its record exists (the intake's, audit E07): the first
+      // The form a screen fills before its record exists (the intake's): the first
       // template `forms.response.start` would take, with the fields of its revision in force.
       run: ({ kind, workOrderType, objectType }) => {
         // The form is about the service object: a template made for objects matches too.
@@ -198,7 +198,7 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
               template: found.id,
               name: found.name,
               // Each field with its one normal answer (none: null), which the screen shows for
-              // a field not answered: `forms.response.answer` records that one (audit N01).
+              // a field not answered: `forms.response.answer` records that one.
               fields: revision.fields.map((field) => ({
                 ...field,
                 normalAnswer: normalValue(field) ?? null,

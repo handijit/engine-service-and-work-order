@@ -12,7 +12,7 @@ import { SLOW, refusalOf, reportRows, save, valueOf } from "../support/world";
 
 type Group = { lines: { line: string }[] };
 
-// "Stoktan düş" (ux/oto-servis.md 1.4, the owner's decision of 16 Dec 2026): a part line with it
+// "Stoktan düş" (ux/oto-servis.md 1.4): a part line with it
 // off never touches the stock — no reservation, no issue, no "Sipariş edilecek", no stock
 // warning — while its amount counts in the order's total.
 describe("S36: a part line with Stoktan düş off", () => {
@@ -105,7 +105,7 @@ describe("S36: a part line with Stoktan düş off", () => {
           toOrder: true,
         });
         // The profit report reads the issue (one disc) and what the off line would have cost
-        // on "Hazır" (three discs at their average, the owner's rule of 16 Dec 2026).
+        // on "Hazır" (three discs at their average, ux/oto-servis.md 1.4).
         const [profit] = valueOf<{ partCost: number; uncostedLines: number }[]>(
           world.call("workorder.profitability", { workOrders: [order] })
         );
@@ -121,7 +121,7 @@ describe("S36: a part line with Stoktan düş off", () => {
   it(
     "costs what its issue would have: the same cost and margin in R16 as a checked line",
     () => {
-      // The owner's rule (16 Dec 2026): the box changes only the part's stock. Every cost and
+      // ux/oto-servis.md 1.4: the box changes only the part's stock. Every cost and
       // profit figure counts the line at the part's average stock cost on "Hazır", never 0.
       const world = createTestWorld({
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),

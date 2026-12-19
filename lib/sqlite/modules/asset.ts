@@ -21,7 +21,7 @@ type Raw = Record<string, unknown> & { id: string; version: number };
 
 /**
  * A plan preset of the sector (section 8 `planDefaults`, setting `asset.planDefaults`): the
- * plan rule's fields a suggestion fills, with its mark (K7: "öneri").
+ * plan rule's fields a suggestion fills, with its mark (marked "öneri").
  */
 type PlanPreset = {
   readonly name: string;
@@ -104,7 +104,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
   });
 
   /**
-   * An object's row with its identity as people read it (audit E22: a vehicle's plate spaced, the
+   * An object's row with its identity as people read it (a vehicle's plate spaced, the
    * card's). Saved back, domain-asset keeps it compact again (the vehicle type's `compact` code).
    */
   const shown = (row: Raw): Raw => ({
@@ -361,7 +361,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
             fields: [{ field: "object", message: world.texts.notFound }],
             details: { reason: "objectNotFound" },
           });
-        // Section 8 `planDefaults`: the sector's plan presets (K7: "öneri"), less those the
+        // Section 8 `planDefaults`: the sector's plan presets (marked "öneri"), less those the
         // object already has a live rule of the same name for.
         const have = new Set(
           (

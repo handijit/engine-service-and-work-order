@@ -69,7 +69,7 @@ const SERVICE_MODULE: EngineModule = defineEngineModule({
  * in the document's order, then the engine. Each package declares its own module
  * (`<NAME>_MODULE`), so its name, layer, tables and steps never drift between engines. Wave 2's
  * packages (`billingschedule`, `casefile`, `opportunity`, `contract`, `sla`, `fieldvisit`) are
- * not published yet; they join as new modules of a later minor (FAZ4 R3).
+ * not in the chain yet; they join as new modules of one minor (engine document section 11).
  */
 const SERVICE_MIGRATION_CHAIN: readonly EngineModule[] = Object.freeze([
   ...(

@@ -19,7 +19,7 @@ import type { OrderLines, PurchaseOrder } from "./parts";
 
 /**
  * A supplier's order (RecordPage): its supplier, days and amount, its lines (each part a link to
- * its page, R5) with what came of each, and its goods receipts ("Mal kabul", where a part's
+ * its page) with what came of each, and its goods receipts ("Mal kabul", where a part's
  * receipt movement opens it); "Teslim al" its next step while goods are to come, "Siparişi
  * yazdır" beside it.
  */

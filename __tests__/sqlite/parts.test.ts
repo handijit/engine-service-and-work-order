@@ -81,7 +81,7 @@ describe("parts: waits, purchase orders and goods receipts", () => {
   );
 
   it(
-    "writes a unit of its own on the order's Excel as it is (audit N20)",
+    "writes a unit of its own on the order's Excel as it is",
     () => {
       const card = partCard(world, "P7");
       const line = valueOf<string>(
@@ -130,7 +130,7 @@ describe("parts: waits, purchase orders and goods receipts", () => {
       expect(
         refusalOf(world.call("parts.wait.update", { line: MISSING }))
       ).toMatchObject({ code: "NOT_FOUND", reason: "lineNotFound" });
-      // The short line's wait opened by itself, to order (E04).
+      // The short line's wait opened by itself, to order.
       const [opened] = world.read<{ id: string; status: string }>(
         "SELECT id, status FROM service_part_wait"
       );
@@ -210,7 +210,7 @@ describe("parts: waits, purchase orders and goods receipts", () => {
           items: [{ supplier: supplier.id, line }],
         })
       );
-      // Drafted, the wait is still to order (audit N04); issued, it is ordered.
+      // Drafted, the wait is still to order; issued, it is ordered.
       expect(rowOf(world.call("parts.wait:get", waitId)).status).toBe(
         "to_order"
       );

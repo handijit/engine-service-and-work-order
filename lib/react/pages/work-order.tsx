@@ -154,7 +154,7 @@ const STAGE_OF: Readonly<Record<string, string>> = {
 const LINE_KINDS: Readonly<Record<string, string>> = {
   labour: "İşçilik",
   part: "Parça",
-  // An older file's Hizmet line reads as İşçilik (O8).
+  // An older file's Hizmet line reads as İşçilik (ux/oto-servis.md 1.6).
   service: "İşçilik",
   surcharge: "Ek ücret",
   external_service: "Dış servis",
@@ -362,7 +362,7 @@ const WorkOrderPage = ({
         return step("Tamamla", () => void transit("complete"));
       case "awaiting_approval":
         return step("Onayı kaydet", () => void answer());
-      // O10 (owner, 18 Dec 2026): the user takes the order out of waiting for its parts.
+      // ux/oto-servis.md 1.7: the user takes the order out of waiting for its parts.
       case "awaiting_parts":
         return step("Parça geldi, devam", () => void transit("resume"));
       case "at_external_service":
@@ -385,8 +385,8 @@ const WorkOrderPage = ({
     order === null
       ? []
       : [
-          // O12: after a periodic maintenance job is handed over, its card is offered first, so
-          // it stands visible beside the next step (R4).
+          // ux/oto-servis.md 1.10: after a periodic maintenance job is handed over, its card is
+          // offered first, so it stands visible beside the next step (TASARIM §6).
           ...(isMaintenance &&
           ["delivered", "closed"].includes(order.status) &&
           data?.head?.object !== null &&
@@ -469,8 +469,8 @@ const WorkOrderPage = ({
             onSelect: () =>
               void print({ output: "work-order", record: order.id }),
           },
-          // Visible beside the work order's own printout (ux/oto-servis.md 1.2; R4 keeps two
-          // prints in view, the first two of this list): while there is work to offer.
+          // Visible beside the work order's own printout (ux/oto-servis.md 1.2; TASARIM §6 keeps
+          // two prints in view, the first two of this list): while there is work to offer.
           ...(lines.length > 0 &&
           !["closed", "cancelled"].includes(order.status)
             ? [
@@ -568,7 +568,7 @@ const WorkOrderPage = ({
       key: "description",
       label: "Açıklama",
       isAlwaysVisible: true,
-      // A part's name opens its page (R5); the row itself opens the line.
+      // A part's name opens its page (TASARIM §6); the row itself opens the line.
       render: (line) => (
         <Reference
           text={line.description}
@@ -634,7 +634,8 @@ const WorkOrderPage = ({
         {...(order === null || head === null
           ? {}
           : {
-              // The customer and the vehicle are Özet's links (R5), not repeated as plain text.
+              // The customer and the vehicle are Özet's links (TASARIM §6), not repeated as plain
+              // text.
               meta: [
                 `Açılış ${formatDate(order.opened_on)}`,
                 formatMoney(data?.lines.total.gross ?? 0),
@@ -798,7 +799,7 @@ const WorkOrderPage = ({
                           >
                             Kalem ekle
                           </Button>
-                          {/* O10: the job waits for its parts only by this button. */}
+                          {/* ux/oto-servis.md 1.7: the job waits for its parts only by this button */}
                           {order?.status === "in_progress" ? (
                             <Button
                               variant={UIVariant.SECONDARY}

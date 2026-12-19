@@ -121,7 +121,7 @@ const useIsMaintenanceType = (typeId: string | null): boolean => {
 };
 
 /**
- * Bakımı gelenler (O11, owner 18 Dec 2026): the vehicles whose maintenance falls within 30 days
+ * Bakımı gelenler (ux/oto-servis.md 1.8): the vehicles whose maintenance falls within 30 days
  * by its day or by the kilometres the visits' readings estimate, or is overdue; the customer's
  * phone on the row; "Randevu ver", "Aradım" (logged) and "Ertele". A vehicle leaves the list when
  * its periodic maintenance job is delivered.
@@ -396,9 +396,9 @@ const PostponeDialog = ({
 };
 
 /**
- * The vehicle page's maintenance block (O11): its interval (default 12 ay / 10.000 km, changed
- * here), the next maintenance by day and by kilometres and the daily average the visits give;
- * the page's visible "Bakım kartı yazdır" prints its card.
+ * The vehicle page's maintenance block (ux/oto-servis.md 1.8): its interval (default 12 ay / 10.000
+ * km, changed here), the next maintenance by day and by kilometres and the daily average the visits
+ * give; the page's visible "Bakım kartı yazdır" prints its card.
  */
 const VehicleMaintenance = ({
   object,

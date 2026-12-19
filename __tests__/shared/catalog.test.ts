@@ -82,7 +82,7 @@ describe("the module catalog (engine document section 2)", () => {
   });
 });
 
-describe("no complaints (7.0.0, the owner's decision of 15 Dec 2026)", () => {
+describe("no complaints (7.0.0, ORTAK section 14)", () => {
   it("has no feedback module, channel, permission, term, record or task kind", () => {
     expect(SERVICE_MODULE_CODES).not.toContain("feedback");
     expect(SERVICE_BUILT_MODULES).not.toContain("feedback");
@@ -142,7 +142,7 @@ describe("the pure surface", () => {
     expect(termLookupOf()("lift.acc")).toBeUndefined();
     expect(serviceTexts({ notFound: "Yok." }).notFound).toBe("Yok.");
     expect(serviceTexts().saved).toBe(SERVICE_TEXTS.saved);
-    // E25: a sentence names the object in the sector's word.
+    // A sentence names the object in the sector's word.
     expect(serviceTexts().intakeDeclaration).toMatch(/^\{term:object\} /);
     expect(
       serviceTexts({}, (key) => (key === "object" ? "Araç" : key))
@@ -150,7 +150,7 @@ describe("the pure surface", () => {
     ).toMatch(/^Araç yukarıda yazılı durumda servise teslim edildi\./);
   });
 
-  it("has every record's word with its plural and accusative (audit E13)", () => {
+  it("has every record's word with its plural and accusative", () => {
     // An empty list says "İlk iş emrini ekleyin": app-kit asks `<one>.acc` of each record.
     const missing = SERVICE_RECORDS.flatMap((record) => [
       record.terms.one,
@@ -161,7 +161,7 @@ describe("the pure surface", () => {
     expect(SERVICE_TERMS["workOrder.acc"]).toBe("iş emrini");
   });
 
-  it("refuses a sector's renamed word without its forms (audit E13)", () => {
+  it("refuses a sector's renamed word without its forms", () => {
     expect(termGaps()).toEqual([]);
     expect(termGaps({ object: "Araç", "object.plural": "Araçlar" })).toEqual([
       "object.acc",

@@ -12,7 +12,7 @@ import type { DraftPlan, PlanLine } from "./payer-split";
 import { SERVICE_TABLE } from "./schema";
 import type { ServiceWorld } from "./world";
 
-/** The invoice type the engine issues: a document of the work, never its debt again (D40). */
+/** The invoice type the engine issues: a document of the work, never its debt again (ORTAK §17). */
 const SALES_INVOICE = "sales_invoice";
 
 /** The setting that says the source debts of the work orders before 8.0.0 were posted. */
@@ -23,8 +23,8 @@ const lira = (kurus: number): string =>
   `${formatLira(kurus as never, { symbol: false })} TL`;
 
 /**
- * A balance in words, as app-kit's `formatBalance` writes it on the screens (the owner's rule,
- * 15 Dec 2026): "1.200,00 TL borçlu", "50,00 TL alacaklı", "—"; never a signed amount.
+ * A balance in words, as app-kit's `formatBalance` writes it on the screens (TASARIM §9):
+ * "1.200,00 TL borçlu", "50,00 TL alacaklı", "—"; never a signed amount.
  */
 const balanceText = (kurus: number): string =>
   kurus === 0
@@ -44,7 +44,7 @@ type DebtParts = {
   readonly invoiceLine: (order: WorkOrder, line: PlanLine) => LineInput;
 };
 
-/** A row of the customer's statement (Hesap), each opening its document (R5). */
+/** A row of the customer's statement (Hesap), each opening its document (TASARIM §6). */
 type StatementLine = {
   readonly id: string;
   readonly date: string;
@@ -126,7 +126,7 @@ type Debts = {
 };
 
 /**
- * The customer account (cari, ORTAK §17, D40, billing rule C4, section 3.4 invariant 10): a work
+ * The customer account (cari, ORTAK §17, section 5.2 billing, section 3.4 invariant 10): a work
  * order is one debt movement per payer on domain-party's ledger (`setSourceDebt`), the incl. VAT
  * total of its counted lines in the payer split, set again whenever the order changes (a line,
  * an approval, the coverage, the customer, a cancel); an invoice adds no debt. A collection
@@ -333,9 +333,9 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   };
 
   /**
-   * The customer's statement (Hesap, `account-statement`): the balance before `from`, every
-   * live movement (the work orders, the collections, the devir) and the issued invoices as rows
-   * of no amount (a document of the work, D40), in their order, each with what is owed after it.
+   * The customer's statement (Hesap, `account-statement`): the balance before `from`, every live
+   * movement (the work orders, the collections, the devir) and the issued invoices as rows of no
+   * amount (a document of the work, ORTAK §17), in their order, each with what is owed after it.
    */
   const statement = (
     accountId: string,
@@ -413,7 +413,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   };
 
   /**
-   * Posts, once, the debts of the work orders written before 8.0.0 (D40): an issued invoice's
+   * Posts, once, the debts of the work orders written before 8.0.0 (ORTAK §17): an issued invoice's
    * ledger movement is taken back (the invoice is a document of the work), every work order that
    * is not cancelled posts its payers' debts, and each account touched is settled oldest first
    * (its collections and deposits close its oldest debts). A setting marks it done.

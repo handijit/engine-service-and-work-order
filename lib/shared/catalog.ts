@@ -7,7 +7,7 @@
 type ServiceModuleSpec = {
   readonly code: string;
   readonly label: string;
-  /** The sector's term the module is named by where it has one (E25: `asset` is "Araç"). */
+  /** The sector's term the module is named by where it has one (`asset` is "Araç"). */
   readonly term?: string;
   readonly requires: readonly string[];
   readonly optional: readonly string[];
@@ -348,8 +348,8 @@ const assertModuleSet = (on: readonly string[]): void => {
 };
 
 /**
- * The modules this release builds (milestones M1 to M4). The others are declared above so the catalog and its
- * edges are whole, and come with their milestones (FAZ4 section 2).
+ * The modules this release builds. The others are declared above so the catalog and its edges
+ * are whole; they come with the release that builds them.
  */
 const SERVICE_BUILT_MODULES: readonly string[] = Object.freeze([
   "core",

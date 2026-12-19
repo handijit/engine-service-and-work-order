@@ -407,7 +407,8 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
       });
       expect(part.html.match(/<section class="hdl-label/g)).toHaveLength(2);
       expect(part.html).not.toContain(">Raf ");
-      // The brand and the OEM no under the name; the bars carry the stock code (O5, O12).
+      // The brand and the OEM no under the name; the bars carry the stock code (ux/oto-servis.md
+      // 1.3, 1.10).
       expect(part.html).toContain("Sachs · 313 584");
       expect(part.html).toContain('aria-label="AMR-1"');
       // No shelf yet: no shelf label.

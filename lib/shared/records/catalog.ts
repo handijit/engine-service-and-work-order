@@ -50,7 +50,7 @@ const PRODUCT = defineRecord({
   channel: "catalog.product",
   terms: { one: "product", many: "product.plural" },
   fields: {
-    // The stock code is the program's (P-000124, O5, owner 18 Dec 2026): made on the first save,
+    // The stock code is the program's (P-000124, ux/oto-servis.md 1.3): made on the first save,
     // never changed; an import may bring its own.
     code: { kind: "code", label: "Stok kodu", search: true },
     name: { kind: "text", label: "Ad", required: true, search: true },
@@ -121,7 +121,7 @@ const PRODUCT = defineRecord({
       { field: "sale_price", sortable: false },
     ],
     defaultSort: { field: "name", direction: "asc" },
-    // The screens list parts only (O5); the filter stays for a list that asks.
+    // The screens list parts only (ux/oto-servis.md 1.3); the filter stays for a list that asks.
     filters: [{ id: "kind", label: "Tür", field: "kind", kind: "choice" }],
   },
   import: { key: "code" },

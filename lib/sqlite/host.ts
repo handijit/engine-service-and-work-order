@@ -96,8 +96,8 @@ type ServiceDataHostOptions = {
 };
 
 /**
- * The modules this release builds, each a function of the open file's world. The others come
- * with their milestones (FAZ4 section 2): their channels are not here yet.
+ * The modules this release builds, each a function of the open file's world. The others' channels
+ * are not here yet.
  */
 const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   party: partyOperations,

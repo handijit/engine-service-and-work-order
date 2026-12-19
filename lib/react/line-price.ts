@@ -1,7 +1,7 @@
 import { parsePct, parsePrice } from "@handijitcom/app-kit";
 
 /**
- * A line's price with its VAT, in kuruş, from what is typed (owner, 18 Dec 2026): a line's price
+ * A line's price with its VAT, in kuruş, from what is typed: a line's price
  * is without VAT, a Hizmet's with it; the hint under the price says the amount with VAT, so a
  * service of "2.400,00 TL (KDV dahil)" reads the same as its line of "2.000,00" + %20. Null while
  * the price or the rate is not a number yet.

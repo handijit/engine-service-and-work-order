@@ -65,7 +65,7 @@ const pieces = (qty4: number): string =>
   (qty4 / 10_000).toLocaleString("tr-TR");
 
 /**
- * Hizmetler (O13, owner 18 Dec 2026): the shop's services, a type-to-search list with
+ * Hizmetler (ux/oto-servis.md 1.11): the shop's services, a type-to-search list with
  * "Hizmet ekle"; no service is made for the user.
  */
 const ServicesPage = (): ReactElement => {

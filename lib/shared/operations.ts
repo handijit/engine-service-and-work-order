@@ -32,29 +32,29 @@ const COLLECT = "service.billing.collect";
  * the vehicle stock and the external service come with wave 2. `safekeeping.ready` marks an item
  * ready to be taken (the uncollected list's start); `approval.get` reads one request for the approval queue's code panel and its printed list; `parts.purchaseOrder.lines` reads a purchase order's lines with what came of each for its goods receipt; `workorder.head` reads the work order editor's head (the customer, the object, its vehicle, its last meter reading).
  *
- * M4: `recall.list` is the record's list (`recall.recall:list`, its filters the reason and the
- * status); `recall.callList.print` is main's `outputs:print` of the `call-list` output (the rows
- * to call); `commission.statement.print` is main's `outputs:print`
- * of `commission-statement`, whose data `commission.statement` also gives the screen;
- * `commission.period.list` lists the periods; `commission.month` reads a month's period and each
- * person's prim with its work orders (Personel's "Ayın primini hesapla"). M4b: `commission.stageWork.get` and
- * `.save` keep the staff who worked each stage of a work order, a stage share rule's split.
- * `messaging.trigger` is inner work: a work order's event runs it in its write.
+ * `recall.list` is the record's list (`recall.recall:list`, its filters the reason and the status);
+ * `recall.callList.print` is main's `outputs:print` of the `call-list` output (the rows to call);
+ * `commission.statement.print` is main's `outputs:print` of `commission-statement`, whose data
+ * `commission.statement` also gives the screen; `commission.period.list` lists the periods;
+ * `commission.month` reads a month's period and each person's prim with its work orders (Personel's
+ * "Ayın primini hesapla"). `commission.stageWork.get` and `.save` keep the staff who worked each
+ * stage of a work order, a stage share rule's split. `messaging.trigger` is inner work: a work
+ * order's event runs it in its write.
  *
- * 7.0 (Personel, the staff ledger of domain-employee): `personnel.summary` is the list's month,
+ * Personel (the staff ledger of domain-employee): `personnel.summary` is the list's month,
  * `personnel.person`, `.ledger` and `.commission` a person's page; `personnel.staff.create` adds a
  * card with its salary and its usta; the payments and the business's expenses go out of the till
  * (Nakit) or the bank (Havale) as a treasury movement kept on the entry, which
  * `personnel.entry.remove` reverses. `personnel.statement.print` is main's `outputs:print` of the
  * `staff-statement` output. `billing.movements` lists the till's and the bank's movements.
  *
- * 8.0 (the customer account, D40): `billing.account.state` is a customer's Güncel borç (the cari
+ * The customer account (ORTAK §17): `billing.account.state` is a customer's Güncel borç (the cari
  * kart, the work order's side card), `billing.statement` the Hesap tab (the `account-statement`
  * output prints it and writes its Excel), `billing.debtors` Müşteriler > Borçlular and
  * `billing.receivables` Bugün's "Ödenmemiş alacaklar". A work order's debt is set again inside
- * its own writes; `billing.deposit.apply` is gone (a deposit closes the oldest debt).
+ * its own writes; a deposit closes the oldest debt.
  *
- * 8.1 (the part page and the proforma, ux/oto-servis.md 1.2 and 1.3): `parts.part.view` is a
+ * The part page and the proforma (ux/oto-servis.md 1.2 and 1.3): `parts.part.view` is a
  * part's card and stock (on hand, reserved, on order, available, per shelf), `parts.part.movements`
  * its movements with their documents, `parts.part.settings` its shelf, critical level and
  * supplier, `parts.stock.enter` a stock entry onto its shelf, and `parts.label.render` its part
@@ -62,10 +62,10 @@ const COLLECT = "service.billing.collect";
  * `billing.proforma.fromWorkOrder` makes a work order's proforma (no debt) for the `proforma`
  * output, `billing.proforma.list` lists them on its Fatura ve tahsilat tab.
  *
- * M5: the scheduler's jobs (section 5.3) call `recall.scan`, `approval.remind`
+ * The scheduler's jobs (section 5.3) call `recall.scan`, `approval.remind`
  * and `safekeeping.uncollected.scan` (main's `serviceJobs`).
  *
- * M4b: the Reports screen (section 6.5) reads `dashboard.report.list`, `.get` and `.page`; each
+ * The Reports screen (section 6.5) reads `dashboard.report.list`, `.get` and `.page`; each
  * report also asks its own module's read key. A report's printout and its Excel or CSV file are
  * main's `outputs:print`, `outputs:pdf` and `outputs:excel` of the `report` output (the report's
  * id as the record, the screen's request and columns as the params).
@@ -140,7 +140,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "parts.part.settings": op("parts", "write"),
     "parts.stock.enter": op("parts", "write"),
     "parts.label.render": op("parts", "read"),
-    // O13 (owner, 18 Dec 2026): Hizmetler and the labour line of a service.
+    // ux/oto-servis.md 1.11: Hizmetler and the labour line of a service.
     "catalog.service.list": op("catalog", "read"),
     "catalog.service.get": op("catalog", "read"),
     "catalog.service.save": op("catalog", "write"),
@@ -199,7 +199,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "recall.markInvited": op("recall", "write"),
     "recall.markBooked": op("recall", "write"),
     "recall.conversion": op("recall", "read"),
-    // O11 (owner, 18 Dec 2026): Bakımı gelenler, the vehicle's maintenance interval and card.
+    // ux/oto-servis.md 1.8: Bakımı gelenler, the vehicle's maintenance interval and card.
     "maintenance.plans.ensure": op("recall", "write"),
     "maintenance.due": op("recall", "read"),
     "maintenance.called": op("recall", "write"),
@@ -256,7 +256,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "shell.firstRun.done": op("shell", "write", "service.core.settings.write"),
     "shell.company.get": op("shell", "read"),
     "shell.company.save": op("shell", "write", "service.core.settings.write"),
-    // The company's logo (ORTAK D30), engine-kit's shared channels every program's Ayarlar ›
+    // The company's logo (ORTAK §15), engine-kit's shared channels every program's Ayarlar ›
     // Firma uses (app-kit's `CompanyLogoSettings`); printed only, never on a screen.
     [COMPANY_CHANNELS.logo]: op("shell", "read"),
     [COMPANY_CHANNELS.saveLogo]: op(

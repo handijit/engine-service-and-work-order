@@ -62,7 +62,7 @@ describe("the migration chain", () => {
         "service",
       ]
     `);
-    // Section 3.1: eleven work tables, the stage work (M4b) and the version row (FAZ4 R1).
+    // Section 3.1: eleven work tables, the stage work and the version row.
     const tables = (
       db
         .prepare(
@@ -215,7 +215,7 @@ describe("the engine's third step (7.0.0: no complaints)", () => {
   }, 60_000);
 });
 
-describe("the engine's fourth step (10.0.0: the owner's brief of 18 Dec 2026)", () => {
+describe("the engine's fourth step (10.0.0, ux/oto-servis.md 1.5–1.8)", () => {
   it("makes Hizmet lines İşçilik, removes signatures and intake forms, adds the postponement", () => {
     const db = new DatabaseSync(":memory:");
     // A file as 9.0.0 left it (the first three steps).

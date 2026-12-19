@@ -42,7 +42,7 @@ const netOf = (gross: number, vatRate: number): number =>
   Math.round((gross * 10_000) / (10_000 + vatRate));
 
 /**
- * Hizmetler (O13, owner 18 Dec 2026): the shop's services on domain-product's service card (kind
+ * Hizmetler (ux/oto-servis.md 1.11): the shop's services on domain-product's service card (kind
  * `service`, its price with VAT, its kind of work, hours and parts, domain-product 2.3), listed,
  * read, saved and removed; its code is the program's (`H-000001`). Picked in Kalem ekle's
  * İşçilik, a service fills the labour line and adds one part line per part

@@ -98,10 +98,8 @@ type ToOrderLine = {
  * stock comes in, the waiting lines reserving in their order, a work order waiting for its parts
  * resumed when its last part came), a serial assigned to a line, a serial returned to its
  * supplier and the work orders that used stock that was short (R37). The main warehouse "ANA" and
- * the series `SAS` (purchase order) and `MKB` (goods receipt) are presets made at the first start.
- *
- * TODO(owner): the document names no prefix for the purchase order's and the goods receipt's
- * series; `SAS` and `MKB` are proposals Settings changes.
+ * the series `SAS` (purchase order) and `MKB` (goods receipt) are presets made at the first start
+ * (engine document section 1.1); Settings changes them.
  */
 const partsOperations = (world: ServiceWorld): ModuleOps => {
   const { stock, workOrders, documents, product } = world.services;
@@ -323,7 +321,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       line.itemCode as string,
       line.description,
       line.quantity / 10_000,
-      // The unit as the printed order writes it ("adet", audit N20), a code of its own as it is.
+      // The unit as the printed order writes it ("adet"), a code of its own as it is.
       unitName(line.unitCode as string),
       line.unitPrice / 10_000,
       line.vatRate / 100,
@@ -392,7 +390,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       if (!lineStock.toOrder) return [];
       const line = stockedLine(lineId);
       const wait = waitOf(lineId);
-      // A wait that went on, or (audit N04) one already on a purchase order's draft, is not
+      // A wait that went on, or one already on a purchase order's draft, is not
       // offered again.
       if (
         wait !== undefined &&
@@ -608,7 +606,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
               item.line.id,
               waitOf(item.line.id)?.version,
               {
-                // Still to order until the order is issued (audit N04): only its draft is made.
+                // Still to order until the order is issued: only its draft is made.
                 supplier,
                 ...(deliveryDate === undefined
                   ? {}
@@ -678,7 +676,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       run: ({ id: orderId, version: seen }) => {
         requiredOrder(orderId);
         const order = documents.finalize(orderId, seen);
-        // Its lines' waits are ordered now, no longer only drafted (audit N04).
+        // Its lines' waits are ordered now, no longer only drafted.
         for (const wait of waits.list({
           where: "purchase_document_id = ? AND status = 'to_order'",
           params: [order.id],
@@ -850,7 +848,8 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
           receipt: { id: dispatch.id, number: dispatch.number },
           reserved,
           arrived: arriveReserved(),
-          // O10: the order stays in "Parça bekliyor" until the user says "Parça geldi, devam".
+          // ux/oto-servis.md 1.7: the order stays in "Parça bekliyor" until the user says "Parça
+          // geldi, devam".
           resumed: [],
         };
       },

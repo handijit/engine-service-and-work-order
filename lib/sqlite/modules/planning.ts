@@ -328,7 +328,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       kind: "list",
       source: (values) => ({
         // The work that left the workshop (delivered, closed, cancelled) leaves the plan; the
-        // rest says where it stands (audit N22).
+        // rest says where it stands.
         sql: `SELECT p.id AS id, substr(p.starts_at, 12, 5) AS time, w.code AS code,
                 COALESCE(service_object_code(o.id, o.code), '') AS object,
                 CASE w.status ${WORK_ORDER_STATUS_OPTIONS.map(
@@ -391,7 +391,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     }[];
     return rows.map(({ stageSet, objectId, ...row }) => ({
       ...row,
-      // The object as people read it ("34 ORN 100", audit E22).
+      // The object as people read it ("34 ORN 100").
       object:
         objectId === null || row.object === null
           ? null

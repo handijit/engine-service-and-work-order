@@ -1386,7 +1386,7 @@ const PersonPage = ({
                   key: "amount",
                   label: "Tutar",
                   isMoney: true,
-                  // Never signed (the owner's rule): the movement says owed or paid, the running
+                  // Never signed (TASARIM §9): the movement says owed or paid, the running
                   // remaining shows its effect.
                   render: (row) =>
                     formatMoney(

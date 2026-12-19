@@ -10,7 +10,7 @@ import { HOST_MODULES } from "../../build/testing.mjs";
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const PRODUCT = "engine-service-host";
-// The host runs offline on a local license signed by a key made at every start (FAZ4 section 4).
+// The host runs offline on a local license signed by a key made at every start.
 const license = createLocalLicense({ product: PRODUCT });
 
 /** The smoke test's check (HOST_SMOKE=1): the window, the bridge, the data process, then quit. */

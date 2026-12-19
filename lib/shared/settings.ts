@@ -3,21 +3,22 @@ import type { JsonValue } from "@handijitcom/data";
 /**
  * The engine's settings and their defaults (`core.settings.get`; a sector's defaults lie over
  * them, a saved `service_setting` row over both):
- * - `approval.autoThreshold`: K-2, the lines sent for approval whose total with VAT is below it
+ * - `approval.autoThreshold`: the lines sent for approval whose total with VAT is below it
  *   (kuruş) are approved without a request; 0 is off.
- * - `approval.remindAfterHours`: K-4, a request unanswered this long opens one task.
+ * - `approval.remindAfterHours`: a request unanswered this long opens one task.
  * - `asset.planDefaults`: section 8 `planDefaults`, the plan rules suggested on an object
  *   (`asset.plan.suggest`): `{ name, interval_unit, interval_every, meter_every, reminder_days,
  *   label }` each, K7's "öneri" by default. The engine has none; a sector gives its own (oto
  *   servis: bakım 12 ay / 10.000 km).
- * - `billing.debtsPosted`: 8.0.0 (D40), set by the engine once the work orders written before it
- *   posted their debts on the customer accounts; never a user's setting.
- * - `intake.angles`: the tags a photo may carry (S5, owner 18 Dec 2026: Ön, Arka, Sol, Sağ, İç,
+ * - `billing.debtsPosted`: 8.0.0 (ORTAK §17), set by the engine once the work orders written before
+ *   it posted their debts on the customer accounts; never a user's setting.
+ * - `intake.angles`: the tags a photo may carry (ux/oto-servis.md 1.5: Ön, Arka, Sol, Sağ, İç,
  *   Hasar; none required), a sector's list over them.
- * - `intake.complaintCategories`: Araç kabul's "Şikâyet kategorisi" choices (O2) as
- *   `{ code, label }`; none by default (the field is not shown), a sector gives its own.
+ * - `intake.complaintCategories`: Araç kabul's "Şikâyet kategorisi" choices (ux/oto-servis.md 1.5)
+ *   as `{ code, label }`; none by default (the field is not shown), a sector gives its own.
  * - `maintenance.dueWithinDays`: Bakımı gelenler lists a vehicle whose maintenance (by day or by
- *   its estimated kilometres) falls within this many days, or is overdue (O11: 30).
+ *   its estimated kilometres) falls within this many days, or is overdue (ux/oto-servis.md 1.8:
+ *   30).
  * - `maintenance.workTypes`: the work type codes whose job, delivered or closed, completes the
  *   vehicle's maintenance plan (a sector's: oto servis `BAKIM`).
  * - `recall.deferredLeadDays`: a deferred line comes on the recall list this many days before its
@@ -28,7 +29,7 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "approval.autoThreshold": 0,
   "approval.remindAfterHours": 24,
   "asset.planDefaults": [],
-  // 8.0.0 (D40): the work orders before it posted their debts once (the engine sets it).
+  // 8.0.0 (ORTAK §17): the work orders before it posted their debts once (the engine sets it).
   "billing.debtsPosted": false,
   "intake.angles": [
     { code: "front", label: "Ön" },

@@ -46,9 +46,9 @@ const BUILT = [
   "R40",
 ];
 
-// Section 6.5: every report of the module set over the sample workshop (FAZ4 section 1), its
-// page with the filters it opens with, a printout and its files; a user without a module's key
-// sees neither its reports nor their rows.
+// Section 6.5: every report of the module set over the sample workshop (engine document section
+// 10), its page with the filters it opens with, a printout and its files; a user without a module's
+// key sees neither its reports nor their rows.
 describe("reports: the Reports screen's registry, pages, printouts and files", () => {
   it("names the object's identity by its types' one label, else the general \"Kimlik no\"", () => {
     const world = createTestWorld();
@@ -84,7 +84,7 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
         );
         const all = catalogue.flatMap((group) => group.reports);
         expect(all.map((each) => each.code).sort()).toEqual(BUILT);
-        // E25: the object's group in the sector's word (the engine's "Cihaz" here).
+        // The object's group in the sector's word (the engine's "Cihaz" here).
         expect(catalogue[0]).toMatchObject({ module: "asset", label: "Cihaz" });
         // The object's identity and name in the program's words, never "Plaka / kimlik".
         const r39 = all.find((each) => each.code === "R39") as { id: string };
@@ -186,7 +186,8 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
           })
         );
         expect(printed.paper).toBe("A4-landscape");
-        // The 36 rows' net: labour (one fee a job, O8) and stock parts at their card prices.
+        // The 36 rows' net: labour (one fee a job, ux/oto-servis.md 1.6) and stock parts at their
+        // card prices.
         expect(printed.html).toContain("80.250,00 TL");
         const excel = valueOf<{ fileName: string; tables: unknown[] }>(
           world.call("outputs.excel", {

@@ -168,7 +168,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
   });
 });
 
-describe("no complaints (7.0.0, the owner's decision of 15 Dec 2026)", () => {
+describe("no complaints (7.0.0, ORTAK section 14)", () => {
   it("has no Şikâyetler menu item, customer tab or screen", () => {
     expect(
       SERVICE_NAV.flatMap((group) => group.items).filter(
@@ -180,10 +180,10 @@ describe("no complaints (7.0.0, the owner's decision of 15 Dec 2026)", () => {
   });
 });
 
-// The owner's order rules (TASARIM §6 R1–R4, 15 Dec 2026): a table with its toolbar and totals is
+// The order rules of TASARIM §6: a table with its toolbar and totals is
 // one TableCard; nothing stands bare on the page ground. The screens run in a built program (qa
 // measures them); their shape is guarded here.
-describe("the order rules (R2, R4) in the engine's screens", () => {
+describe("the order rules (a card, print in sight) in the engine's screens", () => {
   /** The sources between an opening tag and its closing one, for each occurrence. */
   const blocks = (source: string, tag: string): string[] =>
     source
@@ -197,7 +197,8 @@ describe("the order rules (R2, R4) in the engine's screens", () => {
     const lines = source.slice(start, source.indexOf('id: "approval"', start));
     expect(lines).toContain('frame: "cards"');
     const [card = ""] = blocks(lines, "TableCard");
-    // The toolbar: Kalem ekle and, while the job is in the workshop, Parça bekliyor (O10).
+    // The toolbar: Kalem ekle and, while the job is in the workshop, Parça bekliyor
+    // (ux/oto-servis.md 1.7).
     expect(card).toMatch(
       /toolbar: \(\s*<div className="hd-service-actions">\s*<Button/u
     );

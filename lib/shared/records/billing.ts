@@ -20,7 +20,7 @@ const INVOICE_STATUS_OPTIONS = Object.freeze([
  * due day and note change through the record; its lines come from the work order
  * (`billing.invoice.fromWorkOrder`); the amounts are the package's.
  *
- * Owner's decision (13 Dec 2026): no field of an invoice is a bond (engine-kit's `bond`) for now;
+ * No field of an invoice is a bond (engine-kit's `bond`) for now;
  * domain-commercial-document keeps what follows a final document (links, references, the
  * integrator's number) in its ledgers.
  */
@@ -123,8 +123,8 @@ const SERIES_TYPE_OPTIONS = Object.freeze([
 
 /**
  * Belge serisi (`billing.series`, Settings): a number series of domain-commercial-document (a
- * prefix of three capital letters or digits, GİB's), one default a document type. Owner's
- * decision (13 Dec 2026): the sales invoice's `SFT` is a preset the module installs.
+ * prefix of three capital letters or digits, GİB's), one default a document type. The sales
+ * invoice's `SFT` is a preset the module installs (engine document section 1.1).
  */
 const DOCUMENT_SERIES = defineRecord({
   id: "document_series",
@@ -167,8 +167,8 @@ const DOCUMENT_SERIES = defineRecord({
 
 /**
  * Kasa (`billing.till`, Settings): a cash register of domain-treasury where collections and
- * deposits go and a cash session is counted. Owner's decision (13 Dec 2026): "Kasa" is a preset
- * the module installs; a passive till keeps its history and takes no new money.
+ * deposits go and a cash session is counted. "Kasa" is a preset the module installs
+ * (engine document section 1.1); a passive till keeps its history and takes no new money.
  */
 const TILL = defineRecord({
   id: "till",

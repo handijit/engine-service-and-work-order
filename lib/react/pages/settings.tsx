@@ -99,7 +99,7 @@ const CompanySection = ({
       </FormGridItem>
     ))}
     <FormGridItem span={12}>
-      {/* Printed only (ORTAK D30): its own save, at once; not part of this form. */}
+      {/* Printed only (ORTAK §15): its own save, at once; not part of this form. */}
       <CompanyLogoSettings />
     </FormGridItem>
   </FormGrid>

@@ -46,7 +46,7 @@ const tire = z.object({
 /**
  * The safekeeping module (`safekeeping`, section 5.2; the sector calls it "Lastik oteli"):
  * domain-safekeeping's items as a record, the intake with a work order, the first free bin, the
- * placement by scanning the bin then the label (K-12: the screen leads, nothing forces it), the
+ * placement by scanning the bin then the label (the screen leads, nothing forces it), the
  * hand-back that checks the label (a wrong one is `BLOCKED` `labelMismatch` and writes nothing; a
  * lost label is an override with its reason), the uncollected list and its notice log, the
  * occupancy grid with the weekly flow, the bins, the `safekeeping-receipt` slips and the item and
@@ -104,7 +104,7 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
     bin: item.bin?.code ?? null,
     status: item.status,
     received_at: item.receivedAt,
-    // E36: the days kept, from the company's day of its intake to today (to its hand-back once
+    // The days kept, from the company's day of its intake to today (to its hand-back once
     // closed): a set taken in today has kept 0 days. The waiting days count only from the day
     // it was ready to be taken.
     kept_days: Math.max(
@@ -437,7 +437,7 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
           .rows.map((row) => ({
             item: itemRow(row.item),
             owner: row.item.accountName,
-            // As people read it, none for an owner without one (audit N08).
+            // As people read it, none for an owner without one.
             phone: readablePhone(row.accountPhone),
             waitingDays: row.waitingDays,
             notices: row.noticeCount,

@@ -232,7 +232,7 @@ const WorkshopPage = ({
         ) : tab === "calendar" ? (
           <CalendarBoard
             label="Atölye planı"
-            // Hour slots (O6, owner 18 Dec 2026): a job is planned in whole hours.
+            // Hour slots (ux/oto-servis.md 1.6): a job is planned in whole hours.
             slotMinutes={60}
             view={view}
             onViewChange={setView}

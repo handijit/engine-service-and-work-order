@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { save, SLOW, valueOf } from "../support/world";
 
-describe("the first start and the intake's form (audit E07, E21)", () => {
+describe("the first start and the intake's form", () => {
   it(
     "offers the first start to a new file only, until it is marked done",
     () => {

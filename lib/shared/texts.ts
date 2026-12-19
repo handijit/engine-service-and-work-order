@@ -105,7 +105,7 @@ const SERVICE_TEXTS = Object.freeze({
     "Parçanın raf yeri yok; önce Stok ayarları'ndan raf yerini yazın.",
   labelCode:
     "Parça no ya da barkod etikete basılamıyor: yalnız Latin harf, rakam ve işaret olabilir.",
-  // E25: the object in the sector's word ("Araç", "Cihaz"), never a fixed one.
+  // The object in the sector's word ("Araç", "Cihaz"), never a fixed one.
   intakeDeclaration:
     "{term:object} yukarıda yazılı durumda servise teslim edildi. Onayım alınmadan ek iş yapılmaz; içinde bırakılan eşyadan servis sorumlu değildir.",
   informCustomer: "Müşteriye bilgi ver: {code} ({template})",

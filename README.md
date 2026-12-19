@@ -4,66 +4,62 @@ The service and work order engine of Han Dijit desktop programs (Han Dijit Oto S
 its modules on [`@handijitcom/engine-kit`](https://github.com/handijit/engine-kit), the `service_`
 schema and the migration chain of the domain packages, records, operations and screens. The
 binding contract is the engine document (`program-docs/engines/engine-service-and-work-order-doc.md`)
-and FAZ4; this README says what the package has.
+with program-docs `ORTAK.md`; this README says what the package has.
 
-> 1.0: the `service_` schema is frozen (ORTAK §8): every later change is a new migration step.
-> Wave 1 is built (milestones M1 to M5): `core`, `party`, `attachments`, `catalog`, `asset`,
-> `vehicle`, `forms`, `workorder`, `parts`, `billing`, `messaging` (ready texts, tasks, triggers),
-> `staff`, `planning`, `approval`, `safekeeping`,
-> `recall`, `commission` (with the stage share), `personnel` (7.0), `dashboard` (with the Reports
-> screen: section 6.5's wave 1 reports), `intake`, `outputs`, `transfer` (backup and restore,
-> Excel export, the records' imports), `sample` (the frame and the workshop's set) and the tour,
-> `shell` (the company, the first start, the search), the scheduler's jobs, the `/main` entry
-> and the `host/` shell.
->
-> 3.0: the screens are app-kit's page templates under `ProgramFrame` and main is app-kit's
-> `startProgram` (STANDART_PLANI S5): the program mounts `ServiceProgram` with its profile
-> (`defineServiceProgram`: the menu, the intake's words, the modules it has), spreads `serviceProgramOptions` into its `startProgram` call and exposes
-> `exposeServiceProgramBridge()` in its preload. `startServiceProgram` and the hand-made screens
-> are gone.
->
-> 7.0: no feature switches, no menu limit, no lift, no satisfaction call, no complaints. A
-> profile names its `modules` at build time (`"safekeeping"`, `"commission"`, `"personnel"`; the
-> screens ask `has(module)`; the prim needs Personel); the plan and the workshop calendar book
-> staff (ustas) only; the work order's "Şikâyet", the customer's stated problem, stays.
-> Personel (`personnel`, menu id `staff`) is each person's one account over
-> `@handijitcom/domain-employee`'s ledger: the monthly net salary, the approved usta primi, the
-> person's own job expenses and signed corrections owed; advances, partial and salary payments
-> out of the till (Nakit) or the single "Banka" account (Havale) as domain-treasury movements;
-> the business's staff costs beside it. Its screens: the list (`staff`), a person (`person`:
-> Hesap, Prim, Bilgiler), Ödeme yap, Masraf ekle, Düzelt, Yeni personel, the month's prim wizard
-> (`commission-month`), the statement (`staff-statement`) and the report R40 (Personel
-> maliyeti).
->
-> 8.0: the customer account (cari, ORTAK §17, D40). Every customer is a cari, its page the cari
-> kart. A work order's counted lines (not rejected, not deferred) are its payers' debt on
-> domain-party's ledger from the moment they are added, one movement per payer set again with
-> every change (`ledger.setSourceDebt`); an invoice is a document of that work and posts nothing
-> (domain-commercial-document's `unpostedTypes`). A collection (`billing.payment.collect` from
-> the customer, the work order or the invoice; Nakit to the till, Kart to the POS, Havale to the
-> one Banka account) closes the oldest debt first, a part as well; the delivery asks for what is
-> unpaid ("Şimdi tahsil et" or "Veresiye bırak" with its payment day, `dueOn`); a new customer's
-> "Önceki borcu" (`opening_balance`, the import's too) is its devir. The reads:
-> `billing.account.state` (Güncel borç, the work in the workshop and the delivered, the payment
-> day), `billing.statement` and its `account-statement` printout and Excel, `billing.debtors`
-> (Borçlular), `billing.receivables` (Bugün); the invoice, the delivery slip and the work order
-> end with "Önceki bakiye + Bu belge = Toplam borcunuz". The screens: Müşteriler > Borçlular, the
-> customer's state, Tahsil et and Hesap tab, the work order's customer side card, the delivery's
-> check and Bugün's "Ödenmemiş alacaklar". A file from before 8.0 posts its work orders' debts
-> once at its first start (`billing.debtsPosted`).
->
-> 8.1: the part page and the proforma (ux/oto-servis.md 1.2, 1.3). A part opens its page
-> (`part`: its stock state, amber below its critical level; "Stok girişi"; "Parça etiketi
-> yazdır" and "Raf etiketi yazdır"; the tabs Özet, Stok, Hareketler) wherever its name is shown:
-> the parts list, the stock movements, the work order's lines, the parts to order, a supplier's
-> order (`purchase-order`: Özet, Kalemler, Mal kabul) and its receipt. The stock is
-> domain-stock's (a shelf is a `stock_location` of the main warehouse; the critical level and the
-> supplier its item policy; a receipt goes onto the part's shelf) and the labels are
-> `@handijitcom/barcode`'s documents (`partLabelDocument`, `shelfLabelDocument`), filled by
-> `parts.label.render` and printed through app-kit's document channel. A work order's "Proforma
-> yazdır" makes domain-commercial-document's `proforma` of its counted lines
-> (`billing.proforma.fromWorkOrder`, the `proforma` output); it posts no debt (`unpostedTypes`) and
-> is listed on its Fatura ve tahsilat tab.
+- **Schema.** The `service_` schema is frozen (ORTAK §8): every change is a new migration step.
+- **Modules.** `core`, `party`, `attachments`, `catalog`, `asset`, `vehicle`, `forms`,
+  `workorder`, `parts`, `billing`, `messaging` (ready texts, tasks, triggers), `staff`,
+  `planning`, `approval`, `safekeeping`, `recall`, `commission` (with the stage share),
+  `personnel`, `dashboard` (with the Reports screen: section 6.5's reports), `intake`, `outputs`,
+  `transfer` (backup and restore, Excel export, the records' imports), `sample` (the frame and the
+  workshop's set) and the tour, `shell` (the company, the first start, the search), the
+  scheduler's jobs, the `/main` entry and the `host/` shell.
+- **Screens and main.** The screens are app-kit's page templates under `ProgramFrame` and main is
+  app-kit's `startProgram`: the program mounts `ServiceProgram` with its profile
+  (`defineServiceProgram`: the menu, the intake's words, the modules it has), spreads
+  `serviceProgramOptions` into its `startProgram` call and exposes `exposeServiceProgramBridge()`
+  in its preload.
+- **Scope.** No feature switches, no menu limit, no lift, no satisfaction call, no complaints
+  (ORTAK §8, §14). A profile names its `modules` at build time (`"safekeeping"`, `"commission"`,
+  `"personnel"`; the screens ask `has(module)`; the prim needs Personel); the plan and the
+  workshop calendar book staff (ustas) only; the work order's "Şikâyet", the customer's stated
+  problem, stays.
+- **Personel** (`personnel`, menu id `staff`) is each person's one account over
+  `@handijitcom/domain-employee`'s ledger: the monthly net salary, the approved usta primi, the
+  person's own job expenses and signed corrections owed; advances, partial and salary payments
+  out of the till (Nakit) or the single "Banka" account (Havale) as domain-treasury movements;
+  the business's staff costs beside it. Its screens: the list (`staff`), a person (`person`:
+  Hesap, Prim, Bilgiler), Ödeme yap, Masraf ekle, Düzelt, Yeni personel, the month's prim wizard
+  (`commission-month`), the statement (`staff-statement`) and the report R40 (Personel
+  maliyeti).
+- **The customer account** (cari, ORTAK §17). Every customer is a cari, its page the cari kart. A
+  work order's counted lines (not rejected, not deferred) are its payers' debt on domain-party's
+  ledger from the moment they are added, one movement per payer set again with every change
+  (`ledger.setSourceDebt`); an invoice is a document of that work and posts nothing
+  (domain-commercial-document's `unpostedTypes`). A collection (`billing.payment.collect` from
+  the customer, the work order or the invoice; Nakit to the till, Kart to the POS, Havale to the
+  one Banka account) closes the oldest debt first, a part as well; the delivery asks for what is
+  unpaid ("Şimdi tahsil et" or "Veresiye bırak" with its payment day, `dueOn`); a new customer's
+  "Önceki borcu" (`opening_balance`, the import's too) is its devir. The reads:
+  `billing.account.state` (Güncel borç, the work in the workshop and the delivered, the payment
+  day), `billing.statement` and its `account-statement` printout and Excel, `billing.debtors`
+  (Borçlular), `billing.receivables` (Bugün); the invoice, the delivery slip and the work order
+  end with "Önceki bakiye + Bu belge = Toplam borcunuz". The screens: Müşteriler > Borçlular, the
+  customer's state, Tahsil et and Hesap tab, the work order's customer side card, the delivery's
+  check and Bugün's "Ödenmemiş alacaklar". A file whose work orders' debts were never posted
+  posts them once at its first start (`billing.debtsPosted`).
+- **The part page and the proforma** (ux/oto-servis.md 1.2, 1.3). A part opens its page (`part`:
+  its stock state, amber below its critical level; "Stok girişi"; "Parça etiketi yazdır" and "Raf
+  etiketi yazdır"; the tabs Özet, Stok, Hareketler) wherever its name is shown: the parts list,
+  the stock movements, the work order's lines, the parts to order, a supplier's order
+  (`purchase-order`: Özet, Kalemler, Mal kabul) and its receipt. The stock is domain-stock's (a
+  shelf is a `stock_location` of the main warehouse; the critical level and the supplier its item
+  policy; a receipt goes onto the part's shelf) and the labels are `@handijitcom/barcode`'s
+  documents (`partLabelDocument`, `shelfLabelDocument`), filled by `parts.label.render` and
+  printed through app-kit's document channel. A work order's "Proforma yazdır" makes
+  domain-commercial-document's `proforma` of its counted lines (`billing.proforma.fromWorkOrder`,
+  the `proforma` output); it posts no debt (`unpostedTypes`) and is listed on its Fatura ve
+  tahsilat tab.
 
 ## Entries
 

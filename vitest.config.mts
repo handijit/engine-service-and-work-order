@@ -48,7 +48,7 @@ export default mergeConfig(
       // The published names of this package's entries point at their barrels, as in
       // tsconfig.json: the entries import each other by those names, as consumers do.
       alias: [
-        // Electron runs only in the host shell; the tests get a fake (FAZ4 section 5).
+        // Electron runs only in the host shell; the tests get a fake (ORTAK.md section 18).
         {
           find: /^electron$/,
           replacement: fileURLToPath(

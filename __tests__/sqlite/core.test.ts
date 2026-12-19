@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { refusalOf, SLOW, valueOf } from "../support/world";
 
 describe("core: settings and terms", () => {
-  it("does not open with a sector's renamed word missing its forms (audit E13)", () => {
+  it("does not open with a sector's renamed word missing its forms", () => {
     expect(() =>
       createTestWorld({ sector: { terms: { object: "Araç" } } })
     ).toThrow(/object\.plural, object\.acc/);

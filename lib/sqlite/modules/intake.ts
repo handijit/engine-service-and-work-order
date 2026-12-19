@@ -47,7 +47,7 @@ const orderRef = (orderId: string) => ({ type: WORK_ORDER_TYPE, id: orderId });
  * the owners' operations (rule 3 of section 2): the identity found (the object, its deferred work,
  * its open work orders and kept goods), the finish (the work order with its complaint and its
  * category, the meter reading, the deferred lines moved in, the goods kept with their bin, the
- * plan; no intake form, no fuel or pre-checks and no signature, O2 and O3, owner 18 Dec 2026), the
+ * plan; no intake form, no fuel or pre-checks and no signature, ux/oto-servis.md 1.5), the
  * delivery (the scanned label checked first: a wrong one is `BLOCKED` `labelMismatch` and writes
  * nothing; the goods handed back, the payment collected, the order delivered and closed when
  * nothing of it is kept any more) and the before and after pairs; the `intake-receipt` and
@@ -175,7 +175,7 @@ const intakeOperations = (
             ...(orderData(orderId).workOrder as object),
             workDone: order.workDone,
           },
-          // The work done (audit N17): the order's own words, and its labour lines.
+          // The work done: the order's own words, and its labour lines.
           labour: done("labour").map((line) => ({
             description: line.description,
             quantity: line.quantity,
@@ -203,7 +203,7 @@ const intakeOperations = (
         };
       },
     });
-    // Araç kabul etiketi (O12, owner 18 Dec 2026): the approved 60×40 design of
+    // Araç kabul etiketi (ux/oto-servis.md 1.10): the approved 60×40 design of
     // `@handijitcom/barcode`, its fonts embedded.
     world.registry.labelDocuments.set("workOrder", (orderId) => {
       const order = requiredOrder(orderId);
@@ -258,7 +258,7 @@ const intakeOperations = (
           { code }
         );
         // The owner's name (none for an object without one), so the counter sees whose it is
-        // before going on (audit N28).
+        // before going on.
         const ownerName = world.engine.context.db.prepare(
           `SELECT (SELECT c.name FROM party_account a JOIN party_contact c ON c.id = a.contact_id
                     WHERE a.id = ?) AS name`
@@ -266,7 +266,7 @@ const intakeOperations = (
         return {
           code,
           objects: objects.map((object) => ({
-            // Named as every screen names it: a vehicle by its make and model (audit N28).
+            // Named as every screen names it: a vehicle by its make and model.
             object: {
               ...object,
               name: (objectCard(world, object.id) as { name: string | null })
@@ -399,7 +399,7 @@ const intakeOperations = (
       run: ({ workOrder, scan }) => verify(requiredOrder(workOrder), scan),
     }),
     // The delivery's work order by its number, with what the counter checks before handing
-    // over (audit N31): the customer, the object, the order's total and what is still owed for
+    // over: the customer, the object, the order's total and what is still owed for
     // it (its issued invoices' open amounts; the total while none is issued). Null when no order
     // has it.
     "intake.delivery.find": operation({

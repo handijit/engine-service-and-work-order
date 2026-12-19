@@ -74,7 +74,7 @@ const draftOf = (order: string): Row => {
   return rowOf(world.call("billing.invoice:get", draft as string));
 };
 
-describe("billing: the invoice names its work order, its object and its cards (E31)", () => {
+describe("billing: the invoice names its work order, its object and its cards", () => {
   it(
     "writes the order's code and plate in the note and each card's code on its line",
     () => {
@@ -145,7 +145,7 @@ describe("billing: the invoice names its work order, its object and its cards (E
           draft.id
         )
       ).toEqual([{ code: "YF-01" }, { code: null }]);
-      // Its receipt names the invoice, the order and the object, and who signs (E30).
+      // Its receipt names the invoice, the order and the object, and who signs.
       const [issued] = valueOf<{ id: string; number: string }[]>(
         world.call("billing.invoice.issue", {
           invoices: [{ id: draft.id, version: draft.version }],
@@ -376,7 +376,7 @@ describe("billing: collections", () => {
     () => {
       const { account, order } = completedOrder();
       const draft = draftOf(order.id);
-      // D40: the order's lines are the debt before any invoice; a collection closes it.
+      // ORTAK §17: the order's lines are the debt before any invoice; a collection closes it.
       const early = valueOf<{ id: string }>(
         world.call("billing.payment.collect", {
           invoice: draft.id,

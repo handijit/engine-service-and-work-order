@@ -84,7 +84,7 @@ describe("approval: requests, answers, the engine's rules and the list", () => {
           ).reason
         ).toBe("workOrderNotFound");
 
-        // A codeless request answered by phone: one approved, one deferred with its day (K-3).
+        // A codeless request answered by phone: one approved, one deferred with its day.
         const asked = valueOf<Requested>(
           world.call("approval.request", {
             workOrder: order.id,
@@ -189,7 +189,7 @@ describe("approval: requests, answers, the engine's rules and the list", () => {
           ).code
         ).toBe("INVALID");
 
-        // A coded request, unanswered for a day: one task, once (K-4); its code printed.
+        // A coded request, unanswered for a day: one task, once; its code printed.
         const coded = valueOf<Requested>(
           world.call("approval.request", {
             workOrder: order.id,
@@ -241,7 +241,7 @@ describe("approval: requests, answers, the engine's rules and the list", () => {
         );
         expect(list.html).toContain(coded.code);
         expect(list.html).toContain("Hidrolik");
-        // The request named as people name it, never a piece of its id (audit N11).
+        // The request named as people name it, never a piece of its id.
         expect(list.html).toMatch(/IE\d+ · \d+\. istek · \d{2}\.\d{2}\.\d{4}/);
         expect(list.html).not.toContain(String(coded.request).slice(-6));
         expect(
@@ -336,7 +336,7 @@ describe("approval: requests, answers, the engine's rules and the list", () => {
           refusalOf(world.call("approval.get", { id: MISSING })).reason
         ).toBe("requestNotFound");
 
-        // K-2: under the threshold the line is approved at once, the reason in the journal.
+        // Under the threshold the line is approved at once, the reason in the journal.
         valueOf(
           world.call("core.settings.save", {
             key: "approval.autoThreshold",
@@ -370,7 +370,7 @@ describe("approval: requests, answers, the engine's rules and the list", () => {
   );
 
   it(
-    "sends a code to the customer's own phone and moves the order with its approval (E37, E16)",
+    "sends a code to the customer's own phone and moves the order with its approval",
     () => {
       const world = createTestWorld({
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),

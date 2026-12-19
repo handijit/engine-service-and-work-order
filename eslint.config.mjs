@@ -35,7 +35,7 @@ const NO_COMPONENTS = {
 export default [
   ...library({
     rootDir: import.meta.dirname,
-    // The host shell is a thin Electron program outside the package (FAZ4 section 5).
+    // The host shell is a thin Electron program outside the package (ORTAK.md section 18).
     ignores: ["host/**"],
     react: ["lib/react/**/*.{ts,tsx}"],
     layers: {

@@ -16,9 +16,9 @@ type Table = {
 };
 type Preview = { errorCount: number; rows: { action: string }[] };
 
-// S12 (engine document section 9, with FAZ4 section 7 R1): a file full of sample data → its whole
-// backup → restored on another computer, no password asked (D32) → exported to Excel → the
-// exported file reads without an error in the import's dry run.
+// S12 (engine document section 9): a file full of sample data → its whole backup → restored on
+// another computer, no password asked (ORTAK section 9) → exported to Excel → the exported file
+// reads without an error in the import's dry run.
 describe("S12: data portability", () => {
   it(
     "restores a sample file whole without a password and reads its Excel export back",
@@ -72,7 +72,7 @@ describe("S12: data portability", () => {
               fields: ImportField[];
             }
           ).fields;
-          // Every field the import takes is a column, under the import's own header (E35).
+          // Every field the import takes is a column, under the import's own header.
           expect(headers.map(String), kind).toEqual(
             fields.map((field) => field.label)
           );

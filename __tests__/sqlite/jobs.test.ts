@@ -12,7 +12,7 @@ import {
 
 const DAY = 86_400_000;
 
-// The scheduler's jobs of section 5.3 (M5) as the data process runs them, and R05 over the staff's
+// The scheduler's jobs of section 5.3 as the data process runs them, and R05 over the staff's
 // working hours.
 describe("the nightly scans: uncollected goods, no satisfaction call", () => {
   it(

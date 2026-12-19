@@ -171,7 +171,8 @@ const workshopSampleScript =
           }).id
       );
 
-      // The catalog: 60 part cards (a card is a part, O5; labour is a line of its own, O8).
+      // The catalog: 60 part cards (a card is a part; labour is a line of its own: ux/oto-servis.md
+      // 1.3, 1.6).
       cards = data.partBrands.flatMap((brand, round) =>
         data.parts.map(
           ({ name, lira }, index) =>
@@ -282,7 +283,7 @@ const workshopSampleScript =
     // 40 work orders, one every three days over the last four months, on the five kinds of job,
     // each with its labour and a part from the stock; six keep a job the customer deferred, each
     // its own. Each is opened in the morning, started before noon and done in the afternoon of
-    // its day (its history, its board times are those moments, audit N05). The first 34 are
+    // its day (its history, its board times are those moments). The first 34 are
     // invoiced, paid and delivered the next morning; of the last six two are open, two in work and two done, waiting to be delivered.
     const deferredJobs = data.deferred ?? DEFERRED_JOBS;
     const move = (orderId: string, transition: string): void => {
@@ -319,7 +320,7 @@ const workshopSampleScript =
             workOrder: order,
             kind: "labour",
             description: `${(data.jobs[job] as SampleJob).name} işçiliği`,
-            // One job, its fee (O8): 1.500, 2.250 or 3.000 TL.
+            // One job, its fee (ux/oto-servis.md 1.6): 1.500, 2.250 or 3.000 TL.
             quantity: PIECE,
             unitPrice: 15_000_000 + (index % 3) * 7_500_000,
             vatRate: 2000,
@@ -436,7 +437,7 @@ const workshopSampleScript =
               season: index % 2 === 0 ? "summer" : "winter",
             },
           });
-          // Placed as the hotel places a set: the bin's label scanned, then the set's (K-12).
+          // Placed as the hotel places a set: the bin's label scanned, then the set's.
           call("safekeeping.place", {
             binScan: bins[index],
             labelScan: kept.label,
@@ -568,7 +569,7 @@ const staffSample = (
     );
   }
   // The prim of the month before last, approved today, and last month's, computed and waiting
-  // for its approval (by the rules the user made: the sample makes none, O9 owner 18 Dec 2026);
+  // for its approval (by the rules the user made: the sample makes none, ux/oto-servis.md 1.6);
   // this month's advance: still to be settled at the month's end.
   if (hasCommission)
     on(today, () => {

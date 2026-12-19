@@ -75,7 +75,7 @@ const assertFree = (
 /**
  * The catalog module (`catalog`): domain-product's cards, the brands and fault codes of
  * section 3.1, and `catalog.faultCode.lookup`. The supplier price list import
- * (`catalog.priceList.import`) comes with the import pipeline of `transfer` (M1b).
+ * (`catalog.priceList.import`) comes with the import pipeline of `transfer`.
  */
 const catalogOperations = (world: ServiceWorld): ModuleOps => {
   const { product } = world.services;
@@ -204,7 +204,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
     previous: RecordServiceRow | null
   ): string => {
     const value = fieldOf(values, previous);
-    // O5 (owner, 18 Dec 2026): the stock code is made here (P-000124) and never changes; the
+    // ux/oto-servis.md 1.3: the stock code is made here (P-000124) and never changes; the
     // screens offer no kind (a new card is a part, the record's default).
     const code =
       previous === null

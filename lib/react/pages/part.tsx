@@ -146,7 +146,7 @@ const quantityText = (quantity: number, unit: string): string =>
 /**
  * A part (RecordPage, ux/oto-servis.md 1.3): its name, part no and brand, its stock (amber below
  * its critical level), "Stok girişi" its next step, its part and shelf labels visible beside it;
- * the tabs Özet, Stok and Hareketler (each movement's document a link, R5).
+ * the tabs Özet, Stok and Hareketler (each movement's document a link).
  */
 const PartPage = ({
   id,
@@ -398,7 +398,7 @@ const EditPartDialog = ({
   );
 };
 
-/** Özet: the card's codes, prices, shelf, critical level and supplier (a link, R5). */
+/** Özet: the card's codes, prices, shelf, critical level and supplier (a link). */
 const PartSummary = ({
   part,
   open,

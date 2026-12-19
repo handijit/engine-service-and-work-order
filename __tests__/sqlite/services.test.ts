@@ -46,7 +46,7 @@ const lines = (order: string): Line[] =>
     world.call("workorder.line.list", { workOrder: order })
   ).lines;
 
-// O13 (owner, 18 Dec 2026): Hizmetler and the labour line of a service.
+// ux/oto-servis.md 1.11: Hizmetler and the labour line of a service.
 describe("Hizmetler", () => {
   it(
     "keeps a service with its price with VAT, kind of work, hours and parts; lists, changes and removes it",
@@ -227,7 +227,7 @@ describe("Hizmetler", () => {
       );
       expect(added.parts).toHaveLength(2);
       expect(added.skipped).toEqual([]);
-      // The filter is short: named, the order's state unchanged (O10).
+      // The filter is short: named, the order's state unchanged (ux/oto-servis.md 1.7).
       expect(added.short).toEqual([
         rowOf(world.call("catalog.product:get", filter.id)).name,
       ]);

@@ -79,7 +79,7 @@ describe("the form template's fields through the engine (section 6.1 `form-templ
   );
 });
 
-describe("the plan's suggestion on an object (section 8 `planDefaults`, K7)", () => {
+describe("the plan's suggestion on an object (section 8 `planDefaults`)", () => {
   it(
     'suggests the sector\'s presets the object lacks, marked "öneri"',
     () => {

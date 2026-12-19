@@ -34,7 +34,7 @@ const WORK_ORDER_NO = /^[a-z]{1,4}\s?\d{1,9}$/i;
 
 const optionalText = z.string().trim().max(500).nullable().optional();
 
-/** The company's details as Settings edits them (ORTAK section 1, D30). */
+/** The company's details as Settings edits them (ORTAK section 1, ORTAK §15). */
 const companyFields = {
   name: z.string().trim().min(1).max(200),
   legal_name: optionalText,
@@ -69,7 +69,7 @@ const companyOf = (row: CompanyRow | null): Record<string, unknown> | null =>
 /**
  * The shell module (`shell`, data process side): the global search of Ctrl+K (section 5.2
  * `shell.search`: a plate or serial, a phone, a work order's number, a name) over the modules
- * that are on, and the company's identity Settings edits (`data_company`, D30), which every
+ * that are on, and the company's identity Settings edits (`data_company`, ORTAK §15), which every
  * printout heads with. `shell.company.ensure` is main's: it sets a new file up as the company the
  * registry made it for.
  */
@@ -101,7 +101,7 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const workOrders = (text: string): ShellHit[] => {
     if (!WORK_ORDER_NO.test(text)) return [];
     const code = text.replace(/\s/g, "").toUpperCase();
-    // Each with its object and customer, as the counter names it (audit N23):
+    // Each with its object and customer, as the counter names it:
     // "IE000041", "34 ORN 100 · Ayşe Yılmaz".
     return world.engine.db
       .all<{ id: string; code: string; subtitle: string }>(
@@ -152,7 +152,7 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         name: companyFields.name.optional(),
       }),
       undo: "Firma bilgileri değiştirildi",
-      // The phone kept as it is read (audit E23): Settings and every letterhead show it so. A
+      // The phone kept as it is read: Settings and every letterhead show it so. A
       // file with no company yet (a program started by app-kit's `startProgram`) gets it here,
       // at the first start or the first save of Ayarlar > Firma.
       run: ({ version, ...given }) => {
@@ -174,7 +174,7 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         );
       },
     }),
-    // Section 10's first start (audit E21): a file nobody has started yet and that has no
+    // Section 10's first start: a file nobody has started yet and that has no
     // account of its own is offered the company's name and "örnek veriyle / boş başla".
     "shell.firstRun": operation({
       input: z.object({}).optional(),

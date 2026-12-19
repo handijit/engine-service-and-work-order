@@ -8,8 +8,7 @@ import type { TemplateDefinition } from "@handijitcom/doc-template";
  * (domain-attachment's `printables`) and hands them in as `params.images`. A label's record is
  * the one its `params.kind` names (`object`, `workOrder`, `item`, `bin`, `part`); a safekeeping
  * slip's layout names its kind after the paper (`A5:release`, `receipt-80:pick`; a pick list's
- * record is its items' ids joined by `,`). The other outputs come with their modules (FAZ4
- * section 2).
+ * record is its items' ids joined by `,`). The other outputs come with their modules.
  */
 const SERVICE_OUTPUTS = Object.freeze({
   "work-order": {
@@ -139,7 +138,7 @@ const SERVICE_OUTPUTS = Object.freeze({
 type ServiceOutputCode = keyof typeof SERVICE_OUTPUTS;
 
 /**
- * An object's block (audit E22, E30): its identity under its own name ("Plaka" 34 ORN 100, the
+ * An object's block: its identity under its own name ("Plaka" 34 ORN 100, the
  * outputs module's object card), its make and model or name, and the document's meter reading.
  */
 const OBJECT_BOXES = `<div class="hd-boxes">
@@ -165,8 +164,8 @@ const ACCOUNT_LINE = `{{#if account}}
 
 /**
  * İş emri (`work-order`, A4): the engine's own template in `@handijitcom/document-theme`'s look
- * (its letterhead, section bars, field boxes, line table and totals; no signature, O3; only the
- * company's identity is printed, D30). Its data is the `workorder` module's.
+ * (its letterhead, section bars, field boxes, line table and totals; no signature, ux/oto-servis.md
+ * 1.5; only the company's identity is printed, ORTAK §15). Its data is the `workorder` module's.
  */
 const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
   key: "service.work-order",
@@ -258,9 +257,9 @@ const onPapers = (
 
 /**
  * Kabul fişi (`intake-receipt`, A4, A5, 80 mm): the order, the customer, the object with its
- * kilometre, the work type, the complaint's category and the complaint (O2: no fuel, no
- * pre-checks), the photos, the declaration and the order's number as a QR code; no signature
- * (O3, owner 18 Dec 2026).
+ * kilometre, the work type, the complaint's category and the complaint (ux/oto-servis.md 1.5: no
+ * fuel, no pre-checks), the photos, the declaration and the order's number as a QR code; no
+ * signature (ux/oto-servis.md 1.5).
  */
 const INTAKE_RECEIPT_TEMPLATES = onPapers(
   "service.intake-receipt",
@@ -283,8 +282,8 @@ ${PHOTOS}
 
 /**
  * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the order's work (its own words and its labour
- * lines, audit N17), the parts changed with their support days, the totals in a block of their
- * own (not read as the parts' sum) and who took the object; no signature (O3).
+ * lines), the parts changed with their support days, the totals in a block of their
+ * own (not read as the parts' sum) and who took the object; no signature (ux/oto-servis.md 1.5).
  */
 const DELIVERY_RECEIPT_TEMPLATES = onPapers(
   "service.delivery-receipt",

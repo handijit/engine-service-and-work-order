@@ -101,7 +101,7 @@ describe("S14: reservation and profitability", () => {
           expect.objectContaining({
             product: disc.id,
             onHand: -20_000,
-            // Where it is short and since when (E34).
+            // Where it is short and since when.
             warehouse: expect.any(String),
             since: "2026-11-12",
             workOrders: [
@@ -122,7 +122,7 @@ describe("S14: reservation and profitability", () => {
             .filter((row) => row.key.startsWith(`${kind}:`))
             .reduce((total, row) => total + Number(row.values.quantity), 0);
         expect(quantities("n")).toBe(-20_000);
-        // The short row names its day and its warehouse (E34).
+        // The short row names its day and its warehouse.
         const negative = short.rows.find((row) => row.key.startsWith("n:"));
         expect(negative?.values.day).toBe("2026-11-12");
         expect(String(negative?.values.warehouse)).not.toBe("");

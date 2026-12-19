@@ -262,7 +262,7 @@ describe("workorder: lines and the flow", () => {
         unitPrice: 5_000_000,
         vatRate: 1000,
         itemType: "product.variant",
-        // A labour line is counted in hours: GİB's HUR (the owner's decision, 15 Dec 2026).
+        // A labour line is counted in hours: GİB's HUR (engine document section 3.4).
         unitCode: "HUR",
       });
       expect(
@@ -596,7 +596,7 @@ describe("workorder: lines and the flow", () => {
   );
 
   it(
-    "keeps the timeline and the profitability; a part from stock leaves it below zero (K-6)",
+    "keeps the timeline and the profitability; a part from stock leaves it below zero",
     () => {
       const { order } = openOrder();
       const part = save(world, "catalog.product", {
@@ -621,11 +621,11 @@ describe("workorder: lines and the flow", () => {
         product: part.id,
         warehouse,
       });
-      // R2: nothing to reserve, so the line is to be ordered.
+      // Reservation rule R2: nothing to reserve, so the line is to be ordered.
       expect(linesOf(order.id)[0]?.stock).toMatchObject({ toOrder: true });
-      // Started short of the part, the order stays at work and only says so (O10, owner
-      // 18 Dec 2026); the user puts it into "Parça bekliyor" and takes it out by hand; it
-      // completes below zero and says so (K-6).
+      // Started short of the part, the order stays at work and only says so (ux/oto-servis.md
+      // 1.7); the user puts it into "Parça bekliyor" and takes it out by hand; it
+      // completes below zero and says so (engine document section 3.4).
       const started = valueOf<{
         status: string;
         warnings: { reason: string }[];

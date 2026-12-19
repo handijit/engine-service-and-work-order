@@ -1,6 +1,6 @@
 // Electron as the tests see it (vitest.config.mts aliases "electron" here): the parts the
 // engine's main and preload entries and the house packages they use touch, each a plain fake a
-// test drives. The real Electron runs only in the host shell (host/, FAZ4 section 5).
+// test drives. The real Electron runs only in the host shell (host/, ORTAK section 18).
 import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 

@@ -40,7 +40,7 @@ const qtyText = (value: number): string =>
 /**
  * What a record's forms recorded, as a printout lists it: each field's label and its value in
  * words (a yes or no, the options chosen, a number with its unit, a text), "–" for a field left
- * unanswered (audit N01: a question nobody asked is never printed as answered); photos and
+ * unanswered (a question nobody asked is never printed as answered); photos and
  * signatures print as images, not here.
  */
 const formAnswers = (

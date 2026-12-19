@@ -88,7 +88,7 @@ const lineRef = (order: string, id: string) => {
   return { id, version: found.version, order };
 };
 
-describe("S35: Güncel borç and the collection (ORTAK §17, D40)", () => {
+describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
   it(
     "owes the lines from the moment they are added, never the invoice again, and pays the oldest first",
     () => {

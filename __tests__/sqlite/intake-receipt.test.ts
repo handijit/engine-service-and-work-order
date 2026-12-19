@@ -18,7 +18,7 @@ const textOf = (html: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-// O2 (owner, 18 Dec 2026): the intake slip prints the work type, the complaint's category (its
+// ux/oto-servis.md 1.5: the intake slip prints the work type, the complaint's category (its
 // label from the sector's list) and the complaint; a job's own forms (a check list, measurements)
 // still print on its service report.
 describe("the intake slip and the service report", () => {

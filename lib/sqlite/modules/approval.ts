@@ -28,7 +28,7 @@ const LINE_TYPE = "workorder.line";
 const REQUEST_TYPE = "customerapproval.request";
 
 /**
- * K-3: an answer is approved, rejected or deferred; a deferral needs its urgency and its day
+ * An answer is approved, rejected or deferred; a deferral needs its urgency and its day
  * (`partial` is not used by this engine: the schema refuses it).
  */
 const decision = z
@@ -50,9 +50,9 @@ const decision = z
  * The approval module (`approval`, section 5.2): domain-customer-approval's request for chosen
  * lines of a work order with the six-digit code or without one, the answer line by line (the
  * work order's lines follow it in the same transaction), the queue, the withdrawal, the new
- * request, the evidence, the engine's rules over the package's (K-2: under the threshold the lines
- * are approved without a request, the reason in the work order's journal; K-3: a deferral carries
- * its urgency and day; K-4: one task for a request unanswered too long) and the `approval-list`
+ * request, the evidence, the engine's rules over the package's (under the threshold the lines
+ * are approved without a request, the reason in the work order's journal: a deferral carries
+ * its urgency and day; one task for a request unanswered too long) and the `approval-list`
  * printout. The code is answered once, for the screen and the printed list.
  */
 const approvalOperations = (world: ServiceWorld): ModuleOps => {
@@ -190,7 +190,7 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
       link: "approvals",
     });
   /**
-   * A request as people name it (audit N11): its work order's number, its place among the
+   * A request as people name it: its work order's number, its place among the
    * order's requests and its day ("IE000041 · 2. istek · 14.12.2026"), never a piece of its id.
    */
   const requestName = (request: ApprovalRequest): string => {
@@ -263,7 +263,7 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
         );
         const total = lines.reduce((sum, line) => sum + amountOf(line), 0);
         const threshold = Number(world.setting("approval.autoThreshold"));
-        // K-2: under the threshold the lines are approved without asking.
+        // Under the threshold the lines are approved without asking.
         if (threshold > 0 && total < threshold) {
           setLines(
             order.id,
@@ -425,7 +425,7 @@ const approvalOperations = (world: ServiceWorld): ModuleOps => {
         const add = world.registry.tasks.add as NonNullable<
           typeof world.registry.tasks.add
         >;
-        // K-4: one task per request unanswered for the hours set, to the one who asked.
+        // One task per request unanswered for the hours set, to the one who asked.
         const opened = approvals
           .list({ status: "pending", order: "asc", limit: 500 })
           .rows.filter(

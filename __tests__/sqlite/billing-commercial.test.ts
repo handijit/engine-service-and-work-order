@@ -98,7 +98,8 @@ describe("billing: deposits, the till's session and the day end", () => {
         world.call("outputs.render", { output: "receipt", record: deposit.id })
       );
       expect(receipt.html).toContain("Parça kaporası");
-      // D40: the order's line is its debt already; a deposit closes it at once (oldest first).
+      // ORTAK §17: the order's line is its debt already; a deposit closes it at once (oldest
+      // first).
       expect(
         valueOf(world.call("billing.deposit.list", { workOrder: order.id }))
       ).toEqual([
@@ -162,7 +163,7 @@ describe("billing: deposits, the till's session and the day end", () => {
       const till = (
         world.call<Page>("billing.till:list", { search: "kas" }).rows[0] as Row
       ).id;
-      // A count other than what the till holds asks why (E18).
+      // A count other than what the till holds asks why.
       expect(
         refusalOf(
           world.call("billing.cashSession.open", { till, openingCount: 50_000 })
@@ -188,7 +189,7 @@ describe("billing: deposits, the till's session and the day end", () => {
           till,
         })
       );
-      // A card goes to the POS, never into the till's cash (E18).
+      // A card goes to the POS, never into the till's cash.
       valueOf(
         world.call("billing.payment.collect", {
           account: owner.id,
@@ -222,7 +223,7 @@ describe("billing: deposits, the till's session and the day end", () => {
       );
       expect(report.paper).toBe("receipt-80");
       // Cash taken while the till is closed opens its session at what it holds: the next count
-      // sees it once (E18).
+      // sees it once.
       valueOf(
         world.call("billing.payment.collect", {
           account: owner.id,

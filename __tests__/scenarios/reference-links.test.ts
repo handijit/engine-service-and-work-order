@@ -13,9 +13,9 @@ type Page<T> = { rows: T[]; total: number };
 const screen = (name: string): string =>
   readFileSync(new URL(`../../lib/react/${name}`, import.meta.url), "utf8");
 
-// The owner's R5 (TASARIM §6, 15 Dec 2026), 7.1: a customer, a plate, a document number and a
+// TASARIM §6 "Her başvuru bağlantıdır", 7.1: a customer, a plate, a document number and a
 // staff name shown on a screen open that record's page. The reads hand each the id it opens.
-describe("R5: every reference is a link", () => {
+describe("every reference is a link", () => {
   it(
     "hands the screens the id of each record they name",
     () => {
@@ -23,7 +23,7 @@ describe("R5: every reference is a link", () => {
         now: () => Date.parse("2026-12-14T09:00:00.000Z"),
       });
       try {
-        // The sample makes no prim rule (O9, 18 Dec 2026): the shop's own, made first.
+        // The sample makes no prim rule (ux/oto-servis.md 1.6): the shop's own, made first.
         valueOf(
           world.call("commission.rule:save", {
             name: "Usta primi",
@@ -145,9 +145,9 @@ describe("Personel's and the calendar's tasks (G9, G11)", () => {
   });
 });
 
-// 7.2: a record's crumb opens the list it names (app-kit 4.2, the owner's crumb rule): a record
-// opens from anywhere now (R5), so "back" would land on the screen before. A balance is never a
-// bare "Bakiye" (app-kit 4.3's formatBalance: borçlu, alacaklı or "—").
+// 7.2: a record's crumb opens the list it names (app-kit 4.2, TASARIM §2): a record opens from
+// anywhere now (TASARIM §6), so "back" would land on the screen before. A balance is never a bare
+// "Bakiye" (app-kit 4.3's formatBalance: borçlu, alacaklı or "—").
 describe("the crumbs and the balance (7.2)", () => {
   it("opens the named list, never the screen before, and words the balance", () => {
     const pages = [

@@ -74,7 +74,7 @@ describe("no complaints and no satisfaction call (7.0.0)", () => {
       try {
         const { account, open, move } = setup(world);
         const order = open();
-        // Guard (7.0, the owner's decisions): a delivery opens no task, no score is taken and
+        // Guard (7.0, ORTAK section 14): a delivery opens no task, no score is taken and
         // there are no complaints to open.
         move(order.id, "start", "complete", "deliver");
         expect(tasks(world)).toEqual([]);
@@ -203,7 +203,7 @@ describe("messaging: the triggers (E14)", () => {
             quantity: 10_000,
           })
         );
-        // The short line's wait opened by itself (E04); its reason is written.
+        // The short line's wait opened by itself; its reason is written.
         const [opened] = world.read<{ id: string }>(
           "SELECT id FROM service_part_wait"
         );

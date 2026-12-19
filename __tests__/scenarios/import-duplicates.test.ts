@@ -15,7 +15,7 @@ type Report = {
 
 const MAPPING = { name: 0, kind: 1, phone: 2, tax_number: 3 };
 
-// Section 4.2 Hesap ("telefon ve vergi noya göre mükerrer önerisi", FAZ4 §11): an account import
+// Section 4.2 Hesap ("telefon ve vergi noya göre mükerrer önerisi"): an account import
 // names the live accounts a new row may be, by its phone or its tax number; the row's choice adds
 // it anyway, updates the account or skips the row.
 describe("the account import's duplicate suggestion", () => {

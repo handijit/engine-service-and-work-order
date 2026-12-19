@@ -28,8 +28,9 @@ describe("sample: the frame of a program's sample data", () => {
       });
       try {
         const loaded = valueOf<{ rows: number }>(world.call("sample.load"));
-        // FAZ4 section 1's workshop: 25 vehicles, 40 work orders, 4 technicians (each an usta of
-        // the plan; 7.0: no lifts), 60 parts, 6 deferred jobs, 8 tyre sets, no satisfaction score.
+        // The sample workshop (engine document section 10): 25 vehicles, 40 work orders, 4
+        // technicians (each an usta of the plan; 7.0: no lifts), 60 parts, 6 deferred jobs, 8 tyre
+        // sets, no satisfaction score.
         const count = (sql: string): number =>
           world.read<{ n: number }>(`SELECT COUNT(*) AS n FROM ${sql}`)[0]
             ?.n as number;
@@ -167,7 +168,7 @@ describe("sample: the frame of a program's sample data", () => {
   it(
     "keeps no tyre set in a program without the tyre hotel",
     () => {
-      // Oto servis (the owner, 16 Dec 2026): no tyre hotel. The sample's sets come only with
+      // Oto servis (ux/oto-servis.md 1): no tyre hotel. The sample's sets come only with
       // `safekeeping`, also when the sector's lists name tyres.
       const world = createTestWorld({
         modules: HOST_MODULES.filter((module) => module !== "safekeeping"),
@@ -345,7 +346,7 @@ describe("shell: the global search and the company's identity", () => {
             kind: "work-order",
             id: order.id,
             title: "IE000001",
-            // Its object and customer (audit N23); one without an object, its customer.
+            // Its object and customer; one without an object, its customer.
             subtitle: "34 ABC 123 · Ayşe Yılmaz",
           },
         ]);
@@ -426,7 +427,7 @@ describe("shell: the global search and the company's identity", () => {
           )
         ).toMatchObject({
           name: "Usta Oto",
-          // Kept as it is read (audit E23); one that is not a Turkish number as typed, none.
+          // Kept as it is read; one that is not a Turkish number as typed, none.
           phone: "0212 444 55 66",
           version: 2,
         });

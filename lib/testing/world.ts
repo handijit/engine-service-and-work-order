@@ -150,7 +150,8 @@ type TestWorldOptions = {
 };
 
 /**
- * A test world (FAZ4 section 5, "SQLite senaryoları"): the engine's data process on a
+ * test world (program-docs ORTAK.md section 18, "SQLite senaryoları"): the engine's data process
+ * on a
  * `node:sqlite` file in a temporary folder, with the host's module set unless a test names its
  * own, migrated by the engine's chain at the start.
  */

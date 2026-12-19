@@ -242,7 +242,7 @@ const integer = (
   }) as const;
 
 /**
- * The words a report takes from the sector and the program (audit E25): the object's identity
+ * The words a report takes from the sector and the program: the object's identity
  * ("Plaka") and its name ("Araç", "araç"), written in the definitions as these marks and put in
  * by `localized` when a report is listed or opened.
  */

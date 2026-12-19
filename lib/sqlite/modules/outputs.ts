@@ -18,19 +18,18 @@ const text = (value: string | null): string | null =>
   value === null || value === "" ? null : value;
 
 /**
- * The outputs module (`outputs`): the printed outputs the modules registered with `core`
- * (section 6.4: `work-order`, `receipt`, `invoice`, `purchase-order`, `period-report`, the
- * cash close's `cash-close`, and M3's `intake-receipt`, `delivery-receipt`, `approval-list`,
+ * The outputs module (`outputs`): the printed outputs the modules registered with `core` (section
+ * 6.4: `work-order`, `receipt`, `invoice`, `purchase-order`, `period-report`, the cash close's
+ * `cash-close`, and M3's `intake-receipt`, `delivery-receipt`, `approval-list`,
  * `safekeeping-receipt`, `service-report`, `comparison`) and its own `label` of the kinds the
- * modules registered, their Excel files (`outputs.excel`), several records of one output
- * merged (`outputs.merge`), their templates installed in
- * `@handijitcom/doc-template`'s store at every start (idempotent) in
- * `@handijitcom/document-theme`'s look, rendered as a printable HTML document with the company's
- * identity at its head (D30), and a template's change published as its next revision. A PDF and a
- * printer are main's (`@handijitcom/print`, M1b-2).
+ * modules registered, their Excel files (`outputs.excel`), several records of one output merged
+ * (`outputs.merge`), their templates installed in `@handijitcom/doc-template`'s store at every
+ * start (idempotent) in `@handijitcom/document-theme`'s look, rendered as a printable HTML document
+ * with the company's identity at its head (ORTAK §15), and a template's change published as its
+ * next revision. A PDF and a printer are main's (`@handijitcom/print`).
  *
  * The letterhead is the company's identity from `data_company` and its logo (engine-kit's
- * `companyLogoUrl`, a `data:` URL; ORTAK D30), which `@handijitcom/document-theme` fits to every
+ * `companyLogoUrl`, a `data:` URL; ORTAK §15), which `@handijitcom/document-theme` fits to every
  * paper (A4, A5, a receipt roll) whatever its shape.
  */
 const outputsOperations = (world: ServiceWorld): ModuleOps => {
@@ -73,7 +72,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           taxNumber: text(company.tax_number),
           phone: readablePhone(company.phone),
           email: text(company.email),
-          // Ayarlar › Firma's logo (ORTAK D30), fitted to each paper by the theme.
+          // Ayarlar › Firma's logo (ORTAK §15), fitted to each paper by the theme.
           logo: companyLogoUrl(data),
         };
   };
@@ -100,7 +99,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
     return found.length === 1 ? (found[0] as { id: string }).id : null;
   };
   /**
-   * A document's data as every template reads it (audit E22, E30): the sector's words
+   * A document's data as every template reads it: the sector's words
    * (`terms.object`) and the object it names as people read it (the object card: "Plaka"
    * 34 ORN 100, make and model, the work order's meter reading), whichever module gave the data.
    */
@@ -172,7 +171,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
       input: item,
       run: ({ output, record, layout, params }) => {
         const provider = providerOf(output);
-        // A label kind with an approved design prints that document whole (O12).
+        // A label kind with an approved design prints that document whole (ux/oto-servis.md 1.10).
         const designed =
           output === "label"
             ? world.registry.labelDocuments.get(String(params?.kind))

@@ -65,7 +65,7 @@ const SERVICE_CONTRACT = {
       }),
       output: z.object({ outcomes: z.array(z.unknown()) }),
     },
-    // S5 / O3 (owner, 18 Dec 2026): the photos of a drop zone, as their bytes, each with its tag.
+    // ux/oto-servis.md 1.5: the photos of a drop zone, as their bytes, each with its tag.
     "attachments:photos": {
       input: z.object({
         entity: z.object({ type: z.string().min(1), id: z.string().min(1) }),

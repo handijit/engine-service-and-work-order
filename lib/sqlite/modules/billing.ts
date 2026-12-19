@@ -72,12 +72,12 @@ const kurus = z.number().int().min(0);
 
 /** A work order line's polymorphic type: an invoice line's origin. */
 const LINE_TYPE = "workorder.line";
-/** The work order states an invoice is made in (owner's decision, 13 Dec 2026). */
+/** The work order states an invoice is made in (engine document section 5.2 billing). */
 const INVOICED_STATES = ["completed", "delivered", "closed"] as const;
 
 /**
- * domain-commercial-document's proforma (ux/oto-servis.md 1.2, the owner's decision of 15 Dec
- * 2026): an offer of the work order's lines; it posts no debt (`unpostedTypes`).
+ * domain-commercial-document's proforma (ux/oto-servis.md 1.2): an offer of the work order's
+ * lines; it posts no debt (`unpostedTypes`).
  */
 const PROFORMA = "proforma";
 
@@ -173,7 +173,7 @@ const moneyAccount = (
   ).id;
 };
 
-/** An amount in kuruş as the screens and documents write it ("1.388,00 TL", audit N24). */
+/** An amount in kuruş as the screens and documents write it ("1.388,00 TL"). */
 const tl = (kurus: number): string =>
   `${formatLira(kurus as never, { symbol: false })} TL`;
 
@@ -231,21 +231,21 @@ const PERIOD_REPORT = defineReport({
 });
 
 /**
- * The billing module (`billing`, section 5.2): the customer account (D40, ORTAK §17: a work
+ * The billing module (`billing`, section 5.2): the customer account (ORTAK §17: a work
  * order's debt per payer on domain-party's ledger, `../debt`), the invoices of a work order split
- * by its coverage (the payer split, K-1), a fleet's or a company's period invoice, the issue
+ * by its coverage (the payer split), a fleet's or a company's period invoice, the issue
  * (domain-commercial-document's `finalize`; the invoice posts no debt, it is the work's
  * document), collections (domain-party's `collect` through domain-treasury, the oldest debt
  * first) and deposits, the till's cash session and its close, the day end; the series and tills
  * of Settings; the `invoice`, `receipt`, `period-report`, `account-statement` and `cash-close`
  * printouts.
  *
- * Owner's decision (13 Dec 2026): the invoice series' prefix `SFT` and the till "Kasa" are
- * presets made at the first start; Settings edits them.
+ * The invoice series' prefix `SFT` and the till "Kasa" are presets made at the first start;
+ * Settings edits them.
  */
 const billingOperations = (world: ServiceWorld): ModuleOps => {
   const { documents, treasury, workOrders, party } = world.services;
-  // The period report names the object in the sector's words ("Plaka", "Araç"; audit E25).
+  // The period report names the object in the sector's words ("Plaka", "Araç").
   const periodReportOf = (): typeof PERIOD_REPORT =>
     localized(PERIOD_REPORT, reportWords(world));
   const db = world.engine.context.db;
@@ -305,7 +305,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       due_date: invoice.dueDate,
       work_order:
         invoice.origin?.type === WORK_ORDER_TYPE ? invoice.origin.id : null,
-      // D40: the invoice posts no debt; what is unpaid of it is its work orders' open debt.
+      // ORTAK §17: the invoice posts no debt; what is unpaid of it is its work orders' open debt.
       open_amount: debts.invoiceOpen({
         id: invoice.id,
         accountId: invoice.accountId,
@@ -481,7 +481,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           treasury.receiptData(movementId as never),
           { company }
         );
-        // The receipt names what it was paid for and who signs it (audit E30).
+        // The receipt names what it was paid for and who signs it.
         const reference = receiptReference(movementId);
         return {
           ...printed,
@@ -761,8 +761,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       undo: "Fatura taslağı hazırlandı",
       run: ({ workOrder: orderId }) => {
         const order = requiredOrder(orderId);
-        // Owner's decision (13 Dec 2026): only a completed (delivered, closed) work order is
-        // invoiced, its lines no longer changing; a deposit is taken before (`billing.deposit`).
+        // Only a completed (delivered, closed) work order is invoiced, its lines no longer
+        // changing; a deposit is taken before (`billing.deposit`).
         if (!(INVOICED_STATES as readonly string[]).includes(order.status))
           throw serviceError("WRONG_STATUS", world.texts.invoiceNotCompleted, {
             details: { reason: "notCompleted" },

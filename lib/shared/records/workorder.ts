@@ -37,7 +37,7 @@ const WORK_ORDER_STATUS_OPTIONS = Object.freeze(
   }))
 );
 
-/** Kapsam tipi (section 5.2, `workorder.coverage.save`): who pays (K-1). */
+/** Kapsam tipi (section 5.2, `workorder.coverage.save`): who pays. */
 const COVERAGE_TYPE_LABELS: Readonly<
   Record<(typeof COVERAGE_TYPES)[number], string>
 > = Object.freeze({

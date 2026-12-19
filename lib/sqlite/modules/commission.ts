@@ -657,7 +657,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     }),
     // Approving locks the period (domain-commission, PERIOD_LOCKED: it is never computed or
     // reverted again) and, with Personel, posts each person's payable to their account in the
-    // same transaction; there is no separate "paid" step (7.0, the owner's decision).
+    // same transaction; there is no separate "paid" step.
     "commission.period.approve": operation({
       input: z.object({ id, version }),
       write: true,

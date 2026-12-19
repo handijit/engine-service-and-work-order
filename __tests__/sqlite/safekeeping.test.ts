@@ -57,7 +57,7 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
           size: "225/45 R17",
           with_rim: true,
           status: "received",
-          // E36: taken in today, kept 0 days; not ready, so not waiting yet.
+          // Taken in today, kept 0 days; not ready, so not waiting yet.
           kept_days: 0,
           waiting_days: null,
         });
@@ -163,7 +163,7 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
         );
         expect(waiting.map((row) => row.item.id)).toEqual([set.id]);
         expect(waiting[0]?.waitingDays).toBe(40);
-        // The owner's phone as people read it (audit N08).
+        // The owner's phone as people read it.
         expect((waiting[0] as unknown as { phone: string }).phone).toBe(
           "0533 111 22 33"
         );

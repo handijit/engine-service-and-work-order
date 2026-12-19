@@ -62,7 +62,7 @@ const ACCOUNT = defineRecord({
       display: "name",
       table: "party_account",
     },
-    // The owner's words (15 Dec 2026): never "Bakiye"; a screen writes it borçlu or alacaklı.
+    // TASARIM §9: never "Bakiye"; a screen writes it borçlu or alacaklı.
     balance: {
       kind: "number",
       label: "Borç",

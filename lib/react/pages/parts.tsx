@@ -84,7 +84,7 @@ type OrderLines = {
 };
 
 /**
- * Yeni parça / a part's form (O5, owner 18 Dec 2026): a card is always a part and its stock code
+ * Yeni parça / a part's form (ux/oto-servis.md 1.3): a card is always a part and its stock code
  * (P-000124) is the program's, made on the first save and never changed; the OEM / manufacturer
  * part no is its own field.
  */
@@ -168,7 +168,7 @@ const PartsPage = ({
     () =>
       call<Page<Product>>("catalog.product:list", {
         ...(search === "" ? {} : { search }),
-        // Parça ve stok lists parts only (O5, owner 18 Dec 2026).
+        // Parça ve stok lists parts only (ux/oto-servis.md 1.3).
         filters: { kind: ["stock"] },
         limit: 300,
       }),

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { grossKurusOf, LINE_PRICE_LABELS } from "../../lib/react/line-price";
 
-describe("a line's price says its VAT (owner, 18 Dec 2026)", () => {
+describe("a line's price says its VAT", () => {
   it("a service of 2.400,00 TL with VAT is a line of 2.000,00 + %20, shown as 2.400,00 with VAT", () => {
     expect(grossKurusOf("2.000,00", "20")).toBe(240_000);
     expect(grossKurusOf("2000", "")).toBe(200_000);

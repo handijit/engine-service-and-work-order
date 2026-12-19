@@ -172,7 +172,7 @@ const setup = (): World => {
       name: "Yedek Parça A",
       kind: "corporate",
     }).id;
-    // A few units each: enough for some lines, short for others (K-6, R37).
+    // A few units each: enough for some lines, short for others (R37).
     orderAndReceive(
       world,
       parts.map((product) => ({ supplier, product, quantity: 30_000 }))
@@ -735,7 +735,7 @@ const run = (steps: readonly WorldStep[], log?: (line: string) => void) =>
     ...(log === undefined ? {} : { log }),
   });
 
-// S29 (engine document section 9, section 3.4; FAZ4 section 5): 200 random worlds over the
+// S29 (engine document section 9, section 3.4; ORTAK section 18): 200 random worlds over the
 // counter, the workshop, the approval, the till and the tyre hotel, section 3.4's promises
 // checked after every step.
 describe("S29: random worlds keep section 3.4's promises", () => {

@@ -60,7 +60,7 @@ const companyOf = (world: TestWorld): void => {
   );
 };
 
-// ORTAK D30: Ayarlar › Firma keeps the company's logo through engine-kit's shared channels and
+// ORTAK §15: Ayarlar › Firma keeps the company's logo through engine-kit's shared channels and
 // every printout heads with it, fitted to its paper; a screen never shows it.
 describe("the company's logo", () => {
   it(

@@ -63,7 +63,7 @@ type WorkType = {
 /**
  * Araç kabul / Cihaz kabul (Wizard, four steps): the plate or code (a new one is registered with
  * its owner on the spot), Şikâyet ve kabul (İş türü, Kilometre, Şikâyet kategorisi and Şikâyet
- * only, O2), the photos (several at once, no required angle, no signature, O3; owner 18 Dec 2026),
+ * only), the photos (several at once, no required angle, no signature; ux/oto-servis.md 1.5),
  * then the summary; the last step opens the work order and prints the intake slip and the label.
  */
 /** A `data:` URL's bytes. */
@@ -219,7 +219,7 @@ const IntakeWizard = ({
 
   /**
    * The photo step's İleri: the drop zone's new photos attached to the work order, each with its
-   * tag (Ön, Arka … Hasar) as its angle (S5, O3; owner 18 Dec 2026).
+   * tag (Ön, Arka … Hasar) as its angle (ux/oto-servis.md 1.5).
    */
   const savePhotos = async (): Promise<string | null> => {
     if (finished === null) return null;

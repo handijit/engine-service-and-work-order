@@ -1,6 +1,6 @@
 # Host shell
 
-A thin Electron program over the engine with every module on (FAZ4 sections 1, 4 and 5). It
+A thin Electron program over the engine with every module on (program-docs ORTAK.md section 18). It
 uses the root's `node_modules` and the engine's `build/`, so run `npm run build` at the root
 first. It is not in the npm package and not in `npm run verify`; its smoke test runs before an
 engine release.

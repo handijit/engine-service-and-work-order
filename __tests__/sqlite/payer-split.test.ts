@@ -28,7 +28,7 @@ const net = (plan: { lines: readonly unknown[] }) =>
     0
   );
 
-// Section 5.2 (K-1), the money rule of the payer split: shares over the VAT rates.
+// Section 5.2, the money rule of the payer split: shares over the VAT rates.
 describe("the payer split", () => {
   it("shares a capped part over the covered rates and gives the customer the rest", () => {
     const lines = [

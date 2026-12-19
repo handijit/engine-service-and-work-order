@@ -228,7 +228,7 @@ describe("main's handlers of a service program", () => {
       document: { html: "<p>x</p>", title: "Tahsilat makbuzu", widthMm: 80 },
       error: null,
     });
-    // A designed label names itself (O12).
+    // A designed label names itself (ux/oto-servis.md 1.10).
     request.mockResolvedValueOnce({
       ok: true,
       value: {
@@ -432,7 +432,8 @@ describe("main's handlers of a service program", () => {
       maxSide: 1200,
     });
 
-    // S5 / O3: the photos of the intake's drop zone, each attached with its tag as its angle.
+    // ux/oto-servis.md 1.5: the photos of the intake's drop zone, each attached with its tag as its
+    // angle.
     const png = new Uint8Array([137, 80, 78, 71]);
     attachments.attachBytes.mockResolvedValueOnce([
       { status: "added", document: { id: "doc1" } },
@@ -473,7 +474,7 @@ describe("main's handlers of a service program", () => {
         photos: [{ name: "x.jpg", bytes: "not bytes" }],
       }).success
     ).toBe(false);
-    // No signature anywhere (O3): the channel is gone.
+    // No signature anywhere (ux/oto-servis.md 1.5): the channel is gone.
     expect(Object.keys(SERVICE_CONTRACT.invoke)).not.toContain(
       "intake:signature"
     );

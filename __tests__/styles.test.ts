@@ -16,7 +16,7 @@ const SELF = "@handijitcom/engine-service-and-work-order";
 
 /**
  * Where the walk starts: the engine's React entry, and the frame every program mounts the shell
- * in (FAZ4 section 4: the updater's gate and banner), so the program's one stylesheet covers it.
+ * in (the updater's gate and banner), so the program's one stylesheet covers it.
  */
 const ROOTS = [`${SELF}/react`, "@handijitcom/electron/update-ui"];
 
@@ -170,7 +170,7 @@ describe("the engine's one stylesheet", () => {
     }
   });
 
-  it("starts each field of a fields row at the row's top (audit N09)", () => {
+  it("starts each field of a fields row at the row's top", () => {
     const sheet = readFileSync(join(ROOT, "lib/styles.css"), "utf8");
     const rule = /\.hd-service-fields\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
     // A field with a hint or an error grows downwards; its neighbours stay in line.

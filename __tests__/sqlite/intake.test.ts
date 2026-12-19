@@ -117,7 +117,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
           }[];
         }>(world.call("intake.start", { code: "34ABC123" }));
         const [entry] = found.objects as [(typeof found.objects)[number]];
-        // Whose it is, shown before the intake goes on (audit N28).
+        // Whose it is, shown before the intake goes on.
         expect(entry.ownerName).toBe("Ahmet Demir");
         expect(entry.safekeeping.map((item) => item.label)).toEqual([
           old.label,
@@ -186,7 +186,8 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             world.call("outputs.render", { output, record: order, params })
           ).html;
         const slip = render("intake-receipt", { images });
-        // O2: the work type, the complaint's category and the complaint; no fuel, no checks.
+        // ux/oto-servis.md 1.5: the work type, the complaint's category and the complaint; no fuel,
+        // no checks.
         for (const text of [
           "İş türü",
           "Şikâyet kategorisi",
@@ -199,7 +200,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         // Each photo whole in document-theme's photo block, never the ID card's box (N16).
         expect(slip).toContain('class="hd-photo__image"');
         expect(slip).not.toContain("hd-card__photo");
-        // O3: no signature anywhere on the slip.
+        // ux/oto-servis.md 1.5: no signature anywhere on the slip.
         expect(render("intake-receipt")).not.toContain("imza");
         expect(render("comparison", { images })).toContain("Ön · sonrası");
         expect(render("comparison")).toContain("Eşleşen fotoğraf yok");
@@ -241,7 +242,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             transition: "complete",
           })
         );
-        // The delivery's order by its number, whose it is and what is owed (audit N31).
+        // The delivery's order by its number, whose it is and what is owed.
         const code = rowOf(world.call("workorder.work-order:get", order))
           .code as string;
         expect(
@@ -253,7 +254,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
           customer: "Ahmet Demir",
           object: { code: "34 ABC 123" },
           total: expect.any(Number),
-          // D40: the work's lines are owed before any invoice.
+          // ORTAK §17: the work's lines are owed before any invoice.
           due: expect.any(Number),
           dueOn: null,
         });
@@ -295,7 +296,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         expect(delivered).toMatchObject({ status: "closed", kept: [] });
         const receipt = render("delivery-receipt", { images });
         expect(receipt).toContain("Değişen parça yok");
-        // The work done is its labour, the total a block of its own (audit N17).
+        // The work done is its labour, the total a block of its own.
         expect(receipt).toContain("<td>Fren ayarı</td>");
         expect(receipt).toContain("TUTAR");
         expect(receipt).toContain("Genel toplam (işçilik ve parça, KDV dahil)");
@@ -491,7 +492,8 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             })
           ).html
         ).toContain(loose.code as string);
-        // The approved vehicle intake label (O12, 60×40, barcode's design) with its Code 128.
+        // The approved vehicle intake label (ux/oto-servis.md 1.10, 60×40, barcode's design) with
+        // its Code 128.
         const designed = valueOf<{ html: string; widthMm: number }>(
           bare.call("outputs.render", {
             output: "label",

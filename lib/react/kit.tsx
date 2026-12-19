@@ -215,7 +215,7 @@ const todayIso = (): string => {
 };
 
 /**
- * Another record named on a screen (TASARIM R5, 7.1): its words as ui's `RecordLink` opening its
+ * Another record named on a screen (TASARIM §6, 7.1): its words as ui's `RecordLink` opening its
  * page; plain text when it has no page to open, "–" when there is nothing to name.
  */
 const Reference = ({
@@ -233,7 +233,7 @@ const Reference = ({
     <RecordLink onOpen={onOpen}>{text}</RecordLink>
   );
 
-/** A record page another record's name opens (R5). */
+/** A record page another record's name opens (TASARIM §6). */
 type RecordView =
   | "customer"
   | "object"
@@ -258,7 +258,7 @@ const useOpen = (): ((
 };
 
 /**
- * A whole number the user types (owner, 18 Dec 2026): "48.250" at rest, plain while typed (ui's
+ * A whole number the user types: "48.250" at rest, plain while typed (ui's
  * `ScaledInput` at scale 0), held as the text the screen already keeps ("48250"). For a quantity,
  * never a code: a code is an `Input`.
  */

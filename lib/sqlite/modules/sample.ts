@@ -28,12 +28,12 @@ const keyedTables = (
     .map((table) => ({ table: table.name, key: table.key[0] as string }));
 
 /**
- * The company's moment of the open file as a sample load moves it (`ServiceWorld.today`, audit
- * N05): while the script writes a moment of its past, every date a service takes from the day
- * (an opening, a completion, an invoice, a payment, a goods receipt, a task's due day) is that
- * moment's day, and the moments kept as business facts (a work order's transitions, a kept
- * item's intake) are that moment, running on from it. A row's stamps and the journal stay the
- * file's clock, which only goes forward.
+ * The company's moment of the open file as a sample load moves it (`ServiceWorld.today`): while
+ * the script writes a moment of its past, every date a service takes from the day (an opening, a
+ * completion, an invoice, a payment, a goods receipt, a task's due day) is that moment's day,
+ * and the moments kept as business facts (a work order's transitions, a kept item's intake) are
+ * that moment, running on from it. A row's stamps and the journal stay the file's clock, which
+ * only goes forward.
  */
 type SampleClock = {
   /** The milliseconds the moment is moved by now (0 outside a sample load's moment). */
