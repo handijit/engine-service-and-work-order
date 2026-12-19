@@ -77,7 +77,30 @@ type SampleRequest = {
  * 4 technicians, 60 part cards, 6 deferred jobs, 8 tyre sets). A sector gives its own
  * words and lists; the counts are the document's.
  */
-type WorkshopSampleData = {
+type WorkshopSampleData = WorkshopSampleBase & SampleObjects;
+
+/**
+ * The 25 objects of a sample: a workshop's vehicles, or a device program's devices (teknik
+ * servis, kombi, telefon), which take these in turn, each its type, brand and model, its serial
+ * number the prefix and a number (`ORN-1000` to `ORN-1024`), with no meter and no kilometre plan.
+ */
+type SampleObjects =
+  | {
+      readonly vehicles: readonly SampleVehicle[];
+      /** The plates' prefix: `34 ORN` gives `34 ORN 100` to `34 ORN 124`. */
+      readonly platePrefix: string;
+      readonly devices?: undefined;
+      readonly serialPrefix?: undefined;
+    }
+  | {
+      readonly devices: readonly SampleDevice[];
+      readonly serialPrefix: string;
+      readonly vehicles?: undefined;
+      readonly platePrefix?: undefined;
+    };
+
+/** What every sample has besides its objects. */
+type WorkshopSampleBase = {
   /**
    * The five kinds of job. A job takes the file's work type of its code; when the file has work
    * types but not that code (a sector's list), the file's types in turn; only a file with none
@@ -93,16 +116,6 @@ type WorkshopSampleData = {
   readonly customers: readonly string[];
   readonly fleet: string;
   readonly supplier: string;
-  readonly vehicles?: readonly SampleVehicle[];
-  /** The plates' prefix: `34 ORN` gives `34 ORN 100` to `34 ORN 124`. */
-  readonly platePrefix?: string;
-  /**
-   * A device program's objects instead of the vehicles (teknik servis, kombi, telefon): the 25
-   * devices take these in turn, each its type, brand and model, its serial number the prefix and
-   * a number (`ORN-1000` to `ORN-1024`). No meter, no kilometre plan.
-   */
-  readonly devices?: readonly SampleDevice[];
-  readonly serialPrefix?: string;
   /** The calls still to be handled (the request module's, with `request` on), called in today. */
   readonly calls?: readonly SampleRequest[];
   /**
@@ -184,8 +197,7 @@ const workshopSampleScript =
     let supplier = "";
     // The 25 objects: vehicles by their plates, or a device program's devices by their serials.
     const vehicles: { owner: string; object: string; plate: string }[] = [];
-    const devices = data.devices ?? [];
-    const isDevices = devices.length > 0;
+    const isDevices = data.devices !== undefined;
     on(start, () => {
       // Four technicians, each an usta in the plan (7.0: the plan books staff only).
       technicians = data.technicians.map(
@@ -290,11 +302,13 @@ const workshopSampleScript =
                   : {}),
               }).id
             : fleet;
-        if (isDevices) {
-          const device = devices[index % devices.length] as SampleDevice;
+        if (data.devices !== undefined) {
+          const device = data.devices[
+            index % data.devices.length
+          ] as SampleDevice;
           const object = save("asset.object", {
             type: objectType(device.type),
-            code: `${data.serialPrefix ?? "ORN"}-${String(1000 + index)}`,
+            code: `${data.serialPrefix}-${String(1000 + index)}`,
             name: `${device.brand} ${device.model}`,
             owner,
           }).id;
@@ -305,9 +319,10 @@ const workshopSampleScript =
           });
           continue;
         }
-        const vehicleList = data.vehicles ?? [];
-        const model = vehicleList[index % vehicleList.length] as SampleVehicle;
-        const plate = `${data.platePrefix ?? "34 ORN"} ${String(100 + index)}`;
+        const model = data.vehicles[
+          index % data.vehicles.length
+        ] as SampleVehicle;
+        const plate = `${data.platePrefix} ${String(100 + index)}`;
         const car = save("vehicle.profile", {
           plate,
           owner,
