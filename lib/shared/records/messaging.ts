@@ -33,22 +33,10 @@ const MESSAGE_TEMPLATE = defineRecord({
     },
     subject: { kind: "text", label: "Konu (e-posta)" },
     body: { kind: "text", label: "Metin", required: true, multiline: true },
-    commercial: {
-      kind: "boolean",
-      label: "Ticari ileti",
-      required: true,
-      default: false,
-      help: "Ticari ileti yalnız izni olan alıcıya gider.",
-    },
   },
   title: "name",
   list: {
-    columns: [
-      { field: "code" },
-      { field: "name" },
-      { field: "channel" },
-      { field: "commercial" },
-    ],
+    columns: [{ field: "code" }, { field: "name" }, { field: "channel" }],
     defaultSort: { field: "code", direction: "asc" },
     filters: [
       { id: "channel", label: "Kanal", field: "channel", kind: "choice" },

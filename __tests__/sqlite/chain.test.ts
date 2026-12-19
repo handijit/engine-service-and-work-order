@@ -169,7 +169,7 @@ describe("the engine's third step (7.0.0: no complaints)", () => {
       SERVICE_STEP_2_SQL,
     ]);
     expect([sha256(SERVICE_SCHEMA_SQL), sha256(SERVICE_STEP_2_SQL)]).toEqual([
-      "9ccbf91e1e8282526fc9c7e9a850717e7f09dc0853445d0b62ba5b6f68acae8b",
+      "1826db6b93736555188c56fa3c4e0d886a47341bee82155bca67f0b6531c31a3",
       "f428fde2d9cab8322f91f757c387ded15a6fc4e7fb7104decfeb508ccfa95752",
     ]);
   });

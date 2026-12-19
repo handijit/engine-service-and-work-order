@@ -743,7 +743,7 @@ const serviceReports = ({
       title: "Hatırlatma dönüşümü",
       description:
         "Hatırlatma listesine girenlerden davet edilen, randevu alan ve iş emrine dönüşenler.",
-      keywords: "kampanya davet randevu",
+      keywords: "hatırlatma davet randevu bakım",
       source: `SELECT r.id AS id, r.due_on AS due_on, strftime('%Y-%m', r.due_on) AS month,
           r.reason_code AS reason, ${labelSql("r.reason_code", RECALL_REASON_OPTIONS)} AS reason_label,
           r.status AS status, ${labelSql("r.status", RECALL_STATUS_OPTIONS)} AS status_label,

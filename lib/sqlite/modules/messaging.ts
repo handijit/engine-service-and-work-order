@@ -76,7 +76,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
     channel: template.channel,
     subject: template.subject,
     body: template.body,
-    commercial: template.kind === "commercial",
   });
   const isLiveTemplate = (templateId: string): boolean =>
     db
@@ -117,7 +116,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
         code: textOf(value("code")),
         name: textOf(value("name")),
         channel: value("channel") as "sms" | "email",
-        kind: value("commercial") === true ? "commercial" : "informational",
         subject: value("subject") as string | null,
         body: textOf(value("body")),
       }).id;
@@ -138,8 +136,7 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
     const card =
       (db
         .prepare(
-          `SELECT c.name AS name, NULLIF(c.phone_e164, '') AS phone, NULLIF(c.email, '') AS email,
-            c.entity AS entity
+          `SELECT c.name AS name, NULLIF(c.phone_e164, '') AS phone, NULLIF(c.email, '') AS email
            FROM party_account a JOIN party_contact c ON c.id = a.contact_id
            WHERE a.id = ? AND a.deleted_at IS NULL`
         )
@@ -148,7 +145,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
             name: string;
             phone: string | null;
             email: string | null;
-            entity: string;
           }
         | undefined) ?? notFound(world, "account", "accountNotFound");
     return {
@@ -157,7 +153,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
       name: card.name,
       phone: to.phone ?? card.phone,
       email: to.email ?? card.email,
-      recipientType: card.entity === "person" ? "BIREYSEL" : "TACIR",
     };
   };
   if (world.isModuleOn("messaging"))

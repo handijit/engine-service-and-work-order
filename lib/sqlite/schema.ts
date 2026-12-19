@@ -166,8 +166,7 @@ CREATE TABLE service_recall (
   object_id TEXT REFERENCES asset_object (id),
   reason_code TEXT NOT NULL CHECK (reason_code IN ('maintenance','deferred','renewal','season')),
   due_on TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'listed' CHECK (status IN ('listed','excluded_no_consent','invited','booked','converted','dismissed')),
-  campaign_id TEXT,
+  status TEXT NOT NULL DEFAULT 'listed' CHECK (status IN ('listed','invited','booked','converted','dismissed')),
   invited_at TEXT,
   appointment_id TEXT,
   work_order_id TEXT REFERENCES workorder_work_order (id)
@@ -444,7 +443,6 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
       reason_code: text,
       due_on: { type: "date" },
       status: text,
-      campaign_id: optionalText,
       invited_at: optionalInstant,
       appointment_id: optionalText,
       work_order_id: ref("workorder_work_order"),

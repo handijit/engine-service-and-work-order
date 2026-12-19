@@ -16,7 +16,11 @@ program is licensed and writable, or read-only.
 
 - Peers: `@handijitcom/app-kit` ^7.0.0, `@handijitcom/engine-kit` ^2.0.0,
   `@handijitcom/electron` ^2.0.0, `@handijitcom/license` ^1.0.0 (instead of
-  `@handijitcom/subscription`), `@handijitcom/ui` ^4.11.1.
+  `@handijitcom/subscription`), `@handijitcom/ui` ^4.11.1,
+  `@handijitcom/domain-communication` ^2.0.0 (nothing is sent),
+  `@handijitcom/domain-reminder` ^2.0.0, `@handijitcom/domain-customer-approval` ^2.0.0,
+  `@handijitcom/domain-commercial-document` ^2.0.0, `@handijitcom/domain-treasury` ^2.0.0,
+  `@handijitcom/domain-product` ^3.0.0, `@handijitcom/domain-stock` ^2.0.0.
 - **`serviceProgramOptions({ modules, setup, timeZone })`** gives `channels`, `writeChannels`,
   `jobs`, `backupAttachments`, `extension` and `setup`; `trial` and the `sector` option are gone.
   The program passes its `license` to `startProgram`. `MAIN_WRITE_CHANNELS` moved to
@@ -43,7 +47,10 @@ program is licensed and writable, or read-only.
   `service_recall`, the text `addonOff`, `recallNoConsent`, `recallNobody` and `recallAudience`.
   A trigger always opens a "Müşteriye bilgi ver" task.
 - The message consent: an account's `message_consent`, a recall row's `consent` (field, column,
-  filter, the call list's "İleti izni" column) and the status `excluded_no_consent`.
+  filter, the call list's "İleti izni" column), the status `excluded_no_consent` and the recall
+  row's `campaign_id`, removed from the first schema step itself (no installed database yet).
+- A message template's "Ticari ileti" (`commercial`): a template is a ready text, nothing is
+  sent; the "Hatırlatma dönüşümü" report is no longer found by "kampanya".
 - `…/testing`: `testLicense` (and `TestLicense`, `TestLicenseOptions`, `TestLicenseRecord`),
   `createFakeMessageAddon`, `FakeMessageAddon`, `TestWorldOptions.addons`, `restart`'s add-ons.
 

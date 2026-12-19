@@ -42,15 +42,14 @@ describe("messaging: templates as ready texts", () => {
         channel: "email",
         subject: "Fatura",
         body: "Faturanız ektedir.",
-        commercial: true,
       });
-      expect(mail).toMatchObject({ commercial: true, subject: "Fatura" });
+      expect(mail).toMatchObject({ channel: "email", subject: "Fatura" });
       const renamed = save(world, "messaging.template", {
         id: sms.id,
         version: sms.version,
         name: "Araç hazır",
       });
-      expect(renamed).toMatchObject({ name: "Araç hazır", commercial: false });
+      expect(renamed).toMatchObject({ name: "Araç hazır", channel: "sms" });
       expect(
         world
           .call<Page>("messaging.template:list", {

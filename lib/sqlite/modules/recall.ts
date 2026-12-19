@@ -32,7 +32,6 @@ type RecallRaw = {
   reason_code: string;
   due_on: string;
   status: string;
-  campaign_id: string | null;
   invited_at: string | null;
   appointment_id: string | null;
   work_order_id: string | null;
