@@ -595,20 +595,20 @@ const workshopSampleScript =
           `${two(8 + index)}:${two((index * 13) % 60)}`
         )
       );
-    // The brands, and a job on the first brand's device in hand under its warranty.
-    if (has("warranty") && data.brands !== undefined)
+    // The brands, and a job on the first brand's device in hand under its warranty (none when
+    // the sample has no device of that brand).
+    const sampleBrands = data.brands ?? [];
+    if (has("warranty") && sampleBrands.length > 0)
       on(addDays(today, -1), () => {
-        const brands = (data.brands ?? []).map(
+        const brands = sampleBrands.map(
           (brand) =>
             save("catalog.brand", {
               name: brand.name,
               warranty_months: brand.months,
             }).id
         );
-        const brand = (data.brands ?? [])[0];
-        const device = vehicles.find(
-          (each) => brand !== undefined && each.plate.startsWith(brand.name)
-        );
+        const first = (sampleBrands[0] as { name: string }).name;
+        const device = vehicles.find((each) => each.plate.startsWith(first));
         if (device === undefined) return;
         const order = save("workorder.work-order", {
           type: types[0],

@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { save, SLOW, valueOf } from "../support/world";
 
 /** A device program's sample: devices for the vehicles, five calls still to be handled. */
-const DEVICE_SAMPLE = workshopSampleScript({
+const DEVICE_DATA = {
   ...SERVICE_SAMPLE_DATA,
   vehicles: undefined,
   platePrefix: undefined,
@@ -66,7 +66,8 @@ const DEVICE_SAMPLE = workshopSampleScript({
       urgency: "normal",
     },
   ],
-} as never);
+};
+const DEVICE_SAMPLE = workshopSampleScript(DEVICE_DATA as never);
 
 // Section 10: a device program's sample (teknik servis, kombi, telefon) on the engine's script.
 describe("sample: a device program's devices and calls", () => {
@@ -148,6 +149,36 @@ describe("sample: a device program's devices and calls", () => {
         valueOf(world.call("sample.clear"));
         expect(count("asset_object")).toBe(0);
         expect(count("service_request")).toBe(0);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "keeps a brand with no device of the sample without a warranty job",
+    () => {
+      const world = createTestWorld({
+        modules: HOST_MODULES,
+        sector: {
+          sample: workshopSampleScript({
+            ...DEVICE_DATA,
+            brands: [{ name: "Grundig", months: 24 }],
+          } as never),
+        },
+        now: () => Date.parse("2026-12-14T09:00:00.000Z"),
+      });
+      try {
+        valueOf(world.call("sample.load"));
+        expect(
+          world.read<{ name: string }>("SELECT name FROM service_brand")
+        ).toEqual([{ name: "Grundig" }]);
+        expect(
+          world.read<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM workorder_coverage WHERE coverage_type = 'warranty'"
+          )
+        ).toEqual([{ n: 0 }]);
       } finally {
         world.close();
       }
