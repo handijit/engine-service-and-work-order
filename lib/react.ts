@@ -4,3 +4,5 @@ export type { ServiceRoute } from "./react/routes";
 export { ServiceProgram } from "./react/program";
 export type { Service } from "./react/kit";
 export { ServiceProvider, useService } from "./react/kit";
+export type { TourTarget } from "./react/tour-targets";
+export { tourTargets } from "./react/tour-targets";

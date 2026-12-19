@@ -42,6 +42,9 @@ import { ServiceProvider } from "./kit";
 import { BillingPage, InvoicePage } from "./pages/billing";
 import { CallPage, CallsPage } from "./pages/calls";
 import { ContractPage } from "./pages/contracts";
+import { DayPlanPage } from "./pages/day-plan";
+import { QuotePage } from "./pages/quotes";
+import { ShipmentsPage } from "./pages/external";
 import { CustomerPage, CustomersPage, ObjectPage } from "./pages/customers";
 import { IntakeWizard } from "./pages/intake";
 import { PartPage } from "./pages/part";
@@ -133,6 +136,13 @@ const screenOf = (
       return <CallPage key={route.id} id={route.id} />;
     case "maintenance":
       return <MaintenancePage />;
+    case "shipments":
+      return (
+        <ShipmentsPage
+          key={route.tab ?? "sent"}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
     case "services":
       return <ServicesPage />;
     case "service":
@@ -146,11 +156,14 @@ const screenOf = (
         />
       );
     case "workshop":
-    case "day-plan":
       return (
         <WorkshopPage
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
+      );
+    case "day-plan":
+      return (
+        <DayPlanPage {...(route.tab === undefined ? {} : { tab: route.tab })} />
       );
     case "customers":
       return (
@@ -167,6 +180,8 @@ const screenOf = (
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
+    case "quote":
+      return <QuotePage key={route.id} id={route.id} />;
     case "contract":
       return (
         <ContractPage
@@ -249,8 +264,7 @@ const screenOf = (
     case "commission-month":
       if (!hasModule(profile, "commission")) return <TodayPage />;
       return <CommissionMonthWizard />;
-    // The route reserved for a screen to come (`shipments`): no profile puts it in its menu
-    // (`defineServiceProgram`).
+    // A route of a screen the program does not have opens Bugün.
     default:
       return <TodayPage />;
   }
@@ -293,7 +307,7 @@ const MENU: Readonly<
   },
   customers: {
     route: { view: "customers" },
-    matches: ["customer", "object", "contract"],
+    matches: ["customer", "object", "contract", "quote"],
     icon: <People />,
   },
   parts: {
@@ -306,7 +320,11 @@ const MENU: Readonly<
     matches: ["service"],
     icon: <Wrench />,
   },
-  shipments: { route: { view: "shipments" }, matches: [], icon: <Truck /> },
+  shipments: {
+    route: { view: "shipments" },
+    matches: [],
+    icon: <Truck />,
+  },
   billing: {
     route: { view: "billing" },
     matches: ["invoice"],
@@ -377,6 +395,7 @@ const helpScreenOf = (route: ServiceRoute): string => {
     case "customer":
     case "object":
     case "contract":
+    case "quote":
       return "customers";
     case "invoice":
       return "billing";
@@ -482,6 +501,31 @@ const serviceHelp = (
       screens: ["billing"],
       route: { view: "billing", tab: "cash" },
     },
+    ...(profile.menu.includes("day-plan")
+      ? [
+          {
+            id: "day-plan",
+            title: "Saha işini planlamak ve saha dönüşü",
+            summary:
+              "Gün planı > Takvim'de işi teknisyene ve güne bırakın; dönüşte Saha dönüşü'nü kaydedin.",
+            body: (
+              <p>
+                Gün planı&apos;nın Takvim sekmesinde planlanmamış işler yanda
+                durur; işi {term("resource").toLocaleLowerCase("tr-TR")}in
+                satırında saate bırakın. Saha formlarını yazdır ile günün iş
+                listesi ve her işin saha formu yazdırılır. Teknisyen dönünce
+                Saha dönüşü sekmesinde günün işleri gelir: her iş Tamamlandı
+                sayılır; parça bekleyen ya da yapılamayan işi seçip yapılan
+                işlemi ve tahsil edilen nakdi yazın, Saha dönüşünü kaydet&apos;e
+                basın.
+              </p>
+            ),
+            keywords: ["saha", "gün planı", "teknisyen", "saha formu", "dönüş"],
+            screens: ["day-plan"],
+            route: { view: "day-plan" } as ServiceRoute,
+          },
+        ]
+      : []),
     ...(profile.menu.includes("calls")
       ? [
           {

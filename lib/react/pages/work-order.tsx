@@ -45,6 +45,9 @@ import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { useIsMaintenanceType, usePrintCard } from "./maintenance";
 import { CollectFor } from "./account";
+import { WarrantyDialog } from "./brand-claims";
+import { ExternalReturnDialog, ExternalSendDialog } from "./external";
+import type { External } from "./external";
 import type { AccountStateRow } from "./account";
 import {
   ApprovalAnswerDialog,
@@ -204,12 +207,15 @@ const WorkOrderPage = ({
     | { kind: "plan" }
     | { kind: "summary" }
     | { kind: "reason"; transition: "reopen" | "cancel" }
+    | { kind: "external-send" }
+    | { kind: "warranty" }
+    | { kind: "external-return"; job: External }
     | null
   >(null);
   const [isBusy, setBusy] = useState(false);
   const load = useLoad(async () => {
     const order = await call<Order>("workorder.work-order:get", id);
-    const [head, lines, timeline, invoices, pending, type, proformas] =
+    const [head, lines, timeline, invoices, pending, type, proformas, papers] =
       await Promise.all([
         call<Head>("workorder.head", { id }),
         call<{ lines: readonly Line[]; total: Totals }>("workorder.line.list", {
@@ -233,6 +239,11 @@ const WorkOrderPage = ({
         call<readonly Proforma[]>("billing.proforma.list", {
           workOrder: id,
         }).catch(() => [] as readonly Proforma[]),
+        // A field job's form and an installation's report (the field module's; none without it).
+        call<{ fieldForm: boolean; installationReport: boolean }>(
+          "field.papers",
+          { workOrder: id }
+        ).catch(() => ({ fieldForm: false, installationReport: false })),
       ]);
     // The customer's Güncel borç (ORTAK §17): the side card's and the collection's.
     const account =
@@ -251,6 +262,7 @@ const WorkOrderPage = ({
       type,
       account,
       proformas,
+      papers,
     };
   }, [id, round]);
   const reload = (): void => {
@@ -370,8 +382,9 @@ const WorkOrderPage = ({
       // ux/oto-servis.md 1.7: the user takes the order out of waiting for its parts.
       case "awaiting_parts":
         return step("Parça geldi, devam", () => void transit("resume"));
+      // S37: the device comes back with its return (the day, the cost), never by a bare resume.
       case "at_external_service":
-        return step("İşe devam et", () => void transit("resume"));
+        return step("Dış servisten döndü", () => void bringBack());
       case "completed":
         if (issued.length === 0)
           return step("Fatura kes", () => void invoice());
@@ -386,10 +399,72 @@ const WorkOrderPage = ({
     }
   })();
 
+  /** Ücretliye çevir: the job is paid by its customer again. */
+  const toPaid = async (): Promise<void> => {
+    if (order === null) return;
+    try {
+      await call("warranty.coverage.set", {
+        workOrder: order.id,
+        version: order.version,
+        brand: null,
+      });
+      toast.success("Ücretli iş olarak işaretlendi.");
+      reload();
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+  };
+
+  /** The job of a device out at an external service, for its return. */
+  const bringBack = async (): Promise<void> => {
+    try {
+      const out = await call<{ rows: readonly External[] }>(
+        "workorder.external.list",
+        { tab: "sent", workOrder: id }
+      );
+      const job = out.rows[0];
+      if (job === undefined) {
+        // An older file's order sent out before the dispatch existed: it goes on as before.
+        await transit("resume");
+        return;
+      }
+      setDialog({ kind: "external-return", job });
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+  };
+
   const actions: MenuItem[] =
     order === null
       ? []
       : [
+          // The papers of a field job: its form while it is to be done, an installation's
+          // report once it is done; first, so they stand visible beside the next step (TASARIM §6).
+          ...(data?.papers.fieldForm === true &&
+          ["open", "planned", "en_route", "in_progress"].includes(order.status)
+            ? [
+                {
+                  id: "field-form",
+                  label: "Saha formu yazdır",
+                  onSelect: () =>
+                    void print({ output: "field-form", record: order.id }),
+                },
+              ]
+            : []),
+          ...(data?.papers.installationReport === true &&
+          ["completed", "delivered", "closed"].includes(order.status)
+            ? [
+                {
+                  id: "installation-report",
+                  label: "Kurulum tutanağı yazdır",
+                  onSelect: () =>
+                    void print({
+                      output: "installation-report",
+                      record: order.id,
+                    }),
+                },
+              ]
+            : []),
           // ux/oto-servis.md 1.10: after a periodic maintenance job is handed over, its card is
           // offered first, so it stands visible beside the next step (TASARIM §6).
           ...(isMaintenance &&
@@ -464,7 +539,7 @@ const WorkOrderPage = ({
                 {
                   id: "external",
                   label: "Dış servise gönder",
-                  onSelect: () => void transit("send_external"),
+                  onSelect: () => setDialog({ kind: "external-send" }),
                 },
               ]
             : []),
@@ -519,6 +594,25 @@ const WorkOrderPage = ({
                       record: order.id,
                     }),
                 },
+              ]
+            : []),
+          // Garantili (the warranty module's): while the job is still open.
+          ...(has("warranty") &&
+          !["completed", "delivered", "closed", "cancelled"].includes(
+            order.status
+          )
+            ? [
+                order.coverage_type === "warranty"
+                  ? {
+                      id: "paid",
+                      label: "Ücretliye çevir",
+                      onSelect: () => void toPaid(),
+                    }
+                  : {
+                      id: "warranty",
+                      label: "Garantili yap",
+                      onSelect: () => setDialog({ kind: "warranty" }),
+                    },
               ]
             : []),
           ...(["completed", "delivered", "closed"].includes(order.status)
@@ -1057,6 +1151,28 @@ const WorkOrderPage = ({
               workOrder={order.id}
               onClose={() => setDialog(null)}
               onPlanned={reload}
+            />
+          ) : null}
+          {dialog?.kind === "warranty" ? (
+            <WarrantyDialog
+              workOrder={order.id}
+              version={order.version}
+              onClose={() => setDialog(null)}
+              onDone={reload}
+            />
+          ) : null}
+          {dialog?.kind === "external-send" ? (
+            <ExternalSendDialog
+              workOrder={order.id}
+              onClose={() => setDialog(null)}
+              onSent={reload}
+            />
+          ) : null}
+          {dialog?.kind === "external-return" ? (
+            <ExternalReturnDialog
+              job={dialog.job}
+              onClose={() => setDialog(null)}
+              onReturned={reload}
             />
           ) : null}
           {dialog?.kind === "summary" ? (

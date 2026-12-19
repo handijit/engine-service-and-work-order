@@ -27,6 +27,10 @@ import { commissionOperations } from "./modules/commission";
 import { contractOperations } from "./modules/contract";
 import { coreOperations } from "./modules/core";
 import { dashboardOperations } from "./modules/dashboard";
+import { externalOperations } from "./modules/external";
+import { warrantyOperations } from "./modules/warranty";
+import { fieldOperations } from "./modules/field";
+import { salesOperations } from "./modules/sales";
 import { formsOperations } from "./modules/forms";
 import { intakeOperations } from "./modules/intake";
 import { messagingOperations } from "./modules/messaging";
@@ -183,6 +187,10 @@ const createServiceDataHost = ({
         ops,
         intakeOperations(world, ops),
         requestOperations(world, ops),
+        fieldOperations(world, ops),
+        externalOperations(world, ops),
+        warrantyOperations(world, ops),
+        salesOperations(world, ops),
         outputsOperations(world),
         transferOperations(world, ops),
         sampleOperations(world, ops, {

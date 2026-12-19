@@ -155,8 +155,38 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   },
   {
     key: "service.request.write",
-    label: "Çağrı kaydetme, önceliği değiştirme ve servis fişine çevirme",
+    label: "Çağrı kaydetme, önceliği değiştirme, işe ya da teklife çevirme",
     group: "Talep ve çağrı",
+  },
+  {
+    key: "service.warranty.read",
+    label: "Garanti ve marka hakedişini görme",
+    group: "Güvence ve marka hakedişi",
+  },
+  {
+    key: "service.warranty.write",
+    label: "Garantili iş ve hakediş bildirimi",
+    group: "Güvence ve marka hakedişi",
+  },
+  {
+    key: "service.sales.read",
+    label: "Teklifleri görme",
+    group: "Teklif",
+  },
+  {
+    key: "service.sales.write",
+    label: "Teklif hazırlama, kararını ve kabulünü kaydetme",
+    group: "Teklif",
+  },
+  {
+    key: "service.field.read",
+    label: "Saha işlerini ve gün planını görme",
+    group: "Saha",
+  },
+  {
+    key: "service.field.write",
+    label: "Saha dönüşünü kaydetme",
+    group: "Saha",
   },
   {
     key: "service.approval.read",

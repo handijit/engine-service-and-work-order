@@ -133,6 +133,43 @@ const SERVICE_OUTPUTS = Object.freeze({
     record: "commercialdocument.document",
     layouts: ["A4"],
   },
+  quote: {
+    name: "Teklif",
+    module: "sales",
+    record: "commercialdocument.document",
+    layouts: ["A4"],
+  },
+  "external-dispatch": {
+    name: "Dış servis sevk fişi",
+    module: "workorder",
+    record: "service.external_job",
+    layouts: ["A5"],
+  },
+  "brand-claims": {
+    name: "Marka hakediş dökümü",
+    module: "warranty",
+    record: "service.brand",
+    layouts: ["A4-landscape"],
+    excel: true,
+  },
+  "field-form": {
+    name: "Saha formu",
+    module: "field",
+    record: "workorder.work_order",
+    layouts: ["A4"],
+  },
+  "day-list": {
+    name: "Günlük iş listesi",
+    module: "field",
+    record: "scheduling.resource",
+    layouts: ["A4"],
+  },
+  "installation-report": {
+    name: "Kurulum tutanağı",
+    module: "field",
+    record: "workorder.work_order",
+    layouts: ["A4"],
+  },
 } as const);
 
 type ServiceOutputCode = keyof typeof SERVICE_OUTPUTS;

@@ -95,6 +95,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       "commission",
       "personnel",
       "approval",
+      "warranty",
     ]);
     // The usta primi is Personel's (7.0): a profile with the prim has Personel.
     expect(() =>
@@ -117,7 +118,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
         menu: ["today", "storage", "reports"],
       })
     ).toThrow(/storage needs the module safekeeping/);
-    // A reserved route without its screen never reaches a menu; Personel's item needs its module.
+    // Personel's item needs its module.
     expect(
       defineServiceProgram({
         ...PROFILE,
@@ -125,12 +126,13 @@ describe("engine 3.0: the program's profile and the status colours", () => {
         menu: ["today", "storage", "reports"],
       }).menu
     ).toEqual(["today", "storage", "reports"]);
-    expect(() =>
+    // Every menu item has its screen: Gönderimler is the external service's.
+    expect(
       defineServiceProgram({
         ...PROFILE,
         menu: ["today", "shipments", "reports"],
-      })
-    ).toThrow(/shipments has no screen yet/);
+      }).menu
+    ).toEqual(["today", "shipments", "reports"]);
     // 12.0: Bugün's tiles are their modules'; a tyre set's intake is the tyre hotel's.
     expect(() =>
       defineServiceProgram({

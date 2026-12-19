@@ -1,6 +1,7 @@
 import type { JsonValue } from "@handijitcom/data";
 
 import { DEFAULT_PRIORITY_RULES, DEFAULT_TRIAGE } from "./request";
+import { DEFAULT_LOST_REASONS } from "./sales";
 
 /**
  * The engine's settings and their defaults (`core.settings.get`; a sector's defaults lie over
@@ -29,6 +30,10 @@ import { DEFAULT_PRIORITY_RULES, DEFAULT_TRIAGE } from "./request";
  *   30).
  * - `maintenance.workTypes`: the work type codes whose job, delivered or closed, completes the
  *   vehicle's maintenance plan (a sector's: oto servis `BAKIM`).
+ * - `sales.validDays`: how many days a new quote is valid (15).
+ * - `sales.lostReasons`: why a quote is rejected or lost, offered as chips (a sector's own list).
+ * - `workorder.installationTypes`: the work type codes whose job prints the installation report
+ *   (Kurulum tutanağı; a sector's: teknik servis `KURULUM`); none by default.
  * - `request.triage`: the questions of the call dialog (section 8 `priorityRules`, the triage's
  *   schema: `{ key, label, kind: "choice" | "flag", options?, warning? }` each), the engine's
  *   "Aciliyet" (Normal, Bugün, Acil) unless a sector gives its own.
@@ -85,6 +90,9 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "safekeeping.maxAgeYears": 6,
   "safekeeping.noticeText":
     "Sayın {müşteri}, {etiket} etiketli emanetiniz {gün} gündür teslim alınmayı bekliyor. Teslim almak için bizi arayabilirsiniz. {firma} {telefon}",
+  "workorder.installationTypes": [],
+  "sales.validDays": 15,
+  "sales.lostReasons": DEFAULT_LOST_REASONS as unknown as JsonValue,
 });
 
 export { SERVICE_SETTINGS };

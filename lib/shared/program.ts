@@ -34,7 +34,8 @@ type CustomerTabId =
  * reports. `approval` (12.0): the customer's approval of a work order's lines; a program without
  * it (kombi, lastik oteli) draws no Onaya gönder, Müşteri onayı or Onay bekleyen.
  */
-type ServiceModuleId = "safekeeping" | "commission" | "personnel" | "approval";
+type ServiceModuleId =
+  "safekeeping" | "commission" | "personnel" | "approval" | "warranty";
 
 /** Every module a profile may name. */
 const SERVICE_PROFILE_MODULES: readonly ServiceModuleId[] = Object.freeze([
@@ -42,6 +43,7 @@ const SERVICE_PROFILE_MODULES: readonly ServiceModuleId[] = Object.freeze([
   "commission",
   "personnel",
   "approval",
+  "warranty",
 ]);
 
 /** The menu items that belong to a module: the profile has to have it. */
@@ -55,14 +57,6 @@ const MENU_MODULE: Readonly<Partial<Record<ServiceMenuId, ServiceModuleId>>> =
 const MODULE_NEEDS: Readonly<
   Partial<Record<ServiceModuleId, ServiceModuleId>>
 > = Object.freeze({ commission: "personnel" });
-
-/**
- * The menu items whose route the engine reserves but draws no screen for yet: a profile cannot
- * put them in its menu (a menu item that opens nothing is a defect).
- */
-const MENU_WITHOUT_SCREEN: readonly ServiceMenuId[] = Object.freeze([
-  "shipments",
-]);
 
 /** The identity of the object a program receives: a plate, an IMEI, a serial number. */
 type ServiceIntake = {
@@ -97,7 +91,9 @@ type HomeTileId =
   | "storage.out"
   | "storage.appointments"
   | "storage.uncollected"
-  | "storage.free";
+  | "storage.free"
+  | "calls.new"
+  | "field.today";
 
 /** The tiles that need a module of the profile. */
 const TILE_MODULE: Readonly<Partial<Record<HomeTileId, ServiceModuleId>>> =
@@ -169,10 +165,6 @@ const defineServiceProgram = (
     if (module !== undefined && !modules.includes(module))
       throw new Error(
         `defineServiceProgram: the menu item ${id} needs the module ${module}`
-      );
-    if (MENU_WITHOUT_SCREEN.includes(id))
-      throw new Error(
-        `defineServiceProgram: the menu item ${id} has no screen yet`
       );
   }
   for (const tile of profile.home?.tiles ?? []) {

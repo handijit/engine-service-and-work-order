@@ -112,12 +112,27 @@ type WorkshopSampleBase = {
   readonly partBrands: readonly string[];
   /** The four technicians. */
   readonly technicians: readonly string[];
+  /** Their title on the staff list, the sector's word ("Usta" by default; "Teknisyen"). */
+  readonly technicianTitle?: string;
   /** The 20 individual customers (each owns one car; the fleet owns five). */
   readonly customers: readonly string[];
   readonly fleet: string;
   readonly supplier: string;
   /** The calls still to be handled (the request module's, with `request` on), called in today. */
   readonly calls?: readonly SampleRequest[];
+  /**
+   * The brands of the devices and their warranty months (the warranty module's): a job on a
+   * device of the first brand is in hand under its warranty, to be completed and claimed.
+   */
+  readonly brands?: readonly {
+    readonly name: string;
+    readonly months: number;
+  }[];
+  /**
+   * Today's field jobs of the first technician (the field module's), each from its call, at
+   * nine, eleven, one and three: Gün planı's day and Saha dönüşü's jobs.
+   */
+  readonly fieldDay?: readonly (SampleRequest & { readonly type: string })[];
   /**
    * A tyre set's size and brand, the eight sets take in turn: the tyre hotel's sample, loaded only
    * when the program has `safekeeping`. Left out or empty, the sample keeps no tyre set.
@@ -211,7 +226,7 @@ const workshopSampleScript =
         (name) =>
           save("staff.employee", {
             name: `${name}${MARK}`,
-            title: "Usta",
+            title: data.technicianTitle ?? "Usta",
             hired_on: start,
           }).id
       );
@@ -318,6 +333,8 @@ const workshopSampleScript =
             code: `${data.serialPrefix}-${String(1000 + index)}`,
             name: `${device.brand} ${device.model}`,
             owner,
+            // Installed or sold a month to two years and more ago: some still under warranty.
+            in_service_on: addDays(today, -(30 + index * 31)),
           }).id;
           vehicles.push({
             owner,
@@ -576,6 +593,83 @@ const workshopSampleScript =
             });
           },
           `${two(8 + index)}:${two((index * 13) % 60)}`
+        )
+      );
+    // The brands, and a job on the first brand's device in hand under its warranty.
+    if (has("warranty") && data.brands !== undefined)
+      on(addDays(today, -1), () => {
+        const brands = (data.brands ?? []).map(
+          (brand) =>
+            save("catalog.brand", {
+              name: brand.name,
+              warranty_months: brand.months,
+            }).id
+        );
+        const brand = (data.brands ?? [])[0];
+        const device = vehicles.find(
+          (each) => brand !== undefined && each.plate.startsWith(brand.name)
+        );
+        if (device === undefined) return;
+        const order = save("workorder.work-order", {
+          type: types[0],
+          account: device.owner,
+          object: device.object,
+          complaint: (data.jobs[0] as SampleJob).complaint,
+        });
+        call("warranty.coverage.set", {
+          workOrder: order.id,
+          version: order.version,
+          brand: brands[0],
+        });
+        call("workorder.line.add", {
+          workOrder: order.id,
+          kind: "labour",
+          description: "Garanti kapsamında onarım",
+          quantity: PIECE,
+          unitPrice: 9_000_000,
+          vatRate: 2000,
+        });
+        move(order.id, "start");
+      });
+    // Today's field jobs of the first technician, each from its call.
+    if (has("field") && has("request"))
+      (data.fieldDay ?? []).forEach((each, index) =>
+        on(
+          today,
+          () => {
+            const created = call<{ id: string }>("request.create", {
+              phone: each.phone,
+              name: `${each.name}${MARK}`,
+              address: each.address,
+              device: each.device,
+              description: each.description,
+              triage: { urgency: each.urgency },
+            });
+            const { workOrder } = call<{ workOrder: { id: string } }>(
+              "request.convert",
+              {
+                id: created.id,
+                version: 1,
+                type:
+                  listed.find((type) => type.code === each.type)?.id ??
+                  types[0],
+                plan: {
+                  resource: resources[0],
+                  startsAt: `${today}T${two(9 + index * 2)}:00`,
+                  durationMin: 60,
+                },
+              }
+            );
+            call("workorder.line.add", {
+              workOrder: workOrder.id,
+              kind: "labour",
+              description: `${each.description} (işçilik)`,
+              quantity: PIECE,
+              unitPrice: 6_000_000,
+              vatRate: 2000,
+            });
+          },
+          "07:30"
         )
       );
     if (has("personnel"))

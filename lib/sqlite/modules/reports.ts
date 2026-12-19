@@ -546,8 +546,7 @@ const serviceReports = ({
     }),
     report("planning", "R05", {
       title: `${RESOURCE_TERM} iş yükü ve tamamlanan iş`,
-      description:
-        "Ustaların dönemdeki planlı süresi, çalışma saatlerine (yoksa günlük kapasiteye) göre doluluğu ve tamamlanan iş emirleri.",
+      description: `${RESOURCE_TERM} başına dönemdeki planlı süre, çalışma saatlerine (yoksa günlük kapasiteye) göre doluluk ve tamamlanan işler.`,
       keywords: "doluluk usta personel",
       source: (values) => {
         const [from, to] = daysOf(values);
@@ -1000,9 +999,8 @@ const serviceReports = ({
       tyresOnly: true,
     },
     report("planning", "R24", {
-      title: "Usta performansı",
-      description:
-        "Ustaların dönemde tamamladığı işler, işçilik saati ve matrahı, geri dönüşleri. Usta primi Personel'dedir.",
+      title: `${RESOURCE_TERM} performansı`,
+      description: `${RESOURCE_TERM} başına dönemde tamamlanan işler, işçilik saati ve matrahı, geri dönüşler.`,
       keywords: "usta teknisyen performans işçilik",
       source: (values) => {
         const [from, to] = daysOf(values);

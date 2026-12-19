@@ -525,6 +525,20 @@ const createServiceWorld = (
   // Engine contract E1: a work order does not close while goods it took in are still kept
   // (domain-safekeeping's job close guard), while `safekeeping` is on.
   const hostRequirements: readonly WorkOrderRequirementCheck[] = [
+    // S37: a device out at an external service brings its work order back only with its return
+    // (`workorder.external.return`, `.cancel`, `.receivePackage`).
+    {
+      key: "service.open_external_job",
+      transitions: ["resume", "cancel"],
+      check: ({ workOrder }) =>
+        workOrder.status !== "at_external_service" ||
+        context.db
+          .prepare(
+            "SELECT 1 FROM service_external_job WHERE work_order_id = ? AND status = 'sent' AND deleted_at IS NULL"
+          )
+          .get(workOrder.id) === undefined ||
+        texts.externalJobOpen,
+    },
     {
       key: "service.open_safekeeping",
       transitions: ["close"],

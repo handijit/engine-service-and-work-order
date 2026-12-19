@@ -16,11 +16,38 @@ const DEVICE_SAMPLE = workshopSampleScript({
   vehicles: undefined,
   platePrefix: undefined,
   tyres: [{ size: "205/55 R16", brand: "Lassa" }],
+  // Fewer technicians than the workshop's four: the appointments take them in turn.
+  technicians: ["Cemal Yıldırım", "Rıza Koç", "Serkan Ateş"],
+  technicianTitle: "Teknisyen",
   devices: [
     { type: "TV", brand: "Vestel", model: "55U9500" },
     { type: "BUZDOLABI", brand: "Arçelik", model: "570505 EI" },
   ],
   serialPrefix: "SN",
+  brands: [
+    { name: "Vestel", months: 24 },
+    { name: "Arçelik", months: 36 },
+  ],
+  fieldDay: [
+    {
+      name: "Nur Çakır",
+      phone: "0532 700 00 09",
+      address: "Moda Cad. 9",
+      device: "Arçelik buzdolabı",
+      description: "Soğutmuyor",
+      urgency: "today",
+      type: "YOK",
+    },
+    {
+      name: "Can Tekin",
+      phone: "0532 700 00 08",
+      address: "Bağdat Cad. 8",
+      device: "Siemens fırın",
+      description: "Isınmıyor",
+      urgency: "normal",
+      type: "SAHA",
+    },
+  ],
   calls: [
     {
       name: "Selin Demir",
@@ -57,6 +84,13 @@ describe("sample: a device program's devices and calls", () => {
           code: "TV",
           name: "Televizyon",
         });
+        // A field job of a type the program has takes it; one of a type it lacks, the first job's.
+        save(world, "workorder.type", {
+          code: "SAHA",
+          name: "Saha onarımı",
+          flow: "field",
+          stage_set: "standart",
+        });
         valueOf(world.call("sample.load"));
         const count = (sql: string): number =>
           world.read<{ n: number }>(`SELECT COUNT(*) AS n FROM ${sql}`)[0]
@@ -69,16 +103,26 @@ describe("sample: a device program's devices and calls", () => {
           tyreSets: count("safekeeping_item"),
           workOrders: count("workorder_work_order"),
           calls: count("service_request WHERE status = 'new'"),
+          fieldJobs: count("service_request WHERE status = 'converted'"),
+          brands: count("service_brand"),
+          warrantyJobs: count(
+            "workorder_coverage c JOIN workorder_work_order w ON w.id = c.work_order_id WHERE c.coverage_type = 'warranty' AND w.status = 'in_progress'"
+          ),
           types: count("asset_type WHERE code IN ('TV', 'BUZDOLABI')"),
+          technicians: count("employee_staff WHERE title = 'Teknisyen'"),
         }).toEqual({
           devices: 25,
           vehicles: 0,
           readings: 0,
           plans: 0,
           tyreSets: 0,
-          workOrders: 40,
+          workOrders: 43,
           calls: 2,
+          fieldJobs: 2,
+          brands: 2,
+          warrantyJobs: 1,
           types: 2,
+          technicians: 3,
         });
         expect(
           world.read<{ code: string; name: string; type_id: string }>(

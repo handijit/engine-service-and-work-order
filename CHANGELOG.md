@@ -7,6 +7,66 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [12.1.0] - 2026-12-20
+
+Teknik servis's modules (ux/service-and-work-order.md 1.2): Gün planı and Saha dönüşü, the external
+service and Gönderimler, Garantili jobs and Marka hakedişi, Teklifler, and Bugün's call and field
+tiles.
+
+### Added
+
+- **Gün planı** (menu `day-plan`, the field module; ux/service-and-work-order.md 1.2): Takvim,
+  the technicians by day with the field jobs (a job of the pool dropped on an hour is planned
+  there; `planning.board` takes `flow: "workshop" | "field"`), and Saha dönüşü, a technician's day
+  written back in one go: each job done unless said otherwise (Parça bekliyor, Bugün yapılmadı),
+  what was done and the cash collected (`field.return.save`, each job in its own transaction, a
+  refused one said in its row). `field.day` reads a day's field jobs with their technician,
+  customer, address (the job's location, else the caller's words, else the customer's first
+  address) and device; `field.papers` says which papers a job has. The printouts `day-list` (a
+  technician's day), `field-form` (one job: the customer, the address, the device, the complaint,
+  the last intervention, ruled lines for what was done) and `installation-report` (Kurulum
+  tutanağı of the work types of the setting `workorder.installationTypes`); a field job's work
+  order shows "Saha formu yazdır", a done installation "Kurulum tutanağı yazdır".
+- **External service** (S37): "Dış servise gönder" (the place, the day expected back, the package;
+  the dispatch slip `external-dispatch`, A5, numbered `DS-000001`), "Dış servisten döndü" (the day,
+  the cost and, at the customer's price, a line of the work order), a package received by its
+  devices' labels, and a dispatch called back (`workorder.external.send`, `.return`, `.cancel`,
+  `.receivePackage`, `.list`). While a device is out its work order is neither resumed nor
+  cancelled by hand (the requirement `service.open_external_job`). **Gönderimler** (menu
+  `shipments`, `ShipmentsPage`): Dış serviste, Dönenler, Tümü, late ones red, "Paket teslim al".
+- **Warranty** (the profile module `warranty`): "Garantili yap" on a work order (the brand whose
+  warranty it is under, suggested from the device's brand and its installation or sale day plus
+  the brand's months; the brand's paying company made from its name the first time) and
+  "Ücretliye çevir"; a completed warranty job writes its brand's claim (the covered lines' net),
+  listed on Kasa ve faturalar > **Marka hakedişi** by month and brand, printed and written to Excel
+  (`brand-claims`) and marked reported, paid or rejected (`warranty.suggest`,
+  `warranty.coverage.set`, `warranty.brandClaim.list`, `.reported`, `.paid`,
+  `.rejected`).
+- **Teklifler** (the sales module; customerTabs `quotes`, the `quote` page; S09, S19): a quote is
+  domain-commercial-document's `quote` with one to four options, each with its own lines (İşçilik
+  or Parça, a Hizmet or a part from the list, or free words) and totals; "Teklifi yazdır" gives it
+  (numbered `TKL…`, the printout `quote`, A4), then the customer's decision: Düşünüyor, Reddedildi
+  or Kaybedildi with the reason of `sales.lostReasons`, or "Kabul edildi" with an option: its work
+  order with that option's lines (a Hizmet card through `workorder.line.addService`, once per unit,
+  so its parts come along) and the deposit taken on it. A given quote changes by a new revision
+  ("Yeni sürüm"), compared line by line with the one before (Sürümler). A call becomes a quote
+  ("Teklif hazırla", `request.quote`). Operations `sales.quote.list`, `.counts`, `.get`, `.reasons`,
+  `.create`, `.save`, `.line.save`, `.line.remove`, `.option.add`, `.option.rename`,
+  `.option.remove`, `.option.discussed`, `.give`, `.decide`, `.revise`, `.compare`, `.accept`;
+  settings `sales.validDays` (15) and `sales.lostReasons`.
+- The device sample takes the brands (one job in hand under the first brand's warranty) and the
+  first technician's field jobs of the day, each from its call; its devices carry an installation
+  day.
+
+### Changed
+
+- Atölye's calendar and Gün planı's share `usePlanCalendar` (plan-calendar.tsx).
+- The engine's printouts carry no signature boxes.
+- Every menu item has its screen: `MENU_WITHOUT_SCREEN` is gone.
+- A converted call reads "<work order term>ne döndü" or "Teklife döndü" (no hard-coded
+  "Servis fişi"); the engine's `/react` entry exports `tourTargets`, the guided tours' targets
+  every program shares.
+
 ## [12.0.0] - 2026-12-20
 
 Lastik oteli (ux/service-and-work-order.md 1.1): the tyre hotel's screens, the season's

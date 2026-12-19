@@ -1,0 +1,1725 @@
+import {
+  formatPct,
+  formatQuantity,
+  parsePct,
+  parsePrice,
+  parseQuantity,
+} from "@handijitcom/app-kit";
+import {
+  ContentCard,
+  ListPage,
+  RecordPage,
+  TableCard,
+  useNavigation,
+} from "@handijitcom/app-kit/react";
+import {
+  OPEN_QUOTE_STATES,
+  QUOTE_OPTION_LIMIT,
+  QUOTE_STATES,
+} from "@handijitcom/engine-service-and-work-order";
+import type { QuoteState } from "@handijitcom/engine-service-and-work-order";
+import {
+  Button,
+  ChipGroup,
+  Combobox,
+  ConfirmDialog,
+  DataTable,
+  Field,
+  FormDialog,
+  FormGrid,
+  FormGridItem,
+  formatDate,
+  formatMoney,
+  Input,
+  MoneyInput,
+  ReadOnlyValue,
+  Select,
+  StatusBadge,
+  TotalsList,
+  toast,
+  UIVariant,
+} from "@handijitcom/ui";
+import type { MenuItem } from "@handijitcom/ui";
+import type { ReactElement } from "react";
+import { useEffect, useState } from "react";
+
+import { grossKurusOf, LINE_PRICE_LABELS } from "../line-price";
+import {
+  fieldError,
+  Reference,
+  sayError,
+  useLoad,
+  useOpen,
+  useService,
+} from "../kit";
+import type { Page } from "../kit";
+import type { ServiceRoute } from "../routes";
+import { useCustomerSearch } from "./contracts";
+
+/** A quote's line as `sales.quote.get` answers it (`Qty4`, `Price4`, `Pct2`, kuruş). */
+type QuoteLine = {
+  readonly id: string;
+  readonly kind: "labour" | "part";
+  readonly product: { readonly id: string; readonly code: string } | null;
+  readonly description: string;
+  readonly quantity: number;
+  readonly unitPrice: number;
+  readonly vatRate: number;
+  readonly amount: number;
+};
+
+type Option = {
+  readonly key: string;
+  readonly name: string;
+  readonly discussed: boolean;
+  readonly totals: {
+    readonly subtotal: number;
+    readonly vatTotal: number;
+    readonly grandTotal: number;
+  };
+  readonly lines: readonly QuoteLine[];
+};
+
+type Quote = {
+  readonly id: string;
+  readonly version: number;
+  readonly number: string | null;
+  readonly revision: number;
+  readonly date: string;
+  readonly validUntil: string | null;
+  readonly subject: string;
+  readonly state: QuoteState;
+  readonly decisionReason: string | null;
+  readonly customer: { readonly id: string; readonly name: string };
+  readonly options: readonly Option[];
+  readonly grandTotal: number;
+  readonly workOrder: { readonly id: string; readonly code: string } | null;
+  readonly request: { readonly id: string; readonly code: string } | null;
+  readonly revisions: readonly {
+    readonly id: string;
+    readonly number: string | null;
+    readonly revision: number;
+    readonly date: string;
+    readonly grandTotal: number;
+    readonly state: QuoteState;
+  }[];
+  readonly latest: string;
+};
+
+type QuoteRow = {
+  readonly id: string;
+  readonly number: string | null;
+  readonly revision: number;
+  readonly date: string;
+  readonly validUntil: string | null;
+  readonly subject: string;
+  readonly customer: { readonly id: string; readonly name: string };
+  readonly grandTotal: number;
+  readonly state: QuoteState;
+};
+
+/** How two revisions differ (`sales.quote.compare`). */
+type Comparison = {
+  readonly before: { readonly revision: number };
+  readonly lines: readonly {
+    readonly key: string;
+    readonly description: string;
+    readonly change: "added" | "removed" | "changed";
+    readonly before: {
+      readonly quantity: number;
+      readonly unitPrice: number;
+    } | null;
+    readonly after: {
+      readonly quantity: number;
+      readonly unitPrice: number;
+    } | null;
+  }[];
+  readonly grandTotalDifference: number;
+};
+
+const StateBadge = ({
+  state,
+}: {
+  readonly state: QuoteState;
+}): ReactElement => (
+  <StatusBadge tone={QUOTE_STATES[state].tone}>
+    {QUOTE_STATES[state].label}
+  </StatusBadge>
+);
+
+/** A `Price4` as typed back into a price field ("1.250,50"). */
+const priceText = (price: number): string =>
+  formatMoney(Math.round(price / 100)).replace(/\s*TL$/, "");
+
+/**
+ * Müşteriler ve cihazlar > Teklifler (ListPage, ux/service-and-work-order.md 1.2): the quotes,
+ * each chain as its latest revision, the open ones first; "Yeni teklif" beside the title. Drawn
+ * by the Müşteriler page with its own title and tabs.
+ */
+const QuotesTab = ({
+  title,
+  tabs,
+  onCounted,
+}: {
+  readonly title: string;
+  readonly tabs: {
+    readonly items: readonly {
+      id: string;
+      label: string;
+      count?: number | null;
+    }[];
+    readonly activeId: string;
+    readonly onChange: (id: string) => void;
+  };
+  /** Tells the page its tab's count after a change (a new quote). */
+  readonly onCounted: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
+  const [search, setSearch] = useState("");
+  const [isNew, setNew] = useState(false);
+  const list = useLoad(
+    () =>
+      call<Page<QuoteRow>>("sales.quote.list", {
+        ...(search === "" ? {} : { search }),
+      }),
+    [search]
+  );
+  const rows = list.data?.rows ?? [];
+  return (
+    <>
+      <ListPage
+        title={title}
+        primaryAction={{ label: "Yeni teklif", onClick: () => setNew(true) }}
+        tabs={tabs}
+        search={{
+          value: search,
+          onChange: setSearch,
+          placeholder: "Teklif no, müşteri ya da konu",
+        }}
+        isLoading={list.isLoading && list.data === null}
+        error={list.error}
+        onRetry={list.reload}
+        isEmpty={rows.length === 0}
+        isFiltered={search !== ""}
+        onClearFilter={() => setSearch("")}
+        empty={{
+          title: "Henüz teklif yok.",
+          description:
+            "Fiyatı önceden konuşulan işi (montaj, değişim, büyük onarım) teklif olarak hazırlayın; kabul edilince iş kendiliğinden açılır.",
+          action: { label: "Yeni teklif", onClick: () => setNew(true) },
+        }}
+        testId="quotes"
+      >
+        <DataTable<QuoteRow>
+          label="Teklifler"
+          rows={rows}
+          getRowKey={(row) => row.id}
+          onRowActivate={(row) =>
+            navigation.navigate({ view: "quote", id: row.id })
+          }
+          columns={[
+            {
+              key: "number",
+              label: "Teklif no",
+              isAlwaysVisible: true,
+              render: (row) => row.number ?? "Taslak",
+            },
+            {
+              key: "customer",
+              label: "Müşteri",
+              isAlwaysVisible: true,
+              render: (row) => (
+                <Reference
+                  text={row.customer.name}
+                  onOpen={open("customer", row.customer.id)}
+                />
+              ),
+            },
+            {
+              key: "subject",
+              label: "Konu",
+              render: (row) => (row.subject === "" ? "–" : row.subject),
+            },
+            {
+              key: "date",
+              label: "Tarih",
+              render: (row) => formatDate(row.date),
+            },
+            {
+              key: "valid",
+              label: "Geçerlilik",
+              render: (row) =>
+                row.validUntil === null ? "–" : formatDate(row.validUntil),
+            },
+            {
+              key: "total",
+              label: "Toplam (KDV dahil)",
+              isMoney: true,
+              isAlwaysVisible: true,
+              render: (row) => formatMoney(row.grandTotal),
+            },
+            {
+              key: "state",
+              label: "Durum",
+              isAlwaysVisible: true,
+              render: (row) => <StateBadge state={row.state} />,
+            },
+          ]}
+        />
+      </ListPage>
+      {isNew ? (
+        <NewQuoteDialog
+          onClose={() => setNew(false)}
+          onMade={(id) => {
+            setNew(false);
+            onCounted();
+            navigation.navigate({ view: "quote", id });
+          }}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/** Yeni teklif (FormDialog 480): the customer and what the quote is for; its page opens. */
+const NewQuoteDialog = ({
+  account: fixed,
+  onClose,
+  onMade,
+}: {
+  /** The customer whose page the quote is made on. */
+  readonly account?: string;
+  readonly onClose: () => void;
+  readonly onMade: (id: string) => void;
+}): ReactElement => {
+  const { call } = useService();
+  const customers = useCustomerSearch();
+  const [account, setAccount] = useState<string | null>(fixed ?? null);
+  const [subject, setSubject] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [isSaving, setSaving] = useState(false);
+  const submit = async (): Promise<void> => {
+    if (account === null) {
+      setError(new Error("Müşteriyi seçin."));
+      return;
+    }
+    setSaving(true);
+    try {
+      const made = await call<{ id: string }>("sales.quote.create", {
+        account,
+        subject,
+      });
+      toast.success("Teklif hazırlandı; kalemlerini ekleyin.");
+      onMade(made.id);
+    } catch (cause) {
+      setError(cause);
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title="Yeni teklif"
+      submitLabel="Teklif hazırla"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      isDirty={subject !== "" || (fixed === undefined && account !== null)}
+      error={
+        error === null
+          ? null
+          : error instanceof Error && !("code" in error)
+            ? error.message
+            : sayError(error)
+      }
+      testId="quote-new"
+    >
+      <FormGrid>
+        {fixed === undefined ? (
+          <FormGridItem span={12}>
+            <Field
+              label="Müşteri"
+              isRequired
+              error={fieldError(error, "account")}
+            >
+              {(props) => (
+                <Combobox<string>
+                  id={props.id}
+                  label="Müşteri"
+                  options={[...customers.options]}
+                  value={account}
+                  onChange={setAccount}
+                  onSearch={customers.search}
+                  labels={{
+                    placeholder: "Müşteri seçin",
+                    searchPlaceholder: "Ad ya da telefonla arayın",
+                    emptyMessage: "Bulunamadı.",
+                    clearLabel: "Seçimi kaldır",
+                  }}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        ) : null}
+        <FormGridItem span={12}>
+          <Field
+            label="Konu"
+            hint="Teklifin başlığı: ne için verildiği (Klima montajı, 2 iç ünite)."
+          >
+            {(props) => (
+              <Input
+                {...props}
+                value={subject}
+                onChange={(event) => setSubject(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+/** A card of the catalog as the line dialog offers it. */
+type Card = {
+  readonly id: string;
+  readonly name: string;
+  readonly code: string;
+  readonly kind: string;
+  readonly sale_price: number | null;
+  readonly vat_rate: number | null;
+};
+
+/**
+ * Kalem ekle / Kalemi düzenle of a quote's option (FormDialog 640): İşçilik or Parça, a card of
+ * the list (a Hizmet for İşçilik, a part for Parça; its price fills in, a Hizmet's net of its
+ * VAT) or free words, the quantity, the price without VAT and the rate. A line is deleted here.
+ */
+const QuoteLineDialog = ({
+  quote,
+  option,
+  line,
+  onClose,
+  onSaved,
+}: {
+  readonly quote: Quote;
+  readonly option: string;
+  readonly line?: QuoteLine;
+  readonly onClose: () => void;
+  readonly onSaved: () => void;
+}): ReactElement => {
+  const { call, term } = useService();
+  const [kind, setKind] = useState<"labour" | "part">(line?.kind ?? "labour");
+  const [cards, setCards] = useState<readonly Card[]>([]);
+  const [product, setProduct] = useState<string | null>(
+    line?.product?.id ?? null
+  );
+  const [description, setDescription] = useState(line?.description ?? "");
+  const [quantity, setQuantity] = useState(
+    line === undefined ? "1" : formatQuantity(line.quantity as never, 2)
+  );
+  const [price, setPrice] = useState(
+    line === undefined ? "" : priceText(line.unitPrice)
+  );
+  const [vat, setVat] = useState(
+    line === undefined
+      ? "20"
+      : formatPct(line.vatRate as never).replace("%", "")
+  );
+  const [error, setError] = useState<unknown>(null);
+  const [isSaving, setSaving] = useState(false);
+  const [isAskingRemove, setAskingRemove] = useState(false);
+  const search = (text: string): void => {
+    void call<Page<Card>>("catalog.product:list", {
+      ...(text === "" ? {} : { search: text }),
+      filters: { kind: kind === "labour" ? ["service"] : ["stock"] },
+      limit: 30,
+    }).then(
+      (page) => setCards(page.rows),
+      () => setCards([])
+    );
+  };
+  useEffect(() => search(""), [kind]); // eslint-disable-line react-hooks/exhaustive-deps -- per kind
+  const pick = (picked: string | null): void => {
+    setProduct(picked);
+    const card = cards.find((each) => each.id === picked);
+    if (card === undefined) return;
+    setDescription(card.name);
+    const rate = card.vat_rate ?? 2000;
+    setVat(formatPct(rate as never).replace("%", ""));
+    // A Hizmet's price is with its VAT; the line's is without (as Kalem ekle's).
+    if (card.sale_price !== null)
+      setPrice(
+        priceText(
+          card.kind === "service"
+            ? Math.round((card.sale_price * 10_000) / (10_000 + rate))
+            : card.sale_price
+        )
+      );
+  };
+  const gross = grossKurusOf(price, vat);
+  const submit = async (): Promise<void> => {
+    const qty = parseQuantity(quantity);
+    const unitPrice = price.trim() === "" ? undefined : parsePrice(price);
+    const vatRate = vat.trim() === "" ? undefined : parsePct(vat);
+    if (qty === null || qty <= 0 || unitPrice === null || vatRate === null) {
+      setError(new Error("Miktarı, fiyatı ve KDV oranını sayı olarak yazın."));
+      return;
+    }
+    setSaving(true);
+    try {
+      await call("sales.quote.line.save", {
+        id: quote.id,
+        version: quote.version,
+        option,
+        kind,
+        quantity: qty,
+        ...(line === undefined ? {} : { line: line.id }),
+        ...(product === null ? {} : { product }),
+        ...(description.trim() === ""
+          ? {}
+          : { description: description.trim() }),
+        ...(unitPrice === undefined ? {} : { unitPrice }),
+        ...(vatRate === undefined ? {} : { vatRate }),
+      });
+      toast.success(
+        line === undefined ? "Kalem eklendi." : "Kalem değiştirildi."
+      );
+      onSaved();
+    } catch (cause) {
+      setError(cause);
+      setSaving(false);
+    }
+  };
+  const remove = async (): Promise<void> => {
+    if (line === undefined) return;
+    try {
+      await call("sales.quote.line.remove", {
+        id: quote.id,
+        version: quote.version,
+        line: line.id,
+      });
+      toast.success("Kalem silindi.");
+      onSaved();
+    } catch (cause) {
+      setError(cause);
+      setAskingRemove(false);
+    }
+  };
+  const general =
+    error === null ||
+    fieldError(error, "description") !== undefined ||
+    fieldError(error, "unitPrice") !== undefined
+      ? null
+      : error instanceof Error && !("code" in error)
+        ? error.message
+        : sayError(error);
+  const fromList =
+    kind === "labour" ? "Hizmet (listeden)" : `${term("product")} (listeden)`;
+  return (
+    <>
+      <FormDialog
+        isOpen
+        onClose={onClose}
+        title={line === undefined ? "Kalem ekle" : "Kalemi düzenle"}
+        submitLabel={line === undefined ? "Kalem ekle" : "Kaydet"}
+        onSubmit={submit}
+        isSubmitting={isSaving}
+        isDirty={
+          description !== (line?.description ?? "") ||
+          price !== (line === undefined ? "" : priceText(line.unitPrice))
+        }
+        error={general}
+        size="standard"
+        testId="quote-line"
+      >
+        <FormGrid>
+          <FormGridItem span={12}>
+            <Field label="Tür">
+              {(props) => (
+                <ChipGroup<string>
+                  id={props.id}
+                  label="Tür"
+                  options={[
+                    { value: "labour", label: "İşçilik" },
+                    { value: "part", label: "Parça" },
+                  ]}
+                  value={kind}
+                  onChange={(value) => {
+                    setKind(value === "part" ? "part" : "labour");
+                    setProduct(null);
+                  }}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+          <FormGridItem span={12}>
+            <Field
+              label={fromList}
+              hint="Listede yoksa boş bırakıp açıklamayı yazın."
+            >
+              {(props) => (
+                <Combobox<string>
+                  id={props.id}
+                  label={fromList}
+                  options={cards.map((each) => ({
+                    value: each.id,
+                    label: each.name,
+                    description: each.code,
+                  }))}
+                  value={product}
+                  onChange={pick}
+                  onSearch={search}
+                  isClearable
+                  labels={{
+                    placeholder: "Listeden seçin",
+                    searchPlaceholder: "Ad ya da kodla arayın",
+                    emptyMessage: "Bulunamadı.",
+                    clearLabel: "Seçimi kaldır",
+                  }}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+          <FormGridItem span={12}>
+            <Field
+              label="Açıklama"
+              isRequired
+              error={fieldError(error, "description")}
+            >
+              {(props) => (
+                <Input
+                  {...props}
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+          <FormGridItem span={4}>
+            <Field label="Miktar" isRequired>
+              {(props) => (
+                <Input
+                  {...props}
+                  inputMode="decimal"
+                  value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+          <FormGridItem span={4}>
+            <Field
+              label={LINE_PRICE_LABELS.unit}
+              isRequired
+              error={fieldError(error, "unitPrice")}
+              {...(gross === null
+                ? {}
+                : { hint: `KDV dahil ${formatMoney(gross)}` })}
+            >
+              {(props) => (
+                <Input
+                  {...props}
+                  inputMode="decimal"
+                  value={price}
+                  onChange={(event) => setPrice(event.target.value)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+          <FormGridItem span={4}>
+            <Field label="KDV oranı (%)">
+              {(props) => (
+                <Input
+                  {...props}
+                  inputMode="decimal"
+                  value={vat}
+                  onChange={(event) => setVat(event.target.value)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+          {line === undefined ? null : (
+            <FormGridItem span={12}>
+              <Button
+                type="button"
+                variant={UIVariant.SECONDARY}
+                onClick={() => setAskingRemove(true)}
+              >
+                Kalemi sil
+              </Button>
+            </FormGridItem>
+          )}
+        </FormGrid>
+        <ConfirmDialog
+          isOpen={isAskingRemove}
+          onClose={() => setAskingRemove(false)}
+          onConfirm={() => void remove()}
+          title="Kalem silinsin mi?"
+          description={`${line?.description ?? ""} tekliften çıkarılır.`}
+          confirmLabel="Kalemi sil"
+          variant="destructive"
+        />
+      </FormDialog>
+    </>
+  );
+};
+
+/** Seçenek ekle / Adını değiştir (FormDialog 480): an option's name; a new one may copy another. */
+const OptionDialog = ({
+  quote,
+  option,
+  onClose,
+  onSaved,
+}: {
+  readonly quote: Quote;
+  /** The option renamed; none: a new one. */
+  readonly option?: Option;
+  readonly onClose: () => void;
+  readonly onSaved: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const [name, setName] = useState(
+    option?.name ?? `Seçenek ${String(quote.options.length + 1)}`
+  );
+  const [copyOf, setCopyOf] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [isSaving, setSaving] = useState(false);
+  const submit = async (): Promise<void> => {
+    setSaving(true);
+    try {
+      if (option === undefined)
+        await call("sales.quote.option.add", {
+          id: quote.id,
+          version: quote.version,
+          name,
+          ...(copyOf === null ? {} : { copyOf }),
+        });
+      else
+        await call("sales.quote.option.rename", {
+          id: quote.id,
+          version: quote.version,
+          option: option.key,
+          name,
+        });
+      toast.success(
+        option === undefined ? "Seçenek eklendi." : "Seçeneğin adı değişti."
+      );
+      onSaved();
+    } catch (cause) {
+      setError(cause);
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title={option === undefined ? "Seçenek ekle" : "Seçeneğin adını değiştir"}
+      submitLabel={option === undefined ? "Seçenek ekle" : "Kaydet"}
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      isDirty={
+        name !== (option?.name ?? `Seçenek ${String(quote.options.length + 1)}`)
+      }
+      error={error === null ? null : sayError(error)}
+      testId="quote-option"
+    >
+      <FormGrid>
+        <FormGridItem span={12}>
+          <Field
+            label="Seçeneğin adı"
+            isRequired
+            error={fieldError(error, "name")}
+          >
+            {(props) => (
+              <Input
+                {...props}
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        {option === undefined ? (
+          <FormGridItem span={12}>
+            <Field
+              label="Kalemleri"
+              hint="Seçilen seçeneğin kalemleriyle başlar; sonra değiştirilir."
+            >
+              {(props) => (
+                <Select<string>
+                  id={props.id}
+                  label="Kalemleri"
+                  placeholder="Boş başla"
+                  options={quote.options.map((each) => ({
+                    value: each.key,
+                    label: `${each.name} kalemleriyle`,
+                  }))}
+                  value={copyOf}
+                  onChange={setCopyOf}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        ) : null}
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+/**
+ * Reddedildi / Kaybedildi (FormDialog 480): why, from the sector's list (`sales.quote.reasons`)
+ * or in the user's words.
+ */
+const DecideDialog = ({
+  quote,
+  decision,
+  onClose,
+  onDone,
+}: {
+  readonly quote: Quote;
+  readonly decision: "rejected" | "lost";
+  readonly onClose: () => void;
+  readonly onDone: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const reasons = useLoad(
+    () => call<readonly string[]>("sales.quote.reasons", {}),
+    []
+  );
+  const [chip, setChip] = useState<string | null>(null);
+  const [other, setOther] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [isSaving, setSaving] = useState(false);
+  const reason = chip === "other" ? other.trim() : (chip ?? "");
+  const submit = async (): Promise<void> => {
+    if (reason === "") {
+      setError(new Error("Nedeni seçin."));
+      return;
+    }
+    setSaving(true);
+    try {
+      await call("sales.quote.decide", { id: quote.id, decision, reason });
+      toast.success(
+        decision === "rejected"
+          ? "Teklif reddedildi olarak kaydedildi."
+          : "Teklif kaybedildi olarak kaydedildi."
+      );
+      onDone();
+    } catch (cause) {
+      setError(cause);
+      setSaving(false);
+    }
+  };
+  const title = decision === "rejected" ? "Reddedildi" : "Kaybedildi";
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title={title}
+      submitLabel={title}
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      isDirty={chip !== null}
+      error={
+        error === null
+          ? null
+          : error instanceof Error && !("code" in error)
+            ? error.message
+            : sayError(error)
+      }
+      testId="quote-decide"
+    >
+      <FormGrid>
+        <FormGridItem span={12}>
+          <Field label="Neden" isRequired>
+            {(props) => (
+              <ChipGroup<string>
+                id={props.id}
+                label="Neden"
+                options={[
+                  ...(reasons.data ?? []).map((each) => ({
+                    value: each,
+                    label: each,
+                  })),
+                  { value: "other", label: "Diğer" },
+                ]}
+                value={chip}
+                onChange={setChip}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        {chip === "other" ? (
+          <FormGridItem span={12}>
+            <Field label="Neden (kendi sözlerinizle)" isRequired>
+              {(props) => (
+                <Input
+                  {...props}
+                  value={other}
+                  onChange={(event) => setOther(event.target.value)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        ) : null}
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+type WorkType = {
+  readonly id: string;
+  readonly name: string;
+  readonly active: boolean | number;
+};
+type Device = {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+};
+
+const METHODS = [
+  { value: "cash", label: "Nakit" },
+  { value: "card", label: "Kart" },
+  { value: "wire_transfer", label: "Havale" },
+] as const;
+
+/**
+ * Kabul edildi (FormDialog 480): the option the customer took, the work type of its job, the
+ * device it is for (if any) and a deposit (kapora) taken now. A draft accepted on the spot is
+ * given (numbered) first. The job opens with the option's lines.
+ */
+const AcceptDialog = ({
+  quote,
+  onClose,
+  onDone,
+}: {
+  readonly quote: Quote;
+  readonly onClose: () => void;
+  readonly onDone: (workOrder: string) => void;
+}): ReactElement => {
+  const { call, term } = useService();
+  const types = useLoad(
+    () =>
+      call<Page<WorkType>>("workorder.type:list", { limit: 200 }).then((page) =>
+        page.rows.filter((row) => row.active !== false && row.active !== 0)
+      ),
+    []
+  );
+  const devices = useLoad(
+    () =>
+      call<Page<Device>>("asset.object:list", {
+        filters: { owner: [quote.customer.id] },
+        limit: 200,
+      }).catch(() => ({ rows: [] as Device[], total: 0 })),
+    [quote.customer.id]
+  );
+  const discussed = quote.options.find((each) => each.discussed);
+  const [option, setOption] = useState<string>(
+    (discussed ?? (quote.options[0] as Option)).key
+  );
+  const [type, setType] = useState<string | null>(null);
+  const [device, setDevice] = useState<string | null>(null);
+  const [deposit, setDeposit] = useState<number | null>(null);
+  const [method, setMethod] = useState<string>("cash");
+  const [error, setError] = useState<unknown>(null);
+  const [isSaving, setSaving] = useState(false);
+  const chosenType = type ?? types.data?.[0]?.id ?? null;
+  const submit = async (): Promise<void> => {
+    if (chosenType === null) {
+      setError(new Error("İş türünü seçin."));
+      return;
+    }
+    setSaving(true);
+    try {
+      const done = await call<{ workOrder: { id: string; code: string } }>(
+        "sales.quote.accept",
+        {
+          id: quote.id,
+          version: quote.version,
+          option,
+          type: chosenType,
+          ...(device === null ? {} : { object: device }),
+          ...(deposit === null || deposit <= 0
+            ? {}
+            : { deposit: { amount: deposit, method } }),
+        }
+      );
+      toast.success(`Teklif kabul edildi; ${done.workOrder.code} açıldı.`);
+      onDone(done.workOrder.id);
+    } catch (cause) {
+      setError(cause);
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title="Kabul edildi"
+      submitLabel="Kabul et"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      isDirty={deposit !== null}
+      error={
+        error === null
+          ? null
+          : error instanceof Error && !("code" in error)
+            ? error.message
+            : sayError(error)
+      }
+      testId="quote-accept"
+    >
+      <FormGrid>
+        {quote.options.length > 1 ? (
+          <FormGridItem span={12}>
+            <Field label="Kabul edilen seçenek" isRequired>
+              {(props) => (
+                <ChipGroup<string>
+                  id={props.id}
+                  label="Kabul edilen seçenek"
+                  options={quote.options.map((each) => ({
+                    value: each.key,
+                    label: `${each.name} · ${formatMoney(each.totals.grandTotal)}`,
+                  }))}
+                  value={option}
+                  onChange={(value) => setOption(value ?? option)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        ) : null}
+        <FormGridItem span={6}>
+          <Field label="İş türü" isRequired>
+            {(props) => (
+              <Select<string>
+                id={props.id}
+                label="İş türü"
+                placeholder="Seçin"
+                options={(types.data ?? []).map((each) => ({
+                  value: each.id,
+                  label: each.name,
+                }))}
+                value={chosenType}
+                onChange={setType}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field label={term("object")}>
+            {(props) => (
+              <Select<string>
+                id={props.id}
+                label={term("object")}
+                placeholder="Seçilmedi"
+                options={(devices.data?.rows ?? []).map((each) => ({
+                  value: each.id,
+                  label:
+                    each.name === ""
+                      ? each.code
+                      : `${each.name} · ${each.code}`,
+                }))}
+                value={device}
+                onChange={setDevice}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field
+            label="Kapora (TL)"
+            hint="Boş bırakılırsa kapora alınmaz; alınan kapora faturadan düşülür."
+          >
+            {(props) => (
+              <MoneyInput
+                {...props}
+                currency="TRY"
+                minorDigits={2}
+                value={deposit}
+                onChange={setDeposit}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        {deposit !== null && deposit > 0 ? (
+          <FormGridItem span={6}>
+            <Field label="Ödeme şekli">
+              {(props) => (
+                <ChipGroup<string>
+                  id={props.id}
+                  label="Ödeme şekli"
+                  options={METHODS.map((each) => ({
+                    value: each.value,
+                    label: each.label,
+                  }))}
+                  value={method}
+                  onChange={(value) => setMethod(value ?? "cash")}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        ) : null}
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+/** Düzenle (FormDialog 480): a draft's subject and the day it is valid until. */
+const EditDialog = ({
+  quote,
+  onClose,
+  onSaved,
+}: {
+  readonly quote: Quote;
+  readonly onClose: () => void;
+  readonly onSaved: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const [subject, setSubject] = useState(quote.subject);
+  const [validUntil, setValidUntil] = useState(quote.validUntil ?? "");
+  const [error, setError] = useState<unknown>(null);
+  const [isSaving, setSaving] = useState(false);
+  const submit = async (): Promise<void> => {
+    setSaving(true);
+    try {
+      await call("sales.quote.save", {
+        id: quote.id,
+        version: quote.version,
+        subject,
+        ...(validUntil === "" ? {} : { validUntil }),
+      });
+      toast.success("Teklif kaydedildi.");
+      onSaved();
+    } catch (cause) {
+      setError(cause);
+      setSaving(false);
+    }
+  };
+  return (
+    <FormDialog
+      isOpen
+      onClose={onClose}
+      title="Teklifi düzenle"
+      submitLabel="Kaydet"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      isDirty={
+        subject !== quote.subject || validUntil !== (quote.validUntil ?? "")
+      }
+      error={
+        error === null || fieldError(error, "validUntil") !== undefined
+          ? null
+          : sayError(error)
+      }
+      testId="quote-edit"
+    >
+      <FormGrid>
+        <FormGridItem span={12}>
+          <Field label="Konu">
+            {(props) => (
+              <Input
+                {...props}
+                value={subject}
+                onChange={(event) => setSubject(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field label="Geçerlilik" error={fieldError(error, "validUntil")}>
+            {(props) => (
+              <Input
+                {...props}
+                type="date"
+                value={validUntil}
+                onChange={(event) => setValidUntil(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    </FormDialog>
+  );
+};
+
+type QuoteDialog =
+  | {
+      readonly kind: "line";
+      readonly option: string;
+      readonly line?: QuoteLine;
+    }
+  | { readonly kind: "option"; readonly option?: Option }
+  | { readonly kind: "decide"; readonly decision: "rejected" | "lost" }
+  | { readonly kind: "accept" }
+  | { readonly kind: "edit" }
+  | { readonly kind: "removeOption"; readonly option: Option };
+
+/**
+ * Teklif (RecordPage, ux/service-and-work-order.md 2): a quote's options side by side as cards
+ * of lines and totals, its revisions and how the last one differs. A draft changes and is given
+ * (Teklifi yazdır: numbered, printed); a given quote is decided (Kabul edildi with its job and
+ * deposit, Düşünüyor, Reddedildi, Kaybedildi) or revised.
+ */
+const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
+  const { call, print, term } = useService();
+  const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
+  const [tab, setTab] = useState("lines");
+  const [dialog, setDialog] = useState<QuoteDialog | null>(null);
+  const [isBusy, setBusy] = useState(false);
+  const load = useLoad(() => call<Quote>("sales.quote.get", { id }), [id]);
+  const compared = useLoad(
+    () =>
+      load.data !== null && load.data.revision > 1 && tab === "revisions"
+        ? call<Comparison>("sales.quote.compare", { id })
+        : Promise.resolve(null),
+    [id, load.data?.version, tab]
+  );
+  const quote = load.data;
+  const isDraft = quote?.state === "draft";
+  const isOpen =
+    quote !== null &&
+    (OPEN_QUOTE_STATES as readonly string[]).includes(quote.state);
+  const isGiven = quote !== null && quote.number !== null;
+  const done = (): void => {
+    setDialog(null);
+    load.reload();
+  };
+  const run = async (work: () => Promise<void>): Promise<void> => {
+    setBusy(true);
+    try {
+      await work();
+    } catch (cause) {
+      toast.error(sayError(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const give = (): Promise<void> =>
+    run(async () => {
+      if (quote === null) return;
+      await call("sales.quote.give", { id: quote.id, version: quote.version });
+      load.reload();
+      void print({ output: "quote", record: quote.id });
+    });
+  const considering = (): Promise<void> =>
+    run(async () => {
+      await call("sales.quote.decide", { id, decision: "considering" });
+      toast.success("Müşteri düşünüyor olarak kaydedildi.");
+      load.reload();
+    });
+  const revise = (): Promise<void> =>
+    run(async () => {
+      const made = await call<{ id: string }>("sales.quote.revise", { id });
+      toast.success("Yeni sürüm açıldı; değişiklikleri yapıp yeniden verin.");
+      navigation.navigate({ view: "quote", id: made.id });
+    });
+  const removeOption = (option: Option): Promise<void> =>
+    run(async () => {
+      if (quote === null) return;
+      await call("sales.quote.option.remove", {
+        id: quote.id,
+        version: quote.version,
+        option: option.key,
+      });
+      toast.success("Seçenek silindi.");
+      done();
+    });
+  const discussed = (option: Option): Promise<void> =>
+    run(async () => {
+      await call("sales.quote.option.discussed", { id, option: option.key });
+      toast.success(`${option.name} konuşulan seçenek olarak işaretlendi.`);
+      load.reload();
+    });
+  const isLatest = quote !== null && quote.latest === quote.id;
+  const nextStep =
+    quote === null || !isLatest
+      ? undefined
+      : isDraft
+        ? {
+            label: "Teklifi yazdır",
+            onClick: () => void give(),
+            isLoading: isBusy,
+          }
+        : isOpen
+          ? {
+              label: "Kabul edildi",
+              onClick: () => setDialog({ kind: "accept" }),
+            }
+          : undefined;
+  const actions: MenuItem[] =
+    quote === null || !isLatest
+      ? []
+      : isDraft
+        ? [
+            {
+              id: "edit",
+              label: "Düzenle",
+              onSelect: () => setDialog({ kind: "edit" }),
+            },
+            ...(quote.options.length < QUOTE_OPTION_LIMIT
+              ? [
+                  {
+                    id: "option",
+                    label: "Seçenek ekle",
+                    onSelect: () => setDialog({ kind: "option" }),
+                  },
+                ]
+              : []),
+            {
+              id: "accept",
+              label: "Kabul edildi",
+              onSelect: () => setDialog({ kind: "accept" }),
+            },
+          ]
+        : isOpen
+          ? [
+              ...(quote.state === "considering"
+                ? []
+                : [
+                    {
+                      id: "considering",
+                      label: "Düşünüyor",
+                      onSelect: () => void considering(),
+                    },
+                  ]),
+              {
+                id: "revise",
+                label: "Yeni sürüm",
+                onSelect: () => void revise(),
+              },
+              {
+                id: "rejected",
+                label: "Reddedildi",
+                onSelect: () =>
+                  setDialog({ kind: "decide", decision: "rejected" }),
+              },
+              {
+                id: "lost",
+                label: "Kaybedildi",
+                onSelect: () => setDialog({ kind: "decide", decision: "lost" }),
+              },
+            ]
+          : [];
+  const secondaryActions: MenuItem[] = isGiven
+    ? [
+        {
+          id: "print",
+          label: "Yazdır",
+          onSelect: () => void print({ output: "quote", record: id }),
+        },
+      ]
+    : [];
+  const optionCard = (option: Option): ReactElement => (
+    <TableCard
+      key={option.key}
+      title={
+        quote !== null && quote.options.length > 1 ? option.name : "Kalemler"
+      }
+      testId={`quote-option-${option.key}`}
+      toolbar={
+        <>
+          {option.discussed ? (
+            <StatusBadge tone="info">Konuşulan</StatusBadge>
+          ) : null}
+          {isDraft ? (
+            <Button
+              variant={UIVariant.SECONDARY}
+              onClick={() => setDialog({ kind: "line", option: option.key })}
+            >
+              Kalem ekle
+            </Button>
+          ) : null}
+          {isOpen &&
+          !option.discussed &&
+          quote !== null &&
+          quote.options.length > 1 ? (
+            <Button
+              variant={UIVariant.SECONDARY}
+              onClick={() => void discussed(option)}
+            >
+              Konuşuldu
+            </Button>
+          ) : null}
+          {isDraft && quote !== null && quote.options.length > 1 ? (
+            <>
+              <Button
+                variant={UIVariant.SECONDARY}
+                onClick={() => setDialog({ kind: "option", option })}
+              >
+                Adını değiştir
+              </Button>
+              <Button
+                variant={UIVariant.SECONDARY}
+                onClick={() => setDialog({ kind: "removeOption", option })}
+              >
+                Seçeneği sil
+              </Button>
+            </>
+          ) : null}
+        </>
+      }
+      totals={
+        <TotalsList
+          items={[
+            {
+              term: "Ara toplam",
+              description: formatMoney(option.totals.subtotal),
+            },
+            { term: "KDV", description: formatMoney(option.totals.vatTotal) },
+            {
+              term: "Genel toplam (KDV dahil)",
+              description: formatMoney(option.totals.grandTotal),
+            },
+          ]}
+        />
+      }
+    >
+      <DataTable<QuoteLine>
+        label={option.name}
+        rows={option.lines}
+        getRowKey={(row) => row.id}
+        {...(isDraft
+          ? {
+              onRowActivate: (row: QuoteLine) =>
+                setDialog({ kind: "line", option: option.key, line: row }),
+            }
+          : {})}
+        emptyMessage={
+          isDraft ? "Kalem yok; Kalem ekle ile ekleyin." : "Kalem yok."
+        }
+        columns={[
+          {
+            key: "description",
+            label: "Açıklama",
+            isAlwaysVisible: true,
+            render: (row) => row.description,
+          },
+          {
+            key: "kind",
+            label: "Tür",
+            render: (row) => (row.kind === "labour" ? "İşçilik" : "Parça"),
+          },
+          {
+            key: "quantity",
+            label: "Miktar",
+            isNumeric: true,
+            render: (row) => formatQuantity(row.quantity as never, 2),
+          },
+          {
+            key: "price",
+            label: LINE_PRICE_LABELS.unit.replace(", TL", ""),
+            isMoney: true,
+            render: (row) => formatMoney(Math.round(row.unitPrice / 100)),
+          },
+          {
+            key: "vat",
+            label: "KDV",
+            isNumeric: true,
+            render: (row) => formatPct(row.vatRate as never),
+          },
+          {
+            key: "amount",
+            label: LINE_PRICE_LABELS.amount,
+            isMoney: true,
+            isAlwaysVisible: true,
+            render: (row) => formatMoney(row.amount),
+          },
+        ]}
+      />
+    </TableCard>
+  );
+  return (
+    <>
+      <RecordPage
+        title={
+          quote === null
+            ? "Teklif"
+            : `${quote.number ?? "Taslak teklif"} · ${quote.customer.name}`
+        }
+        reference={quote?.number ?? "Taslak"}
+        {...(quote === null ? {} : { status: QUOTE_STATES[quote.state] })}
+        {...(quote === null
+          ? {}
+          : {
+              meta: [
+                `Sürüm ${String(quote.revision)}`,
+                formatDate(quote.date),
+                quote.validUntil === null
+                  ? null
+                  : `${formatDate(quote.validUntil)} tarihine kadar geçerli`,
+                `${formatMoney(quote.grandTotal)} (KDV dahil)`,
+              ]
+                .filter((part) => part !== null)
+                .join(" · "),
+            })}
+        back={{
+          label: "Teklifler",
+          onClick: () =>
+            navigation.navigate({ view: "customers", tab: "quotes" }),
+        }}
+        {...(nextStep === undefined ? {} : { nextStep })}
+        {...(isDraft && isLatest
+          ? {
+              nextStepHint:
+                "Teklifi yazdır teklife numarasını verir; sonra kalemleri yeni sürümle değişir.",
+            }
+          : {})}
+        actions={actions}
+        secondaryActions={secondaryActions}
+        activeTabId={tab}
+        onTabChange={setTab}
+        isLoading={load.isLoading && load.data === null}
+        error={load.error}
+        onRetry={load.reload}
+        testId="quote"
+        tabs={[
+          {
+            id: "lines",
+            label:
+              quote !== null && quote.options.length > 1
+                ? "Seçenekler"
+                : "Kalemler",
+            frame: "cards",
+            content:
+              quote === null ? null : <>{quote.options.map(optionCard)}</>,
+          },
+          {
+            id: "summary",
+            label: "Özet",
+            content:
+              quote === null ? null : (
+                <FormGrid>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Müşteri"
+                      value={quote.customer.name}
+                      onOpen={open("customer", quote.customer.id)}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={12}>
+                    <ReadOnlyValue
+                      label="Konu"
+                      value={quote.subject === "" ? "–" : quote.subject}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Tarih"
+                      value={formatDate(quote.date)}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Geçerlilik"
+                      value={
+                        quote.validUntil === null
+                          ? "–"
+                          : formatDate(quote.validUntil)
+                      }
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label={term("request")}
+                      value={quote.request?.code ?? "–"}
+                      {...(quote.request === null
+                        ? {}
+                        : { onOpen: open("call", quote.request.id) })}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label={term("workOrder")}
+                      value={quote.workOrder?.code ?? "–"}
+                      {...(quote.workOrder === null
+                        ? {}
+                        : { onOpen: open("work-order", quote.workOrder.id) })}
+                    />
+                  </FormGridItem>
+                  {quote.decisionReason === null ? null : (
+                    <FormGridItem span={12}>
+                      <ReadOnlyValue
+                        label="Karar nedeni"
+                        value={quote.decisionReason}
+                      />
+                    </FormGridItem>
+                  )}
+                </FormGrid>
+              ),
+          },
+          {
+            id: "revisions",
+            label: "Sürümler",
+            frame: "cards",
+            content:
+              quote === null ? null : (
+                <>
+                  <TableCard title="Sürümler">
+                    <DataTable
+                      label="Sürümler"
+                      rows={quote.revisions}
+                      getRowKey={(row) => row.id}
+                      onRowActivate={(row) =>
+                        navigation.navigate({ view: "quote", id: row.id })
+                      }
+                      columns={[
+                        {
+                          key: "revision",
+                          label: "Sürüm",
+                          isAlwaysVisible: true,
+                          render: (row) => String(row.revision),
+                        },
+                        {
+                          key: "number",
+                          label: "Teklif no",
+                          render: (row) => row.number ?? "Taslak",
+                        },
+                        {
+                          key: "date",
+                          label: "Tarih",
+                          render: (row) => formatDate(row.date),
+                        },
+                        {
+                          key: "total",
+                          label: "Toplam (KDV dahil)",
+                          isMoney: true,
+                          render: (row) => formatMoney(row.grandTotal),
+                        },
+                        {
+                          key: "state",
+                          label: "Durum",
+                          isAlwaysVisible: true,
+                          render: (row) => <StateBadge state={row.state} />,
+                        },
+                      ]}
+                    />
+                  </TableCard>
+                  {compared.data === null ? null : (
+                    <ContentCard
+                      title={`Sürüm ${String(compared.data.before.revision)} ile farkı`}
+                    >
+                      <DataTable
+                        label="Sürüm farkı"
+                        rows={compared.data.lines}
+                        getRowKey={(row) => row.key}
+                        emptyMessage="Kalemler aynı."
+                        columns={[
+                          {
+                            key: "change",
+                            label: "Değişiklik",
+                            isAlwaysVisible: true,
+                            render: (row) =>
+                              row.change === "added"
+                                ? "Eklendi"
+                                : row.change === "removed"
+                                  ? "Çıkarıldı"
+                                  : "Değişti",
+                          },
+                          {
+                            key: "description",
+                            label: "Açıklama",
+                            render: (row) => row.description,
+                          },
+                          {
+                            key: "before",
+                            label: "Önce",
+                            render: (row) =>
+                              row.before === null
+                                ? "–"
+                                : `${formatQuantity(row.before.quantity as never, 2)} × ${formatMoney(Math.round(row.before.unitPrice / 100))}`,
+                          },
+                          {
+                            key: "after",
+                            label: "Sonra",
+                            render: (row) =>
+                              row.after === null
+                                ? "–"
+                                : `${formatQuantity(row.after.quantity as never, 2)} × ${formatMoney(Math.round(row.after.unitPrice / 100))}`,
+                          },
+                        ]}
+                      />
+                      <TotalsList
+                        items={[
+                          {
+                            term: "Genel toplam farkı (KDV dahil)",
+                            description: formatMoney(
+                              compared.data.grandTotalDifference
+                            ),
+                          },
+                        ]}
+                      />
+                    </ContentCard>
+                  )}
+                </>
+              ),
+          },
+        ]}
+      />
+      {quote !== null && dialog?.kind === "line" ? (
+        <QuoteLineDialog
+          quote={quote}
+          option={dialog.option}
+          {...(dialog.line === undefined ? {} : { line: dialog.line })}
+          onClose={() => setDialog(null)}
+          onSaved={done}
+        />
+      ) : null}
+      {quote !== null && dialog?.kind === "option" ? (
+        <OptionDialog
+          quote={quote}
+          {...(dialog.option === undefined ? {} : { option: dialog.option })}
+          onClose={() => setDialog(null)}
+          onSaved={done}
+        />
+      ) : null}
+      {quote !== null && dialog?.kind === "decide" ? (
+        <DecideDialog
+          quote={quote}
+          decision={dialog.decision}
+          onClose={() => setDialog(null)}
+          onDone={done}
+        />
+      ) : null}
+      {quote !== null && dialog?.kind === "accept" ? (
+        <AcceptDialog
+          quote={quote}
+          onClose={() => setDialog(null)}
+          onDone={(workOrder) => {
+            setDialog(null);
+            navigation.navigate({ view: "work-order", id: workOrder });
+          }}
+        />
+      ) : null}
+      {quote !== null && dialog?.kind === "edit" ? (
+        <EditDialog
+          quote={quote}
+          onClose={() => setDialog(null)}
+          onSaved={done}
+        />
+      ) : null}
+      <ConfirmDialog
+        isOpen={dialog?.kind === "removeOption"}
+        onClose={() => setDialog(null)}
+        onConfirm={() => {
+          if (dialog?.kind === "removeOption") void removeOption(dialog.option);
+        }}
+        title="Seçenek silinsin mi?"
+        description={
+          dialog?.kind === "removeOption"
+            ? `${dialog.option.name} ve kalemleri tekliften çıkar.`
+            : ""
+        }
+        confirmLabel="Seçeneği sil"
+        variant="destructive"
+      />
+    </>
+  );
+};
+
+export { NewQuoteDialog, QuotePage, QuotesTab };

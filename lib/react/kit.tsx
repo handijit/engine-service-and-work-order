@@ -241,7 +241,9 @@ type RecordView =
   | "invoice"
   | "person"
   | "part"
-  | "purchase-order";
+  | "purchase-order"
+  | "call"
+  | "quote";
 
 /**
  * `open(view, id)`: what opens that record's page, for a `Reference`; nothing without an id.

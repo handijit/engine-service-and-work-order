@@ -1947,4 +1947,4 @@ const ReasonDialog = ({
   );
 };
 
-export { ContractDialog, ContractPage, ContractsTab };
+export { ContractDialog, ContractPage, ContractsTab, useCustomerSearch };

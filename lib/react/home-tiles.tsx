@@ -5,6 +5,7 @@ import type {
 } from "@handijitcom/engine-service-and-work-order";
 import { hasModule } from "@handijitcom/engine-service-and-work-order";
 
+import { todayIso } from "./kit";
 import type { Service } from "./kit";
 import type { StoredItem } from "./pages/storage-kit";
 import type { ServiceRoute } from "./routes";
@@ -31,6 +32,10 @@ type HomeData = {
   readonly counts: Readonly<Record<string, number>>;
   readonly receivables: Receivables | null;
   readonly storage: StorageToday | null;
+  /** The calls still new (`request.queue`), the request module's. */
+  readonly calls: number | null;
+  /** Today's field jobs (`field.day`), the field module's. */
+  readonly field: number | null;
 };
 type HomeSource = keyof HomeData;
 
@@ -156,6 +161,34 @@ const HOME_TILES: Readonly<
       onOpen: () => navigate({ view: "storage", tab: "grid" }),
     }),
   },
+  // The request module's: the calls not handled yet, in Çağrılar's priority order.
+  "calls.new": {
+    source: "calls",
+    tile: ({ data, navigate }) =>
+      data.calls === null
+        ? null
+        : {
+            id: "calls-new",
+            label: "Yeni çağrılar",
+            count: data.calls,
+            tone: "info",
+            onOpen: () => navigate({ view: "calls", tab: "new" }),
+          },
+  },
+  // The field module's: the technicians' jobs at the customers today (Gün planı).
+  "field.today": {
+    source: "field",
+    tile: ({ data, navigate }) =>
+      data.field === null
+        ? null
+        : {
+            id: "field-today",
+            label: "Bugünkü saha işleri",
+            count: data.field,
+            tone: "info",
+            onOpen: () => navigate({ view: "day-plan", tab: "calendar" }),
+          },
+  },
 };
 
 /** Bugün as a profile without its own draws it: the workshop's figures and work orders. */
@@ -185,7 +218,7 @@ const loadHome = async (
   if (home.nextUp === "storage") needs.add("storage");
   // The checklist counts the work orders whatever the tiles.
   needs.add("counts");
-  const [counts, receivables, storage] = await Promise.all([
+  const [counts, receivables, storage, calls, field] = await Promise.all([
     call<Record<string, number>>("workorder.view.counts", {}),
     needs.has("receivables")
       ? call<Receivables>("billing.receivables", {}).catch(() => null)
@@ -193,8 +226,25 @@ const loadHome = async (
     needs.has("storage")
       ? call<StorageToday>("safekeeping.view.today", {}).catch(() => null)
       : Promise.resolve(null),
+    needs.has("calls")
+      ? call<{ counts: Readonly<Record<string, number>> }>("request.queue", {
+          tab: "new",
+          limit: 1,
+        }).then(
+          (queue) => queue.counts.new ?? 0,
+          () => null
+        )
+      : Promise.resolve(null),
+    needs.has("field")
+      ? call<{ jobs: readonly unknown[] }>("field.day", {
+          day: todayIso(),
+        }).then(
+          (day) => day.jobs.length,
+          () => null
+        )
+      : Promise.resolve(null),
   ]);
-  return { counts, receivables, storage };
+  return { counts, receivables, storage, calls, field };
 };
 
 /** The profile's tiles drawn over the reads, in its order. */

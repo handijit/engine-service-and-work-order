@@ -362,7 +362,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     const rows = db
       .prepare(
         `SELECT w.id AS id, w.version AS version, w.code AS code, w.status AS status,
-           w.stage AS stage, y.stage_set AS stageSet,
+           w.stage AS stage, y.stage_set AS stageSet, y.workshop AS workshop,
            c.name AS account, service_object_code(o.id, o.code) AS object, o.id AS objectId,
            w.planned_start AS plannedStart,
            (SELECT MAX(t.occurred_at) FROM workflow_transition t
@@ -383,14 +383,16 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       status: string;
       stage: string | null;
       stageSet: string | null;
+      workshop: number;
       account: string;
       object: string | null;
       objectId: string | null;
       plannedStart: string | null;
       since: string;
     }[];
-    return rows.map(({ stageSet, objectId, ...row }) => ({
+    return rows.map(({ stageSet, objectId, workshop, ...row }) => ({
       ...row,
+      flow: workshop === 1 ? ("workshop" as const) : ("field" as const),
       // The object as people read it ("34 ORN 100").
       object:
         objectId === null || row.object === null
@@ -423,26 +425,51 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
         from: day,
         to: day,
         resources: z.array(id).optional(),
+        // Gün planı's field jobs alone (`field`), or the workshop's jobs and appointments.
+        flow: z.enum(["workshop", "field"]).optional(),
       }),
-      run: ({ from, to, resources }) => {
+      run: ({ from, to, resources, flow }) => {
         const board = scheduling.plan.board({
           from: `${from}T00:00`,
           to: `${addDays(to, 1)}T00:00`,
           kind: PERSON,
           ...(resources === undefined ? {} : { resourceIds: resources }),
         });
+        const all = cards();
+        // A planned job's flow by its type, done or not.
+        const isWorkshop = db.prepare(
+          `SELECT y.workshop AS workshop FROM workorder_work_order w
+             JOIN workorder_type y ON y.id = w.type_id WHERE w.id = ?`
+        );
+        const flowOf = (orderId: string): "workshop" | "field" =>
+          (isWorkshop.get(orderId) as { workshop: number }).workshop === 1
+            ? "workshop"
+            : "field";
+        const items = board.items.map((item) => ({
+          ...item,
+          workOrder:
+            item.ownerType === PLAN_TYPE
+              ? scheduling.plan.get(item.ownerId).ownerId
+              : null,
+        }));
         return {
           resources: board.resources.map(resourceRow),
-          // A plan entry's holding names its work order; an appointment's is the appointment.
-          items: board.items.map((item) => ({
-            ...item,
-            workOrder:
-              item.ownerType === PLAN_TYPE
-                ? scheduling.plan.get(item.ownerId).ownerId
-                : null,
-          })),
+          // A plan entry's holding names its work order; an appointment's is the appointment
+          // (the workshop's: a customer coming in).
+          items:
+            flow === undefined
+              ? items
+              : items.filter((item) =>
+                  item.workOrder === null
+                    ? flow === "workshop"
+                    : flowOf(item.workOrder) === flow
+                ),
           // The pool: open work not on the plan yet (a resumed order waiting for its place).
-          pool: cards().filter((card) => card.resources.length === 0),
+          pool: all.filter(
+            (card) =>
+              card.resources.length === 0 &&
+              (flow === undefined || card.flow === flow)
+          ),
         };
       },
     }),

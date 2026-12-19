@@ -136,9 +136,11 @@ describe("every reference is a link", () => {
 // 7.1: what the task tests of ux/oto-servis.md section 2 lean on.
 describe("Personel's and the calendar's tasks (G9, G11)", () => {
   it("loads the calendar's whole range and lets the expense type follow its payer", () => {
-    expect(screen("pages/workshop.tsx")).toMatch(
-      /calendarDays\(view, date, todayIso\(\)\)[\s\S]*"planning\.board", \{ from, to \}/u
+    // Atölye's and Gün planı's calendar alike (plan-calendar.tsx).
+    expect(screen("pages/plan-calendar.tsx")).toMatch(
+      /calendarDays\(view, date, todayIso\(\)\)[\s\S]*"planning\.board", \{\s*from,\s*to,/u
     );
+    expect(screen("pages/workshop.tsx")).toMatch(/usePlanCalendar\(/u);
     expect(screen("pages/personnel.tsx")).toMatch(
       /if \(!isTypeChosen\) setType\(chosen === "staff" \? "job" : "meal"\)/u
     );

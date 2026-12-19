@@ -22,7 +22,7 @@ const REQUEST_STATUSES: Readonly<
   new: { label: "Yeni", tone: "info" },
   awaiting_appointment: { label: "Randevu bekliyor", tone: "warning" },
   callback: { label: "Geri aranacak", tone: "warning" },
-  converted: { label: "Servis fişine döndü", tone: "success" },
+  converted: { label: "İşe döndü", tone: "success" },
   lost: { label: "Kaybedildi", tone: "neutral" },
 });
 

@@ -115,10 +115,30 @@ const SERVICE_TEXTS = Object.freeze({
   intakeDeclaration:
     "{term:object} yukarıda yazılı durumda servise teslim edildi. Onayım alınmadan ek iş yapılmaz; içinde bırakılan eşyadan servis sorumlu değildir.",
   informCustomer: "Müşteriye bilgi ver: {code} ({template})",
+  claimStatus: "Bu hakediş satırı bu adım için uygun durumda değil.",
+  externalJobClosed: "Bu gönderim dönmüş ya da iptal edilmiş; artık değişmez.",
+  externalWhere: "Cihazın gittiği servisi ya da yeri yazın.",
+  externalJobOpen:
+    "Cihaz dış serviste: önce dönüşünü kaydedin ya da gönderimi iptal edin.",
+  quoteGiven: "Teklif müşteriye verildi; değiştirmek için yeni sürüm açın.",
+  quoteChanged:
+    "Teklif siz açtıktan sonra değişmiş; yeniden açıp tekrar deneyin.",
+  quoteDecided: "Bu teklif karara bağlandı; artık değişmez.",
+  quoteNoLines: "Teklifin her seçeneğinde en az bir kalem olmalı.",
+  quoteDraftPrint: "Taslak teklif yazdırılmaz; önce Teklifi yazdır ile verin.",
+  quoteValidUntil: "Geçerlilik günü teklifin gününden önce olamaz.",
+  quoteLineDescription: "Kalemin açıklamasını yazın.",
+  quoteLinePrice: "Birim fiyatı yazın.",
+  quoteOptionLimit: "Bir teklifte en çok dört seçenek olur.",
+  quoteLastOption: "Teklifin tek seçeneği silinmez.",
+  quoteReason: "Nedeni seçin.",
+  quoteRevised: "Bu teklifin yeni sürümü var; yeni sürümde çalışın.",
+  quoteFirstRevision:
+    "Bu teklifin ilk sürümü; karşılaştıracak önceki sürüm yok.",
   requestFromCall:
     "Çağrı yalnız Yeni çağrı ile kaydedilir; kayıtta arayanın söyledikleri değişir.",
   requestClosed:
-    "Bu çağrı servis fişine dönmüş ya da kaybedilmiş; artık değişmez.",
+    "Bu çağrı işe ya da teklife dönmüş, ya da kaybedilmiş; artık değişmez.",
   requestChanged:
     "Çağrı siz açtıktan sonra değişmiş; yeniden açıp tekrar deneyin.",
   recallFromScan:

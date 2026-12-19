@@ -48,6 +48,7 @@ import { listWorkOrders, objectText } from "../views";
 import type { ObjectRow, WorkOrderRow } from "../views";
 import { CollectFor } from "./account";
 import { ContractsTab } from "./contracts";
+import { QuotesTab } from "./quotes";
 import type { AccountStateRow } from "./account";
 import { usePrintCard, VehicleMaintenance } from "./maintenance";
 import { ReleaseDialog } from "./storage-dialogs";
@@ -163,7 +164,7 @@ const CustomersPage = ({
   // Every customer is a cari (ORTAK §17): the list has its debtors beside it.
   const tabs = profile.customerTabs
     .filter((each) =>
-      ["customers", "objects", "recalls", "contracts"].includes(each)
+      ["customers", "objects", "recalls", "quotes", "contracts"].includes(each)
     )
     .flatMap((each) => (each === "customers" ? [each, "debtors"] : [each]));
   const [tab, setTab] = useState(initial ?? tabs[0] ?? "customers");
@@ -172,29 +173,38 @@ const CustomersPage = ({
   const [round, setRound] = useState(0);
   const counts = useLoad(async () => {
     const hasContracts = profile.customerTabs.includes("contracts");
-    const [accounts, objects, recalls, debtors, contracts] = await Promise.all([
-      call<Page<unknown>>("party.account:list", { limit: 1 }),
-      call<Page<unknown>>("workorder.view.objects", { limit: 1 }),
-      call<Page<unknown>>("recall.recall:list", {
-        filters: { status: ["listed", "invited"] },
-        limit: 1,
-      }).catch(() => ({ rows: [], total: 0 })),
-      call<Page<unknown>>("billing.debtors", { limit: 1 }).catch(() => ({
-        rows: [],
-        total: 0,
-      })),
-      hasContracts
-        ? call<{ all: number }>("contract.counts", {}).catch(() => ({
-            all: 0,
-          }))
-        : Promise.resolve({ all: 0 }),
-    ]);
+    const hasQuotes = profile.customerTabs.includes("quotes");
+    const [accounts, objects, recalls, debtors, contracts, quotes] =
+      await Promise.all([
+        call<Page<unknown>>("party.account:list", { limit: 1 }),
+        call<Page<unknown>>("workorder.view.objects", { limit: 1 }),
+        call<Page<unknown>>("recall.recall:list", {
+          filters: { status: ["listed", "invited"] },
+          limit: 1,
+        }).catch(() => ({ rows: [], total: 0 })),
+        call<Page<unknown>>("billing.debtors", { limit: 1 }).catch(() => ({
+          rows: [],
+          total: 0,
+        })),
+        hasContracts
+          ? call<{ all: number }>("contract.counts", {}).catch(() => ({
+              all: 0,
+            }))
+          : Promise.resolve({ all: 0 }),
+        // Teklifler counts the quotes still open (a draft, given, thought over).
+        hasQuotes
+          ? call<{ open: number }>("sales.quote.counts", {}).catch(() => ({
+              open: 0,
+            }))
+          : Promise.resolve({ open: 0 }),
+      ]);
     return {
       customers: accounts.total,
       debtors: debtors.total,
       objects: objects.total,
       recalls: recalls.total,
       contracts: contracts.all,
+      quotes: quotes.open,
     };
   }, [round]);
   const accounts = useLoad(
@@ -256,7 +266,9 @@ const CustomersPage = ({
           ? term("object.plural")
           : id === "contracts"
             ? "Sözleşmeler"
-            : term("recall.plural");
+            : id === "quotes"
+              ? "Teklifler"
+              : term("recall.plural");
   const markInvited = async (row: Recall): Promise<void> => {
     try {
       await call("recall.markInvited", { id: row.id, version: row.version });
@@ -306,6 +318,15 @@ const CustomersPage = ({
       navigation.replace({ view: "customers", tab: id });
     },
   };
+  // Teklifler is the sales module's own list under the same title and tabs.
+  if (tab === "quotes")
+    return (
+      <QuotesTab
+        title={title}
+        tabs={tabsProp}
+        onCounted={() => setRound((value) => value + 1)}
+      />
+    );
   // Sözleşmeler is the contract module's own list under the same title and tabs.
   if (tab === "contracts")
     return (

@@ -134,10 +134,10 @@ const TodayPage = (): ReactElement => {
     // The ustas, planned in the calendar: Personel's, or Ayarlar' without it.
     {
       id: "staff",
-      label: "Ustalarınızı ekleyin",
+      label: "Çalışanlarınızı ekleyin",
       hint: has("personnel")
         ? "Personel > Yeni personel: aylık net maaşıyla."
-        : "Ayarlar > Personel ve usta.",
+        : `Ayarlar > Personel ve ${lower("resource")}.`,
       isDone: load.data?.hasStaff === true,
       onSelect: () =>
         has("personnel")

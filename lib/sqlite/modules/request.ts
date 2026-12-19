@@ -1,3 +1,4 @@
+import { uniqueKey } from "@handijitcom/data";
 import { normalizePhone } from "@handijitcom/tr";
 import { createSequences, createStore } from "@handijitcom/data/sqlite";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
@@ -89,6 +90,11 @@ type QueueRow = {
   readonly callbackDueAt: string | null;
   readonly lostReason: string;
   readonly workOrder: { readonly id: string; readonly code: string } | null;
+  /** The quote the call became (`request.quote`), its number once given. */
+  readonly quote: {
+    readonly id: string;
+    readonly number: string | null;
+  } | null;
 };
 
 /** A call's tab on the screen and the statuses it holds. */
@@ -114,6 +120,9 @@ const window = z.enum(["", "morning", "noon", "evening"]);
 
 /** The sequence a call's number comes from: `TL-000001` (section 3.1, the call's number). */
 const REQUEST_SERIES = { key: "service.request", prefix: "TL-", width: 6 };
+
+/** A quote (domain-commercial-document's document) a call became. */
+const QUOTE_RECORD = "commercialdocument.document";
 
 /**
  * The request module (`request`, section 5.2 request; ux/service-and-work-order.md "Çağrılar"): a
@@ -158,7 +167,7 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const sla = createSlaService(context.data);
   const sequences = createSequences(context.data);
 
-  /** Another module's record channel: its row, its refusal thrown. */
+  /** Another module's channel: its row or value, its refusal thrown. */
   const call = <T>(channel: string, input?: unknown): T => {
     const answer = (
       ops[channel] as (input?: unknown) => Record<string, unknown>
@@ -172,7 +181,7 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           details: answer.details as never,
         }
       );
-    return answer.row as T;
+    return ("row" in answer ? answer.row : answer.value) as T;
   };
 
   if (world.isModuleOn("request"))
@@ -280,6 +289,22 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         }
       : null;
 
+  const quoteOf = (
+    raw: RequestRaw
+  ): { readonly id: string; readonly number: string | null } | null =>
+    raw.converted_type === QUOTE_RECORD && raw.converted_id !== null
+      ? {
+          id: raw.converted_id,
+          number: (
+            db
+              .prepare(
+                "SELECT number FROM commercialdocument_document WHERE id = ?"
+              )
+              .get(raw.converted_id) as { number: string | null }
+          ).number,
+        }
+      : null;
+
   /** A call as the screens show it, with its stored score. */
   const shown = (raw: RequestRaw): QueueRow => {
     const priority = priorities.get(raw.id);
@@ -316,6 +341,7 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       callbackDueAt: raw.callback_due_at,
       lostReason: raw.lost_reason,
       workOrder: workOrderOf(raw),
+      quote: quoteOf(raw),
     };
   };
 
@@ -485,7 +511,7 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           });
           const saved = rows.insert({
             code: number.text,
-            code_key: number.text.toLocaleLowerCase("tr-TR"),
+            code_key: uniqueKey(number.text),
             received_at: world.moment(),
             account_id: account,
             contact_id: null,
@@ -736,6 +762,31 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             workOrder: { id: order.id, code: order.code },
             plan: planned,
           };
+        },
+      }),
+      // A call that asks for a price first (a klima montajı, a replacement): its quote, the
+      // call's customer (made from the caller when new) and what was said as its subject.
+      "request.quote": operation({
+        input: z.object({ id, version }),
+        undo: "Çağrı teklife döndü",
+        run: ({ id: rowId, version: stored }) => {
+          const raw = openRow(rowId, stored);
+          const account = customerOf(raw);
+          const quote = call<{ id: string }>("sales.quote.create", {
+            account,
+            subject: [raw.device, raw.description]
+              .filter((part) => part !== "")
+              .join(" · "),
+            request: raw.id,
+          });
+          const saved = rows.update(raw.id, raw.version, {
+            account_id: account,
+            status: "converted",
+            converted_type: QUOTE_RECORD,
+            converted_id: quote.id,
+            callback_due_at: null,
+          });
+          return { version: saved.version, quote: quote.id };
         },
       }),
       "request.triage": operation({

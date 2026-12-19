@@ -11,22 +11,28 @@ with program-docs `ORTAK.md`; this README says what the package has.
   section 3.3, those of the request, field, contract and sales modules included; a package joins
   only forward and only by adding its own tables, and the data host copies an older file first.
 - **Modules.** `core`, `party`, `attachments`, `catalog`, `asset`, `vehicle`, `forms`,
-  `request` (Çağrılar: the call, its priority, its service slip),
-  `workorder`, `parts`, `billing`, `messaging` (ready texts, tasks, triggers), `staff`,
+  `request` (Çağrılar: the call, its priority, its service slip or quote),
+  `workorder` (with the external service: Dış servise gönder, its return, Gönderimler), `parts`,
+  `billing`, `messaging` (ready texts, tasks, triggers), `staff`,
   `planning`, `approval`, `safekeeping`, `recall`, `contract` (Sözleşmeler: the maintenance
-  contract, its scope and visits, its fee's monthly accrual), `commission` (with the stage share),
+  contract, its scope and visits, its fee's monthly accrual), `sales` (Teklifler: a quote's
+  options, revisions and decision; an accepted option's work order and deposit), `field` (Gün
+  planı: the technicians' days, the field form, the installation report, Saha dönüşü),
+  `warranty` (Garantili, Marka hakedişi), `commission` (with the stage share),
   `personnel`, `dashboard` (with the Reports screen: section 6.5's reports), `intake`, `outputs`,
   `transfer` (backup and restore, Excel export, the records' imports), `sample` (the frame and the
   workshop's set) and the tour, `shell` (the company, the first start, the search), the
   scheduler's jobs, the `/main` entry and the `host/` shell.
 - **Screens and main.** The screens are app-kit's page templates under `ProgramFrame` and main is
   app-kit's `startProgram`: the program mounts `ServiceProgram` with its profile
-  (`defineServiceProgram`: the menu, the intake's words, the modules it has), spreads
+  (`defineServiceProgram`: the menu, the intake's words, the modules it has), its tours point
+  at the screens through `tourTargets` (`/react`), spreads
   `serviceProgramOptions` into its `startProgram` call and exposes `exposeServiceProgramBridge()`
   in its preload.
 - **Scope.** No feature switches, no menu limit, no lift, no satisfaction call, no complaints
   (ORTAK §8, §14). A profile names its `modules` at build time (`"safekeeping"`, `"commission"`,
-  `"personnel"`, `"approval"`; the screens ask `has(module)`; the prim needs Personel); the plan
+  `"personnel"`, `"approval"`, `"warranty"`; the screens ask `has(module)`; the prim needs
+  Personel); the plan
   and the workshop calendar book staff (ustas) only; the work order's "Şikâyet", the customer's
   stated problem, stays. A profile draws its Bugün (`home`: its tiles and its list) and, when
   its intake keeps a tyre set (`intake.receives: "tyre-set"`), its work orders' own intake

@@ -26,6 +26,7 @@ import { useState } from "react";
 import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
+import { useBrandClaims } from "./brand-claims";
 import { CollectFor } from "./account";
 import type { AccountStateRow } from "./account";
 
@@ -132,7 +133,7 @@ const BillingPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, print } = useService();
+  const { call, print, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(
@@ -161,6 +162,16 @@ const BillingPage = ({
     () => call<Page<Money>>("billing.movements", { limit: 300 }),
     [round]
   );
+  // Marka hakedişi (the warranty module's): a month's claims by brand.
+  const claims = useBrandClaims({
+    isShown: tab === "claims",
+    round,
+    onChanged: () => setRound((value) => value + 1),
+  });
+  const tabs = [
+    ...TABS,
+    ...(has("warranty") ? [{ id: "claims", label: "Marka hakedişi" }] : []),
+  ];
   if (isClosing)
     return (
       <CashCloseWizard
@@ -180,6 +191,7 @@ const BillingPage = ({
     unpaid: unpaid.length,
     collections: collections.data?.total ?? 0,
     money: money.data?.total ?? 0,
+    claims: claims.load.data?.rows.length ?? 0,
   };
   const query = search.trim().toLocaleLowerCase("tr-TR");
   const moneyRows = (money.data?.rows ?? []).filter(
@@ -190,7 +202,13 @@ const BillingPage = ({
         .includes(query)
   );
   const current =
-    tab === "collections" ? collections : tab === "money" ? money : invoices;
+    tab === "claims"
+      ? claims.load
+      : tab === "collections"
+        ? collections
+        : tab === "money"
+          ? money
+          : invoices;
   return (
     <ListPage
       title="Kasa ve faturalar"
@@ -199,7 +217,7 @@ const BillingPage = ({
         onClick: () => setClosing(true),
       }}
       tabs={{
-        items: TABS.map((each) => ({
+        items: tabs.map((each) => ({
           id: each.id,
           label: each.label,
           count: counts[each.id] ?? 0,
@@ -219,41 +237,51 @@ const BillingPage = ({
       error={current.error}
       onRetry={current.reload}
       isEmpty={
-        tab === "collections"
-          ? (collections.data?.rows.length ?? 0) === 0
-          : tab === "money"
-            ? moneyRows.length === 0
-            : rows.length === 0
+        tab === "claims"
+          ? (claims.load.data?.rows.length ?? 0) === 0
+          : tab === "collections"
+            ? (collections.data?.rows.length ?? 0) === 0
+            : tab === "money"
+              ? moneyRows.length === 0
+              : rows.length === 0
       }
       isFiltered={search !== ""}
       onClearFilter={() => setSearch("")}
       empty={
-        tab === "money"
+        tab === "claims"
           ? {
-              title: "Kasa ve banka hareketi yok.",
+              title: "Bu ay garantili iş yok.",
               description:
-                "Tahsilatlar, kaporalar ve personele yapılan ödemeler burada listelenir.",
+                "Garantili servis fişi tamamlanınca markanın hakediş satırı burada listelenir.",
             }
-          : tab === "collections"
+          : tab === "money"
             ? {
-                title: "Tahsilat yok.",
+                title: "Kasa ve banka hareketi yok.",
                 description:
-                  "Faturadan tahsil edilen ödemeler burada listelenir.",
+                  "Tahsilatlar, kaporalar ve personele yapılan ödemeler burada listelenir.",
               }
-            : tab === "unpaid"
+            : tab === "collections"
               ? {
-                  title: "Ödenmemiş fatura yok.",
-                  description: "Bütün faturalar tahsil edildi.",
-                }
-              : {
-                  title: "Henüz fatura yok.",
+                  title: "Tahsilat yok.",
                   description:
-                    "İş tamamlanınca iş emrinden Fatura kes ile kesilir.",
+                    "Faturadan tahsil edilen ödemeler burada listelenir.",
                 }
+              : tab === "unpaid"
+                ? {
+                    title: "Ödenmemiş fatura yok.",
+                    description: "Bütün faturalar tahsil edildi.",
+                  }
+                : {
+                    title: "Henüz fatura yok.",
+                    description:
+                      "İş tamamlanınca iş emrinden Fatura kes ile kesilir.",
+                  }
       }
       testId="billing"
     >
-      {tab === "money" ? (
+      {tab === "claims" ? (
+        claims.view
+      ) : tab === "money" ? (
         <DataTable<Money>
           label="Kasa ve banka"
           rows={moneyRows}

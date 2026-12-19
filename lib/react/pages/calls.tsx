@@ -71,6 +71,11 @@ type Call = {
   readonly callbackDueAt: string | null;
   readonly lostReason: string;
   readonly workOrder: { readonly id: string; readonly code: string } | null;
+  /** The quote the call became, its number once given. */
+  readonly quote: {
+    readonly id: string;
+    readonly number: string | null;
+  } | null;
 };
 
 type Queue = Page<Call> & { readonly counts: Readonly<Record<string, number>> };
@@ -152,15 +157,22 @@ const GradeBadge = ({
   </StatusBadge>
 );
 
-const StatusOf = ({
-  status,
-}: {
-  readonly status: RequestStatus;
-}): ReactElement => (
-  <StatusBadge tone={REQUEST_STATUSES[status].tone}>
-    {REQUEST_STATUSES[status].label}
-  </StatusBadge>
-);
+/** A call's state in the program's words: a converted call says what it became. */
+const statusLabel = (request: Call, workOrderWord: string): string =>
+  request.status !== "converted"
+    ? REQUEST_STATUSES[request.status].label
+    : request.quote !== null
+      ? "Teklife döndü"
+      : `${workOrderWord}ne döndü`;
+
+const StatusOf = ({ request }: { readonly request: Call }): ReactElement => {
+  const { term } = useService();
+  return (
+    <StatusBadge tone={REQUEST_STATUSES[request.status].tone}>
+      {statusLabel(request, term("workOrder"))}
+    </StatusBadge>
+  );
+};
 
 /**
  * Çağrılar (ListPage, ux/service-and-work-order.md 1.2): the calls in their priority's order,
@@ -291,7 +303,7 @@ const CallsPage = ({
               key: "status",
               label: "Durum",
               isAlwaysVisible: true,
-              render: (row) => <StatusOf status={row.status} />,
+              render: (row) => <StatusOf request={row} />,
             },
           ]}
         />
@@ -981,7 +993,7 @@ type CallDialog =
  * işlemler.
  */
 const CallPage = ({ id }: { readonly id: string }): ReactElement => {
-  const { call, term } = useService();
+  const { call, term, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [round, setRound] = useState(0);
@@ -1008,6 +1020,21 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
       });
       toast.success("Randevu bekleyenlere alındı.");
       reload();
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+  };
+  // A call that asks for a price first becomes a quote (the sales module's).
+  const hasQuotes = profile.customerTabs.includes("quotes");
+  const toQuote = async (): Promise<void> => {
+    if (request === null) return;
+    try {
+      const made = await call<{ quote: string }>("request.quote", {
+        id: request.id,
+        version: request.version,
+      });
+      toast.success("Teklif hazırlandı; kalemlerini ekleyin.");
+      navigation.navigate({ view: "quote", id: made.quote });
     } catch (cause) {
       toast.error(sayError(cause));
     }
@@ -1101,6 +1128,15 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
                 />
               </FormGridItem>
             )}
+            {request.quote === null ? null : (
+              <FormGridItem span={6}>
+                <ReadOnlyValue
+                  label="Teklif"
+                  value={request.quote.number ?? "Taslak"}
+                  onOpen={open("quote", request.quote.id)}
+                />
+              </FormGridItem>
+            )}
           </FormGrid>
         </ContentCard>
         <ContentCard title="Öncelik">
@@ -1165,25 +1201,34 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
           : {
               meta: `${request.code} · ${formatDateTime(request.receivedAt)}`,
               status: {
-                label: REQUEST_STATUSES[request.status].label,
+                label: statusLabel(request, workOrderWord),
                 tone: REQUEST_STATUSES[request.status].tone,
               },
               nextStep:
-                request.workOrder !== null
+                request.quote !== null
                   ? {
-                      label: `${workOrderWord}ni aç`,
+                      label: "Teklifi aç",
                       onClick: () =>
                         navigation.navigate({
-                          view: "work-order",
-                          id: (request.workOrder as { id: string }).id,
+                          view: "quote",
+                          id: (request.quote as { id: string }).id,
                         }),
                     }
-                  : {
-                      label: `${workOrderWord}ne çevir`,
-                      onClick: () => setDialog("convert"),
-                      isDisabled: !active,
-                      disabledReason: `Kaybedilen çağrı ${workOrderWord.toLocaleLowerCase("tr-TR")}ne çevrilmez.`,
-                    },
+                  : request.workOrder !== null
+                    ? {
+                        label: `${workOrderWord}ni aç`,
+                        onClick: () =>
+                          navigation.navigate({
+                            view: "work-order",
+                            id: (request.workOrder as { id: string }).id,
+                          }),
+                      }
+                    : {
+                        label: `${workOrderWord}ne çevir`,
+                        onClick: () => setDialog("convert"),
+                        isDisabled: !active,
+                        disabledReason: `Kaybedilen çağrı ${workOrderWord.toLocaleLowerCase("tr-TR")}ne çevrilmez.`,
+                      },
             })}
         secondaryActions={
           active
@@ -1204,6 +1249,15 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
                   label: "Randevu bekliyor",
                   onSelect: () => void awaitAppointment(),
                 },
+                ...(hasQuotes
+                  ? [
+                      {
+                        id: "quote",
+                        label: "Teklif hazırla",
+                        onSelect: () => void toQuote(),
+                      },
+                    ]
+                  : []),
                 {
                   id: "priority",
                   label: "Önceliği değiştir",
