@@ -48,6 +48,8 @@ type Service = {
     readonly code: string;
     readonly name: string;
     readonly quantity: number;
+    /** The part's unit ("adet", "m"). */
+    readonly unit: string;
     readonly isGone: boolean;
   }[];
 };
@@ -309,7 +311,8 @@ const ServicePage = ({
                           key: "quantity",
                           label: isPackage ? "Dahil miktar" : "Adet",
                           isNumeric: true,
-                          render: (row) => pieces(row.quantity),
+                          render: (row) =>
+                            `${pieces(row.quantity)} ${row.unit}`,
                         },
                       ]}
                     />

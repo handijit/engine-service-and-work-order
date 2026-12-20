@@ -291,9 +291,8 @@ const TodayPage = (): ReactElement => {
                 title="Kutulara tıklayın"
                 onDismiss={() => void tipSeen.markSeen()}
               >
-                {isStorage
-                  ? "Her kutu saydığı listeyi açar."
-                  : `Her kutu o durumdaki ${lower("workOrder.plural")} listesini açar.`}
+                {/* A tile counts calls, jobs, reminders or sets: each opens its own list. */}
+                Her kutu saydığı listeyi açar.
               </ContextualTip>
             ),
           })}

@@ -16,7 +16,13 @@ type Service = {
   vatRate: number;
   description: string;
   workHours: number | null;
-  parts: { product: string; name: string; quantity: number; isGone: boolean }[];
+  parts: {
+    product: string;
+    name: string;
+    quantity: number;
+    unit: string;
+    isGone: boolean;
+  }[];
 };
 type Line = {
   id: string;
@@ -81,9 +87,10 @@ describe("Hizmetler", () => {
         workTypeName: "Onarım",
         price: 18_000_000,
         workHours: 2,
+        // Each part with its unit, as a montaj paketi's included quantity reads it.
         parts: [
-          { product: oil.id, quantity: 40_000, isGone: false },
-          { product: filter.id, quantity: 10_000, isGone: false },
+          { product: oil.id, quantity: 40_000, unit: "adet", isGone: false },
+          { product: filter.id, quantity: 10_000, unit: "adet", isGone: false },
         ],
       });
       // A service of no kind of work, no parts, an unknown kind's code shown as it is.

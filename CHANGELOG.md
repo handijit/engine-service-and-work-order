@@ -7,6 +7,17 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.4.1] - 2026-12-20
+
+### Fixed
+
+- Bugün's first-run tip says what every tile does: "Her kutu saydığı listeyi açar." (a call-led
+  program's tiles open calls, Gün planı and reminders, not a work order list).
+- An object's last job reads "Son servis" in a program without an intake (the technician goes to
+  the device), "Son gelişi" in the workshop: the objects list, the object's page and its card.
+- A montaj paketi's included quantity shows its part's unit ("4 m", "1 adet");
+  `catalog.service.get`'s parts carry `unit`.
+
 ## [13.4.0] - 2026-12-20
 
 Teknik servis's numbers and sample: its service slips numbered in its word, its quotes and a job

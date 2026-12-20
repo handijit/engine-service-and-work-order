@@ -114,19 +114,23 @@ const serviceOperations = (
     parts: card.components.map((component) => {
       const part = db
         .prepare(
-          "SELECT code, name, status, deleted_at FROM product_product WHERE id = ?"
+          `SELECT p.code AS code, p.name AS name, p.status AS status, p.deleted_at AS deleted_at,
+             u.symbol AS unit
+           FROM product_product p JOIN product_unit u ON u.id = p.base_unit_id WHERE p.id = ?`
         )
         .get(component.productId) as {
         code: string;
         name: string;
         status: string;
         deleted_at: string | null;
+        unit: string;
       };
       return {
         product: component.productId,
         code: part.code,
         name: part.name,
         quantity: component.quantity,
+        unit: part.unit,
         isGone: part.deleted_at !== null || part.status !== "active",
       };
     }),

@@ -614,7 +614,7 @@ const CustomersPage = ({
               },
               {
                 key: "last",
-                label: "Son gelişi",
+                label: lastVisitLabel(profile.intake === undefined),
                 render: (row) =>
                   row.lastVisit === null ? "–" : formatDate(row.lastVisit),
               },
@@ -733,6 +733,13 @@ const CustomersPage = ({
     </>
   );
 };
+
+/**
+ * An object's last job: its last visit to the shop, or, in a program without an intake (the
+ * technician goes to the device), its last service.
+ */
+const lastVisitLabel = (isField: boolean): string =>
+  isField ? "Son servis" : "Son gelişi";
 
 const intakeNameLabel = (isVehicle: boolean): string =>
   isVehicle ? "Marka ve model" : "Model";
@@ -1036,7 +1043,7 @@ const CustomerPage = ({
                   },
                   {
                     key: "last",
-                    label: "Son gelişi",
+                    label: lastVisitLabel(profile.intake === undefined),
                     render: (row) =>
                       row.lastVisit === null ? "–" : formatDate(row.lastVisit),
                   },
@@ -1298,7 +1305,7 @@ const ObjectPage = ({
                   </FormGridItem>
                   <FormGridItem span={4}>
                     <ReadOnlyValue
-                      label="Son gelişi"
+                      label={lastVisitLabel(profile.intake === undefined)}
                       value={
                         object.lastVisit === null
                           ? "–"
