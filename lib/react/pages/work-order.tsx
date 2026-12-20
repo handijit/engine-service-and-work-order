@@ -42,6 +42,8 @@ import {
   useService,
 } from "../kit";
 import { LINE_PRICE_LABELS } from "../line-price";
+import { MessageDialog, momentValues, objectValues } from "../messages";
+import type { MessageAsk } from "../messages";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { useIsMaintenanceType, usePrintCard } from "./maintenance";
@@ -218,6 +220,7 @@ const WorkOrderPage = ({
     | { kind: "external-send" }
     | { kind: "warranty" }
     | { kind: "external-return"; job: External }
+    | { kind: "message" }
     | null
   >(null);
   const [isBusy, setBusy] = useState(false);
@@ -279,6 +282,8 @@ const WorkOrderPage = ({
       proformas,
       papers,
       fields,
+      // The moment the page was read: a planned start after it is still ahead.
+      readAt: Date.now(),
     };
   }, [id, round]);
   const reload = (): void => {
@@ -450,6 +455,66 @@ const WorkOrderPage = ({
     }
   };
 
+  const head = data?.head ?? null;
+  const objectName =
+    head?.vehicle === null || head?.vehicle === undefined
+      ? (head?.object?.name ?? "")
+      : [head.vehicle.make, head.vehicle.model, head.vehicle.year]
+          .filter(Boolean)
+          .join(" ");
+  // "WhatsApp'ı metinle aç" (ORTAK §13): the ready texts that fit the job as it stands, the
+  // appointment's while it is planned ahead, Hazır once done, the lines awaiting the customer's
+  // answer while asked. No payment reminder.
+  const pendingLines = hasApproval
+    ? lines.filter((line) => line.approvalStatus === "pending")
+    : [];
+  const messageValues = {
+    iş: order?.code ?? "",
+    ...objectValues(head?.object?.code, objectName),
+  };
+  const isPlannedAhead =
+    order !== null &&
+    order.planned_start !== null &&
+    data !== null &&
+    Date.parse(order.planned_start) > data.readAt &&
+    !["completed", "delivered", "closed", "cancelled"].includes(order.status);
+  const messageAsks: readonly MessageAsk[] =
+    order === null || head === null || head.customer.id === ""
+      ? []
+      : [
+          ...(isPlannedAhead
+            ? (["appointment", "appointmentReminder"] as const).map((kind) => ({
+                kind,
+                values: {
+                  ...messageValues,
+                  ...momentValues(order.planned_start as string),
+                },
+              }))
+            : []),
+          ...(order.status === "completed"
+            ? [{ kind: "ready" as const, values: messageValues }]
+            : []),
+          ...(pendingLines.length > 0
+            ? [
+                {
+                  kind: "approval" as const,
+                  values: {
+                    ...messageValues,
+                    kalemler: pendingLines
+                      .map(
+                        (line) =>
+                          `• ${line.description}: ${formatMoney(line.net)}`
+                      )
+                      .join("\n"),
+                    toplam: formatMoney(
+                      pendingLines.reduce((sum, line) => sum + line.net, 0)
+                    ),
+                  },
+                },
+              ]
+            : []),
+        ];
+
   const actions: MenuItem[] =
     order === null
       ? []
@@ -614,6 +679,15 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
+          ...(messageAsks.length === 0
+            ? []
+            : [
+                {
+                  id: "message",
+                  label: "Müşteriye mesaj yaz",
+                  onSelect: () => setDialog({ kind: "message" }),
+                },
+              ]),
           // Garantili (the warranty module's): while the job is still open.
           ...(has("warranty") &&
           !["completed", "delivered", "closed", "cancelled"].includes(
@@ -658,13 +732,6 @@ const WorkOrderPage = ({
               ]),
         ];
 
-  const head = data?.head ?? null;
-  const objectName =
-    head?.vehicle === null || head?.vehicle === undefined
-      ? (head?.object?.name ?? "")
-      : [head.vehicle.make, head.vehicle.model, head.vehicle.year]
-          .filter(Boolean)
-          .join(" ");
   const title =
     order === null
       ? term("workOrder")
@@ -674,6 +741,7 @@ const WorkOrderPage = ({
   const isLocked =
     order !== null &&
     ["completed", "delivered", "closed", "cancelled"].includes(order.status);
+
   const measurementForms = useMeasurementFormCount(order?.id ?? null);
 
   const lineColumns: DataTableColumn<Line>[] = [
@@ -1210,6 +1278,16 @@ const WorkOrderPage = ({
               workOrder={order.id}
               onClose={() => setDialog(null)}
               onPlanned={reload}
+            />
+          ) : null}
+          {dialog?.kind === "message" && head !== null ? (
+            <MessageDialog
+              recipient={{
+                name: head.customer.name,
+                phone: head.customer.phone,
+              }}
+              asks={messageAsks}
+              onClose={() => setDialog(null)}
             />
           ) : null}
           {dialog?.kind === "warranty" ? (

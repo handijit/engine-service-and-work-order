@@ -1,3 +1,5 @@
+import { WhatsAppDialog } from "@handijitcom/app-kit/program-react";
+import { fillMessage } from "@handijitcom/engine-service-and-work-order";
 import {
   ChipGroup,
   Combobox,
@@ -5,6 +7,7 @@ import {
   FormDialog,
   FormGrid,
   FormGridItem,
+  formatPhone,
   Input,
   Textarea,
   toast,
@@ -13,7 +16,7 @@ import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import { readSetting, sayError, useService } from "../kit";
-import { fillText, seasonLabel } from "./storage-kit";
+import { seasonLabel } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
 
 /** The company as a ready text names it. */
@@ -227,9 +230,10 @@ const PlaceDialog = ({
 };
 
 /**
- * Davet metni (FormDialog 480): the season's ready text for this customer (Ayarlar > Mesaj
- * metinleri), changed here if wanted; Kopyala puts it on the clipboard for the user's own
- * messaging and marks the row invited. No message is sent (ORTAK §13).
+ * Davet metni (WhatsApp'ı metinle aç, ORTAK §13): the season's ready text for this customer
+ * (Ayarlar > Mesaj metinleri), changed there if wanted, in app-kit's WhatsAppDialog: WhatsApp
+ * opens with it at the customer's mobile phone, or Metni kopyala puts it on the clipboard for the
+ * user's own messaging; either marks the row invited. No message is sent.
  */
 const InviteTextDialog = ({
   row,
@@ -243,15 +247,14 @@ const InviteTextDialog = ({
     readonly source: string;
     readonly customer: string;
     readonly plate: string;
+    readonly phone: string | null;
   };
   readonly onClose: () => void;
   readonly onDone: () => void;
-}): ReactElement => {
+}): ReactElement | null => {
   const { call } = useService();
   const company = useCompany();
   const [text, setText] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setSaving] = useState(false);
   useEffect(() => {
     if (company === null) return;
     void Promise.all([
@@ -260,63 +263,46 @@ const InviteTextDialog = ({
     ]).then(
       ([template, found]) =>
         setText(
-          fillText(template ?? "", {
+          fillMessage(template ?? "", {
             müşteri: row.customer,
             plaka: row.plate,
             sezon: seasonLabel(found.item.season).toLocaleLowerCase("tr-TR"),
             firma: company.name ?? "",
-            telefon: company.phone ?? "",
+            telefon:
+              company.phone === null || company.phone === undefined
+                ? ""
+                : formatPhone(company.phone),
           })
         ),
-      (cause: unknown) => setError(sayError(cause))
+      (cause: unknown) => {
+        toast.error(sayError(cause));
+        onClose();
+      }
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per row and company
   }, [call, company, row]);
-  const submit = async (): Promise<void> => {
-    if (text === null || text.trim() === "") {
-      setError("Davet metnini yazın.");
-      return;
-    }
-    setSaving(true);
+  /** The row is invited once the text went out by WhatsApp or by the user's copy. */
+  const invited = async (): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(text.trim());
       if (row.status === "listed")
         await call("recall.markInvited", { id: row.id, version: row.version });
-      toast.success(
-        "Davet metni kopyalandı; müşteriye kendi mesajınızla gönderin."
-      );
       onDone();
     } catch (cause) {
-      setError(sayError(cause));
-      setSaving(false);
+      toast.error(sayError(cause));
     }
   };
+  if (text === null) return null;
   return (
-    <FormDialog
+    <WhatsAppDialog
       isOpen
       onClose={onClose}
       title={`Davet metni · ${row.customer}`}
-      submitLabel="Kopyala"
-      onSubmit={submit}
-      isSubmitting={isSaving}
-      error={error}
-      size="compact"
+      recipient={{ name: row.customer, phone: row.phone }}
+      texts={[{ id: "season", label: "Sezon daveti", text }]}
+      onOpened={invited}
+      onCopied={invited}
       testId="invite-dialog"
-    >
-      <FormGrid>
-        <FormGridItem span={12}>
-          <Field label="Metin" hint="Kopyalanınca satır Davet edildi olur.">
-            {(props) => (
-              <Textarea
-                {...props}
-                rows={6}
-                value={text ?? ""}
-                onChange={(event) => setText(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-      </FormGrid>
-    </FormDialog>
+    />
   );
 };
 
@@ -358,7 +344,9 @@ const NoticeDialog = ({
     void readSetting<string>(call, "safekeeping.noticeText").then(
       (text) =>
         setTemplate(
-          one === undefined ? (text ?? "") : fillText(text ?? "", valuesOf(one))
+          one === undefined
+            ? (text ?? "")
+            : fillMessage(text ?? "", valuesOf(one))
         ),
       (cause: unknown) => setError(sayError(cause))
     );
@@ -375,7 +363,7 @@ const NoticeDialog = ({
         await call("safekeeping.notice.record", {
           items: [item.id],
           channel,
-          body: fillText(template, valuesOf(item)),
+          body: fillMessage(template, valuesOf(item)),
           ...(item.phone === null ? {} : { recipient: item.phone }),
         });
       toast.success(

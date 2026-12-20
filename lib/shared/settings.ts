@@ -46,6 +46,12 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  *   30).
  * - `maintenance.workTypes`: the work type codes whose job, delivered or closed, completes the
  *   vehicle's maintenance plan (a sector's: oto servis `BAKIM`).
+ * - `messaging.text.*` (`shared/messages.ts`): the ready texts WhatsApp opens with (Ayarlar ›
+ *   Mesaj metinleri): `appointment` and `appointmentReminder` ({müşteri}, {tarih}, {saat},
+ *   {firma}, {telefon}), `ready` ({iş} and {cihaz} or {plaka} besides), `approval` ({kalemler},
+ *   {toplam} besides) and `maintenance` ({tarih} and {cihaz} or {plaka}). The engine's words
+ *   are a device's; a vehicle program gives its own ({plaka} plakalı aracınız). No payment
+ *   reminder (ORTAK §13).
  * - `sales.validDays`: how many days a new quote is valid (15).
  * - `sales.lostReasons`: why a quote is rejected or lost, offered as chips (a sector's own list).
  * - `workorder.installationTypes`: the work type codes whose job prints the installation report
@@ -100,6 +106,16 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "intake.workType": "",
   "maintenance.dueWithinDays": 30,
   "maintenance.workTypes": [],
+  "messaging.text.appointment":
+    "Sayın {müşteri}, {tarih} günü saat {saat} için randevunuz alındı. {firma} {telefon}",
+  "messaging.text.appointmentReminder":
+    "Sayın {müşteri}, {tarih} günü saat {saat} randevunuzu hatırlatırız. Gelemeyecekseniz lütfen bize haber verin. {firma} {telefon}",
+  "messaging.text.ready":
+    "Sayın {müşteri}, {cihaz} cihazınız hazır; teslim alabilirsiniz. {firma} {telefon}",
+  "messaging.text.approval":
+    "Sayın {müşteri}, {cihaz} cihazınız için onayınızı bekleyen işler:\n{kalemler}\nToplam: {toplam} (KDV hariç)\nOnaylıyorsanız bu mesaja yanıt verebilir ya da bizi arayabilirsiniz. {firma} {telefon}",
+  "messaging.text.maintenance":
+    "Sayın {müşteri}, {cihaz} cihazınızın bakım zamanı geldi ({tarih}). Randevu için bizi arayabilirsiniz. {firma} {telefon}",
   "recall.deferredLeadDays": 15,
   "request.priorityRules": DEFAULT_PRIORITY_RULES as unknown as JsonValue,
   "request.triage": DEFAULT_TRIAGE as unknown as JsonValue,

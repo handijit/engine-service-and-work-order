@@ -27,8 +27,9 @@ const BUDGETS = {
   // Teklifler with the quote page, Model fiyatları, the quality and threshold sections, the work
   // order board, the support period, the deferred work, the invoice's e-Belge part and the
   // customer's Fatura bilgileri, the devices, the measurement forms, the fault codes, the montaj
-  // paketleri and Öncelik kuralları (measured 151.6 kB).
-  "build/react.mjs": 157_000,
+  // paketleri, Öncelik kuralları, the message dialog with Mesaj metinleri and the e-Arşiv portal
+  // sheet (measured 157.3 kB).
+  "build/react.mjs": 163_000,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

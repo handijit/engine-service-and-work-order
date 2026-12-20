@@ -125,38 +125,48 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
   // An account's recipient always names its phone (null without one).
   const phoneOf = (account: string): string | null =>
     recipientOf(account).phone as string | null;
-  /** The object's identity as shown (a plate spaced), "" without one. */
-  const plateOf = (object: string | null): string => {
-    if (object === null) return "";
+  /**
+   * The object's identity as shown (a plate spaced) and its name (a device's, for a ready text);
+   * both "" without one.
+   */
+  const objectOf = (
+    object: string | null
+  ): { readonly plate: string; readonly name: string } => {
+    if (object === null) return { plate: "", name: "" };
     // The row's object is a live foreign key of asset_object.
     const found = db
-      .prepare("SELECT code FROM asset_object WHERE id = ?")
-      .get(object) as { code: string };
-    return shownCode(world, object, found.code);
+      .prepare("SELECT code, name FROM asset_object WHERE id = ?")
+      .get(object) as { code: string; name: string };
+    return { plate: shownCode(world, object, found.code), name: found.name };
   };
-  const recallRow = (raw: RecallRaw): RecordServiceRow => ({
-    id: raw.id,
-    version: raw.version,
-    created_at: raw.created_at,
-    updated_at: raw.updated_at,
-    deleted_at: raw.deleted_at,
-    account: raw.account_id,
-    // The names a list reads beside the ids (Sezon daveti: the customer, the plate, the set).
-    customer: (
-      world.services.party.accounts.get(raw.account_id) as { name: string }
-    ).name,
-    plate: plateOf(raw.object_id),
-    source: raw.source_id,
-    object: raw.object_id,
-    reason: raw.reason_code,
-    title: titleOf(raw),
-    due_on: raw.due_on,
-    status: raw.status,
-    phone: phoneOf(raw.account_id),
-    invited_at: raw.invited_at,
-    appointment: raw.appointment_id,
-    work_order: raw.work_order_id,
-  });
+  const recallRow = (raw: RecallRaw): RecordServiceRow => {
+    const shown = objectOf(raw.object_id);
+    return {
+      id: raw.id,
+      version: raw.version,
+      created_at: raw.created_at,
+      updated_at: raw.updated_at,
+      deleted_at: raw.deleted_at,
+      account: raw.account_id,
+      // The names a list reads beside the ids (Sezon daveti: the customer, the plate, the set).
+      customer: (
+        world.services.party.accounts.get(raw.account_id) as { name: string }
+      ).name,
+      plate: shown.plate,
+      // The object's name, for the ready text of its maintenance (Bakım zamanı).
+      object_name: shown.name,
+      source: raw.source_id,
+      object: raw.object_id,
+      reason: raw.reason_code,
+      title: titleOf(raw),
+      due_on: raw.due_on,
+      status: raw.status,
+      phone: phoneOf(raw.account_id),
+      invited_at: raw.invited_at,
+      appointment: raw.appointment_id,
+      work_order: raw.work_order_id,
+    };
+  };
   const requiredRow = (rowId: string): RecallRaw =>
     rows.get(rowId) ?? notFound(world, "id", "recallNotFound");
   const wrongStatus = (): never => {

@@ -436,6 +436,14 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
         );
       },
     }),
+    // An account's name and phone for a ready text WhatsApp opens with (ORTAK §13).
+    "messaging.recipient": operation({
+      input: z.object({ account: id }),
+      run: ({ account }) => {
+        const found = recipientOf({ account });
+        return { name: found.name, phone: found.phone };
+      },
+    }),
     "messaging.task.create": operation({
       input: z.object({
         about: subject,

@@ -1,5 +1,6 @@
 import { parsePrice } from "@handijitcom/app-kit";
 import {
+  ContentCard,
   ListPage,
   RecordPage,
   useNavigation,
@@ -471,7 +472,8 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
       invoice.number !== null &&
       invoice.status !== "draft" &&
       invoice.status !== "cancelled" &&
-      invoice.status !== "rejected"
+      invoice.status !== "rejected",
+    invoice?.number ?? ""
   );
   return (
     <>
@@ -527,58 +529,67 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
           {
             id: "summary",
             label: "Özet",
+            // The invoice's card, and an issued one's e-Belge card beside it (ORTAK §13).
+            frame: "cards",
             content:
               invoice === null ? null : (
-                <FormGrid>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Müşteri"
-                      value={invoice.party_name}
-                      onOpen={open("customer", invoice.account)}
-                    />
-                  </FormGridItem>
-                  {invoice.work_order === null ? null : (
-                    <FormGridItem span={4}>
-                      <ReadOnlyValue
-                        label={term("workOrder")}
-                        value={invoice.workOrderCode ?? "–"}
-                        onOpen={open("work-order", invoice.work_order)}
-                      />
-                    </FormGridItem>
-                  )}
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Tarih"
-                      value={formatDate(invoice.date)}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue label="Not" value={invoice.note ?? "–"} />
-                  </FormGridItem>
-                  <FormGridItem span={6}>
-                    <TotalsList
-                      items={[
-                        {
-                          term: "Ara toplam",
-                          description: formatMoney(invoice.subtotal ?? 0),
-                        },
-                        {
-                          term: "KDV",
-                          description: formatMoney(invoice.vat_total ?? 0),
-                        },
-                        {
-                          term: "Toplam",
-                          description: formatMoney(invoice.payable),
-                        },
-                        {
-                          term: "Kalan",
-                          description: formatMoney(invoice.open_amount),
-                        },
-                      ]}
-                    />
-                  </FormGridItem>
-                  {eInvoice.summary}
-                </FormGrid>
+                <>
+                  <ContentCard>
+                    <FormGrid>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Müşteri"
+                          value={invoice.party_name}
+                          onOpen={open("customer", invoice.account)}
+                        />
+                      </FormGridItem>
+                      {invoice.work_order === null ? null : (
+                        <FormGridItem span={4}>
+                          <ReadOnlyValue
+                            label={term("workOrder")}
+                            value={invoice.workOrderCode ?? "–"}
+                            onOpen={open("work-order", invoice.work_order)}
+                          />
+                        </FormGridItem>
+                      )}
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Tarih"
+                          value={formatDate(invoice.date)}
+                        />
+                      </FormGridItem>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Not"
+                          value={invoice.note ?? "–"}
+                        />
+                      </FormGridItem>
+                      <FormGridItem span={6}>
+                        <TotalsList
+                          items={[
+                            {
+                              term: "Ara toplam",
+                              description: formatMoney(invoice.subtotal ?? 0),
+                            },
+                            {
+                              term: "KDV",
+                              description: formatMoney(invoice.vat_total ?? 0),
+                            },
+                            {
+                              term: "Toplam",
+                              description: formatMoney(invoice.payable),
+                            },
+                            {
+                              term: "Kalan",
+                              description: formatMoney(invoice.open_amount),
+                            },
+                          ]}
+                        />
+                      </FormGridItem>
+                    </FormGrid>
+                  </ContentCard>
+                  {eInvoice.card}
+                </>
               ),
           },
         ]}

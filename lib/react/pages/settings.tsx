@@ -462,7 +462,7 @@ const SampleSection = (): ReactElement => {
 
 /**
  * Ayarlar (SettingsPage): Firma, Lisans, Personel ve usta (without the Personel module: the staff
- * are a page of the menu when it is there), a tyre hotel's Raf düzeni, Sezon ve eşikler and Mesaj
+ * are a page of the menu when it is there), a tyre hotel's Raf düzeni and Sezon ve eşikler, Mesaj
  * metinleri, İş türleri, Prim kuralları (with the commission module), Yedekleme, İçe aktarma and
  * Örnek veri. No feature switches (7.0): the program's profile decides its modules.
  */
@@ -574,9 +574,10 @@ const ServiceSettingsPage = ({
                 content: <RacksSection />,
               },
               { id: "season" as const, label: "Sezon ve eşikler", ...season },
-              { id: "texts" as const, label: "Mesaj metinleri", ...texts },
             ]
           : []),
+        // The ready texts WhatsApp opens with or the user copies (ORTAK §13), in every program.
+        { id: "texts", label: "Mesaj metinleri", ...texts },
         {
           id: "work-types",
           label: "İş türleri",

@@ -354,4 +354,84 @@ describe("e-invoice: the series, the file and the recorded e-document", () => {
     company();
     expect(String(issuedFor(REGISTERED).invoice.number)).toMatch(/^SFT/);
   });
+
+  it("lays an e-Arşiv invoice out as GİB's portal form, and names an e-Fatura buyer's as not the portal's", () => {
+    company();
+    const consumer = issuedFor(CONSUMER);
+    type Field = { key: string; label: string; value: string };
+    const sheet = valueOf<{
+      issues: { field: string; message: string }[];
+      invoice: Field[];
+      buyer: Field[];
+      lines: { position: number; fields: Field[] }[];
+      totals: Field[];
+      note: string | null;
+    }>(
+      world.call("billing.invoice.eArchive.portal", {
+        invoice: consumer.invoice.id,
+      })
+    );
+    expect(sheet.issues).toEqual([]);
+    expect(sheet.invoice.map((field) => field.value)).toEqual([
+      "18.12.2026",
+      "Türk Lirası",
+      "SATIŞ",
+    ]);
+    // The card's names split before the last word; no TCKN given: GİB's 11111111111.
+    expect(
+      sheet.buyer.map((field) => `${field.label}: ${field.value}`)
+    ).toEqual([
+      "VKN/TCKN: 11111111111",
+      "Adı: Şükrü",
+      "Soyadı: Öztürk",
+      "Ülke: Türkiye",
+      "Adres: Atatürk Mah. 5. Sok. No: 7 Çankaya/Ankara",
+    ]);
+    // 1,5 hours of 800,00: 1.200,00 at %20.
+    expect(sheet.lines[0]?.fields.map((field) => field.value)).toEqual([
+      "Periyodik bakım işçiliği",
+      "1,5",
+      expect.any(String),
+      "800,00",
+      "1.200,00",
+      "20",
+      "240,00",
+    ]);
+    expect(sheet.totals.at(-1)).toEqual({
+      key: "payable",
+      label: "Ödenecek tutar",
+      value: "1.440,00",
+    });
+    const registered = issuedFor(REGISTERED);
+    expect(
+      valueOf<{ issues: { field: string; message: string }[] }>(
+        world.call("billing.invoice.eArchive.portal", {
+          invoice: registered.invoice.id,
+        })
+      ).issues
+    ).toEqual([
+      {
+        field: "buyer.eInvoice",
+        message:
+          "Müşteri e-Fatura mükellefi: faturası e-Arşiv portalından değil, e-Fatura olarak kesilir.",
+      },
+    ]);
+  });
+
+  it("leaves a note in brackets out of a person's names (the sample's \"(örnek)\")", () => {
+    company();
+    const { invoice } = issuedFor({ ...CONSUMER, name: "Emine Kılıç (örnek)" });
+    type Field = { key: string; value: string };
+    const sheet = valueOf<{ buyer: Field[] }>(
+      world.call("billing.invoice.eArchive.portal", { invoice: invoice.id })
+    );
+    expect(
+      sheet.buyer
+        .filter(
+          (field) =>
+            field.key.startsWith("buyer.") && field.key.endsWith("Name")
+        )
+        .map((field) => field.value)
+    ).toEqual(["Emine", "Kılıç"]);
+  });
 });

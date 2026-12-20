@@ -48,6 +48,7 @@ import {
   useService,
 } from "../kit";
 import type { Page } from "../kit";
+import { MessageDialog, objectValues, PhoneWithMessage } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 import { ObjectDeferredWork, useObjectDeferred } from "./deferred-work";
@@ -91,6 +92,12 @@ type Recall = {
   readonly version: number;
   readonly account: string | null;
   readonly object: string | null;
+  /** The customer's name, the object's shown code (a plate spaced) and its name. */
+  readonly customer: string;
+  readonly plate: string;
+  readonly object_name: string;
+  /** Why it is on the list: `maintenance`, `deferred` or `season`. */
+  readonly reason: string;
   readonly title: string;
   readonly due_on: string | null;
   readonly status: string;
@@ -208,6 +215,8 @@ const CustomersPage = ({
   const [search, setSearch] = useState("");
   const [isAdding, setAdding] = useState(false);
   const [isAddingObject, setAddingObject] = useState(false);
+  // A maintenance reminder's "Bakım zamanı" message (WhatsApp'ı metinle aç, ORTAK §13).
+  const [writing, setWriting] = useState<Recall | null>(null);
   const identity = objectIdentity(profile);
   // A program without an intake adds its objects on their own (Yeni cihaz).
   const addsObjects = profile.intake === undefined;
@@ -665,7 +674,16 @@ const CustomersPage = ({
                 key: "phone",
                 label: "Telefon",
                 render: (row) =>
-                  row.phone === null ? "–" : formatPhone(row.phone),
+                  row.phone === null ? (
+                    "–"
+                  ) : row.reason === "maintenance" ? (
+                    <PhoneWithMessage
+                      phone={row.phone}
+                      onWrite={() => setWriting(row)}
+                    />
+                  ) : (
+                    formatPhone(row.phone)
+                  ),
               },
               {
                 key: "due",
@@ -708,6 +726,22 @@ const CustomersPage = ({
           />
         )}
       </ListPage>
+      {writing === null ? null : (
+        <MessageDialog
+          recipient={{ name: writing.customer, phone: writing.phone }}
+          asks={[
+            {
+              kind: "maintenance",
+              values: {
+                tarih:
+                  writing.due_on === null ? "" : formatDate(writing.due_on),
+                ...objectValues(writing.plate, writing.object_name),
+              },
+            },
+          ]}
+          onClose={() => setWriting(null)}
+        />
+      )}
       {isAddingObject ? (
         <DeviceDialog
           onClose={() => setAddingObject(false)}

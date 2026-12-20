@@ -124,6 +124,8 @@ export {
   TIRE_SEASON_OPTIONS,
 } from "./shared/records/safekeeping";
 export { SERVICE_SETTINGS } from "./shared/settings";
+export type { MessageKind, MessageText } from "./shared/messages";
+export { COMMON_MARKS, fillMessage, MESSAGE_TEXTS } from "./shared/messages";
 export type { QualityClass } from "./shared/quality";
 export {
   addedQualityClasses,

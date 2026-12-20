@@ -1,5 +1,8 @@
 import { TableCard } from "@handijitcom/app-kit/react";
-import { qualityClassesOf } from "@handijitcom/engine-service-and-work-order";
+import {
+  MESSAGE_TEXTS,
+  qualityClassesOf,
+} from "@handijitcom/engine-service-and-work-order";
 import type { QualityClass } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
@@ -32,6 +35,7 @@ import {
   WholeNumberInput,
 } from "../kit";
 import type { Page } from "../kit";
+import { objectMarkOf } from "../messages";
 
 /** A section of Ayarlar saved as a whole (SettingsPage's save at its foot). */
 type SavedSection = {
@@ -722,70 +726,105 @@ const useSeasonSection = (): SavedSection => {
   };
 };
 
-type TextsForm = { readonly season: string; readonly notice: string };
+/** A text of Ayarlar > Mesaj metinleri: its setting, its name and the marks it fills. */
+type TextField = {
+  readonly setting: string;
+  readonly label: string;
+  readonly marks: readonly string[];
+};
+
+/** The marks a hint lists, as the user writes them: "{müşteri}, {tarih} ve {firma}". */
+const marksText = (marks: readonly string[]): string => {
+  const written = marks.map((mark) => `{${mark}}`);
+  return written.length < 2
+    ? written.join("")
+    : `${written.slice(0, -1).join(", ")} ve ${written.at(-1) as string}`;
+};
 
 /**
- * Ayarlar > Mesaj metinleri (a tyre hotel): the season's invitation and the uncollected set's
- * notice, the ready texts the user copies; the marks in braces are each customer's own values.
+ * Ayarlar > Mesaj metinleri (every program, ORTAK §13): the ready texts WhatsApp opens with or the
+ * user copies, each with the marks it fills in the program's words: the appointment's
+ * confirmation and reminder, the job that is ready, the lines awaiting approval (with the approval
+ * module), the maintenance that is due (with Bakımı gelenler or Hatırlatmalar), and a tyre
+ * hotel's season invitation and uncollected set's notice. No payment reminder.
  */
 const useTextsSection = (): SavedSection => {
-  const { form, setForm, isDirty, isSaving, save } = useSettingsForm<TextsForm>(
-    ["recall.seasonText", "safekeeping.noticeText"],
-    (values) => ({
-      season: String(values["recall.seasonText"] ?? ""),
-      notice: String(values["safekeeping.noticeText"] ?? ""),
-    }),
-    (values) => ({
-      "recall.seasonText": values.season.trim(),
-      "safekeeping.noticeText": values.notice.trim(),
-    })
+  const { profile, has } = useService();
+  const object = objectMarkOf(profile);
+  const hasRecalls =
+    profile.menu.includes("maintenance") ||
+    (profile.customerTabs ?? []).includes("recalls");
+  const fields: readonly TextField[] = [
+    ...MESSAGE_TEXTS.filter(
+      (text) =>
+        (text.kind !== "approval" || has("approval")) &&
+        (text.kind !== "maintenance" || hasRecalls)
+    ).map((text) => ({
+      setting: text.setting,
+      label: text.label,
+      marks: [
+        "müşteri",
+        ...text.marks.map((mark) => (mark === "object" ? object : mark)),
+        "firma",
+        "telefon",
+      ],
+    })),
+    ...(has("safekeeping")
+      ? [
+          {
+            setting: "recall.seasonText",
+            label: "Sezon daveti",
+            marks: ["müşteri", "plaka", "sezon", "firma", "telefon"],
+          },
+          {
+            setting: "safekeeping.noticeText",
+            label: "Teslim alınmayan takım bildirimi",
+            marks: ["müşteri", "etiket", "gün", "firma", "telefon"],
+          },
+        ]
+      : []),
+  ];
+  const keys = fields.map((field) => field.setting);
+  const { form, setForm, isDirty, isSaving, save } = useSettingsForm<
+    Readonly<Record<string, string>>
+  >(
+    keys,
+    (values) =>
+      Object.fromEntries(keys.map((key) => [key, String(values[key] ?? "")])),
+    (values) =>
+      Object.fromEntries(keys.map((key) => [key, (values[key] ?? "").trim()]))
   );
   return {
     isDirty,
     isSaving,
     onSave: () =>
       save((values) =>
-        values.season.trim() === "" || values.notice.trim() === ""
-          ? "İki metni de yazın."
+        keys.some((key) => (values[key] ?? "").trim() === "")
+          ? "Mesaj metinlerinin hiçbiri boş kalmaz."
           : null
       ),
     content:
       form === null ? null : (
         <FormGrid>
-          <FormGridItem span={12}>
-            <Field
-              label="Sezon daveti"
-              hint="{müşteri}, {plaka}, {sezon}, {firma} ve {telefon} her müşterinin kendi değeriyle yazılır."
-            >
-              {(props) => (
-                <Textarea
-                  {...props}
-                  rows={4}
-                  value={form.season}
-                  onChange={(event) =>
-                    setForm({ ...form, season: event.target.value })
-                  }
-                />
-              )}
-            </Field>
-          </FormGridItem>
-          <FormGridItem span={12}>
-            <Field
-              label="Teslim alınmayan takım bildirimi"
-              hint="{müşteri}, {etiket}, {gün}, {firma} ve {telefon} her takımın kendi değeriyle yazılır."
-            >
-              {(props) => (
-                <Textarea
-                  {...props}
-                  rows={4}
-                  value={form.notice}
-                  onChange={(event) =>
-                    setForm({ ...form, notice: event.target.value })
-                  }
-                />
-              )}
-            </Field>
-          </FormGridItem>
+          {fields.map((field) => (
+            <FormGridItem key={field.setting} span={12}>
+              <Field
+                label={field.label}
+                hint={`${marksText(field.marks)} her mesajda kendi değeriyle yazılır.`}
+              >
+                {(props) => (
+                  <Textarea
+                    {...props}
+                    rows={field.setting === "messaging.text.approval" ? 6 : 3}
+                    value={form[field.setting] ?? ""}
+                    onChange={(event) =>
+                      setForm({ ...form, [field.setting]: event.target.value })
+                    }
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+          ))}
         </FormGrid>
       ),
   };

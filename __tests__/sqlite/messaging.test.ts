@@ -273,3 +273,24 @@ describe("messaging: tasks", () => {
     SLOW
   );
 });
+
+describe("messaging: a recipient for a ready text", () => {
+  it("gives an account's name and phone, null without a phone", () => {
+    world = createTestWorld();
+    const phoned = save(world, "party.account", {
+      name: "Elif Su",
+      kind: "individual",
+      phone: "0532 000 11 22",
+    });
+    expect(
+      valueOf(world.call("messaging.recipient", { account: phoned.id }))
+    ).toEqual({ name: "Elif Su", phone: "+905320001122" });
+    const bare = save(world, "party.account", {
+      name: "Ada Gıda",
+      kind: "corporate",
+    });
+    expect(
+      valueOf(world.call("messaging.recipient", { account: bare.id }))
+    ).toEqual({ name: "Ada Gıda", phone: null });
+  });
+});

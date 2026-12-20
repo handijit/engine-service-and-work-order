@@ -131,6 +131,29 @@
   flex-wrap: nowrap;
 }
 
+/* A value with its small button beside it: a phone and its message, a portal field and its copy. */
+.hd-service-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hd-space-2);
+  max-width: 100%;
+}
+
+/* The value wraps when it must; its button stays beside it. */
+.hd-service-copy > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A text value keeps its lines (an address, the portal's note). */
+.hd-service-copy--text > :first-child {
+  white-space: pre-line;
+}
+
+.hd-service-copy > :last-child {
+  flex-shrink: 0;
+}
+
 /* A row's buttons keep their labels on one line: the column widens, never a two-line button. */
 .hd-service-nowrap > * {
   flex-shrink: 0;
@@ -141,6 +164,14 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* A phone and its "Mesaj yaz" under it: the column keeps the phone's width. */
+.hd-service-phone {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--hd-space-1);
 }
 
 .hd-service-sub {

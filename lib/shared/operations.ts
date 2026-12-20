@@ -172,6 +172,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     // e-document recorded on an issued invoice (whoever issues invoices records it).
     "billing.invoice.eInvoice.check": op("billing", "read"),
     "billing.invoice.eInvoice": op("billing", "read"),
+    "billing.invoice.eArchive.portal": op("billing", "read"),
     "billing.invoice.eDocument": op(
       "billing",
       "write",
@@ -190,6 +191,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "billing.receivables": op("billing", "read"),
     "billing.due.set": op("billing", "write", COLLECT),
     "messaging.compose": op("messaging", "read"),
+    "messaging.recipient": op("messaging", "read"),
     "messaging.task.create": op("messaging", "write"),
     "messaging.task.complete": op("messaging", "write"),
     "staff.availability.hours": op("staff", "read"),

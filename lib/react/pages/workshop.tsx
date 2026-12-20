@@ -10,6 +10,8 @@ import { useState } from "react";
 
 import { sayError, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
+import { MessageButton, MessageDialog, momentValues } from "../messages";
+import type { MessageRecipient } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 import { usePlanCalendar } from "./plan-calendar";
@@ -25,6 +27,8 @@ type Appointment = {
   readonly title: string | null;
   readonly starts_at: string;
   readonly status: string;
+  /** The customer the appointment is given to, or null. */
+  readonly account: string | null;
 };
 
 /** An appointment's record as its dialog edits it. */
@@ -67,6 +71,19 @@ const WorkshopPage = ({
   const [isBooking, setBooking] = useState(false);
   const [opened, setOpened] = useState<AppointmentRow | null>(null);
   const [round, setRound] = useState(0);
+  // An appointment's confirmation and reminder (WhatsApp'ı metinle aç, ORTAK §13).
+  const [writing, setWriting] = useState<{
+    readonly recipient: MessageRecipient;
+    readonly startsAt: string;
+  } | null>(null);
+  const write = (row: Appointment): void => {
+    call<MessageRecipient>("messaging.recipient", {
+      account: row.account,
+    }).then(
+      (recipient) => setWriting({ recipient, startsAt: row.starts_at }),
+      (cause: unknown) => toast.error(sayError(cause))
+    );
+  };
   // An appointment opens in its own dialog (its day, hour, usta and note), never as a work order.
   const openAppointment = (id: string): void => {
     call<AppointmentRow>("planning.appointment:get", id).then(
@@ -193,6 +210,17 @@ const WorkshopPage = ({
                   );
                 },
               },
+              {
+                key: "message",
+                label: "Mesaj",
+                isPrintHidden: true,
+                render: (row) =>
+                  row.account === null ? (
+                    "–"
+                  ) : (
+                    <MessageButton onClick={() => write(row)} />
+                  ),
+              },
             ]}
           />
         )}
@@ -209,6 +237,15 @@ const WorkshopPage = ({
             setOpened(null);
             setRound((value) => value + 1);
           }}
+        />
+      )}
+      {writing === null ? null : (
+        <MessageDialog
+          recipient={writing.recipient}
+          asks={(["appointment", "appointmentReminder"] as const).map(
+            (kind) => ({ kind, values: momentValues(writing.startsAt) })
+          )}
+          onClose={() => setWriting(null)}
         />
       )}
       {isBooking ? (

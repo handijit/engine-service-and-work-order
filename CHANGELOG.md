@@ -7,6 +7,36 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.6.0] - 2026-12-20
+
+### Added
+
+- "WhatsApp'ı metinle aç" (ORTAK §13: the program sends nothing; app-kit 7.1's `WhatsAppDialog`).
+  Ayarlar > Mesaj metinleri in every program: Randevu teyidi, Randevu hatırlatması, Hazır
+  bildirimi, Onay listesi (with the approval module) and Bakım zamanı (with Bakımı gelenler or
+  Hatırlatmalar), beside a tyre hotel's Sezon daveti and Teslim alınmayan takım bildirimi; each
+  names the marks it fills in the program's words. The settings `messaging.text.*` carry the
+  engine's words (a device's); a vehicle program gives its own. A work order's "Müşteriye mesaj
+  yaz" offers the texts that fit it (an appointment ahead, a job that is ready, the lines awaiting
+  the customer's answer with their amounts); Bakımı gelenler and Hatırlatmalar carry a message
+  button beside a maintenance's phone, Atölye > Randevular one per appointment with a customer.
+  No payment reminder.
+- `MESSAGE_TEXTS`, `fillMessage` and `COMMON_MARKS`; the operation `messaging.recipient` (an
+  account's name and phone); a recall row names its object (`object_name`).
+- "e-Arşiv portalına aktar" on an issued e-Arşiv invoice's e-Belge card: GİB's free portal takes no
+  file, so the invoice is laid out as the portal's invoice form, part by part in its order
+  (`billing.invoice.eArchive.portal`, domain-commercial-document 2.2's `eArchivePortalSheet`),
+  each value with its copy button and what to fix first; "Numarayı yaz" opens e-Belge bilgisi
+  empty for the number and ETTN the portal gave.
+
+### Changed
+
+- Sezon daveti's "Davet metni" is the standard message dialog: WhatsApp'ı aç or Metni kopyala, and
+  either marks the row invited.
+- The invoice's Özet is two cards: the invoice, and an issued invoice's e-Belge.
+- `@handijitcom/app-kit` ^7.1.0, `@handijitcom/domain-commercial-document` ^2.2.0 and
+  `@handijitcom/ui` ^4.14.0 (app-kit 7's floor: the white light page).
+
 ## [13.5.2] - 2026-12-20
 
 ### Fixed

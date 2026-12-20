@@ -121,8 +121,23 @@ with program-docs `ORTAK.md`; this README says what the package has.
   integrator; "e-Belge bilgisi" records the e-document issued for it (`billing.invoice.eDocument`),
   which the invoice list, the printed invoice and the customer's statement name. The customer's
   card keeps its tax office, address with district and province and its e-Fatura mark; Ayarlar >
-  Firma the company's district, province, postal code and a sole proprietor's names. Nothing
+  Firma the company's district, province, postal code and a sole proprietor's names. GİB's free
+  e-Arşiv portal takes no file: an e-Arşiv invoice's e-Belge card has "e-Arşiv portalına aktar",
+  the portal's invoice form filled from the invoice in its order (domain-commercial-document's
+  `eArchivePortalSheet`, `billing.invoice.eArchive.portal`), each value with its copy button;
+  "Numarayı yaz" opens e-Belge bilgisi empty for the number and ETTN the portal gave. Nothing
   connects to GİB or to an integrator.
+- **WhatsApp'ı metinle aç** (ORTAK §13: the program sends nothing). Ayarlar > Mesaj metinleri holds
+  the ready texts of every program (`MESSAGE_TEXTS`, settings `messaging.text.*`): an
+  appointment's confirmation and reminder, a job that is ready, the lines awaiting approval (with
+  the approval module) and a maintenance that is due (with Bakımı gelenler or Hatırlatmalar),
+  besides a tyre hotel's season invitation and notice; the engine's words are a device's, a
+  vehicle program gives its own. A work order's "Müşteriye mesaj yaz" offers the texts that fit
+  it as it stands; Bakımı gelenler and Hatırlatmalar (a maintenance) carry a message button beside
+  the phone, Atölye > Randevular one per appointment, and Sezon daveti's "Davet metni" is the same
+  dialog. The marks (`{müşteri}`, `{plaka}` or `{cihaz}`, `{tarih}` …) are filled by
+  `fillMessage`; app-kit's `WhatsAppDialog` opens WhatsApp at the customer's mobile phone, or
+  copies the text. No payment reminder.
 
 ## Entries
 

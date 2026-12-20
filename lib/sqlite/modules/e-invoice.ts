@@ -1,5 +1,6 @@
 import { readCompany } from "@handijitcom/data/sqlite";
 import {
+  eArchivePortalSheet,
   eInvoiceIssues,
   eInvoiceXml,
   mergeCommercialDocumentTexts,
@@ -65,8 +66,9 @@ const orNull = (value: string | null | undefined): string | null =>
 
 /**
  * A person's first and last name: the card's own when it has them, else its name split before
- * its last word ("Ayşe Nur Yılmaz": "Ayşe Nur", "Yılmaz"); a one-word name gives none, which the
- * file names as a missing name.
+ * its last word ("Ayşe Nur Yılmaz": "Ayşe Nur", "Yılmaz"), a note in brackets at its end left out
+ * ("Emine Kılıç (örnek)": "Emine", "Kılıç"); a one-word name gives none, which the file names as a
+ * missing name.
  */
 const personNameOf = (contact: {
   readonly name: string;
@@ -75,7 +77,10 @@ const personNameOf = (contact: {
 }): { firstName: string; lastName: string } => {
   if (contact.firstName.trim() !== "" && contact.lastName.trim() !== "")
     return { firstName: contact.firstName, lastName: contact.lastName };
-  const words = contact.name.trim().split(/\s+/);
+  const words = contact.name
+    .replace(/\s*\([^()]*\)\s*$/u, "")
+    .trim()
+    .split(/\s+/);
   return words.length < 2
     ? { firstName: "", lastName: "" }
     : {
@@ -222,8 +227,9 @@ const buyerOf = (
 /**
  * The e-invoice operations of the billing module: the invoice page's e-Belge part
  * (`billing.invoice.eInvoice.check`: e-Fatura or e-Arşiv, what is missing, the file's number and
- * ETTN, the recorded e-document), the file main saves (`billing.invoice.eInvoice`) and the
- * e-document recorded (`billing.invoice.eDocument`).
+ * ETTN, the recorded e-document), the file main saves (`billing.invoice.eInvoice`), GİB's e-Arşiv
+ * portal form filled from the invoice (`billing.invoice.eArchive.portal`) and the e-document
+ * recorded (`billing.invoice.eDocument`).
  */
 const eInvoiceOperations = (world: ServiceWorld): ModuleOps => {
   const { documents } = world.services;
@@ -269,6 +275,25 @@ const eInvoiceOperations = (world: ServiceWorld): ModuleOps => {
         const invoice = invoiceOf(invoiceId);
         const file = eInvoiceXml(invoice, optionsOf(invoice));
         return { fileName: file.fileName, xml: file.xml };
+      },
+    }),
+    // GİB's free e-Arşiv portal takes no file: the invoice laid out as its form, field by field
+    // in its order, each value as it is typed there (the invoice page's "e-Arşiv portalına aktar").
+    "billing.invoice.eArchive.portal": operation({
+      input: z.object({ invoice: id }),
+      run: ({ invoice: invoiceId }) => {
+        const invoice = invoiceOf(invoiceId);
+        const sheet = eArchivePortalSheet(invoice, {
+          buyer: buyerOf(world, invoice),
+          texts: E_INVOICE_TEXTS,
+        });
+        return {
+          ...sheet,
+          issues: sheet.issues.map(({ field, message }) => ({
+            field,
+            message,
+          })),
+        };
       },
     }),
     "billing.invoice.eDocument": operation({

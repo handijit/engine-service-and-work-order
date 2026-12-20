@@ -100,22 +100,10 @@ const ADVICE_STATUS: ServiceStatus = {
   tone: "warning",
 };
 
-/** Fills a ready text's marks ({müşteri}, {plaka} …); a mark without a value reads as empty. */
-const fillText = (
-  text: string,
-  values: Readonly<Record<string, string | null | undefined>>
-): string =>
-  text
-    .replace(/\{([^{}]+)\}/g, (_mark, key: string) => values[key] ?? "")
-    .replace(/\s+/g, " ")
-    .replace(/\s+([.,])/g, "$1")
-    .trim();
-
 export type { StoredItem };
 export {
   ADVICE_STATUS,
   adviceText,
-  fillText,
   SEASONS,
   seasonLabel,
   setText,

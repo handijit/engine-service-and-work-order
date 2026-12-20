@@ -6,7 +6,6 @@ import {
   Field,
   formatDate,
   formatDateTime,
-  formatPhone,
   FormDialog,
   FormGrid,
   FormGridItem,
@@ -29,6 +28,7 @@ import {
   WholeNumberInput,
 } from "../kit";
 import type { Page } from "../kit";
+import { MessageDialog, objectValues, PhoneWithMessage } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
 
 /** A row of Bakımı gelenler (`maintenance.due`). */
@@ -133,6 +133,8 @@ const MaintenancePage = (): ReactElement => {
   const [round, setRound] = useState(0);
   const [postponing, setPostponing] = useState<DueRow | null>(null);
   const [booking, setBooking] = useState<DueRow | null>(null);
+  // The row's "Bakım zamanı" message (WhatsApp'ı metinle aç, ORTAK §13).
+  const [writing, setWriting] = useState<DueRow | null>(null);
   // An appointment books an usta: the first one is offered (the user changes it).
   const [usta, setUsta] = useState<string | null>(null);
   useEffect(() => {
@@ -214,13 +216,15 @@ const MaintenancePage = (): ReactElement => {
             {
               key: "phone",
               label: "Telefon",
-              render: (row) => (
-                <span className="hd-service-nowrap">
-                  {row.phone === null
-                    ? "–"
-                    : (formatPhone(row.phone) ?? row.phone)}
-                </span>
-              ),
+              render: (row) =>
+                row.phone === null ? (
+                  "–"
+                ) : (
+                  <PhoneWithMessage
+                    phone={row.phone}
+                    onWrite={() => setWriting(row)}
+                  />
+                ),
             },
             {
               key: "due",
@@ -288,6 +292,21 @@ const MaintenancePage = (): ReactElement => {
           ]}
         />
       </ListPage>
+      {writing === null ? null : (
+        <MessageDialog
+          recipient={{ name: writing.customer, phone: writing.phone }}
+          asks={[
+            {
+              kind: "maintenance",
+              values: {
+                tarih: formatDate(writing.dueOn),
+                ...objectValues(writing.plate, writing.vehicle),
+              },
+            },
+          ]}
+          onClose={() => setWriting(null)}
+        />
+      )}
       {postponing === null ? null : (
         <PostponeDialog
           row={postponing}
