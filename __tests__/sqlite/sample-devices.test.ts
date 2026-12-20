@@ -13,6 +13,53 @@ import { save, SLOW, valueOf } from "../support/world";
 /** A device program's sample: devices for the vehicles, five calls still to be handled. */
 const DEVICE_DATA = {
   ...SERVICE_SAMPLE_DATA,
+  quotes: [
+    {
+      customer: 2,
+      subject: "Klima montajı",
+      options: [
+        {
+          name: "Tek ünite",
+          lines: [
+            { description: "Montaj işçiliği", kind: "labour", lira: 2000 },
+          ],
+        },
+        {
+          name: "İki ünite",
+          lines: [
+            { description: "Montaj işçiliği", kind: "labour", lira: 3500 },
+            { description: "Bakır boru", kind: "part", lira: 150, quantity: 6 },
+          ],
+        },
+      ],
+      state: "considering",
+    },
+    {
+      customer: 4,
+      subject: "Bulaşık makinesi değişimi",
+      options: [
+        {
+          name: "Seçenek 1",
+          lines: [{ description: "Montaj", kind: "labour", lira: 800 }],
+        },
+      ],
+      state: "draft",
+    },
+    {
+      customer: 6,
+      subject: "Televizyon paneli",
+      options: [
+        {
+          name: "Orijinal panel",
+          lines: [
+            { description: "Panel ve işçilik", kind: "part", lira: 9000 },
+          ],
+        },
+      ],
+      state: "sent",
+    },
+  ],
+  external: { destination: "Yetkili servis, Kadıköy", packageNo: "PKT-118" },
   vehicles: undefined,
   platePrefix: undefined,
   tyres: [{ size: "205/55 R16", brand: "Lassa" }],
@@ -111,6 +158,9 @@ describe("sample: a device program's devices and calls", () => {
           ),
           types: count("asset_type WHERE code IN ('TV', 'BUZDOLABI')"),
           technicians: count("employee_staff WHERE title = 'Teknisyen'"),
+          external: count(
+            "service_external_job j JOIN workorder_work_order w ON w.id = j.work_order_id WHERE j.status = 'sent' AND w.status = 'at_external_service'"
+          ),
         }).toEqual({
           devices: 25,
           vehicles: 0,
@@ -124,7 +174,23 @@ describe("sample: a device program's devices and calls", () => {
           warrantyJobs: 1,
           types: 2,
           technicians: 3,
+          external: 1,
         });
+        // The quotes as their states left them: thought over, a draft, given.
+        expect(
+          valueOf<{
+            rows: { subject: string; state: string; revision: number }[];
+          }>(world.call("sales.quote.list", {})).rows.map((row) => [
+            row.subject,
+            row.state,
+          ])
+        ).toEqual(
+          expect.arrayContaining([
+            ["Klima montajı", "considering"],
+            ["Bulaşık makinesi değişimi", "draft"],
+            ["Televizyon paneli", "sent"],
+          ])
+        );
         expect(
           world.read<{ code: string; name: string; type_id: string }>(
             "SELECT code, name, type_id FROM asset_object ORDER BY code LIMIT 2"

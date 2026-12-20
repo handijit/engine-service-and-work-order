@@ -63,17 +63,27 @@ const READY = { label: "Bildirime hazır", tone: "warning" as const };
 
 /**
  * Kasa ve faturalar > Marka hakedişi: a month's warranty jobs by brand, the brand's list printed
- * and written to Excel for its portal, and the month's ready claims marked reported.
+ * and written to Excel for its portal, and the month's ready claims marked reported. The month and
+ * the brand stand at the title's right (`actions`), in sight with no claim too; the page's search
+ * finds a claim by its customer or its number.
  */
 const useBrandClaims = ({
   isShown,
   round,
+  search,
   onChanged,
 }: {
   readonly isShown: boolean;
   readonly round: number;
+  readonly search: string;
   readonly onChanged: () => void;
-}): { readonly load: Load<Claims>; readonly view: ReactElement } => {
+}): {
+  readonly load: Load<Claims>;
+  /** The rows shown: the brand's, the search's. */
+  readonly rows: readonly Claim[];
+  readonly actions: ReactElement;
+  readonly view: ReactElement;
+} => {
   const { call, print, excel, term } = useService();
   const open = useOpen();
   const [month, setMonth] = useState(() => todayIso().slice(0, 7));
@@ -87,8 +97,14 @@ const useBrandClaims = ({
   );
   const brands = load.data?.brands ?? [];
   const shown = brand ?? brands[0]?.id ?? null;
+  const query = search.trim().toLocaleLowerCase("tr-TR");
   const rows = (load.data?.rows ?? []).filter(
-    (row) => shown === null || row.brand.id === shown
+    (row) =>
+      (shown === null || row.brand.id === shown) &&
+      (query === "" ||
+        `${row.customer.name} ${row.workOrder.code}`
+          .toLocaleLowerCase("tr-TR")
+          .includes(query))
   );
   const ready = rows.filter((row) => row.status === "ready");
   const markReported = async (): Promise<void> => {
@@ -104,39 +120,30 @@ const useBrandClaims = ({
       toast.error(sayError(cause));
     }
   };
+  const actions = (
+    <div className="hd-service-row">
+      <Input
+        aria-label="Ay"
+        type="month"
+        value={month}
+        onChange={(event) => setMonth(event.target.value)}
+        size="sm"
+      />
+      <Select<string>
+        label="Marka"
+        placeholder="Marka yok"
+        options={brands.map((each) => ({
+          value: each.id,
+          label: each.name,
+        }))}
+        value={shown}
+        onChange={setBrand}
+        size="sm"
+      />
+    </div>
+  );
   const view = (
     <>
-      <FormGrid>
-        <FormGridItem span={4}>
-          <Field label="Ay">
-            {(props) => (
-              <Input
-                {...props}
-                type="month"
-                value={month}
-                onChange={(event) => setMonth(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={4}>
-          <Field label="Marka">
-            {(props) => (
-              <Select<string>
-                id={props.id}
-                label="Marka"
-                placeholder="Marka yok"
-                options={brands.map((each) => ({
-                  value: each.id,
-                  label: each.name,
-                }))}
-                value={shown}
-                onChange={setBrand}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-      </FormGrid>
       <TableCard
         toolbar={
           <>
@@ -240,7 +247,7 @@ const useBrandClaims = ({
       </TableCard>
     </>
   );
-  return { load, view };
+  return { load, rows, actions, view };
 };
 
 export { useBrandClaims };

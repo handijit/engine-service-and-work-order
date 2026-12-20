@@ -749,4 +749,26 @@ describe("workorder: lines and the flow", () => {
     },
     SLOW
   );
+
+  it("numbers a sector's work orders with its own prefix", () => {
+    const own = createTestWorld({ sector: { workOrderPrefix: "SF" } });
+    try {
+      const type = own.call<{ row: { id: string } }>("workorder.type:save", {
+        code: "ATOLYE",
+        name: "Atölye onarımı",
+        stage_set: "standart",
+      }).row;
+      const account = own.call<{ row: { id: string } }>("party.account:save", {
+        name: "Ayşe Yılmaz",
+        kind: "individual",
+      }).row;
+      const order = own.call<{ row: { code: string } }>(
+        "workorder.work-order:save",
+        { type: type.id, account: account.id, complaint: "Açılmıyor" }
+      ).row;
+      expect(order.code).toBe("SF000001");
+    } finally {
+      own.close();
+    }
+  });
 });

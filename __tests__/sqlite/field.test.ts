@@ -196,6 +196,21 @@ describe("the field module", () => {
         account: s.customer.id,
         complaint: "Havuzda atölye",
       });
+      // A done job waiting to be handed over has nothing left to plan: no pool.
+      const doneField = job({
+        type: s.field.id,
+        account: s.customer.id,
+        complaint: "Bitti, teslim bekliyor",
+      });
+      for (const step of ["start", "complete"])
+        valueOf(
+          world.call("workorder.transition", {
+            id: doneField,
+            version: rowOf(world.call("workorder.work-order:get", doneField))
+              .version,
+            transition: step,
+          })
+        );
       type Board = {
         items: { workOrder: string | null }[];
         pool: { id: string }[];

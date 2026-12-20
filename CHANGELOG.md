@@ -7,6 +7,29 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.4.0] - 2026-12-20
+
+Teknik servis's numbers and sample: its service slips numbered in its word, its quotes and a job
+at an outside service; Marka hakedişi's filters in sight.
+
+### Added
+
+- `ServiceSector.workOrderPrefix`: a sector numbers its work orders in its own word (teknik servis
+  `SF000001`); default `IE`.
+- The sample takes quotes (`WorkshopSampleData.quotes`: a customer's subject, options and lines,
+  a draft, given or thought over) and a job in work out at an outside service with its package
+  (`WorkshopSampleData.external`); the field jobs' fee was agreed on the phone (approved).
+
+### Fixed
+
+- A quote's Özet names its call and its work order only when it has them; its deposit's amount
+  reads in TL.
+- The calendars' unassigned jobs (Atölye, Gün planı) leave out a done job waiting to be handed
+  over: nothing is left to plan.
+- Marka hakedişi's month and brand stand at the title's right, in sight when the month has no
+  claim (TASARIM R2); the page's search finds a claim by its customer or its number.
+- Ziyaret uyumu (the contracts' visits report) names the work order in the sector's word.
+
 ## [13.3.0] - 2026-12-20
 
 ### Added

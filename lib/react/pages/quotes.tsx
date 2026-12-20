@@ -1038,7 +1038,7 @@ const AcceptDialog = ({
             {(props) => (
               <MoneyInput
                 {...props}
-                currency="TRY"
+                currency="TL"
                 minorDigits={2}
                 value={deposit}
                 onChange={setDeposit}
@@ -1524,24 +1524,24 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
                       }
                     />
                   </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label={term("request")}
-                      value={quote.request?.code ?? "–"}
-                      {...(quote.request === null
-                        ? {}
-                        : { onOpen: open("call", quote.request.id) })}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label={term("workOrder")}
-                      value={quote.workOrder?.code ?? "–"}
-                      {...(quote.workOrder === null
-                        ? {}
-                        : { onOpen: open("work-order", quote.workOrder.id) })}
-                    />
-                  </FormGridItem>
+                  {quote.request === null ? null : (
+                    <FormGridItem span={4}>
+                      <ReadOnlyValue
+                        label={term("request")}
+                        value={quote.request.code}
+                        onOpen={open("call", quote.request.id)}
+                      />
+                    </FormGridItem>
+                  )}
+                  {quote.workOrder === null ? null : (
+                    <FormGridItem span={4}>
+                      <ReadOnlyValue
+                        label={term("workOrder")}
+                        value={quote.workOrder.code}
+                        onOpen={open("work-order", quote.workOrder.id)}
+                      />
+                    </FormGridItem>
+                  )}
                   {quote.decisionReason === null ? null : (
                     <FormGridItem span={12}>
                       <ReadOnlyValue

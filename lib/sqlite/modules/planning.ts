@@ -464,10 +464,12 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
                     ? flow === "workshop"
                     : flowOf(item.workOrder) === flow
                 ),
-          // The pool: open work not on the plan yet (a resumed order waiting for its place).
+          // The pool: work still to be done not on the plan yet (a resumed order waiting for its
+          // place); a done job waiting to be handed over has nothing left to plan.
           pool: all.filter(
             (card) =>
               card.resources.length === 0 &&
+              card.status !== "completed" &&
               (flow === undefined || card.flow === flow)
           ),
         };

@@ -84,6 +84,25 @@ type SampleDevice = {
 };
 
 /** A call the sample keeps open (the request module's): who, the device, what is wrong, how urgent. */
+/** A quote of the sample: its customer, subject, options and lines, and its state. */
+type SampleQuote = {
+  /** The customer's place in `customers`. */
+  readonly customer: number;
+  readonly subject: string;
+  readonly options: readonly {
+    readonly name: string;
+    readonly lines: readonly {
+      readonly description: string;
+      readonly kind: "labour" | "part";
+      /** Net of VAT, in lira. */
+      readonly lira: number;
+      readonly quantity?: number;
+    }[];
+  }[];
+  /** A draft, given to the customer, or given and being thought over. */
+  readonly state: "draft" | "sent" | "considering";
+};
+
 type SampleRequest = {
   readonly name: string;
   readonly phone: string;
@@ -157,6 +176,19 @@ type WorkshopSampleBase = {
    * nine, eleven, one and three: Gün planı's day and Saha dönüşü's jobs.
    */
   readonly fieldDay?: readonly (SampleRequest & { readonly type: string })[];
+  /**
+   * The quotes of the sample (the sales module's): each for a customer (its place in
+   * `customers`), its subject, its options with their lines, and where it stands.
+   */
+  readonly quotes?: readonly SampleQuote[];
+  /**
+   * The place a job in hand is out at (the external service): the second job in work is sent
+   * there with its package; left out, none is out.
+   */
+  readonly external?: {
+    readonly destination: string;
+    readonly packageNo: string;
+  };
   /**
    * A tyre set's size and brand, the eight sets take in turn: the tyre hotel's sample, loaded only
    * when the program has `safekeeping`. Left out or empty, the sample keeps no tyre set.
@@ -512,6 +544,8 @@ const workshopSampleScript =
         ? (own[named] as string)
         : (own[(index * 7) % own.length] as string);
     };
+    /** The work orders by their place in the 40 (an external job takes one in work). */
+    const orderIds: string[] = [];
     for (let index = 0; index < 40; index += 1) {
       const vehicle = vehicles[
         index % vehicles.length
@@ -530,6 +564,7 @@ const workshopSampleScript =
             object: vehicle.object,
             complaint: (data.jobs[job] as SampleJob).complaint,
           }).id;
+          orderIds[index] = order;
           if (!isDevices)
             call("asset.meter.post", {
               object: vehicle.object,
@@ -771,6 +806,72 @@ const workshopSampleScript =
         });
         move(order.id, "start");
       });
+    // A job in work out at an outside service with its package, expected back in five days.
+    if (data.external !== undefined) {
+      const out = data.external;
+      on(
+        addDays(today, -2),
+        () =>
+          call("workorder.external.send", {
+            workOrder: orderIds[37],
+            destination: out.destination,
+            expectedOn: addDays(today, 5),
+            packageNo: out.packageNo,
+          }),
+        "11:00"
+      );
+    }
+    // The quotes: each for its customer, its options and lines, given or not.
+    if (has("sales"))
+      (data.quotes ?? []).forEach((quote, index) =>
+        on(
+          addDays(today, -(index + 1)),
+          () => {
+            const account = (
+              vehicles[quote.customer] as (typeof vehicles)[number]
+            ).owner;
+            const { id } = call<{ id: string }>("sales.quote.create", {
+              account,
+              subject: quote.subject,
+            });
+            const version = (): number =>
+              call<{ version: number }>("sales.quote.get", { id }).version;
+            quote.options.forEach((option, place) => {
+              const key = `s${String(place + 1)}`;
+              if (place === 0)
+                call("sales.quote.option.rename", {
+                  id,
+                  version: version(),
+                  option: key,
+                  name: option.name,
+                });
+              else
+                call("sales.quote.option.add", {
+                  id,
+                  version: version(),
+                  name: option.name,
+                });
+              for (const line of option.lines)
+                call("sales.quote.line.save", {
+                  id,
+                  version: version(),
+                  option: key,
+                  kind: line.kind,
+                  description: line.description,
+                  quantity: (line.quantity ?? 1) * PIECE,
+                  // Price4: a lira is 10 000.
+                  unitPrice: line.lira * 10_000,
+                  vatRate: 2000,
+                });
+            });
+            if (quote.state === "draft") return;
+            call("sales.quote.give", { id, version: version() });
+            if (quote.state === "considering")
+              call("sales.quote.decide", { id, decision: "considering" });
+          },
+          "15:00"
+        )
+      );
     // Today's field jobs of the first technician, each from its call.
     if (has("field") && has("request"))
       (data.fieldDay ?? []).forEach((each, index) =>
@@ -800,6 +901,7 @@ const workshopSampleScript =
                 },
               }
             );
+            // The fee was agreed on the phone when the call was taken: no approval to ask.
             call("workorder.line.add", {
               workOrder: workOrder.id,
               kind: "labour",
@@ -807,6 +909,7 @@ const workshopSampleScript =
               quantity: PIECE,
               unitPrice: 6_000_000,
               vatRate: 2000,
+              approvalStatus: "approved",
             });
           },
           "07:30"

@@ -1516,8 +1516,7 @@ const serviceReports = ({
     }),
     report("contract", "R13", {
       title: "Ziyaret uyumu",
-      description:
-        "Sözleşme ziyaretleri: planlanan gün, yapıldığı gün ve gecikmesi, yapılmayanlar, iş emri.",
+      description: `Sözleşme ziyaretleri: planlanan gün, yapıldığı gün ve gecikmesi, yapılmayanlar, ${WORK_ORDER_LOWER}.`,
       keywords: "sözleşme ziyaret plan yapılan bakım",
       source: () => ({
         sql: `SELECT v.id AS id, c.contract_no AS code, COALESCE(a.name, '') AS account,
@@ -1546,7 +1545,7 @@ const serviceReports = ({
         text("status_label", "Durum"),
         day("done_on", "Yapıldığı gün"),
         integer("late_days", "Gecikme (gün)", "max"),
-        code("work_order", "İş emri"),
+        code("work_order", WORK_ORDER),
         integer("done", "Yapılan", "sum"),
         COUNT,
       ],

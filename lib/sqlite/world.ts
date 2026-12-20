@@ -422,6 +422,8 @@ type ServiceWorldOptions = {
   readonly settings?: Readonly<Record<string, JsonValue>>;
   /** The sector's own reports (section 6.5). */
   readonly reports?: readonly SectorReport[];
+  /** The work orders' number prefix (`ServiceSector.workOrderPrefix`); default domain-work-order's "IE". */
+  readonly workOrderPrefix?: string;
   /**
    * Milliseconds the company's moment is moved by (a sample load writing a moment of its past,
    * section 10; 0 otherwise). The company's day and the moments the services keep as business
@@ -479,6 +481,7 @@ const createServiceWorld = (
     workOrderFlows,
     settings = {},
     reports = [],
+    workOrderPrefix,
     clockShift,
   }: ServiceWorldOptions
 ): ServiceWorld => {
@@ -594,6 +597,10 @@ const createServiceWorld = (
     },
   ];
   const workOrders = createWorkOrderService(data, {
+    // A sector numbers its work orders in its own word (teknik servis: SF000001).
+    ...(workOrderPrefix === undefined
+      ? {}
+      : { numbering: { prefix: workOrderPrefix, width: 6 } }),
     workflow: () => flow.engine as WorkflowEngine,
     party,
     stock,

@@ -168,6 +168,7 @@ const BillingPage = ({
   // Marka hakedişi (the warranty module's): a month's claims by brand.
   const claims = useBrandClaims({
     isShown: tab === "claims",
+    search,
     round,
     onChanged: () => setRound((value) => value + 1),
   });
@@ -241,7 +242,7 @@ const BillingPage = ({
       onRetry={current.reload}
       isEmpty={
         tab === "claims"
-          ? (claims.load.data?.rows.length ?? 0) === 0
+          ? claims.rows.length === 0
           : tab === "collections"
             ? (collections.data?.rows.length ?? 0) === 0
             : tab === "money"
@@ -278,6 +279,8 @@ const BillingPage = ({
                     description: `İş tamamlanınca ${lower("workOrder.abl")} Fatura kes ile kesilir.`,
                   }
       }
+      // Marka hakedişi's month and brand stand at the title's right.
+      {...(tab === "claims" ? { actions: claims.actions } : {})}
       testId="billing"
     >
       {tab === "claims" ? (

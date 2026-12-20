@@ -89,6 +89,11 @@ type ServiceSector = {
   readonly workOrderFlows?: WorkOrderLayers;
   /** The sector's words (`defineSector({ terms })`). */
   readonly terms?: Readonly<Record<string, string>>;
+  /**
+   * The work orders' number prefix in the sector's word, two or three capital letters (teknik
+   * servis "SF" for Servis fişi); default "IE". A file keeps the numbers it gave.
+   */
+  readonly workOrderPrefix?: string;
   /** The settings' defaults, the sector's under `sector.<id>.*`. */
   readonly settings?: Readonly<Record<string, JsonValue>>;
   /**
@@ -195,6 +200,9 @@ const createServiceDataHost = ({
         timeZone,
         stylesheet: documentStylesheet,
         workOrderFlows: sector.workOrderFlows ?? {},
+        ...(sector.workOrderPrefix === undefined
+          ? {}
+          : { workOrderPrefix: sector.workOrderPrefix }),
         settings: sector.settings ?? {},
         reports: sector.reports ?? [],
         clockShift: sampleClock.offset,
