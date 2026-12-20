@@ -7,6 +7,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.2.1] - 2026-12-20
+
+### Fixed
+
+- A device's number field (a type's own field, "Kapasite (BTU/h)") is grouped at rest ("12.000")
+  and plain while typed, as the engine's other quantities; a required one left empty asks to
+  write it ("Kapasite yazın."), a choice to pick it.
+- A call's device in the caller's words (no device of the program) reads "Cihaz bilgisi"; a
+  call's registered device is "Cihaz", its link opening the device.
+
 ## [13.2.0] - 2026-12-20
 
 Kombi servis's modules (program-docs `ux/service-and-work-order.md` 1.4): a call-led program

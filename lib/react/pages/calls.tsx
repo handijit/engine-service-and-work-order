@@ -1100,17 +1100,21 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
               <ReadOnlyValue label="Adres" value={request.address} />
             </FormGridItem>
             <FormGridItem span={12}>
-              <ReadOnlyValue
-                label={term("object")}
-                value={
-                  request.device === ""
-                    ? (request.object?.code ?? "")
-                    : request.device
-                }
-                {...(request.object === null
-                  ? {}
-                  : { onOpen: open("object", request.object.id) })}
-              />
+              {request.object === null ? (
+                // The caller's words, no record of the program: no link to open.
+                <ReadOnlyValue
+                  label={`${term("object")} bilgisi`}
+                  value={request.device === "" ? "–" : request.device}
+                />
+              ) : (
+                <ReadOnlyValue
+                  label={term("object")}
+                  value={
+                    request.device === "" ? request.object.code : request.device
+                  }
+                  onOpen={open("object", request.object.id)}
+                />
+              )}
             </FormGridItem>
             <FormGridItem span={12}>
               <ReadOnlyValue label="Şikâyet" value={request.description} />

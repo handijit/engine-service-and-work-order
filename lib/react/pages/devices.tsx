@@ -9,6 +9,7 @@ import {
   formatDate,
   Input,
   ReadOnlyValue,
+  ScaledInput,
   Select,
   toast,
 } from "@handijitcom/ui";
@@ -62,6 +63,14 @@ const scaled = (field: DeviceField, value: unknown): string =>
         useGrouping: false,
       })
     : "";
+
+/** The stored number a field's text holds ("12,5" at one decimal is 125); null if it holds none. */
+const storedOf = (field: DeviceField, text: string): number | null => {
+  const number = Number(text.replace(/\./gu, "").replace(",", "."));
+  return text.trim() === "" || !Number.isFinite(number)
+    ? null
+    : Math.round(number * 10 ** field.decimals);
+};
 
 /** A custom value in words: a choice's label, a number with its unit, a day as a day. */
 const valueText = (field: DeviceField, value: unknown): string => {
@@ -175,14 +184,16 @@ const DeviceDialog = ({
     for (const field of type.fields) {
       const text = (custom[field.key] ?? "").trim();
       if (text === "") {
-        if (field.required) found[field.key] = `${field.label} seçin.`;
+        if (field.required)
+          found[field.key] =
+            `${field.label} ${field.type === "select" ? "seçin" : "yazın"}.`;
         else values[field.key] = null;
         continue;
       }
       if (field.type === "number") {
-        const number = Number(text.replace(/\./gu, "").replace(",", "."));
-        if (!Number.isFinite(number)) found[field.key] = "Sayı olarak yazın.";
-        else values[field.key] = Math.round(number * 10 ** field.decimals);
+        const stored = storedOf(field, text);
+        if (stored === null) found[field.key] = "Sayı olarak yazın.";
+        else values[field.key] = stored;
       } else values[field.key] = text;
     }
     setErrors(found);
@@ -349,12 +360,22 @@ const DeviceDialog = ({
                       setCustom({ ...custom, [field.key]: value ?? "" })
                     }
                   />
+                ) : field.type === "number" ? (
+                  // A quantity: grouped at rest ("12.000"), plain while typed.
+                  <ScaledInput
+                    {...props}
+                    scaleDigits={field.decimals}
+                    value={storedOf(field, custom[field.key] ?? "")}
+                    onChange={(next) =>
+                      setCustom({
+                        ...custom,
+                        [field.key]: next === null ? "" : scaled(field, next),
+                      })
+                    }
+                  />
                 ) : (
                   <Input
                     {...props}
-                    {...(field.type === "number"
-                      ? { inputMode: "decimal" as const }
-                      : {})}
                     value={custom[field.key] ?? ""}
                     onChange={(event) =>
                       setCustom({ ...custom, [field.key]: event.target.value })
