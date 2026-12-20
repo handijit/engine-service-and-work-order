@@ -50,11 +50,19 @@
   gap: var(--app-rhythm, var(--hd-space-4));
 }
 
-.hd-service-row {
+/*
+ * Filters at a page's title (Marka hakedişi's month and brand, Saha dönüşü's technician and day):
+ * side by side, each as wide as app-kit's toolbar filters, since a ui control fills its container.
+ */
+.hd-service-filters {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: var(--hd-space-3);
+}
+
+.hd-service-filters > * {
+  flex: none;
+  width: 210px;
 }
 
 .hd-service-actions {

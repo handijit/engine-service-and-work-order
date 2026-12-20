@@ -121,7 +121,7 @@ const useBrandClaims = ({
     }
   };
   const actions = (
-    <div className="hd-service-row">
+    <div className="hd-service-filters">
       <Input
         aria-label="Ay"
         type="month"

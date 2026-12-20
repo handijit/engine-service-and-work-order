@@ -7,6 +7,27 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.5.2] - 2026-12-20
+
+### Fixed
+
+- Removing the sample data (`sample.clear`) left the journal's chain broken: `sample.load` marked
+  every new row of a one-key table, the journal's entries included, and the removal deleted
+  them. The load leaves data's own bookkeeping out (`isSampleable`, `@handijitcom/data` 2.6); a
+  file an earlier version broke is relinked once when it opens. The chain verifies after the
+  removal, a backup and its restore (scenario "S12: the sample data removed").
+- A number series the sample started (the work order's, an invoice's) started again at 1 with
+  the removal even when a real record had taken a number from it meanwhile, so that number was
+  given again and the save hit the unique number. It starts again only when untouched since the
+  sample, and counts on otherwise.
+- Marka hakedişi's month and brand, and Saha dönüşü's technician and day, stand side by side at
+  the title's right (`hd-service-filters`, each as wide as a toolbar filter), not one under the
+  other.
+
+### Changed
+
+- `@handijitcom/data` ^2.6.0.
+
 ## [13.5.1] - 2026-12-20
 
 ### Fixed

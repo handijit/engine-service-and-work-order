@@ -337,7 +337,7 @@ const DayPlanPage = ({
         {...(tab === "return"
           ? {
               actions: (
-                <div className="hd-service-row">
+                <div className="hd-service-filters">
                   <Select<string>
                     label={word}
                     placeholder="Hepsi"

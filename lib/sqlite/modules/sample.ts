@@ -2,6 +2,7 @@ import type { TableRegistry } from "@handijitcom/data";
 import { zonedTimeToInstant } from "@handijitcom/date";
 import {
   countSamples,
+  isSampleable,
   markSample,
   removeSampleData,
 } from "@handijitcom/data/sqlite";
@@ -17,14 +18,16 @@ import type { ServiceWorld } from "../world";
  * The tables whose rows a sample load may write, each with its key column: every registered
  * table of one key column (the engine's chain and the sector's modules; a derived one too, as a
  * work order's totals: data's `removeSampleData` removes a marked row by that key, so nothing is
- * left pointing at a removed row).
+ * left pointing at a removed row) but data's own bookkeeping (`isSampleable`: the journal stays
+ * whole). A number series the load started is marked too: it starts again at 1 when the sample
+ * goes, unless a number was drawn from it after.
  */
 const keyedTables = (
   registry: TableRegistry
 ): { table: string; key: string }[] =>
   registry
     .list()
-    .filter((table) => table.key.length === 1)
+    .filter((table) => table.key.length === 1 && isSampleable(table.name))
     .map((table) => ({ table: table.name, key: table.key[0] as string }));
 
 /**
