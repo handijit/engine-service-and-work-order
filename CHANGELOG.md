@@ -7,6 +7,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.1.1] - 2026-12-20
+
+### Fixed
+
+- The device page's support period is three values: how long it holds, the repair that gives it
+  (its number opens it) and the lines it covers; the number alone is the link, and the words
+  around it keep their spaces.
+
 ## [13.1.0] - 2026-12-20
 
 e-Fatura and e-Arşiv invoices (ORTAK §13): an issued invoice as GİB's UBL-TR file for the user's

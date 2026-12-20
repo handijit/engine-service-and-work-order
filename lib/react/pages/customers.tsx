@@ -47,7 +47,7 @@ import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 import { ObjectDeferredWork, useObjectDeferred } from "./deferred-work";
-import { SupportPeriodValue } from "./support-period";
+import { SupportPeriodFields } from "./support-period";
 
 /** An object's support period in a list (`warranty.supportPeriod.list`). */
 type SupportState = {
@@ -1189,9 +1189,7 @@ const ObjectPage = ({
                     />
                   </FormGridItem>
                   {profile.qualityClasses === true ? (
-                    <FormGridItem span={12}>
-                      <SupportPeriodValue object={object.id} />
-                    </FormGridItem>
+                    <SupportPeriodFields object={object.id} />
                   ) : null}
                   {hasMaintenance ? (
                     <FormGridItem span={12}>

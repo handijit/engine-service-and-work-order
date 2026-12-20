@@ -1,7 +1,7 @@
-import { formatDate, ReadOnlyValue } from "@handijitcom/ui";
+import { FormGridItem, formatDate, ReadOnlyValue } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 
-import { Reference, useLoad, useOpen, useService } from "../kit";
+import { useLoad, useOpen, useService } from "../kit";
 
 /** An object's support period as `warranty.supportPeriod.check` answers it. */
 type SupportPeriod = {
@@ -25,16 +25,16 @@ const supportStateText = (period: SupportPeriod): string =>
 
 /**
  * Destek süresi on an object's page (`ux/service-and-work-order.md` section 1.3, a phone
- * repair's "Cihazlar (geçmiş onarımlar, destek süresi)"): the repair whose support lasts longest,
- * how long it still holds and what it covers; its work order is a link. "–" for an object never
- * repaired with a supported part.
+ * repair's "Cihazlar (geçmiş onarımlar, destek süresi)"): how long the longest-running support
+ * still holds, the repair that gives it (its number opens it) and the lines it covers, each a
+ * value of the page's grid. "–" for an object never repaired with a supported part.
  */
-const SupportPeriodValue = ({
+const SupportPeriodFields = ({
   object,
 }: {
   readonly object: string;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, term } = useService();
   const open = useOpen();
   const load = useLoad(
     () =>
@@ -44,31 +44,37 @@ const SupportPeriodValue = ({
     [object]
   );
   const period = load.data ?? null;
-  // The state in words; the repair's number its own link (TASARIM §6: a name opens its record).
+  if (period === null)
+    return (
+      <FormGridItem span={12}>
+        <ReadOnlyValue label="Destek süresi" value="–" />
+      </FormGridItem>
+    );
   return (
-    <ReadOnlyValue
-      label="Destek süresi"
-      value={
-        period === null ? (
-          "–"
-        ) : (
-          <>
-            {`${supportStateText(period)} · `}
-            <Reference
-              text={period.workOrder.code}
-              onOpen={open("work-order", period.workOrder.id)}
-            />
-            {`: ${period.lines
-              .map((line) =>
-                line.className === null
-                  ? line.description
-                  : `${line.description} (${line.className})`
-              )
-              .join(", ")}`}
-          </>
-        )
-      }
-    />
+    <>
+      <FormGridItem span={4}>
+        <ReadOnlyValue label="Destek süresi" value={supportStateText(period)} />
+      </FormGridItem>
+      <FormGridItem span={4}>
+        <ReadOnlyValue
+          label={`Destekli ${term("workOrder").toLocaleLowerCase("tr-TR")}`}
+          value={period.workOrder.code}
+          onOpen={open("work-order", period.workOrder.id)}
+        />
+      </FormGridItem>
+      <FormGridItem span={4}>
+        <ReadOnlyValue
+          label="Destekli kalemler"
+          value={period.lines
+            .map((line) =>
+              line.className === null
+                ? line.description
+                : `${line.description} (${line.className})`
+            )
+            .join(", ")}
+        />
+      </FormGridItem>
+    </>
   );
 };
 
@@ -100,4 +106,4 @@ const supportText = (support: IntakeSupport): string =>
   }`;
 
 export type { IntakeSupport, SupportPeriod };
-export { SupportPeriodValue, supportStateText, supportText };
+export { SupportPeriodFields, supportStateText, supportText };
