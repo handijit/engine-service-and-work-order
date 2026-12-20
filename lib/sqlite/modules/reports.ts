@@ -1428,7 +1428,12 @@ const serviceReports = ({
       description: `Formların ölçüm alanları, ${OBJECT_LOWER} ve yıla göre; normal aralığın dışında kalanlar işaretli.`,
       keywords: "ölçüm form sınır",
       source: `SELECT an.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object, COALESCE(o.name, '') AS object_name,
-          an.field_code AS field, service_day(r.filled_at) AS day,
+          COALESCE((SELECT json_extract(f.value, '$.label') ||
+              CASE WHEN COALESCE(json_extract(f.value, '$.unit'), '') = '' THEN ''
+                ELSE ' (' || json_extract(f.value, '$.unit') || ')' END
+            FROM dynamicform_revision rv, json_each(rv.fields) f
+            WHERE rv.id = r.revision_id AND json_extract(f.value, '$.code') = an.field_code),
+            an.field_code) AS field, service_day(r.filled_at) AS day,
           substr(service_day(r.filled_at), 1, 4) AS year, an.value_number AS low,
           an.value_number AS high, CASE WHEN an.normal = 0 THEN 1 ELSE 0 END AS outside,
           COALESCE(w.code, '') AS work_order, w.type_id AS type_id,
@@ -1443,7 +1448,8 @@ const serviceReports = ({
       rowKey: "id",
       columns: [
         code("object", OBJECT_CODE),
-        code("field", "Ölçüm"),
+        // The field's label and unit as the form names it (never its code).
+        text("field", "Ölçüm", 28),
         code("year", "Yıl"),
         day("day", "Gün"),
         {

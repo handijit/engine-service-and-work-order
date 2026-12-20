@@ -284,12 +284,13 @@ describe("forms: templates and responses", () => {
           })
         );
       }
-      // Grouped by object, field and year: 2,5 to 8,0 mm, one below the 3,0 mm mark.
+      // Grouped by object, field (its label and unit) and year: 2,5 to 8,0 mm, one below the
+      // 3,0 mm mark.
       // The plate as its card shows it, never the stored key.
       expect(reportRows(world, "R39")).toEqual([
         expect.objectContaining({
           object: "35 FR 101",
-          field: "pad",
+          field: "Balata kalınlığı (mm)",
           low: 25_000,
           high: 80_000,
           outside: 1,

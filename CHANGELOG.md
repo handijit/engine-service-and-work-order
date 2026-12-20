@@ -7,6 +7,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.5.1] - 2026-12-20
+
+### Fixed
+
+- R39 Ölçüm karşılaştırması names a measurement by its field's label and unit as the form gives
+  them ("Gaz giriş basıncı (mbar)"), never by its code (`gaz_basinci`).
+
 ## [13.5.0] - 2026-12-20
 
 ### Added
