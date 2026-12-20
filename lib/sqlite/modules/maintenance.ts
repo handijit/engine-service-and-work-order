@@ -322,8 +322,9 @@ const maintenanceOperations = (
     };
   };
 
-  // A periodic maintenance job handed over (or closed) completes the vehicle's plan: the next
-  // day and kilometres count from it and the vehicle leaves Bakımı gelenler.
+  // A periodic maintenance job completes the object's plan: the next day and kilometres count
+  // from it and the object leaves the reminders. A workshop job counts when it is handed over (or
+  // closed); a field job when it is done on site (Saha dönüşü's Tamamlandı), once.
   if (world.isModuleOn("recall"))
     world.engine.context.events.on(
       "workorder.work_order.transitioned",
@@ -332,17 +333,35 @@ const maintenanceOperations = (
           WorkOrderEvent,
           { type: "workorder.work_order.transitioned" }
         >;
-        if (event.to !== "delivered" && event.to !== "closed") return;
+        if (!["completed", "delivered", "closed"].includes(event.to)) return;
         const order = db
           .prepare(
-            `SELECT w.object_id AS object, t.code AS type FROM workorder_work_order w
+            `SELECT w.object_id AS object, t.code AS type, t.workshop AS workshop
+               FROM workorder_work_order w
                JOIN workorder_type t ON t.id = w.type_id WHERE w.id = ?`
           )
-          .get(event.workOrderId) as { object: string | null; type: string };
+          .get(event.workOrderId) as {
+          object: string | null;
+          type: string;
+          workshop: number;
+        };
+        if (event.to === "completed" && order.workshop !== 0) return;
         const types = world.setting("maintenance.workTypes") as string[];
         if (order.object === null || !types.includes(order.type)) return;
         const plan = planOf(order.object);
         if (plan === null) return;
+        // A field job done, then handed over: its completion stands once.
+        if (
+          asset.plans
+            .completions(plan as never)
+            .some(
+              (each) =>
+                !each.voided &&
+                each.source?.type === WORK_ORDER_TYPE &&
+                each.source.id === event.workOrderId
+            )
+        )
+          return;
         const reading = asset.meters
           .history(order.object as never)
           .find(

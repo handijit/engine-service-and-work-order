@@ -677,7 +677,11 @@ const CustomersPage = ({
                 key: "status",
                 label: "Durum",
                 render: (row) => {
-                  const status = recallStatus(row.status);
+                  // A row of this call list is invited by phone: "Arandı", as its button says.
+                  const status =
+                    row.status === "invited"
+                      ? { label: "Arandı", tone: recallStatus(row.status).tone }
+                      : recallStatus(row.status);
                   return (
                     <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
                   );

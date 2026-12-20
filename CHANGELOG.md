@@ -7,6 +7,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.2.2] - 2026-12-20
+
+### Fixed
+
+- A periodic maintenance job of a field work type completes its object's plan when it is done
+  on site (Saha dönüşü's Tamamlandı, or the job's own step), once: its later hand-over adds no
+  second completion. A workshop job still counts at its hand-over. Kombi servis's yearly
+  maintenance counts from the day it was done and the device leaves the reminders then.
+- Müşteriler › Hatırlatmalar: a row marked with "Aradım" reads "Arandı".
+
 ## [13.2.1] - 2026-12-20
 
 ### Fixed

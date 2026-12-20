@@ -2,6 +2,7 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { step } from "../support/parts";
 import { refusalOf, save, SLOW, valueOf } from "../support/world";
 
 type DeviceType = {
@@ -328,6 +329,100 @@ describe("devices", () => {
         expect(plans().filter((plan) => plan.object === fresh)).toHaveLength(1);
       } finally {
         planned.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "completes a device's plan when its field maintenance job is done on site, once",
+    () => {
+      const kept = createTestWorld({
+        sector: {
+          objectTypes: OBJECT_TYPES,
+          settings: {
+            "asset.planDefaults": [
+              {
+                objectType: "kombi",
+                name: "Yıllık kombi bakımı",
+                interval_unit: "month",
+                interval_every: 12,
+                reminder_days: 30,
+              },
+            ],
+            "maintenance.workTypes": ["KOMBI-BAKIM"],
+          },
+        },
+        now: () => Date.parse("2026-12-14T09:00:00.000Z"),
+      });
+      try {
+        const [kombi] = valueOf<DeviceType[]>(
+          kept.call("asset.device.types")
+        ) as [DeviceType];
+        const owner = save(kept, "party.account", {
+          name: "Ayşe Yılmaz",
+          kind: "individual",
+        });
+        const boiler = valueOf<{ id: string }>(
+          kept.call("asset.device.save", {
+            type: kombi.id,
+            owner: owner.id,
+            code: "K-1",
+          })
+        ).id;
+        valueOf(
+          kept.call("asset.device.plan.start", {
+            object: boiler,
+            startOn: "2025-12-21",
+          })
+        );
+        valueOf(kept.call("recall.scan"));
+        const listed = () =>
+          kept.read<{ status: string }>(
+            "SELECT status FROM service_recall WHERE deleted_at IS NULL"
+          );
+        expect(listed()).toEqual([{ status: "listed" }]);
+        const done = () =>
+          kept.read<{ source: string; day: string }>(
+            `SELECT source_id AS source, done_on AS day FROM asset_plan_completion
+              WHERE kind = 'done' AND deleted_at IS NULL`
+          );
+        const maintenance = save(kept, "workorder.type", {
+          code: "KOMBI-BAKIM",
+          name: "Kombi bakımı",
+          flow: "field",
+          stage_set: "standart",
+        });
+        const repair = save(kept, "workorder.type", {
+          code: "KOMBI-ARIZA",
+          name: "Kombi arızası",
+          flow: "field",
+          stage_set: "standart",
+        });
+        // A fault job done on the device completes no maintenance.
+        const fault = save(kept, "workorder.work-order", {
+          type: repair.id,
+          account: owner.id,
+          object: boiler,
+        });
+        for (const transition of ["start", "complete"])
+          step(kept, fault.id, transition);
+        expect(done()).toEqual([]);
+        // The maintenance job done on site: the plan counts from today, the reminder closes.
+        const job = save(kept, "workorder.work-order", {
+          type: maintenance.id,
+          account: owner.id,
+          object: boiler,
+        });
+        for (const transition of ["start", "complete"])
+          step(kept, job.id, transition);
+        expect(done()).toEqual([{ source: job.id, day: "2026-12-14" }]);
+        expect(listed()).toEqual([{ status: "converted" }]);
+        // Its hand-over later adds no second completion.
+        step(kept, job.id, "deliver");
+        expect(done()).toHaveLength(1);
+      } finally {
+        kept.close();
       }
     },
     SLOW
