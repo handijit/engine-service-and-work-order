@@ -153,7 +153,7 @@ const WorkOrdersPage = ({
       label: "Durum",
       isAlwaysVisible: true,
       render: (row) => {
-        const status = workOrderStatus(row.status);
+        const status = workOrderStatus(row.status, term);
         return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
       },
     },

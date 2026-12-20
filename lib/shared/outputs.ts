@@ -186,17 +186,20 @@ const OBJECT_BOXES = `<div class="hd-boxes">
 
 /**
  * The customer's account at the end of a printout given to them (ORTAK §17: the invoice, the
- * delivery slip and the work order): "Önceki borcunuz + Bu belge = Toplam borcunuz", the amounts
- * in words (borçlu, alacaklı) as the screens write them. The data's `account` is
- * `{ previous, document, total }`, its owner's (the `billing` module); none without `billing`.
+ * delivery slip and the work order): "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz", the
+ * amounts in words (borçlu, alacaklı) as the screens write them; "Ödenen" only when something was
+ * paid for it (a collection at the delivery, a deposit). The data's `account` is
+ * `{ previous, document, paid, total }`, its owner's (the `billing` module); none without
+ * `billing`.
  */
 const ACCOUNT_LINE = `{{#if account}}
 <table class="hd-totals hd-account">
 <tr><td>Önceki borcunuz</td><td class="num">{{account.previous}}</td></tr>
 <tr><td>Bu belge</td><td class="num">{{account.document}}</td></tr>
+{{#if account.paid}}<tr><td>Ödenen</td><td class="num">{{account.paid}}</td></tr>{{/if}}
 <tr><td>Toplam borcunuz</td><td class="num">{{account.total}}</td></tr>
 </table>
-<p class="hd-note">Önceki borcunuz + Bu belge = Toplam borcunuz</p>
+<p class="hd-note">{{#if account.paid}}Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz{{else}}Önceki borcunuz + Bu belge = Toplam borcunuz{{/if}}</p>
 {{/if}}`;
 
 /**

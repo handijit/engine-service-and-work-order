@@ -9,6 +9,7 @@ import { shownCode } from "../object-card";
 import { operation } from "../operation";
 import type { OperationSpec } from "../operation";
 import { allOf, inClause, readPage } from "../read";
+import { safekeepingUndoLabels } from "../safekeeping-texts";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 import { searchAny } from "./views";
@@ -413,7 +414,7 @@ const storageOperations = (
     // değiştir): domain-safekeeping refuses an occupied bin and the bin it is in.
     "safekeeping.move": operation({
       input: z.object({ item: id, bin: id }),
-      undo: "Emanet göze kondu",
+      undo: safekeepingUndoLabels((key) => world.term(key)).move,
       run: ({ item, bin }) => {
         const placed = safekeeping.place({
           itemId: required(item).id,

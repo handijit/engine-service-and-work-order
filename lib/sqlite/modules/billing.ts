@@ -525,10 +525,11 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         return {
           ...commercialDocumentPrintData(invoice, { company }),
           // The engine issues to an account only (a work order's customer or payer).
-          account: debts.accountLine(
-            invoice.accountId as string,
-            invoice.totals.payable
-          ),
+          account: debts.invoiceLine({
+            id: invoice.id,
+            accountId: invoice.accountId as string,
+            payable: invoice.totals.payable,
+          }),
         };
       },
     });

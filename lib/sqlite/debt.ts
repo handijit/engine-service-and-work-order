@@ -35,6 +35,24 @@ const balanceText = (kurus: number): string =>
       ? `${lira(kurus)} borçlu`
       : `${lira(-kurus)} alacaklı`;
 
+/** An invoice's work orders (its origin's, its lines' and their work order lines'): `origin_id`. */
+const INVOICE_ORDERS_SQL = `SELECT d.origin_id FROM commercialdocument_document d
+     WHERE d.id = ? AND d.origin_type = ?
+   UNION SELECT l.origin_id FROM commercialdocument_line l
+     WHERE l.document_id = ? AND l.origin_type = ? AND l.deleted_at IS NULL
+   UNION SELECT w.work_order_id FROM commercialdocument_line l
+     JOIN workorder_line w ON w.id = l.origin_id
+     WHERE l.document_id = ? AND l.origin_type = 'workorder.line' AND l.deleted_at IS NULL`;
+
+/** The parameters of `INVOICE_ORDERS_SQL` for one invoice. */
+const invoiceOrdersParams = (invoiceId: string): string[] => [
+  invoiceId,
+  WORK_ORDER_TYPE,
+  invoiceId,
+  WORK_ORDER_TYPE,
+  invoiceId,
+];
+
 /** A day as the printouts write it (`12.11.2026`). */
 const dayText = (value: string): string => value.split("-").reverse().join(".");
 
@@ -92,10 +110,14 @@ type LiveDebt = {
   readonly dueOn: string | null;
 };
 
-/** A printout's account line: "Önceki borcunuz + Bu belge = Toplam borcunuz", each in words. */
+/**
+ * A printout's account line: "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz", each in
+ * words; `paid` is null when nothing was paid for the document or since it.
+ */
 type AccountLine = {
   readonly previous: string;
   readonly document: string;
+  readonly paid: string | null;
   readonly total: string;
 };
 
@@ -119,8 +141,17 @@ type Debts = {
     accountId: string,
     range?: { from?: string | undefined; to?: string | undefined }
   ) => { opening: number; rows: StatementLine[]; closing: number };
-  readonly accountLine: (accountId: string, document: number) => AccountLine;
+  readonly accountLine: (
+    accountId: string,
+    document: number,
+    own?: readonly string[]
+  ) => AccountLine;
   readonly orderLine: (order: WorkOrder) => AccountLine;
+  readonly invoiceLine: (invoice: {
+    id: string;
+    accountId: string;
+    payable: number;
+  }) => AccountLine;
   readonly statementData: (
     accountId: string,
     customer: { name: string; phone: string | null },
@@ -257,27 +288,23 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         `SELECT COALESCE(SUM(o.open_amount), 0) AS open
          FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
          WHERE m.account_id = ? AND m.source_type = ? AND m.side = 'debit'
-           AND m.source_id IN (
-             SELECT d.origin_id FROM commercialdocument_document d
-              WHERE d.id = ? AND d.origin_type = ?
-             UNION SELECT l.origin_id FROM commercialdocument_line l
-              WHERE l.document_id = ? AND l.origin_type = ? AND l.deleted_at IS NULL
-             UNION SELECT w.work_order_id FROM commercialdocument_line l
-              JOIN workorder_line w ON w.id = l.origin_id
-              WHERE l.document_id = ? AND l.origin_type = 'workorder.line'
-                AND l.deleted_at IS NULL)`
+           AND m.source_id IN (${INVOICE_ORDERS_SQL})`
       )
       .get(
         invoice.accountId,
         WORK_ORDER_TYPE,
-        invoice.id,
-        WORK_ORDER_TYPE,
-        invoice.id,
-        WORK_ORDER_TYPE,
-        invoice.id
+        ...invoiceOrdersParams(invoice.id)
       ) as { open: number };
     return Math.min(open, invoice.payable);
   };
+
+  /** An invoice's work orders: its origin's, its lines' and their work order lines'. */
+  const invoiceOrders = (invoiceId: string): string[] =>
+    (
+      db.prepare(INVOICE_ORDERS_SQL).all(...invoiceOrdersParams(invoiceId)) as {
+        origin_id: string;
+      }[]
+    ).map((row) => row.origin_id);
 
   /** The account's state on today: the balance, the payment day, the open debt by its work. */
   const state = (accountId: string): AccountState => {
@@ -478,17 +505,62 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   };
 
   /**
-   * "Önceki borcunuz + Bu belge = Toplam borcunuz" of a document given to the customer (ORTAK §17):
-   * the account's balance now is the total, the document's amount its own part.
+   * The deposits taken on these work orders (domain-treasury's down payments): their ids. Asked
+   * for a document on the account, so with one id at least.
    */
-  const accountLine = (accountId: string, document: number): AccountLine => {
-    const { balance } = ledger.accountSummary(accountId as AccountId, {
-      today: world.today(),
+  const depositsOf = (orders: readonly string[]): ReadonlySet<string> =>
+    new Set(
+      (
+        db
+          .prepare(
+            `SELECT id FROM treasury_movement
+             WHERE deleted_at IS NULL AND kind = 'down_payment' AND reversed_by IS NULL
+               AND source_type = ? AND source_id IN (${orders.map(() => "?").join(", ")})`
+          )
+          .all(WORK_ORDER_TYPE, ...orders) as { id: string }[]
+      ).map((row) => row.id)
+    );
+
+  /**
+   * "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz" of a document given to the customer
+   * (ORTAK §17), told from the account's rows around the document's own debt (`own`: the work
+   * orders, or the invoice, whose postings it is): the balance before its first posting, the
+   * document, what was paid since then and the deposits taken on it whenever they came (a
+   * collection at the delivery, a down payment), and their sum. A later document's debt is its
+   * own slip's. A document not on the account (nothing posted yet) is in the balance now.
+   */
+  const accountLine = (
+    accountId: string,
+    document: number,
+    own: readonly string[] = []
+  ): AccountLine => {
+    const { rows, closing } = statement(accountId);
+    const isOwn = (row: StatementLine): boolean => own.includes(row.documentId);
+    const first = rows.findIndex((row) => isOwn(row) && row.debit > 0);
+    if (first === -1)
+      return {
+        previous: balanceText(closing - document),
+        document: lira(document),
+        paid: null,
+        total: balanceText(closing),
+      };
+    const deposits = depositsOf(own);
+    const start = rows[first] as StatementLine;
+    let previous = start.balance - start.debit + start.credit;
+    let paid = 0;
+    rows.forEach((row, index) => {
+      if (isOwn(row)) return;
+      if (deposits.has(row.documentId)) {
+        // The document's own deposit: paid for it, never an older credit.
+        paid += row.credit;
+        if (index < first) previous += row.credit;
+      } else if (index > first) paid += row.credit;
     });
     return {
-      previous: balanceText(balance - document),
+      previous: balanceText(previous),
       document: lira(document),
-      total: balanceText(balance),
+      paid: paid === 0 ? null : lira(paid),
+      total: balanceText(previous + document - paid),
     };
   };
 
@@ -577,11 +649,25 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   /** A work order's printout's account line: the customer's debt of it is the document's. */
   const orderLine = (order: WorkOrder): AccountLine =>
     // The engine's orders have their customer (the record requires the account).
-    accountLine(order.customerAccountId as string, orderAmount(order));
+    accountLine(order.customerAccountId as string, orderAmount(order), [
+      order.id,
+    ]);
+
+  /** An invoice's line: its work orders' debt (or its own, a sale's) on its account. */
+  const invoiceLine = (invoice: {
+    id: string;
+    accountId: string;
+    payable: number;
+  }): AccountLine =>
+    accountLine(invoice.accountId, invoice.payable, [
+      invoice.id,
+      ...invoiceOrders(invoice.id),
+    ]);
 
   return {
     accountLine,
     orderLine,
+    invoiceLine,
     statementData,
     statementTable,
     sync,

@@ -7,6 +7,30 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.3.0] - 2026-12-20
+
+### Added
+
+- The work under way in the sector's words: terms `workOrder.inProgress` (the status, default
+  "Onarımda"), `workOrder.workStage` (the stage bar's step, default "Onarım") and
+  `workOrder.intakeStage` (the bar's first step, default "Kabul"); `workOrderStatus(status,
+term)` names the status with them on every screen (a tyre hotel's "Montajda", "Montaj"; a
+  call-led program's "Açık").
+- `Debts.invoiceLine` and `accountLine(account, document, own)`: the account line of a document
+  from its own debt's rows. Peer `@handijitcom/doc-template` ^1.4.0: the engine's templates reach
+  the files already installed (a template nobody changed takes the new text).
+
+### Fixed
+
+- The account line of a delivery slip, an invoice or a work order paid at the delivery read
+  "Önceki borcunuz … alacaklı": it took the balance after the payment less the document. It is
+  now "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz": the balance before the document's
+  first debt, the document, what was paid since and its deposits ("Ödenen" only when something
+  was), and their sum; a later document's debt stays on its own slip.
+- A kept item's undo steps ("… alındı", "… rafa yerleşti", "… teslime hazır", "… göze kondu") and
+  its sentences (a removed record, a closed work order's refusal) say the sector's word
+  (`custody`) instead of "Emanet".
+
 ## [13.2.2] - 2026-12-20
 
 ### Fixed

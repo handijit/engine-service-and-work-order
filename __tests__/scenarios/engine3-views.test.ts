@@ -227,6 +227,17 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     });
     expect(workOrderStatus("completed").tone).toBe("success");
     expect(workOrderStatus(null)).toEqual({ label: "–", tone: "neutral" });
+    // The work under way in the sector's word (a tyre hotel's "Montajda"), the engine's without.
+    expect(workOrderStatus("in_progress")).toEqual({
+      label: "Onarımda",
+      tone: "info",
+    });
+    expect(
+      workOrderStatus("in_progress", (key) =>
+        key === "workOrder.inProgress" ? "Montajda" : key
+      )
+    ).toEqual({ label: "Montajda", tone: "info" });
+    expect(workOrderStatus("completed", () => "Montajda").label).toBe("Hazır");
     expect(workOrderStatus("other")).toEqual({
       label: "other",
       tone: "neutral",

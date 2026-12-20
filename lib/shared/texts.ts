@@ -96,7 +96,7 @@ const SERVICE_TEXTS = Object.freeze({
     "{label} etiketli emanet {days} gündür teslim alınmadı: sahibine haber verin",
   approvalUnanswered: "{code} {lower:workOrder.gen} onay isteği yanıtsız",
   notAnswered: "Kanıt yalnız yanıtlanmış onaya eklenir.",
-  itemRemoved: "Emanet kaydı silindi.",
+  itemRemoved: "{term:custody} kaydı silindi.",
   recallSeason: "{season} {size} ({label})",
   seasonWinter: "Kış lastikleri",
   seasonSummer: "Yaz lastikleri",
@@ -158,7 +158,7 @@ const SERVICE_TEXTS = Object.freeze({
     "Yüzde kuralında oranı, iş başı ve saatlik kuralda tutarı yazın.",
   commissionPeriodDays: "Dönemin başlangıç ve bitiş gününü yazın.",
   workOrderEnded:
-    "Kapanmış ya da iptal edilmiş {lower:workOrder.dat} emanet alınamaz. Emaneti {lower:workOrder} olmadan ya da yeni bir {lower:workOrder} açarak alın.",
+    "Kapanmış ya da iptal edilmiş {lower:workOrder.dat} {lower:custody} alınamaz. {term:custody} {lower:workOrder} olmadan ya da yeni bir {lower:workOrder} açarak alınır.",
   stageUnknown: "Bu aşama {lower:workOrder.gen} aşama setinde yok: {stage}.",
   staffCommissionEntry:
     "Prim satırı onaylı aylık primden gelir; silinemez ve elle değiştirilmez.",

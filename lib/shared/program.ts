@@ -443,8 +443,8 @@ const tone =
   (value) =>
     table[value ?? ""] ?? { label: value ?? "–", tone: "neutral" };
 
-/** A work order (`ux/service-and-work-order.md` section 3). */
-const workOrderStatus = tone({
+/** A work order's statuses (`ux/service-and-work-order.md` section 3) in the engine's words. */
+const workOrderStatusOf = tone({
   open: { label: "Açık", tone: "info" },
   planned: { label: "Planlandı", tone: "info" },
   en_route: { label: "Yolda", tone: "info" },
@@ -457,6 +457,19 @@ const workOrderStatus = tone({
   closed: { label: "Kapandı", tone: "neutral" },
   cancelled: { label: "İptal", tone: "neutral" },
 });
+
+/**
+ * A work order's status as a screen shows it: the work under way in the sector's word
+ * (`workOrder.inProgress`, default "Onarımda"; a tyre hotel's "Montajda") when the screen gives
+ * its words (`useService().term`).
+ */
+const workOrderStatus = (
+  value: string | null | undefined,
+  words?: (key: string) => string
+): Status =>
+  value === "in_progress" && words !== undefined
+    ? { label: words("workOrder.inProgress"), tone: "info" }
+    : workOrderStatusOf(value);
 
 /** A customer's approval request. */
 const approvalStatus = tone({

@@ -69,4 +69,26 @@ const safekeepingPrintTexts = (
   });
 };
 
-export { safekeepingPrintTexts, safekeepingTexts };
+/** The undo steps of the kept items' writes, by the write. */
+type SafekeepingUndoLabels = {
+  readonly receive: string;
+  readonly place: string;
+  readonly ready: string;
+  readonly move: string;
+};
+
+/** The undo steps of the kept items' writes in the sector's word ("Lastik takımı alındı"). */
+const safekeepingUndoLabels = (
+  term: (key: string) => string
+): SafekeepingUndoLabels => {
+  const word = term("custody");
+  return {
+    receive: `${word} alındı`,
+    place: `${word} rafa yerleşti`,
+    ready: `${word} teslime hazır`,
+    move: `${word} göze kondu`,
+  };
+};
+
+export type { SafekeepingUndoLabels };
+export { safekeepingPrintTexts, safekeepingTexts, safekeepingUndoLabels };

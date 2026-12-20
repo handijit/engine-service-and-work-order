@@ -168,7 +168,16 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
       const slip = valueOf<Printed>(
         world.call("outputs.render", delivered.prints[0])
       ).html;
-      expect(slip).toContain("Önceki borcunuz + Bu belge = Toplam borcunuz");
+      // The devir before the work, the work, the 400,00 paid since: 1.000,00 still owed.
+      expect(slip).toContain(
+        "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz"
+      );
+      expect(slip).toContain(
+        '<tr><td>Önceki borcunuz</td><td class="num">500,00 TL borçlu</td></tr>'
+      );
+      expect(slip).toContain(
+        '<tr><td>Ödenen</td><td class="num">400,00 TL</td></tr>'
+      );
       expect(slip).toContain("1.000,00 TL borçlu");
       expect(
         valueOf<Printed>(
@@ -324,12 +333,17 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
           })
         )
       ).toMatchObject({ code: "NOT_FOUND", reason: "accountNotFound" });
-      // The invoice ends with the account: 900,00 of it, 1.000,00 owed in all.
+      // The invoice ends with the account: the devir before the work, its 900,00, the 400,00
+      // paid since, 1.000,00 owed in all.
       const printedInvoice = valueOf<Printed>(
         world.call("outputs.render", { output: "invoice", record: invoice.id })
       ).html;
-      expect(printedInvoice).toContain("Toplam borcunuz");
-      expect(printedInvoice).toContain("100,00 TL borçlu");
+      expect(printedInvoice).toContain(
+        '<tr><td>Önceki borcunuz</td><td class="num">500,00 TL borçlu</td></tr>'
+      );
+      expect(printedInvoice).toContain(
+        '<tr><td>Toplam borcunuz</td><td class="num">1.000,00 TL borçlu</td></tr>'
+      );
       // Paid in full from the work order: the account is closed.
       valueOf(
         world.call("billing.payment.collect", {

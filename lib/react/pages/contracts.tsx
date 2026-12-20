@@ -1236,7 +1236,8 @@ const ContractPage = ({
                             render: (row) => {
                               if (row.workOrder === null) return "–";
                               const shown = workOrderStatus(
-                                row.workOrder.status
+                                row.workOrder.status,
+                                term
                               );
                               return (
                                 <StatusBadge tone={shown.tone}>

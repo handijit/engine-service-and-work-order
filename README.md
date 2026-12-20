@@ -89,7 +89,16 @@ with program-docs `ORTAK.md`; this README says what the package has.
   the new work order; `intake.workType` is the work type an intake starts with.
 - **Words.** A sector that renames the work order gives its cases and its printout's title too
   (`workOrder.gen`, `.dat`, `.abl`, `.document`); the screens, reports, tiles, printouts and texts
-  (`{term:key}`, `{lower:key}`) say the sector's words for the work order and the technician.
+  (`{term:key}`, `{lower:key}`) say the sector's words for the work order and the technician. Its
+  work under way has its own words: the status (`workOrder.inProgress`, default "Onarımda") and
+  the stage bar's step (`workOrder.workStage`, default "Onarım"; a tyre hotel's "Montajda",
+  "Montaj"), the bar's first step (`workOrder.intakeStage`, default "Kabul"); a kept item's undo
+  steps and sentences say `custody`.
+- **The account line** (ORTAK §17) at the end of an invoice, a delivery slip and a work order:
+  "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz", from the account's rows around the
+  document's own debt: the balance before it, what was paid since and its deposits ("Ödenen" only
+  when something was), a later document's debt left to its own slip. The engine's templates reach
+  the files already installed through doc-template's `install` (a template nobody changed).
 - **The part page and the proforma** (ux/oto-servis.md 1.2, 1.3). A part opens its page (`part`:
   its stock state, amber below its critical level; "Stok girişi"; "Parça etiketi yazdır" and "Raf
   etiketi yazdır"; the tabs Özet, Stok, Hareketler) wherever its name is shown: the parts list,

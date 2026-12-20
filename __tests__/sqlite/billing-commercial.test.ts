@@ -147,7 +147,13 @@ describe("billing: deposits, the till's session and the day end", () => {
         world.call("outputs.render", { output: "invoice", record: draftId })
       ).html;
       expect(invoice).toContain("Onarım");
-      expect(invoice).toContain("Önceki borcunuz + Bu belge = Toplam borcunuz");
+      // Its deposits and the card collection are what was paid for it (ORTAK §17).
+      expect(invoice).toContain(
+        "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz"
+      );
+      expect(invoice).toContain(
+        '<tr><td>Ödenen</td><td class="num">70,00 TL</td></tr>'
+      );
       expect(invoice).toContain("1.130,00 TL borçlu");
     },
     SLOW

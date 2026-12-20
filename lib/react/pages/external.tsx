@@ -203,7 +203,9 @@ const ExternalReturnDialog = ({
         ...(cost === null ? {} : { cost }),
         ...(price === null ? {} : { price }),
       });
-      toast.success(`${job.dispatchNo} döndü; iş onarımda.`);
+      toast.success(
+        `${job.dispatchNo} döndü; iş ${term("workOrder.inProgress").toLocaleLowerCase("tr-TR")}.`
+      );
       onReturned();
     } catch (cause) {
       setError(sayError(cause));

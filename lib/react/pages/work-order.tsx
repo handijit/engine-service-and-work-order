@@ -136,7 +136,11 @@ type Photo = {
   readonly fileName?: string;
 };
 
-/** The record's stages: the shop's day, whatever the sector's own stage names. */
+/**
+ * The record's stages: the shop's day, whatever the sector's own stage names; the first step and
+ * the work's in the sector's words (`workOrder.intakeStage`, a call-led program's "Açık";
+ * `workOrder.workStage`, a tyre hotel's "Montaj").
+ */
 const STAGES = [
   { id: "intake", label: "Kabul" },
   { id: "approval", label: "Onay" },
@@ -750,7 +754,9 @@ const WorkOrderPage = ({
     <>
       <RecordPage
         title={title}
-        {...(order === null ? {} : { status: workOrderStatus(order.status) })}
+        {...(order === null
+          ? {}
+          : { status: workOrderStatus(order.status, term) })}
         {...(order === null || head === null
           ? {}
           : {
@@ -763,11 +769,15 @@ const WorkOrderPage = ({
                 .filter(Boolean)
                 .join(" · "),
             })}
-        stages={
-          hasApproval
-            ? STAGES
-            : STAGES.filter((stage) => stage.id !== "approval")
-        }
+        stages={STAGES.filter(
+          (stage) => hasApproval || stage.id !== "approval"
+        ).map((stage) =>
+          stage.id === "repair"
+            ? { ...stage, label: term("workOrder.workStage") }
+            : stage.id === "intake"
+              ? { ...stage, label: term("workOrder.intakeStage") }
+              : stage
+        )}
         {...(order === null || STAGE_OF[order.status] === undefined
           ? {}
           : { currentStageId: STAGE_OF[order.status] as string })}
@@ -1130,7 +1140,7 @@ const WorkOrderPage = ({
                   .filter((step, index) => index === 0 || step.from !== step.to)
                   .map((step, index) => ({
                     id: `${String(index)}:${step.at}`,
-                    title: workOrderStatus(step.to).label,
+                    title: workOrderStatus(step.to, term).label,
                     time: formatDateTime(step.at),
                     ...(step.reason === null
                       ? {}

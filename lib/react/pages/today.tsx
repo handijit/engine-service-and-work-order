@@ -255,7 +255,7 @@ const TodayPage = (): ReactElement => {
                     ]),
               ],
               meta: workOrderMeta(row),
-              status: workOrderStatus(row.status),
+              status: workOrderStatus(row.status, term),
               onOpen: () =>
                 navigation.navigate({ view: "work-order", id: row.id }),
             }))

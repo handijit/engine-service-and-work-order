@@ -24,7 +24,10 @@ import type { ModuleOps } from "../operation";
 import { readablePhone } from "../company";
 import { allOf, inClause, readPage } from "../read";
 import { fieldOf, textOf } from "../values";
-import { safekeepingPrintTexts } from "../safekeeping-texts";
+import {
+  safekeepingPrintTexts,
+  safekeepingUndoLabels,
+} from "../safekeeping-texts";
 import { storageOperations } from "./storage";
 import { notFound } from "../world";
 import { shownCode } from "../object-card";
@@ -370,6 +373,8 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
     });
   }
 
+  // The undo steps name a kept item in the sector's word (`custody`: "Lastik takımı alındı").
+  const undo = safekeepingUndoLabels((key) => world.term(key));
   const handwritten = operationTable(world, "safekeeping", {
     "safekeeping.item.receive": operation({
       input: z.object({
@@ -383,7 +388,7 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
         tire: tire.optional(),
         bin: id.optional(),
       }),
-      undo: "Emanet alındı",
+      undo: undo.receive,
       run: (input) => receive(input as Parameters<typeof receive>[0]),
     }),
     "safekeeping.position.suggest": operation({
@@ -405,7 +410,7 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
         binScan: z.string().min(1),
         labelScan: z.string().min(1),
       }),
-      undo: "Emanet rafa yerleşti",
+      undo: undo.place,
       run: ({ binScan, labelScan }) => {
         const item = safekeeping.placeByScan({
           warehouseId: warehouse() as never,
@@ -452,7 +457,7 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
     // uncollected list counts it from here.
     "safekeeping.ready": operation({
       input: z.object({ item: id }),
-      undo: "Emanet hazır",
+      undo: undo.ready,
       run: ({ item }) => {
         safekeeping.markReady({ itemId: requiredItem(item).id });
         return {};

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { seasonsDue } from "../../lib/sqlite/modules/season";
 import { weekStart, yearsBetween } from "../../lib/sqlite/modules/storage";
+import { safekeepingUndoLabels } from "../../lib/sqlite/safekeeping-texts";
 import {
   refusalOf,
   reportRows,
@@ -98,6 +99,19 @@ describe("the tyre hotel's storage reads, rack layout and seasons", () => {
     expect(weekStart("")).toBeNull();
     expect(yearsBetween("2018-01-01", "2026-12-20")).toBe(8);
     expect(yearsBetween("2023-12-25", "2026-12-20")).toBe(2);
+  });
+
+  it("names a kept item's undo steps in the sector's word", () => {
+    expect(
+      safekeepingUndoLabels((key) =>
+        key === "custody" ? "Lastik takımı" : key
+      )
+    ).toEqual({
+      receive: "Lastik takımı alındı",
+      place: "Lastik takımı rafa yerleşti",
+      ready: "Lastik takımı teslime hazır",
+      move: "Lastik takımı göze kondu",
+    });
   });
 
   it("opens a season's window before it starts and closes it at the next one", () => {

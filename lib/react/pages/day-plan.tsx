@@ -413,7 +413,10 @@ const DayPlanPage = ({
                   isAlwaysVisible: true,
                   render: (row) => {
                     if (!OPEN.includes(row.workOrder.status)) {
-                      const status = workOrderStatus(row.workOrder.status);
+                      const status = workOrderStatus(
+                        row.workOrder.status,
+                        term
+                      );
                       return (
                         <StatusBadge tone={status.tone}>
                           {status.label}
