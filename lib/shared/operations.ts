@@ -154,6 +154,15 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "billing.proforma.fromWorkOrder": op("billing", "write"),
     "billing.proforma.list": op("billing", "read"),
     "billing.invoice.issue": op("billing", "write", "service.billing.issue"),
+    // ORTAK §13: the invoice page's e-Belge part, main's `outputs:e-invoice` file, and the
+    // e-document recorded on an issued invoice (whoever issues invoices records it).
+    "billing.invoice.eInvoice.check": op("billing", "read"),
+    "billing.invoice.eInvoice": op("billing", "read"),
+    "billing.invoice.eDocument": op(
+      "billing",
+      "write",
+      "service.billing.issue"
+    ),
     "billing.payment.collect": op("billing", "write", COLLECT),
     "billing.deposit.take": op("billing", "write", COLLECT),
     "billing.deposit.list": op("billing", "read"),

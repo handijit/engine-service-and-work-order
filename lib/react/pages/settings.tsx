@@ -73,6 +73,11 @@ type Company = {
   readonly tax_office: string | null;
   readonly tax_number: string | null;
   readonly address: string | null;
+  readonly district: string | null;
+  readonly city: string | null;
+  readonly postal_code: string | null;
+  readonly first_name: string | null;
+  readonly last_name: string | null;
   readonly phone: string | null;
   readonly email: string | null;
 };
@@ -85,7 +90,23 @@ const COMPANY_FIELDS: readonly (readonly [keyof Company & string, string])[] = [
   ["phone", "Telefon"],
   ["email", "E-posta"],
   ["address", "Adres"],
+  ["district", "İlçe"],
+  ["city", "İl"],
+  ["postal_code", "Posta kodu"],
+  ["first_name", "Sahibin adı"],
+  ["last_name", "Sahibin soyadı"],
 ];
+
+/** The owner's names: only a company identified by its owner's TCKN (11 digits) has them. */
+const OWNER_FIELDS: ReadonlySet<string> = new Set(["first_name", "last_name"]);
+
+/** The span of a field in the form: the address on its own row, the rest by two or three. */
+const companySpan = (field: string): 4 | 6 | 12 =>
+  field === "address"
+    ? 12
+    : field === "district" || field === "city" || field === "postal_code"
+      ? 4
+      : 6;
 
 /** Ayarlar > Firma: the company and its logo (app-kit's, printed only) that head every printout. */
 const CompanySection = ({
@@ -96,8 +117,12 @@ const CompanySection = ({
   readonly onChange: (values: Readonly<Record<string, string>>) => void;
 }): ReactElement => (
   <FormGrid>
-    {COMPANY_FIELDS.map(([field, label]) => (
-      <FormGridItem key={field} span={field === "address" ? 12 : 6}>
+    {COMPANY_FIELDS.filter(
+      ([field]) =>
+        !OWNER_FIELDS.has(field) ||
+        (company.tax_number ?? "").replace(/\s/g, "").length === 11
+    ).map(([field, label]) => (
+      <FormGridItem key={field} span={companySpan(field)}>
         <Field label={label} isRequired={field === "name"}>
           {(props) => (
             <Input

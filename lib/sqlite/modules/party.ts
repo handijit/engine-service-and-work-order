@@ -40,7 +40,10 @@ const MAIN_ACCOUNT_SQL = `(SELECT pa.id FROM party_account pa
 const ACCOUNT_SELECT = `a.id AS id, c.version AS version, c.created_at AS created_at,
   c.updated_at AS updated_at, NULL AS deleted_at, c.id AS contact_id, c.name AS name,
   c.kind AS contact_kind, c.roles AS roles, a.kind AS account_kind,
-  NULLIF(c.tax_number, '') AS tax_number, NULLIF(c.phone_e164, '') AS phone,
+  NULLIF(c.tax_number, '') AS tax_number, NULLIF(c.tax_office, '') AS tax_office,
+  NULLIF(c.address, '') AS address, NULLIF(c.district, '') AS district,
+  NULLIF(c.city, '') AS city, c.einvoice_status = 'einvoice' AS e_invoice,
+  NULLIF(c.phone_e164, '') AS phone,
   NULLIF(c.email, '') AS email,
   NULLIF(c.preferred_channel, '') AS preferred_channel, NULLIF(c.source, '') AS source,
   (SELECT json_group_array(id) FROM (SELECT t.id AS id FROM party_contact_tag ct
@@ -71,6 +74,12 @@ type AccountRaw = {
   roles: string;
   account_kind: string | null;
   tax_number: string | null;
+  tax_office: string | null;
+  address: string | null;
+  district: string | null;
+  city: string | null;
+  /** SQLite's 0 or 1. */
+  e_invoice: number;
   phone: string | null;
   email: string | null;
   preferred_channel: string | null;
@@ -100,6 +109,7 @@ const accountRow = ({
   ...raw
 }: AccountRaw): RecordServiceRow => ({
   ...raw,
+  e_invoice: raw.e_invoice === 1,
   tags: JSON.parse(raw.tags) as string[],
   kind: kindOf({
     ...raw,
@@ -181,6 +191,19 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
         : {}),
       ...(has("name") ? { name: text(values.name) } : {}),
       ...(has("tax_number") ? { taxNumber: text(values.tax_number) } : {}),
+      ...(has("tax_office") ? { taxOffice: text(values.tax_office) } : {}),
+      ...(has("address") ? { address: text(values.address) } : {}),
+      ...(has("district") ? { district: text(values.district) } : {}),
+      ...(has("city") ? { city: text(values.city) } : {}),
+      // Unmarked is a customer who is not a registered e-Fatura user: an e-Arşiv invoice.
+      ...(has("e_invoice")
+        ? {
+            eInvoiceStatus:
+              values.e_invoice === true
+                ? ("einvoice" as const)
+                : ("earchive" as const),
+          }
+        : {}),
       ...(has("phone") ? { phone: text(values.phone) } : {}),
       ...(has("email") ? { email: text(values.email) } : {}),
       ...(has("preferred_channel")

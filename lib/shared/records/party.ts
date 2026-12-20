@@ -53,6 +53,18 @@ const ACCOUNT = defineRecord({
       search: true,
       help: "VKN 10, TCKN 11 hanedir.",
     },
+    // The invoice's party (ORTAK §13): the tax office, the billing address with the district
+    // and province an e-invoice requires, and whether the customer is a registered e-Fatura
+    // user (an e-Fatura then, otherwise an e-Arşiv invoice).
+    tax_office: { kind: "text", label: "Vergi dairesi", maxLength: 100 },
+    address: { kind: "text", label: "Adres", maxLength: 300 },
+    district: { kind: "text", label: "İlçe", maxLength: 100 },
+    city: { kind: "text", label: "İl", maxLength: 100 },
+    e_invoice: {
+      kind: "boolean",
+      label: "e-Fatura mükellefi",
+      help: "GİB'in e-Fatura kayıtlı kullanıcısıysa işaretleyin: faturası e-Fatura, değilse e-Arşiv olur.",
+    },
     phone: { kind: "phone", label: "Telefon", search: true },
     email: { kind: "email", label: "E-posta", search: true },
     parent_account: {
@@ -130,6 +142,11 @@ const ACCOUNT = defineRecord({
       "name",
       "kind",
       "tax_number",
+      "tax_office",
+      "address",
+      "district",
+      "city",
+      "e_invoice",
       "phone",
       "email",
       "parent_account",

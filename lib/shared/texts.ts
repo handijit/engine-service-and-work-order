@@ -76,6 +76,8 @@ const SERVICE_TEXTS = Object.freeze({
   statementAll: "Başlangıçtan bugüne",
   statementCollection: "Tahsilat",
   statementInvoice: "Fatura",
+  /** The e-document recorded for an invoice, after its number on the statement. */
+  statementEDocument: "e-Belge",
   openingDescription: "Önceki borç",
   invoiceNoDebt: "Fatura işin belgesidir; borç {lower:workOrder.abl} gelir.",
   taskClosed: "Görev kapanmış; değiştirilemez.",

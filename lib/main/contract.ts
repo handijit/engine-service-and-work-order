@@ -15,8 +15,8 @@ const savedFile = z.object({
 /**
  * The engine's own main-side channels (engine 3.0, `startProgram`'s `extension`), beside the
  * program's: the Excel file out and the spreadsheet read for an import's dry run, a document
- * printed, saved as a PDF, merged or written to Excel, files attached to a record, an
- * attachment's preview and a signature's image.
+ * printed, saved as a PDF, merged or written to Excel, an invoice's e-invoice file saved, files
+ * attached to a record, an attachment's preview and a signature's image.
  */
 const SERVICE_CONTRACT = {
   invoke: {
@@ -54,6 +54,11 @@ const SERVICE_CONTRACT = {
     },
     "outputs:excel": {
       input: outputItem.omit({ layout: true }),
+      output: savedFile,
+    },
+    // ORTAK §13: an issued invoice's UBL-TR file (e-Fatura or e-Arşiv), saved where the user picks.
+    "outputs:e-invoice": {
+      input: z.object({ invoice: z.string().min(1) }),
       output: savedFile,
     },
     "attachments:add": {

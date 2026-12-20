@@ -46,6 +46,12 @@ const companyFields = {
     .nullable()
     .optional(),
   address: optionalText,
+  // The address's parts and a sole proprietor's names, which an e-invoice requires (ORTAK §1).
+  district: optionalText,
+  city: optionalText,
+  postal_code: optionalText,
+  first_name: optionalText,
+  last_name: optionalText,
   phone: optionalText,
   email: optionalText,
 };
@@ -61,6 +67,11 @@ const companyOf = (row: CompanyRow | null): Record<string, unknown> | null =>
         tax_office: row.tax_office,
         tax_number: row.tax_number,
         address: row.address,
+        district: row.district,
+        city: row.city,
+        postal_code: row.postal_code,
+        first_name: row.first_name,
+        last_name: row.last_name,
         phone: row.phone,
         email: row.email,
         time_zone: row.time_zone,

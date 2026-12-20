@@ -62,6 +62,11 @@ import type { DraftPlan, PlanLine } from "../payer-split";
 import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
 import {
+  eInvoiceOperations,
+  ensureEFaturaSeries,
+  numberLikeItsCustomer,
+} from "./e-invoice";
+import {
   localized,
   OBJECT,
   OBJECT_CODE,
@@ -262,6 +267,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       name: "Satış faturası",
       type: SALES_INVOICE,
     });
+  // A registered e-Fatura user's invoices are numbered from their own series (ORTAK §13).
+  if (world.isModuleOn("billing")) ensureEFaturaSeries(world);
   if (world.isModuleOn("billing"))
     ensureSeries(world, {
       prefix: "PRF",
@@ -309,6 +316,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     origin: WORK_ORDER_TYPE,
     row: documentRow((invoice) => ({
       due_date: invoice.dueDate,
+      e_document_number: invoice.eDocumentNumber,
+      e_document_uuid: invoice.eDocumentUuid,
       work_order:
         invoice.origin?.type === WORK_ORDER_TYPE ? invoice.origin.id : null,
       // ORTAK §17: the invoice posts no debt; what is unpaid of it is its work orders' open debt.
@@ -925,7 +934,11 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       run: ({ invoices }) =>
         invoices.map((draft) => {
           requiredInvoice(draft.id);
-          const invoice = documents.finalize(draft.id, draft.version);
+          // e-Fatura or e-Arşiv by the customer, each from its own series (ORTAK §13).
+          const invoice = documents.finalize(
+            draft.id,
+            numberLikeItsCustomer(world, draft)
+          );
           return {
             id: invoice.id,
             number: invoice.number,
@@ -1267,7 +1280,13 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     }),
   });
 
-  return { ...invoiceOps, ...seriesOps, ...tillOps, ...handwritten };
+  return {
+    ...invoiceOps,
+    ...seriesOps,
+    ...tillOps,
+    ...handwritten,
+    ...eInvoiceOperations(world),
+  };
 };
 
 export { billingOperations, COLLECT_METHODS, moneyAccount, PERIOD_REPORT };

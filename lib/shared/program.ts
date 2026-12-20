@@ -462,6 +462,7 @@ const recallStatus = tone({
 const SERVICE_EXTENSION_CHANNELS = [
   "outputs:render",
   "outputs:excel",
+  "outputs:e-invoice",
   "attachments:add",
   "attachments:preview",
   "attachments:photos",

@@ -404,7 +404,12 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
           document: "invoice",
           documentId: entry.invoice.id,
           number: entry.invoice.number as string,
-          label: `${world.texts.statementInvoice} ${entry.invoice.number as string}`,
+          // The e-document recorded for it (ORTAK §13), so the two are matched on paper too.
+          label: `${world.texts.statementInvoice} ${entry.invoice.number as string}${
+            entry.invoice.eDocumentNumber === null
+              ? ""
+              : ` · ${world.texts.statementEDocument} ${entry.invoice.eDocumentNumber}`
+          }`,
           debit: 0,
           credit: 0,
           balance,

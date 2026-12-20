@@ -7,6 +7,41 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.1.0] - 2026-12-20
+
+e-Fatura and e-Arşiv invoices (ORTAK §13): an issued invoice as GİB's UBL-TR file for the user's
+own integrator, numbered the way its customer is, and the e-document issued for it recorded on it.
+Nothing connects to GİB or to an integrator.
+
+### Added
+
+- **The e-Fatura series** `EFT` (`eDocumentType` `efatura`), made once beside the presets (a prefix
+  a user already took leaves it to Settings). `billing.invoice.issue` numbers a customer marked as
+  a registered e-Fatura user's invoice from it (`TEMELFATURA`) and anyone else's from the default
+  series (`EARSIVFATURA`): GİB has e-Arşiv invoices use other prefixes than e-Fatura ones.
+- **`billing.invoice.eInvoice.check`** (read): e-Fatura or e-Arşiv, what keeps the file from being
+  written (worded with where to fix it: Ayarlar > Firma, the customer's card), the file's number
+  and ETTN and the recorded e-document. **`billing.invoice.eInvoice`** (read): the file
+  (domain-commercial-document's `eInvoiceXml`, the company as the supplier, the customer's card as
+  it is now as the buyer). **`billing.invoice.eDocument`** (`service.billing.issue`): the e-document's
+  number and ETTN recorded on the invoice (domain-commercial-document's `recordEDocument`).
+- **Main's `outputs:e-invoice`**: the file saved where the user picks ("e-Fatura XML dosyasını
+  kaydedin"); a refusal comes back as its sentence.
+- **The invoice page**: "e-Fatura XML olarak kaydet" beside the next step, "e-Belge bilgisi" in the
+  menu (FormDialog 480: e-Belge no, ETTN; the file's suggested), and on Özet the e-Belge kind, number,
+  ETTN, what to fix and how the file is uploaded. The invoice list has an "e-Belge no" column
+  (`e_document_number`, `e_document_uuid` on the invoice record) and the customer's statement names
+  the e-document after the invoice ("Fatura SFT… · e-Belge …").
+- **The customer's card**: `tax_office`, `address`, `district`, `city` and `e_invoice` (domain-party's
+  `eInvoiceStatus`: `einvoice`, else `earchive`) on `party.account`, edited in its own "Fatura
+  bilgileri" dialog; the import and export carry them.
+- **Ayarlar > Firma**: İlçe, İl, Posta kodu, and for a company identified by its owner's TCKN the
+  owner's first and last name (`shell.company.save`, data_company's new columns).
+
+### Changed
+
+- Peers `@handijitcom/data` ^2.5.0 and `@handijitcom/domain-commercial-document` ^2.1.0.
+
 ## [13.0.0] - 2026-12-20
 
 A device program's screens and rules (telefon tamiri; program-docs `ux/service-and-work-order.md`

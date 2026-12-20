@@ -195,7 +195,7 @@ describe("main's handlers of a service program", () => {
   });
 
   it("prints, saves PDFs and Excel files of the outputs and attaches files", async () => {
-    const { call, request, dialog, attachments } = setup();
+    const { call, request, dialog, attachments, writeFile } = setup();
     const printed = {
       ok: true,
       value: { html: "<p>x</p>", paper: "A4", widthMm: 210, heightMm: 297 },
@@ -329,6 +329,41 @@ describe("main's handlers of a service program", () => {
     expect(
       await call("outputs:excel", { output: "receipt", record: "1" })
     ).toEqual({ fileName: null, error: null });
+
+    // ORTAK §13: an issued invoice's e-invoice file, saved as XML where the user picks; what
+    // keeps it from being written comes back as its sentence.
+    request.mockResolvedValueOnce({
+      ok: true,
+      value: { fileName: "SFT2026000000001.xml", xml: "<Invoice>Ş</Invoice>" },
+    } as never);
+    dialog.showSaveDialog.mockResolvedValueOnce({
+      canceled: false,
+      filePath: "/d/SFT2026000000001.xml",
+    });
+    expect(await call("outputs:e-invoice", { invoice: "1" })).toEqual({
+      fileName: "SFT2026000000001.xml",
+      error: null,
+    });
+    expect(request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        channel: "billing.invoice.eInvoice",
+        input: { invoice: "1" },
+      })
+    );
+    expect(dialog.showSaveDialog).toHaveBeenLastCalledWith(expect.anything(), {
+      title: "e-Fatura XML dosyasını kaydedin",
+      defaultPath: "SFT2026000000001.xml",
+      filters: [{ name: "XML", extensions: ["xml"] }],
+    });
+    expect(writeFile).toHaveBeenLastCalledWith(
+      "/d/SFT2026000000001.xml",
+      new TextEncoder().encode("<Invoice>Ş</Invoice>")
+    );
+    request.mockResolvedValueOnce(refused as never);
+    expect(await call("outputs:e-invoice", { invoice: "1" })).toEqual({
+      fileName: null,
+      error: "Bu belge çıktısı tanımlı değil.",
+    });
 
     dialog.showOpenDialog.mockResolvedValueOnce({
       canceled: true,

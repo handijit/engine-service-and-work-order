@@ -20,9 +20,10 @@ const INVOICE_STATUS_OPTIONS = Object.freeze([
  * due day and note change through the record; its lines come from the work order
  * (`billing.invoice.fromWorkOrder`); the amounts are the package's.
  *
- * No field of an invoice is a bond (engine-kit's `bond`) for now;
- * domain-commercial-document keeps what follows a final document (links, references, the
- * integrator's number) in its ledgers.
+ * No field of an invoice is a bond (engine-kit's `bond`): domain-commercial-document keeps what
+ * follows a final document (links, references) in its ledgers, and the e-document issued for it
+ * (its number and ETTN, `e_document_number`, `e_document_uuid`) is recorded through
+ * `billing.invoice.eDocument`.
  */
 const INVOICE = defineRecord({
   id: "invoice",
@@ -78,6 +79,8 @@ const INVOICE = defineRecord({
       readOnly: true,
     },
     note: { kind: "text", label: "Not", multiline: true },
+    e_document_number: { kind: "text", label: "e-Belge no", readOnly: true },
+    e_document_uuid: { kind: "text", label: "ETTN", readOnly: true },
     finalized_at: { kind: "instant", label: "Kesinleşme", readOnly: true },
   },
   title: "number",

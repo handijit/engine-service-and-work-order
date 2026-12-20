@@ -368,7 +368,8 @@ describe("billing: the period invoice, its report and the Settings lists", () =>
         world
           .call<Page>("billing.series:list", {})
           .rows.map((row) => row.prefix);
-      expect(prefixes()).toEqual(["SFT", "SAS", "MKB"]);
+      // The presets, the e-Fatura series among them (ORTAK §13).
+      expect(prefixes()).toEqual(["EFT", "SFT", "SAS", "MKB"]);
       const series = save(world, "billing.series", {
         prefix: "FTR",
         name: "İkinci seri",

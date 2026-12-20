@@ -9,6 +9,7 @@ const SERVICE_PRELOAD_CHANNELS = Object.freeze({
   invoke: Object.freeze({
     "outputs:render": true,
     "outputs:excel": true,
+    "outputs:e-invoice": true,
     "attachments:add": true,
     "attachments:preview": true,
     "attachments:photos": true,

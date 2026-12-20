@@ -99,6 +99,18 @@ with program-docs `ORTAK.md`; this README says what the package has.
   domain-commercial-document's `proforma` of its counted lines (`billing.proforma.fromWorkOrder`,
   the `proforma` output); it posts no debt (`unpostedTypes`) and is listed on its Fatura ve
   tahsilat tab.
+- **The e-invoice file** (ORTAK §13). An issued invoice is numbered the way its customer is: a
+  customer marked "e-Fatura mükellefi" from the e-Fatura series (`EFT`, made once beside the
+  presets), anyone else from the default series as an e-Arşiv invoice (GİB has the two use
+  different prefixes). The invoice page's e-Belge part (`billing.invoice.eInvoice.check`) says
+  which it is and what is missing, worded with where to fix it (Ayarlar > Firma, the customer's
+  card); "e-Fatura XML olarak kaydet" is main's `outputs:e-invoice`, which saves
+  domain-commercial-document's UBL-TR file (`billing.invoice.eInvoice`) for the user's own
+  integrator; "e-Belge bilgisi" records the e-document issued for it (`billing.invoice.eDocument`),
+  which the invoice list, the printed invoice and the customer's statement name. The customer's
+  card keeps its tax office, address with district and province and its e-Fatura mark; Ayarlar >
+  Firma the company's district, province, postal code and a sole proprietor's names. Nothing
+  connects to GİB or to an integrator.
 
 ## Entries
 

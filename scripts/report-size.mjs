@@ -15,16 +15,18 @@ const BUDGETS = {
   // Personel, the customer account, the part page, the maintenance card, the labels, the calls,
   // the contracts, the tyre hotel's storage, rack layout and season, the field day and return,
   // the external service, the warranty and its brand claims, the quotes, the support periods, the
-  // intake's own fields and the model prices, and the migration steps (measured 181.8 kB).
-  "build/sqlite.mjs": 188_000,
+  // intake's own fields and the model prices, the e-invoice file and the e-Fatura series, and the
+  // migration steps (measured 189.4 kB).
+  "build/sqlite.mjs": 196_000,
   // The screens on app-kit's templates: work orders, approval, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
   // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar, the contracts' list
   // and page, Bugün's tiles, the tyre hotel's Takım kabul, Lastik deposu, set page and
   // settings, Gün planı, Gönderimler and the external service's dialogs, Marka hakedişi,
   // Teklifler with the quote page, Model fiyatları, the quality and threshold sections, the work
-  // order board, the support period and the deferred work (measured 133.7 kB).
-  "build/react.mjs": 138_000,
+  // order board, the support period, the deferred work, the invoice's e-Belge part and the
+  // customer's Fatura bilgileri (measured 139.0 kB).
+  "build/react.mjs": 144_000,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

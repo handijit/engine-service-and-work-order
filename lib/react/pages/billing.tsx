@@ -29,6 +29,7 @@ import type { ServiceRoute } from "../routes";
 import { useBrandClaims } from "./brand-claims";
 import { CollectFor } from "./account";
 import type { AccountStateRow } from "./account";
+import { useEInvoice } from "./e-invoice";
 
 type Invoice = {
   readonly id: string;
@@ -44,6 +45,8 @@ type Invoice = {
   readonly work_order: string | null;
   readonly subtotal?: number;
   readonly vat_total?: number;
+  /** The e-document recorded for it (ORTAK §13). */
+  readonly e_document_number?: string | null;
 };
 
 type Collection = {
@@ -374,6 +377,11 @@ const BillingPage = ({
               render: (row) => row.number ?? "Taslak",
             },
             {
+              key: "e_document",
+              label: "e-Belge no",
+              render: (row) => row.e_document_number ?? "–",
+            },
+            {
               key: "date",
               label: "Tarih",
               render: (row) => formatDate(row.date),
@@ -453,6 +461,15 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
     invoice.open_amount > 0 &&
     invoice.status !== "draft" &&
     invoice.status !== "cancelled";
+  // ORTAK §13: an issued invoice's e-Belge part (the file, the recorded e-document).
+  const eInvoice = useEInvoice(
+    id,
+    invoice !== null &&
+      invoice.number !== null &&
+      invoice.status !== "draft" &&
+      invoice.status !== "cancelled" &&
+      invoice.status !== "rejected"
+  );
   return (
     <>
       <RecordPage
@@ -475,12 +492,16 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
         {...(isOpen
           ? { nextStep: { label: "Tahsil et", onClick: () => setPaying(true) } }
           : {})}
+        secondaryActions={eInvoice.actions.filter(
+          (action) => action.id === "e-invoice"
+        )}
         actions={[
           {
             id: "print",
             label: "Yazdır",
             onSelect: () => void print({ output: "invoice", record: id }),
           },
+          ...eInvoice.actions.filter((action) => action.id !== "e-invoice"),
           ...(invoice?.work_order === null || invoice?.work_order === undefined
             ? []
             : [
@@ -553,11 +574,13 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
                       ]}
                     />
                   </FormGridItem>
+                  {eInvoice.summary}
                 </FormGrid>
               ),
           },
         ]}
       />
+      {eInvoice.dialog}
       {isPaying && invoice !== null ? (
         <CollectFor
           target={{ invoice: invoice.id }}

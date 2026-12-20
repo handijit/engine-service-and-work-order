@@ -12,6 +12,7 @@ type OutputHandlers = Pick<
   ServiceHandlers,
   | "outputs:render"
   | "outputs:excel"
+  | "outputs:e-invoice"
   | "attachments:add"
   | "attachments:preview"
   | "attachments:photos"
@@ -214,6 +215,23 @@ const createOutputHandlers = <Window>({
           Promise.resolve(
             exportTables(file.tables as never, csv ? "csv" : "xlsx")
           )
+      );
+    },
+    // ORTAK §13: an issued invoice as GİB's UBL-TR file (e-Fatura or e-Arşiv), unsigned, for the
+    // user's own integrator; a document the file cannot be written for comes back as its
+    // sentence (what to fix).
+    "outputs:e-invoice": async ({ invoice }: { invoice: string }) => {
+      const answer = await op<{ fileName: string; xml: string }>(
+        "billing.invoice.eInvoice",
+        { invoice }
+      );
+      if (!answer.ok) return { fileName: null, error: refusalOf(answer) };
+      const file = answer.value as { fileName: string; xml: string };
+      return saveAs(
+        "e-Fatura XML dosyasını kaydedin",
+        file.fileName,
+        { name: "XML", extensions: ["xml"] },
+        () => Promise.resolve(new TextEncoder().encode(file.xml))
       );
     },
     // ux/oto-servis.md 1.5: the photos a drop zone handed over, each attached with its tag as its

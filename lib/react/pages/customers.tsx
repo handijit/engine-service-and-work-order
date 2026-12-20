@@ -71,6 +71,11 @@ type Account = {
   readonly phone: string | null;
   readonly email: string | null;
   readonly tax_number: string | null;
+  readonly tax_office?: string | null;
+  readonly address?: string | null;
+  readonly district?: string | null;
+  readonly city?: string | null;
+  readonly e_invoice?: boolean;
   readonly balance: number | null;
   readonly opening_balance?: number;
 };
@@ -109,6 +114,18 @@ type Debtor = {
 };
 
 const ACCOUNT_FIELDS = ["name", "phone", "email", "tax_number"] as const;
+/**
+ * Fatura bilgileri (ORTAK §13): what an invoice's e-document needs of the customer, edited in
+ * its own dialog (a form of at most seven fields, TASARIM §4).
+ */
+const INVOICE_FIELDS = [
+  "tax_number",
+  "tax_office",
+  "address",
+  "district",
+  "city",
+  "e_invoice",
+] as const;
 /** A new customer: "Önceki borcu" too, the account's devir (ORTAK §17). */
 const NEW_ACCOUNT_FIELDS = [...ACCOUNT_FIELDS, "opening_balance"] as const;
 
@@ -677,7 +694,9 @@ const CustomerPage = ({
   const { call, term, profile, print, excel } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [tab, setTab] = useState(initialTab ?? "summary");
-  const [dialog, setDialog] = useState<"edit" | "collect" | null>(null);
+  const [dialog, setDialog] = useState<"edit" | "invoice" | "collect" | null>(
+    null
+  );
   const [round, setRound] = useState(0);
   const [range, setRange] = useState<StatementRange>(statementRange);
   const orderColumns = useOrderColumns("customer");
@@ -787,6 +806,11 @@ const CustomerPage = ({
             : []),
           { id: "edit", label: "Düzenle", onSelect: () => setDialog("edit") },
           {
+            id: "invoice",
+            label: "Fatura bilgileri",
+            onSelect: () => setDialog("invoice"),
+          },
+          {
             id: "period",
             label: "Bu ayın servis dökümünü yazdır",
             onSelect: () =>
@@ -849,6 +873,35 @@ const CustomerPage = ({
                         <ReadOnlyValue
                           label="Vergi ya da kimlik no"
                           value={account.tax_number ?? "–"}
+                        />
+                      </FormGridItem>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Vergi dairesi"
+                          value={account.tax_office ?? "–"}
+                        />
+                      </FormGridItem>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Adres"
+                          value={
+                            [account.address, account.district, account.city]
+                              .filter(
+                                (part): part is string =>
+                                  typeof part === "string" && part !== ""
+                              )
+                              .join(", ") || "–"
+                          }
+                        />
+                      </FormGridItem>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="e-Fatura"
+                          value={
+                            account.e_invoice === true
+                              ? "e-Fatura mükellefi"
+                              : "e-Arşiv (mükellef değil)"
+                          }
                         />
                       </FormGridItem>
                       <FormGridItem span={4}>
@@ -954,6 +1007,16 @@ const CustomerPage = ({
           fields={NEW_ACCOUNT_FIELDS}
           row={account}
           title="Müşteriyi düzenle"
+          onClose={() => setDialog(null)}
+          onSaved={reload}
+        />
+      ) : null}
+      {dialog === "invoice" && account !== null ? (
+        <ServiceRecordDialog
+          record="account"
+          fields={INVOICE_FIELDS}
+          row={account}
+          title="Fatura bilgileri"
           onClose={() => setDialog(null)}
           onSaved={reload}
         />
