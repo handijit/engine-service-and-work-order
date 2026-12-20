@@ -40,6 +40,7 @@ export type {
   SampleCall,
   SampleContext,
   SampleJob,
+  SampleMeasurement,
   SamplePart,
   SampleScript,
   SampleDevice,

@@ -54,6 +54,19 @@ type SampleJob = {
   readonly objectType?: string;
 };
 
+/**
+ * A measurement form the sample's past jobs fill (the forms module's): the form by its
+ * code (the sector's, published before the sample loads), the work types whose done jobs fill it
+ * and the values each such job gives in turn, by field code: a number as read (the script keeps it
+ * as the form's `Qty4`), a yes/no, a choice's code, a note. A `null` turn leaves that job without
+ * the form. A value outside its band is kept and marked, as on the screen.
+ */
+type SampleMeasurement = {
+  readonly form: string;
+  readonly workTypes: readonly string[];
+  readonly values: readonly (Readonly<Record<string, unknown>> | null)[];
+};
+
 /** A part the catalog carries, once per brand: its name and its sale price in lira. */
 type SamplePart = { readonly name: string; readonly lira: number };
 
@@ -209,6 +222,11 @@ type WorkshopSampleBase = {
   readonly packages?: readonly SamplePackage[];
   /** The materials of no brand, stocked with the parts (a package's pipe, cable, bracket). */
   readonly materials?: readonly SampleMaterial[];
+  /**
+   * The measurement forms the past jobs fill (kombi servis: the yanma
+   * ölçümü, the klima's maintenance and its gas refills, two of one unit within the year).
+   */
+  readonly measurements?: readonly SampleMeasurement[];
 };
 
 /**
@@ -546,6 +564,36 @@ const workshopSampleScript =
     };
     /** The work orders by their place in the 40 (an external job takes one in work). */
     const orderIds: string[] = [];
+    // The measurement forms the done jobs fill, each spec's values in turn (its own count).
+    // (A work order needs the forms module: wherever the sample makes jobs, forms is on.)
+    const measured = data.measurements ?? [];
+    const turns = measured.map(() => 0);
+    /** A measured job's form, filled with its spec's next turn (a number kept as `Qty4`). */
+    const measure = (order: string, workType: string): void => {
+      const templates = call<{ id: string; code: string }[]>(
+        "forms.measurement.templates",
+        {}
+      );
+      measured.forEach((spec, at) => {
+        if (!spec.workTypes.includes(workType)) return;
+        const values = spec.values[
+          (turns[at] as number) % spec.values.length
+        ] as Readonly<Record<string, unknown>> | null;
+        turns[at] = (turns[at] as number) + 1;
+        const template = templates.find((each) => each.code === spec.form);
+        if (values === null || template === undefined) return;
+        call("forms.measurement.save", {
+          workOrder: order,
+          template: template.id,
+          values: Object.fromEntries(
+            Object.entries(values).map(([code, value]) => [
+              code,
+              typeof value === "number" ? Math.round(value * PIECE) : value,
+            ])
+          ),
+        });
+      });
+    };
     for (let index = 0; index < 40; index += 1) {
       const vehicle = vehicles[
         index % vehicles.length
@@ -611,6 +659,13 @@ const workshopSampleScript =
       );
       if (index < 34 || index >= 36)
         on(opened, () => move(order, "start"), "10:30");
+      // A done job's measurements, taken before it is completed.
+      if ((index < 34 || index >= 38) && measured.length > 0)
+        on(
+          opened,
+          () => measure(order, (data.jobs[job] as SampleJob).type),
+          "16:00"
+        );
       if (index < 34 || index >= 38)
         on(opened, () => move(order, "complete"), "16:15");
       if (index >= 34) continue;
@@ -1178,6 +1233,7 @@ export type {
   SampleCall,
   SampleContext,
   SampleJob,
+  SampleMeasurement,
   SamplePart,
   SampleScript,
   SampleDevice,

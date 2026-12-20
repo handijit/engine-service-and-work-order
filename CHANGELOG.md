@@ -7,6 +7,24 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.5.0] - 2026-12-20
+
+### Added
+
+- **The sample's measurements** (`WorkshopSampleData.measurements`, `SampleMeasurement`): a
+  sector's measurement form filled on the sample's done jobs of its work types, each job the
+  next turn of its values by field code (a number as read, kept as the form's `Qty4`; a yes/no,
+  a choice's code, a note); a `null` turn leaves that job without the form, a form the file does
+  not have is passed over. The rows go with the sample (`sample.clear`). Kombi servis: the yanma
+  ölçümü (one out of its bands), the klima's maintenance and its gas refills, one unit twice
+  within the year (Kaçak şüphesi).
+
+### Changed
+
+- A filled measurement form is stamped at the company's moment (`forms.measurement.save`): a
+  sample's past job keeps its own day, so a device's Ölçümler and the measurement reports read
+  them in order; outside a sample load it is now, as before.
+
 ## [13.4.1] - 2026-12-20
 
 ### Fixed

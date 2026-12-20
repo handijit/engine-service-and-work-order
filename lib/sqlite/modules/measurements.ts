@@ -233,6 +233,8 @@ const measurementOperations = (world: ServiceWorld): ModuleOps => {
                 templateId: template as never,
                 owner,
                 target: { type: OBJECT_ENTITY, id: object },
+                // Taken now: the company's moment (a sample's past job its own day).
+                filledAt: world.moment(),
               })
             : (forms.responses.get(existing.id) as ResponseDetail);
         const saved = forms.responses.save(
