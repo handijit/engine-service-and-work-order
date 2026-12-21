@@ -79,7 +79,7 @@ const PRODUCT = defineRecord({
     },
     purchase_price: {
       kind: "number",
-      label: "Alış fiyatı",
+      label: "Alış fiyatı (KDV hariç)",
       scale: "price4",
       min: 0,
     },
@@ -115,6 +115,13 @@ const PRODUCT = defineRecord({
     barcode: { kind: "code", label: "Barkod" },
     oem_code: { kind: "code", label: "OEM / üretici parça no" },
     equivalent_code: { kind: "code", label: "Muadil no" },
+    // The program's own: a stocked part without a purchase price, or whose stock on hand was
+    // entered without one (its average cost is 0).
+    cost_missing: {
+      kind: "boolean",
+      label: "Alış fiyatı eksik",
+      readOnly: true,
+    },
   },
   title: "name",
   list: {
@@ -125,9 +132,18 @@ const PRODUCT = defineRecord({
     ],
     defaultSort: { field: "name", direction: "asc" },
     // The screens list parts only (ux/oto-servis.md 1.3); the filter stays for a list that asks.
-    filters: [{ id: "kind", label: "Tür", field: "kind", kind: "choice" }],
+    filters: [
+      { id: "kind", label: "Tür", field: "kind", kind: "choice" },
+      {
+        id: "cost-missing",
+        label: "Alış fiyatı eksik",
+        field: "cost_missing",
+        kind: "boolean",
+      },
+    ],
   },
-  import: { key: "code" },
+  // A file exported before the label said "KDV hariç" still finds its column.
+  import: { key: "code", headers: { purchase_price: ["Alış fiyatı"] } },
   // The Excel export carries every field the import takes, under the import's headers, so the
   // file a user exports reads back in the import (section 9 S12).
   export: {

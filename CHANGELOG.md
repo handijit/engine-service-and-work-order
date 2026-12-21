@@ -7,6 +7,38 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.7.0] - 2026-12-22
+
+### Added
+
+- "Alış fiyatı eksik": a stocked part without a purchase price, or whose stock on hand was entered
+  without one (its average cost is 0). `catalog.product` answers it (`cost_missing`, read-only) and
+  filters by it (`cost-missing`); `parts.part.view` answers `costMissing`. Parça ve stok offers the
+  filter while there are such parts and marks each with "Fiyatı gir"; the part page says it and
+  opens the card's form.
+- A part's Hareketler is paged (100 a page): movements past the first 200 were not reachable.
+
+### Changed
+
+- The purchase price is labelled "Alış fiyatı (KDV hariç)", on the part page, in its form and in
+  the export; the import still knows a file's "Alış fiyatı" column.
+- `@handijitcom/data` ^2.6.1: "Geri al" no longer takes back an unrelated write after an undone
+  transaction.
+
+### Fixed
+
+- Stock entered (`parts.stock.enter`) or received (`parts.receive`) for a part without a purchase
+  price came in at a cost of 0 and pulled the part's average down. It now comes in at the average,
+  which stays. Movements already written are left as they are.
+- A report's printout named its filters' choices (İş türü, Usta, Personel) by their ids; it names
+  them.
+- Saving a part's card, a service's card or a form template reset the fields its form does not
+  show (state, description, shelf life, issue rule, weight and others). They are kept; an optional
+  input left out of `catalog.service.save` keeps the card's value and `null` clears it.
+- Removing a part or a service that is in use answered as removed while it stayed; the refusal is
+  answered (`CONFLICT`, `productInUse`).
+- `catalog.product:list` with two or more kinds listed every kind.
+
 ## [13.6.0] - 2026-12-20
 
 ### Added

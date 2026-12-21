@@ -82,10 +82,12 @@ describe("catalog: products", () => {
         }).total
       ).toBe(1);
       expect(
-        world.call<Page>("catalog.product:list", {
-          filters: { kind: ["service", "stock"] },
-        }).total
-      ).toBe(3);
+        world
+          .call<Page>("catalog.product:list", {
+            filters: { kind: ["service", "stock"] },
+          })
+          .rows.map((row) => row.code)
+      ).toEqual(["SRV", "FB-01"]);
       expect(
         refusalOf(
           world.call("catalog.product:remove", { id: oil.id, version: 9 })

@@ -80,9 +80,12 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
         code: text(value("code")),
         name: text(value("name")),
         kind: text(value("kind")),
-        targetType: OBJECT_ENTITY,
+        targetType: draft?.targetType ?? OBJECT_ENTITY,
         targetKind: text(value("object_type")),
         ownerKind: text(value("work_order_type")),
+        ...(draft === null
+          ? {}
+          : { description: draft.description, status: draft.status }),
         // The field editor writes the fields; the record keeps them as they are.
         fields: (draft?.fields ?? []) as never,
       }).id;

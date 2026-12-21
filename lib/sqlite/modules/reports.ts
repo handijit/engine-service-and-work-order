@@ -1731,6 +1731,19 @@ const reportOperations = (
     granted: undefined as unknown as readonly string[],
     timeZone: world.timeZone,
   };
+  /** The choices of the filters whose options are the file's own rows. */
+  const choices = (): Record<string, ReportChoice[]> => {
+    const rows = (sql: string): ReportChoice[] =>
+      world.engine.context.db.prepare(sql).all() as ReportChoice[];
+    return {
+      type: rows(`SELECT id AS value, name AS label FROM workorder_type
+        WHERE deleted_at IS NULL ORDER BY code_key`),
+      resource: rows(`SELECT id AS value, name AS label FROM scheduling_resource
+        WHERE deleted_at IS NULL ORDER BY sort_order, name_sort`),
+      employee: rows(`SELECT id AS value, name AS label FROM employee_staff
+        WHERE deleted_at IS NULL ORDER BY name_sort`),
+    };
+  };
   const readingOf = (id: string, params: Readonly<Record<string, unknown>>) => {
     const definition = definitionOf(id);
     const keys = granted();
@@ -1768,6 +1781,7 @@ const reportOperations = (
               filters: {
                 values: asked.filters ?? {},
                 grouping: asked.grouping ?? null,
+                options: choices(),
               },
               company,
               printedAt: world.engine.context.now(),
@@ -1842,23 +1856,12 @@ const reportOperations = (
           { filters: initialValues(definition, world.today()) },
           { granted: keys }
         );
-        const rows = (sql: string): ReportChoice[] =>
-          world.engine.context.db.prepare(sql).all() as ReportChoice[];
         return {
           definition: viewOf(definition),
           granted: keys,
           today: world.today(),
           timeZone: world.timeZone,
-          options: {
-            type: rows(`SELECT id AS value, name AS label FROM workorder_type
-              WHERE deleted_at IS NULL ORDER BY code_key`),
-            resource:
-              rows(`SELECT id AS value, name AS label FROM scheduling_resource
-              WHERE deleted_at IS NULL ORDER BY sort_order, name_sort`),
-            employee:
-              rows(`SELECT id AS value, name AS label FROM employee_staff
-              WHERE deleted_at IS NULL ORDER BY name_sort`),
-          },
+          options: choices(),
         };
       },
     }),

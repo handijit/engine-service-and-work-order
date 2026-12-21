@@ -200,6 +200,26 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
         // The 36 rows' net: labour (one fee a job, ux/oto-servis.md 1.6) and stock parts at their
         // card prices.
         expect(printed.html).toContain("80.250,00 TL");
+        // The filter line under the letterhead names what was chosen, never its id.
+        valueOf(world.call("shell.company.save", { name: "Usta Oto" }));
+        for (const key of ["type", "resource"]) {
+          const [choice] = opened.options[key] as [
+            { value: string; label: string },
+          ];
+          const { html } = valueOf<{ html: string }>(
+            world.call("outputs.render", {
+              output: "report",
+              record: "service.r16",
+              params: {
+                request: {
+                  filters: { ...params.request.filters, [key]: choice.value },
+                },
+              },
+            })
+          );
+          expect(html).toContain(choice.label);
+          expect(html).not.toContain(choice.value);
+        }
         const excel = valueOf<{ fileName: string; tables: unknown[] }>(
           world.call("outputs.excel", {
             output: "report",

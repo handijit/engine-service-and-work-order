@@ -236,7 +236,11 @@ const serviceOperations = (
       run: (input) => {
         const before = input.id === undefined ? null : serviceOf(input.id);
         // The device model is the card's one model code; the others of its codes stay.
-        const model = input.model ?? "";
+        const model =
+          input.model === undefined
+            ? (before?.codes.find((code) => code.kind === MODEL_CODE_KIND)
+                ?.code ?? "")
+            : (input.model ?? "");
         const codes = [
           ...(model === ""
             ? []
@@ -254,19 +258,33 @@ const serviceOperations = (
         ];
         const common = {
           codes: codes as never,
-          qualityClass: (input.qualityClass ?? null) as never,
-          supportDays: input.supportDays ?? null,
+          qualityClass: (input.qualityClass === undefined
+            ? (before?.qualityClass ?? null)
+            : input.qualityClass) as never,
+          supportDays:
+            input.supportDays === undefined
+              ? (before?.supportDays ?? null)
+              : input.supportDays,
           name: input.name,
           kind: "service" as const,
           vatRate: input.vatRate as never,
           priceIncludesVat: true,
-          workType: input.workType ?? null,
-          workHours: input.workHours ?? null,
-          description: input.description ?? "",
-          components: (input.parts ?? []).map((part) => ({
-            productId: part.product as never,
-            quantity: part.quantity,
-          })),
+          workType:
+            input.workType === undefined
+              ? (before?.workType ?? null)
+              : input.workType,
+          workHours:
+            input.workHours === undefined
+              ? (before?.workHours ?? null)
+              : input.workHours,
+          description: input.description ?? before?.description ?? "",
+          components:
+            input.parts === undefined
+              ? (before?.components ?? [])
+              : input.parts.map((part) => ({
+                  productId: part.product as never,
+                  quantity: part.quantity,
+                })),
         };
         if (before === null) {
           const code = nextCode(input.isPackage === true ? "MP" : "H");
@@ -306,7 +324,11 @@ const serviceOperations = (
           throw serviceError("CONFLICT", world.texts.staleVersion, {
             details: { reason: "versionConflict" },
           });
-        product.products.remove([serviceId as never]);
+        const [refused] = product.products.remove([serviceId as never]).skipped;
+        if (refused !== undefined)
+          throw serviceError("CONFLICT", refused.reason, {
+            details: { reason: "productInUse" },
+          });
         return {};
       },
     }),

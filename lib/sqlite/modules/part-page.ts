@@ -3,6 +3,7 @@ import type { ProductDetail } from "@handijitcom/domain-product";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { costMissing, costOf } from "../cost";
 import { labelFonts, shelfWords } from "../label-fonts";
 import { operation } from "../operation";
 import type { OperationSpec } from "../operation";
@@ -237,6 +238,14 @@ const partPageOperations = (
           tracking: card.tracking,
           salePrice: variant.salePrice,
           purchasePrice: variant.purchasePrice,
+          costMissing:
+            (
+              db
+                .prepare(
+                  `SELECT ${costMissing("p")} AS missing FROM product_product p WHERE p.id = ?`
+                )
+                .get(card.id) as { missing: number }
+            ).missing === 1,
           vatRate: card.vatRate,
           barcode: card.barcodes[0]?.code ?? null,
           oem: codeCount(card, "oem"),
@@ -394,8 +403,11 @@ const partPageOperations = (
             direction: 1,
             quantity: quantity as never,
             kind: "opening",
-            unitCost: ((card.variants[0] as { purchasePrice: number | null })
-              .purchasePrice ?? 0) as never,
+            // Without a purchase price the stock comes in at the average, which stays.
+            unitCost: costOf(
+              (card.variants[0] as { purchasePrice: number | null })
+                .purchasePrice
+            ) as never,
             isManual: true,
             ...(note === undefined || note === "" ? {} : { note }),
           },

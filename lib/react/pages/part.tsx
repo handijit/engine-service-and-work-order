@@ -7,6 +7,7 @@ import {
 } from "@handijitcom/app-kit/react";
 import {
   Alert,
+  Button,
   DataTable,
   Field,
   FormDialog,
@@ -15,9 +16,12 @@ import {
   formatDate,
   formatMoney,
   Input,
+  Pagination,
   ReadOnlyValue,
   Select,
   toast,
+  UISize,
+  UIVariant,
 } from "@handijitcom/ui";
 import type { MenuItem, NextStep } from "@handijitcom/ui";
 import type { QualityClass } from "@handijitcom/engine-service-and-work-order";
@@ -54,6 +58,8 @@ type PartView = {
   readonly tracksStock: boolean;
   readonly salePrice: number | null;
   readonly purchasePrice: number | null;
+  /** A stocked part without a purchase price, or whose stock on hand has no cost. */
+  readonly costMissing: boolean;
   readonly vatRate: number;
   readonly barcode: string | null;
   readonly oem: readonly string[];
@@ -147,6 +153,9 @@ const PART_FIELDS = [
 /** A part's quality class and its own support days (`profile.qualityClasses`). */
 const QUALITY_FIELDS = ["quality_class", "support_days"] as const;
 
+/** The movements a page of Hareketler shows. */
+const MOVEMENTS_PAGE = 100;
+
 /** A price kept in `Price4` (kuruş × 100) as an amount. */
 const priceText = (price: number | null): string =>
   price === null ? "–" : formatMoney(Math.round(price / 100));
@@ -173,18 +182,28 @@ const PartPage = ({
   const open = useOpen();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [round, setRound] = useState(0);
+  const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<
     "enter" | "part-label" | "shelf-label" | "settings" | "edit" | null
   >(null);
   const load = useLoad(async () => {
     const [part, movements] = await Promise.all([
       call<PartView>("parts.part.view", { product: id }),
-      call<Page<PartMovement>>("parts.part.movements", { product: id }),
+      call<Page<PartMovement>>("parts.part.movements", {
+        product: id,
+        offset: (page - 1) * MOVEMENTS_PAGE,
+        limit: MOVEMENTS_PAGE,
+      }),
     ]);
     return { part, movements };
-  }, [id, round]);
+  }, [id, round, page]);
+  const movementPages = Math.ceil(
+    (load.data?.movements.total ?? 0) / MOVEMENTS_PAGE
+  );
   const reload = (): void => {
     setDialog(null);
+    // A new movement is on the first page.
+    setPage(1);
     setRound((value) => value + 1);
   };
   const close = useCallback(() => setDialog(null), []);
@@ -267,6 +286,7 @@ const PartPage = ({
                       part={part}
                       open={open}
                       classes={profile.qualityClasses === true ? classes : null}
+                      onEdit={() => setDialog("edit")}
                     />
                   ),
                 },
@@ -283,63 +303,73 @@ const PartPage = ({
                         label: "Hareketler",
                         count: load.data?.movements.total ?? 0,
                         content: (
-                          <DataTable<PartMovement>
-                            label="Hareketler"
-                            rows={load.data?.movements.rows ?? []}
-                            getRowKey={(row) => row.id}
-                            emptyMessage="Henüz stok hareketi yok. Stok girişi ya da mal kabulle başlar."
-                            columns={[
-                              {
-                                key: "date",
-                                label: "Tarih",
-                                render: (row) => formatDate(row.date),
-                              },
-                              {
-                                key: "kind",
-                                label: "Hareket",
-                                isAlwaysVisible: true,
-                                render: (row) =>
-                                  MOVEMENT_WORDS[row.kind] ??
-                                  (row.direction > 0 ? "Giriş" : "Çıkış"),
-                              },
-                              {
-                                key: "quantity",
-                                label: "Miktar",
-                                isNumeric: true,
-                                isAlwaysVisible: true,
-                                render: (row) =>
-                                  `${row.direction > 0 ? "+" : "−"}${formatQuantity(row.quantity as never, 2)}`,
-                              },
-                              {
-                                key: "shelf",
-                                label: "Raf yeri",
-                                render: (row) => row.shelf ?? "–",
-                              },
-                              {
-                                key: "document",
-                                label: "Belge",
-                                isAlwaysVisible: true,
-                                render: (row) => (
-                                  <Reference
-                                    text={row.document?.label}
-                                    onOpen={
-                                      row.document === null
-                                        ? undefined
-                                        : () =>
-                                            navigation.navigate(
-                                              row.document as ServiceRoute
-                                            )
-                                    }
-                                  />
-                                ),
-                              },
-                              {
-                                key: "note",
-                                label: "Not",
-                                render: (row) => row.note ?? "–",
-                              },
-                            ]}
-                          />
+                          <>
+                            <DataTable<PartMovement>
+                              label="Hareketler"
+                              rows={load.data?.movements.rows ?? []}
+                              getRowKey={(row) => row.id}
+                              emptyMessage="Henüz stok hareketi yok. Stok girişi ya da mal kabulle başlar."
+                              columns={[
+                                {
+                                  key: "date",
+                                  label: "Tarih",
+                                  render: (row) => formatDate(row.date),
+                                },
+                                {
+                                  key: "kind",
+                                  label: "Hareket",
+                                  isAlwaysVisible: true,
+                                  render: (row) =>
+                                    MOVEMENT_WORDS[row.kind] ??
+                                    (row.direction > 0 ? "Giriş" : "Çıkış"),
+                                },
+                                {
+                                  key: "quantity",
+                                  label: "Miktar",
+                                  isNumeric: true,
+                                  isAlwaysVisible: true,
+                                  render: (row) =>
+                                    `${row.direction > 0 ? "+" : "−"}${formatQuantity(row.quantity as never, 2)}`,
+                                },
+                                {
+                                  key: "shelf",
+                                  label: "Raf yeri",
+                                  render: (row) => row.shelf ?? "–",
+                                },
+                                {
+                                  key: "document",
+                                  label: "Belge",
+                                  isAlwaysVisible: true,
+                                  render: (row) => (
+                                    <Reference
+                                      text={row.document?.label}
+                                      onOpen={
+                                        row.document === null
+                                          ? undefined
+                                          : () =>
+                                              navigation.navigate(
+                                                row.document as ServiceRoute
+                                              )
+                                      }
+                                    />
+                                  ),
+                                },
+                                {
+                                  key: "note",
+                                  label: "Not",
+                                  render: (row) => row.note ?? "–",
+                                },
+                              ]}
+                            />
+                            {movementPages > 1 ? (
+                              <Pagination
+                                page={page}
+                                totalPages={movementPages}
+                                label="Hareket sayfaları"
+                                onPageChange={setPage}
+                              />
+                            ) : null}
+                          </>
                         ),
                       },
                     ]
@@ -426,13 +456,51 @@ const PartSummary = ({
   part,
   open,
   classes = null,
+  onEdit,
 }: {
   readonly part: PartView;
   readonly open: ReturnType<typeof useOpen>;
   /** The quality classes of a program that has them (`profile.qualityClasses`); null otherwise. */
   readonly classes?: readonly QualityClass[] | null;
+  /** Opens the card's form (Düzenle). */
+  readonly onEdit: () => void;
 }): ReactElement => (
   <FormGrid>
+    {part.costMissing ? (
+      <FormGridItem span={12}>
+        {(part.purchasePrice ?? 0) === 0 ? (
+          <Alert
+            tone="warning"
+            variant="inline"
+            title="Alış fiyatı eksik"
+            testId="part-cost-missing"
+            action={
+              <Button
+                variant={UIVariant.SECONDARY}
+                size={UISize.SMALL}
+                onClick={onEdit}
+              >
+                Fiyatı gir
+              </Button>
+            }
+          >
+            Fiyatı girilmeden yapılan stok girişinin maliyeti bilinmez; kâr
+            olduğundan yüksek görünür.
+          </Alert>
+        ) : (
+          <Alert
+            tone="warning"
+            variant="inline"
+            title="Eldeki stok fiyatsız girilmiş"
+            testId="part-cost-missing"
+          >
+            Bu stoğun maliyeti 0 görünüyor; kullanıldığı işin kârı olduğundan
+            yüksek çıkar. Bundan sonraki girişler karttaki alış fiyatıyla
+            yazılır.
+          </Alert>
+        )}
+      </FormGridItem>
+    ) : null}
     <FormGridItem span={4}>
       <ReadOnlyValue label="Stok kodu" value={part.code} />
     </FormGridItem>
@@ -459,7 +527,7 @@ const PartSummary = ({
     </FormGridItem>
     <FormGridItem span={4}>
       <ReadOnlyValue
-        label="Alış fiyatı"
+        label="Alış fiyatı (KDV hariç)"
         value={priceText(part.purchasePrice)}
       />
     </FormGridItem>

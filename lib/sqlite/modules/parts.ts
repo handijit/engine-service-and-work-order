@@ -29,6 +29,7 @@ import {
   ensureSeries,
   requiredDocument,
 } from "../documents";
+import { costOf } from "../cost";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage } from "../read";
@@ -786,6 +787,8 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
             ] as (typeof dispatch.lines)[number];
             const variantId = (source.item as { id: string }).id;
             const warehouseId = (source.warehouse as { id: string }).id;
+            // An order line of a part without a purchase price says 0: no cost is known.
+            const unitCost = costOf(source.unitPrice);
             const base = {
               variantId,
               warehouseId,
@@ -796,7 +799,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
               ),
               direction: 1 as const,
               kind: "receipt",
-              unitCost: source.unitPrice,
+              unitCost,
               sourceLineId: line.id,
               date: dispatch.date,
             };
@@ -807,7 +810,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
                 serialId: stock.serials.register({
                   variantId: variantId as never,
                   serialNo,
-                  unitCost: source.unitPrice as never,
+                  ...(unitCost === null ? {} : { unitCost: unitCost as never }),
                 }),
               }));
             return [
@@ -820,7 +823,9 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
                       lotId: stock.lots.getOrCreate({
                         productId: card.id as never,
                         lotNo: given.lot,
-                        unitCost: source.unitPrice as never,
+                        ...(unitCost === null
+                          ? {}
+                          : { unitCost: unitCost as never }),
                         expiresOn: given.expiresOn ?? null,
                       }),
                     }),

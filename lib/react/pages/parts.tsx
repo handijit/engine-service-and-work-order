@@ -17,6 +17,7 @@ import {
   Select,
   StatusBadge,
   toast,
+  UISize,
   UIVariant,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
@@ -40,6 +41,9 @@ type Product = {
   readonly kind: string;
   readonly unit: string;
   readonly sale_price: number | null;
+  readonly purchase_price: number | null;
+  /** "Alış fiyatı eksik": no purchase price, or stock on hand entered without one. */
+  readonly cost_missing: boolean;
   readonly brand: string | null;
   readonly quality_class: string | null;
   /** What the shop holds of it (`Qty4`); null for a card that keeps no stock. */
@@ -154,6 +158,9 @@ const QUALITY_FIELDS = ["quality_class", "support_days"] as const;
 const moneyOfPrice = (price: number | null): string =>
   price === null ? "–" : formatMoney(Math.round(price / 100));
 
+/** Whether the card has no purchase price yet (blank, or 0). */
+const hasNoPrice = (row: Product): boolean => (row.purchase_price ?? 0) === 0;
+
 /**
  * Parça ve stok (ListPage): the parts and services, the parts the work orders wait for (ordered
  * from their suppliers in one step), the suppliers' orders and the goods to receive.
@@ -169,6 +176,7 @@ const PartsPage = ({
   const tabs = profile.partsTabs ?? DEFAULT_PARTS_TABS;
   const [tab, setTab] = useState<string>(initial ?? tabs[0] ?? "products");
   const [search, setSearch] = useState("");
+  const [costMissing, setCostMissing] = useState(false);
   const [dialog, setDialog] = useState<
     | { kind: "product"; row?: Product }
     | { kind: "order" }
@@ -190,11 +198,24 @@ const PartsPage = ({
       call<Page<Product>>("catalog.product:list", {
         ...(search === "" ? {} : { search }),
         // Parça ve stok lists parts only (ux/oto-servis.md 1.3).
-        filters: { kind: ["stock"] },
+        filters: {
+          kind: ["stock"],
+          ...(costMissing ? { "cost-missing": true } : {}),
+        },
         limit: 300,
       }),
-    [search, round]
+    [search, round, costMissing]
   );
+  // How many parts lack their cost, whatever is searched: the filter shows while there are any.
+  const missing = useLoad(
+    () =>
+      call<Page<Product>>("catalog.product:list", {
+        filters: { kind: ["stock"], "cost-missing": true },
+        limit: 1,
+      }),
+    [round]
+  );
+  const missingCount = missing.data?.total ?? 0;
   const movements = useLoad(
     () =>
       call<Page<Movement>>("workorder.view.stockMovements", {
@@ -371,6 +392,20 @@ const PartsPage = ({
             navigation.replace({ view: "parts", tab: id });
           },
         }}
+        {...(tab === "products" && (costMissing || missingCount > 0)
+          ? {
+              actions: (
+                <Button
+                  variant={UIVariant.SECONDARY}
+                  onClick={() => setCostMissing(!costMissing)}
+                >
+                  {costMissing
+                    ? "Tümünü göster"
+                    : `Alış fiyatı eksik (${String(missingCount)})`}
+                </Button>
+              ),
+            }
+          : {})}
         search={{
           value: search,
           onChange: setSearch,
@@ -385,8 +420,11 @@ const PartsPage = ({
         error={current.error}
         onRetry={current.reload}
         isEmpty={isEmpty}
-        isFiltered={search !== ""}
-        onClearFilter={() => setSearch("")}
+        isFiltered={search !== "" || (tab === "products" && costMissing)}
+        onClearFilter={() => {
+          setSearch("");
+          setCostMissing(false);
+        }}
         empty={
           tab === "packages"
             ? {
@@ -499,6 +537,48 @@ const PartsPage = ({
                 isNumeric: true,
                 render: (row) => moneyOfPrice(row.sale_price),
               },
+              ...(costMissing || missingCount > 0
+                ? [
+                    {
+                      key: "cost",
+                      label: "Alış fiyatı (KDV hariç)",
+                      isNumeric: true,
+                      isAlwaysVisible: true,
+                      render: (row: Product) =>
+                        row.cost_missing ? (
+                          <StatusBadge tone="warning">
+                            {hasNoPrice(row)
+                              ? "Alış fiyatı eksik"
+                              : "Eldeki stok fiyatsız"}
+                          </StatusBadge>
+                        ) : (
+                          moneyOfPrice(row.purchase_price)
+                        ),
+                    },
+                  ]
+                : []),
+              ...(costMissing
+                ? [
+                    {
+                      key: "actions",
+                      label: "İşlemler",
+                      isPrintHidden: true,
+                      isAlwaysVisible: true,
+                      render: (row: Product) =>
+                        hasNoPrice(row) ? (
+                          <Button
+                            variant={UIVariant.SECONDARY}
+                            size={UISize.SMALL}
+                            onClick={() => setDialog({ kind: "product", row })}
+                          >
+                            Fiyatı gir
+                          </Button>
+                        ) : (
+                          "–"
+                        ),
+                    },
+                  ]
+                : []),
             ]}
           />
         ) : tab === "movements" ? (

@@ -20,6 +20,7 @@ import type {
 import { operation, operationTable } from "../operation";
 import { serviceOperations } from "./services";
 import type { ModuleOps } from "../operation";
+import { costMissing } from "../cost";
 import { allOf, inClause, readPage, searchClause } from "../read";
 import { SERVICE_TABLE } from "../schema";
 import { notFound } from "../world";
@@ -90,6 +91,9 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         symbol: string;
       }
     ).symbol;
+  const isCostMissing = db.prepare(
+    `SELECT ${costMissing("p")} AS missing FROM product_product p WHERE p.id = ?`
+  );
   const productRow = (card: ProductDetail): RecordServiceRow => {
     const variant = card.variants[0];
     return {
@@ -114,6 +118,8 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       oem_code: card.codes.find((each) => each.kind === "oem")?.code ?? null,
       equivalent_code:
         card.codes.find((each) => each.kind === "equivalent")?.code ?? null,
+      cost_missing:
+        (isCostMissing.get(card.id) as { missing: number }).missing === 1,
     };
   };
   const getProduct = (id: string): RecordServiceRow | null => {
@@ -235,12 +241,13 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       });
     // A card is written whole (domain-product): the rest of it goes back as it is.
     const card = product.products.get(previous.id) as ProductDetail;
+    const { trackStock, ...rest } = card;
     return product.products.save({
-      id: card.id,
+      ...rest,
       version: version as number,
       ...fields,
-      groupId: card.groupId,
-      axisIds: card.axisIds,
+      // A card that changes its kind takes the new kind's own (a service keeps no stock).
+      ...(card.kind === fields.kind ? { trackStock } : {}),
       units: card.units.map(
         ({ unitId, factor, isPurchaseDefault, isSaleDefault }) => ({
           unitId,
@@ -250,17 +257,8 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         })
       ),
       variants: card.variants.map((variant, index) => ({
-        id: variant.id,
-        version: variant.version,
-        key: variant.key,
-        sku: variant.sku,
-        axisValues: variant.axisValues,
-        ...(index === 0
-          ? prices
-          : {
-              salePrice: variant.salePrice,
-              purchasePrice: variant.purchasePrice,
-            }),
+        ...variant,
+        ...(index === 0 ? prices : {}),
       })),
       barcodes: barcodesOf(
         card,
@@ -272,12 +270,25 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
   };
   const productOps = world.bridge(PRODUCT, {
     list: ({ search, filters, offset, limit }) => {
-      const kinds = Array.isArray(filters.kind)
-        ? (filters.kind as string[])
-        : [];
+      // domain-product filters by one kind; the engine's filters name their cards.
+      const missing = filters["cost-missing"];
+      const where = allOf([
+        { sql: "p.deleted_at IS NULL", params: [] },
+        inClause("p.kind", filters.kind),
+        {
+          sql:
+            typeof missing === "boolean"
+              ? `${costMissing("p")} = ${missing ? "1" : "0"}`
+              : "",
+          params: [],
+        },
+      ]);
+      const ids = db
+        .prepare(`SELECT p.id AS id FROM product_product p WHERE ${where.sql}`)
+        .all(...where.params) as { id: string }[];
       const page = product.products.list({
         ...(search === "" ? {} : { query: search }),
-        ...(kinds.length === 1 ? { kind: kinds[0] as never } : {}),
+        ids: ids.map((row) => row.id) as never,
         offset,
         limit,
       });
@@ -309,7 +320,11 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         throw serviceError("CONFLICT", world.texts.staleVersion, {
           details: { reason: "versionConflict" },
         });
-      product.products.remove([id]);
+      const [refused] = product.products.remove([id]).skipped;
+      if (refused !== undefined)
+        throw serviceError("CONFLICT", refused.reason, {
+          details: { reason: "productInUse" },
+        });
     },
   });
 
