@@ -85,6 +85,10 @@ describe("a record's photos and files", () => {
         screen.getByText(new RegExp(ATTACHMENT_TEXTS.kinds.document))
       ).toBeTruthy();
       expect(screen.queryByText("Fotoğraf")).toBeNull();
+      // The page's primary button is the record's next step.
+      expect(
+        screen.getByRole("button", { name: "Dosya ekle" }).className
+      ).toMatch(/secondary/i);
 
       fireEvent.click(screen.getByRole("button", { name: "Aç: Sözleşme" }));
       await waitFor(() => expect(openPath).toHaveBeenCalledTimes(1));

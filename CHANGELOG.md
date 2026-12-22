@@ -7,6 +7,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.8.1] - 2026-12-22
+
+### Fixed
+
+- A work order's Fotoğraflar tab has one primary button, the order's next step; "Dosya ekle" is a secondary one
+  (`@handijitcom/domain-attachment` ^1.8.0).
+
 ## [13.8.0] - 2026-12-22
 
 ### Added

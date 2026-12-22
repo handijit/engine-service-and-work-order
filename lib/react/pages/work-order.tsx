@@ -1458,6 +1458,7 @@ const PhotosTab = ({
           entity={{ type: entityType, id: workOrder }}
           title="Fotoğraf ve belgeler"
           hasOpenButton
+          isAddPrimary={false}
         />
       </AttachmentTextsProvider>
     </ContentCard>
