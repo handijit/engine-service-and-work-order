@@ -15,8 +15,15 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"; rm -f "$TARBALL"' EXIT
 cd "$WORK"
 npm init -y >/dev/null
+# npm lists a peer's new version minutes before it serves its file (E404): wait for it, five times.
+tries=0
 # shellcheck disable=SC2086
-npm install --ignore-scripts --no-audit --no-fund --loglevel=error "$TARBALL" $PEERS
+until npm install --prefer-online --ignore-scripts --no-audit --no-fund --loglevel=error "$TARBALL" $PEERS 2>install.log; do
+  cat install.log >&2
+  tries=$((tries + 1))
+  if [ "$tries" -ge 6 ] || ! grep -q "E404" install.log; then exit 1; fi
+  sleep 60
+done
 
 cat > esm.mjs <<'JS'
 import { assertModuleSet, SERVICE_RECORDS } from "@handijitcom/engine-service-and-work-order";
