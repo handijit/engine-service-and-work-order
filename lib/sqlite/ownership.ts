@@ -6,7 +6,7 @@ import type { ServiceWorld } from "./world";
 
 /**
  * Makes an account an object's owner from today: a new open row of the role, which closes the
- * previous owner's row on the day before (domain-asset's transfer); null ends the ownership
+ * previous owner's row on the day before (domain-asset's transfer), or today's row corrected; null ends the ownership
  * today. Nothing is written when the account already owns it.
  */
 const ownerSetter =
@@ -31,8 +31,12 @@ const ownerSetter =
         fields: [{ field: "owner", message: world.texts.notFound }],
         details: { reason: "accountNotFound" },
       });
+    // An owner written today is corrected in their own row: two of one day would overlap.
+    const isToday = current !== null && current.fromDate >= world.today();
     asset.ownership.save({
-      id: null,
+      ...(isToday
+        ? { id: current.id, version: current.version }
+        : { id: null }),
       objectId,
       role: "owner",
       party: { type: DEFAULT_PARTY_TYPE, id: account },

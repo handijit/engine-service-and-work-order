@@ -7,6 +7,30 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.0.1] - 2026-12-22
+
+### Fixed
+
+- The first letter typed the moment a dialog opens is kept (app-kit 8.7.1, with ui ^4.22.0 and
+  engine-kit ^2.15.2, whose import names what the program already has).
+- A prim rule by Aşama payı could be chosen but not saved: no field asked its shares. The rule's dialog asks them, each
+  stage by its name, and the rule's scope (Onarım türleri, Hizmetler, the staff member). While such a rule is active the
+  work order's Diğer işlemler has "Aşamalarda çalışanlar", who worked each shared stage.
+- The rules' list names every method (İş başı and Saatlik read "–").
+- A vehicle or device taken in with a wrong plate, number, name or owner is corrected on its page: Düzenle. A vehicle's
+  page shows and asks its model year, colour, chassis number and, in "Muayene ve sigorta", the days its inspection and
+  insurances end, which the upcoming works report reads.
+- A wrong owner is corrected on the day it was written: the second owner of one day was refused.
+- "Örnek veriyi sil" was refused by the file ("FOREIGN KEY constraint failed") once the company had used the sample: a job
+  for a sample customer, a sample part on its own job, cash taken into the sample's till day. What the company's own rows
+  stand on stays now, whole (a vehicle with its owner, a document with its lines), and the balances are counted again;
+  what the program itself wrote about a record that goes, goes too. Needs data ^2.15.1.
+
+### Added
+
+- `workorder.type.defaults` answers the sector's `stages` (key and label); `vehicle.profile:get` takes the asset object's
+  id too.
+
 ## [14.0.0] - 2026-12-22
 
 ### Added

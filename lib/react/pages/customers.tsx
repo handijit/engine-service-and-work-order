@@ -1205,6 +1205,37 @@ type KeptItem = {
   readonly bin_code?: string | null;
 };
 
+/** A vehicle's own words, and the days its inspection and insurances end (section 4.2 Nesne). */
+type VehicleCard = {
+  readonly id: string;
+  readonly version: number;
+  readonly vin: string | null;
+  readonly model_year: number | null;
+  readonly color: string | null;
+  readonly inspection_due_on: string | null;
+  readonly traffic_insurance_ends_on: string | null;
+  readonly casco_ends_on: string | null;
+};
+const VEHICLE_FIELDS = [
+  "plate",
+  "make",
+  "model",
+  "model_year",
+  "color",
+  "vin",
+  "owner",
+] as const;
+const VEHICLE_DAY_FIELDS = [
+  "inspection_due_on",
+  "traffic_insurance_ends_on",
+  "casco_ends_on",
+] as const;
+/** A device's card in a program with an intake: what the intake wrote, and its second number. */
+const DEVICE_FIELDS = ["code", "name", "second_code", "owner"] as const;
+
+const dayText = (day: string | null): string =>
+  day === null ? "–" : formatDate(day);
+
 /**
  * An object (RecordPage): Özet, its history (the work orders) and, with the tyre hotel on, its
  * tyre sets kept on the shelf (received, handed back).
@@ -1223,6 +1254,7 @@ const ObjectPage = ({
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [releasing, setReleasing] = useState<KeptItem | null>(null);
   const [isEditing, setEditing] = useState(false);
+  const [card, setCard] = useState<"card" | "days" | null>(null);
   const [round, setRound] = useState(0);
   const orderColumns = useOrderColumns("object");
   const hasStorage = has("safekeeping");
@@ -1238,8 +1270,9 @@ const ObjectPage = ({
   // A program without an intake keeps its devices' cards here: their type and own fields.
   const isDevice = profile.intake === undefined;
   const device = useDevice(isDevice ? id : null, round);
+  const { isVehicle } = identity;
   const load = useLoad(async () => {
-    const [objects, orders, kept] = await Promise.all([
+    const [objects, orders, kept, own] = await Promise.all([
       call<Page<ObjectRow>>("workorder.view.objects", { limit: 500 }),
       listWorkOrders(call, { object: id, limit: 200 }),
       hasStorage
@@ -1248,14 +1281,23 @@ const ObjectPage = ({
             limit: 50,
           }).catch(() => ({ rows: [] as KeptItem[], total: 0 }))
         : Promise.resolve({ rows: [] as KeptItem[], total: 0 }),
+      isDevice
+        ? null
+        : call<VehicleCard>(
+            isVehicle ? "vehicle.profile:get" : "asset.object:get",
+            id
+            // An object without its card (an older file's) still opens; it is only not edited here.
+          ).catch(() => null),
     ]);
     return {
+      own,
       object: objects.rows.find((row) => row.id === id) ?? null,
       orders: orders.rows,
       kept: kept.rows,
     };
-  }, [id, round, hasStorage]);
+  }, [id, round, hasStorage, isDevice, isVehicle]);
   const object = load.data?.object ?? null;
+  const own = load.data?.own ?? null;
   return (
     <>
       <RecordPage
@@ -1318,6 +1360,24 @@ const ObjectPage = ({
                 },
               ]
             : []),
+          ...(own === null
+            ? []
+            : [
+                {
+                  id: "edit",
+                  label: "Düzenle",
+                  onSelect: () => setCard("card"),
+                },
+                ...(isVehicle
+                  ? [
+                      {
+                        id: "days",
+                        label: "Muayene ve sigorta",
+                        onSelect: () => setCard("days"),
+                      },
+                    ]
+                  : []),
+              ]),
         ]}
         activeTabId={tab}
         onTabChange={setTab}
@@ -1363,6 +1423,25 @@ const ObjectPage = ({
                       }
                     />
                   </FormGridItem>
+                  {isVehicle && own !== null
+                    ? (
+                        [
+                          ["Model yılı", own.model_year?.toString() ?? "–"],
+                          ["Renk", own.color ?? "–"],
+                          ["Şasi no", own.vin ?? "–"],
+                          ["Muayene bitişi", dayText(own.inspection_due_on)],
+                          [
+                            "Trafik sigortası bitişi",
+                            dayText(own.traffic_insurance_ends_on),
+                          ],
+                          ["Kasko bitişi", dayText(own.casco_ends_on)],
+                        ] as const
+                      ).map(([label, value]) => (
+                        <FormGridItem key={label} span={4}>
+                          <ReadOnlyValue label={label} value={value} />
+                        </FormGridItem>
+                      ))
+                    : null}
                   {profile.qualityClasses === true ? (
                     <SupportPeriodFields object={object.id} />
                   ) : null}
@@ -1514,6 +1593,25 @@ const ObjectPage = ({
             : []),
         ]}
       />
+      {card === null || own === null ? null : (
+        <ServiceRecordDialog
+          record={isVehicle ? "vehicle" : "asset_object"}
+          fields={
+            card === "days"
+              ? VEHICLE_DAY_FIELDS
+              : isVehicle
+                ? VEHICLE_FIELDS
+                : DEVICE_FIELDS
+          }
+          row={own}
+          title={card === "days" ? "Muayene ve sigorta" : "Düzenle"}
+          onClose={() => setCard(null)}
+          onSaved={() => {
+            setCard(null);
+            setRound((value) => value + 1);
+          }}
+        />
+      )}
       {isEditing && device.data !== null ? (
         <DeviceDialog
           device={device.data}

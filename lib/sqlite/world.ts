@@ -394,6 +394,11 @@ type ServiceWorld = OperationWorld & {
   readonly typeDefaults: {
     readonly flow: "workshop" | "field";
     readonly stageSet: string;
+    /** The sector's stages by their key and name, each key once (a prim rule's shares name them). */
+    readonly stages: readonly {
+      readonly key: string;
+      readonly label: string;
+    }[];
   };
   /** The sector's own reports (section 6.5), listed with the engine's. */
   readonly sectorReports: readonly SectorReport[];
@@ -438,23 +443,31 @@ const stageSetsOf = (
   flows: WorkOrderLayers
 ): readonly {
   readonly key: string;
-  readonly stages: readonly { readonly key: string }[];
+  readonly stages: readonly { readonly key: string; readonly label: string }[];
 }[] =>
   (Object.values(flows) as NonNullable<WorkOrderLayers["workshop"]>[])
     .flat()
     .flatMap((layer) => layer.stageSets ?? []);
 
-/** A new work type's flow and stage set: the sector's first flow with a stage set. */
+/** A new work type's flow and stage set (the sector's first flow with a stage set), and every stage. */
 const typeDefaultsOf = (
   flows: WorkOrderLayers
-): { readonly flow: "workshop" | "field"; readonly stageSet: string } => {
+): ServiceWorld["typeDefaults"] => {
+  const stages = [
+    ...new Map(
+      stageSetsOf(flows)
+        .flatMap((set) => set.stages)
+        .map(({ key, label }) => [key, { key, label }] as const)
+        .reverse()
+    ).values(),
+  ].reverse();
   for (const flow of ["workshop", "field"] as const) {
     const set = (flows[flow] ?? []).flatMap(
       (layer) => layer.stageSets ?? []
     )[0];
-    if (set !== undefined) return { flow, stageSet: set.key };
+    if (set !== undefined) return { flow, stageSet: set.key, stages };
   }
-  return { flow: "workshop", stageSet: "" };
+  return { flow: "workshop", stageSet: "", stages };
 };
 
 /** A text, or null for an empty one. */

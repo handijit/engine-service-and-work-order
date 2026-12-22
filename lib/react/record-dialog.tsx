@@ -32,6 +32,8 @@ const ServiceRecordDialog = ({
   title,
   submitLabel = "Kaydet",
   initial,
+  shape,
+  filters,
   onClose,
   onSaved,
 }: {
@@ -46,11 +48,20 @@ const ServiceRecordDialog = ({
   readonly submitLabel?: string;
   /** A new record's starting values. */
   readonly initial?: Readonly<Record<string, unknown>>;
+  /** The definition as this form asks it (a stage chosen by its name); kept the same between draws. */
+  readonly shape?: (definition: AnyRecordDefinition) => AnyRecordDefinition;
+  /** What a reference's choices are kept to, by the referenced record's id; the same between draws. */
+  readonly filters?: Readonly<
+    Record<string, Readonly<Record<string, readonly string[]>>>
+  >;
   readonly onClose: () => void;
   readonly onSaved: (row: Row) => void;
 }): ReactElement => {
   const { bridge, profile } = useService();
-  const definition = serviceRecord(record) as AnyRecordDefinition;
+  const definition = useMemo(() => {
+    const own = serviceRecord(record) as AnyRecordDefinition;
+    return shape === undefined ? own : shape(own);
+  }, [record, shape]);
   const invoke = useMemo<RecordInvoke>(
     () => (channel, input) =>
       bridge.invoke("program:invoke", { channel, input }) as never,
@@ -72,7 +83,10 @@ const ServiceRecordDialog = ({
       const page = (await createRecordClient(named, invoke).list({
         search,
         limit: 20,
-      })) as {
+        ...(filters?.[target] === undefined
+          ? {}
+          : { filters: filters[target] }),
+      } as never)) as {
         rows?: readonly (Readonly<Record<string, unknown>> & { id: string })[];
       };
       return (page.rows ?? []).map((each) => ({
@@ -80,7 +94,7 @@ const ServiceRecordDialog = ({
         label: String(each[named.title] ?? ""),
       }));
     },
-    [invoke]
+    [invoke, filters]
   );
   // A preset reference (Randevu ver's usta, customer, vehicle) is named on open, never its id.
   const refLabels = useMemo<RefLabels>(

@@ -9,7 +9,7 @@ type Report = {
   rows: {
     row: number;
     action: string;
-    candidates?: { id: string; fields: string[] }[];
+    candidates?: { id: string; title?: string; fields: string[] }[];
   }[];
 };
 
@@ -45,8 +45,8 @@ describe("the account import's duplicate suggestion", () => {
           rows,
         });
         expect(preview.rows.map((row) => row.candidates ?? [])).toEqual([
-          [{ id: byPhone.id, fields: ["phone"] }],
-          [{ id: byTax.id, fields: ["tax_number"] }],
+          [{ id: byPhone.id, title: "Ayşe Yılmaz", fields: ["phone"] }],
+          [{ id: byTax.id, title: "Kaya Ticaret", fields: ["tax_number"] }],
           [],
         ]);
         const [first, second] = preview.rows as [

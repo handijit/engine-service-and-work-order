@@ -54,8 +54,10 @@ const COMMISSION_RULE = defineRecord({
     stage_shares: {
       kind: "rows",
       label: "Aşama payları",
+      help: "Payların toplamı %100 olmalıdır.",
+      visibleWhen: { field: "method", is: "stage_share" },
       columns: {
-        stage: { kind: "text", label: "Aşama kodu", required: true },
+        stage: { kind: "text", label: "Aşama", required: true },
         share: {
           kind: "number",
           label: "Pay (%)",

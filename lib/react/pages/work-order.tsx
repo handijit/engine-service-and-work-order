@@ -68,6 +68,7 @@ import {
   SummaryDialog,
 } from "./work-order-dialogs";
 import type { Line, Request } from "./work-order-dialogs";
+import { StageWorkDialog } from "./stage-work-dialog";
 
 type Order = {
   readonly id: string;
@@ -214,6 +215,7 @@ const WorkOrderPage = ({
     | { kind: "collect" }
     | { kind: "delivery" }
     | { kind: "plan" }
+    | { kind: "stage-work" }
     | { kind: "summary" }
     | { kind: "reason"; transition: "reopen" | "cancel" }
     | { kind: "external-send" }
@@ -255,6 +257,27 @@ const WorkOrderPage = ({
           { workOrder: id }
         ).catch(() => ({ fieldForm: false, installationReport: false })),
       ]);
+    // The stages an active prim rule shares (aşama payı): only then the page asks who worked each.
+    const sharedStages = has("commission")
+      ? await call<
+          Page<{
+            active: boolean;
+            stage_shares: readonly { stage: string }[];
+          }>
+        >("commission.rule:list", {
+          filters: { method: ["stage_share"] },
+          limit: 200,
+        }).then(
+          (page) => [
+            ...new Set(
+              page.rows
+                .filter((rule) => rule.active)
+                .flatMap((rule) => rule.stage_shares.map((row) => row.stage))
+            ),
+          ],
+          () => [] as string[]
+        )
+      : [];
     // The program's own intake fields (a phone's screen lock), shown on Özet.
     const fields =
       (profile.intake?.fields ?? []).length === 0
@@ -280,6 +303,7 @@ const WorkOrderPage = ({
       account,
       proformas,
       papers,
+      sharedStages,
       fields,
       // The moment the page was read: a planned start after it is still ahead.
       readAt: Date.now(),
@@ -578,6 +602,16 @@ const WorkOrderPage = ({
                       },
                     ]
                   : []),
+              ]
+            : []),
+          ...((data?.sharedStages.length ?? 0) > 0 &&
+          order.status !== "cancelled"
+            ? [
+                {
+                  id: "stage-work",
+                  label: "Aşamalarda çalışanlar",
+                  onSelect: () => setDialog({ kind: "stage-work" }),
+                },
               ]
             : []),
           // ORTAK §17: the work is owed with or without its invoice; a done job is handed over
@@ -1277,6 +1311,14 @@ const WorkOrderPage = ({
               workOrder={order.id}
               onClose={() => setDialog(null)}
               onPlanned={reload}
+            />
+          ) : null}
+          {dialog?.kind === "stage-work" ? (
+            <StageWorkDialog
+              workOrder={order.id}
+              shared={data?.sharedStages ?? []}
+              onClose={() => setDialog(null)}
+              onSaved={reload}
             />
           ) : null}
           {dialog?.kind === "message" && head !== null ? (

@@ -58,7 +58,8 @@ const vehicleOperations = (world: ServiceWorld): ModuleOps => {
       return { rows: page.rows.map(row), total: page.total };
     },
     get: (id) => {
-      const vehicle = vehicles.get(id);
+      // The vehicle's page knows its asset object: its id opens the card too.
+      const vehicle = vehicles.get(id) ?? vehicles.byObject(id);
       return vehicle === null ? null : row(vehicle);
     },
     save: ({ values, version }, previous) => {

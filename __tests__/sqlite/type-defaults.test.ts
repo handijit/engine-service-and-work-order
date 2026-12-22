@@ -34,9 +34,16 @@ describe("a new work type's flow and stage set", () => {
             : { sector: { workOrderFlows: flows as never } }),
         });
         try {
-          expect(valueOf(world.call("workorder.type.defaults"))).toEqual(
+          expect(valueOf(world.call("workorder.type.defaults"))).toMatchObject(
             expected
           );
+          // A prim rule's shares are chosen by these names.
+          if (flows === FIELD_ONLY)
+            expect(
+              valueOf<{ stages: unknown }>(
+                world.call("workorder.type.defaults")
+              ).stages
+            ).toEqual([{ key: "acik", label: "Açık" }]);
         } finally {
           world.close();
         }

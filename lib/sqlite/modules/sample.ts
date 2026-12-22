@@ -10,6 +10,7 @@ import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
+import { settleSample } from "../sample-kept";
 import type { SampleCall, SampleScript } from "./sample-script";
 import type { ModuleOps } from "../operation";
 import type { ServiceWorld } from "../world";
@@ -29,6 +30,15 @@ const keyedTables = (
     .list()
     .filter((table) => table.key.length === 1 && isSampleable(table.name))
     .map((table) => ({ table: table.name, key: table.key[0] as string }));
+
+/**
+ * The till, the bank and their balances a load opened stay the company's: money taken on them
+ * beside the sample is not the sample's to take away.
+ */
+const COMPANY_TABLES: ReadonlySet<string> = new Set([
+  "treasury_account",
+  "treasury_balance",
+]);
 
 /**
  * The company's moment of the open file as a sample load moves it (`ServiceWorld.today`): while
@@ -148,6 +158,7 @@ const sampleOperations = (
         let rows = 0;
         for (const keyed of tables) {
           const { table } = keyed;
+          if (COMPANY_TABLES.has(table)) continue;
           const seen = before.get(table) as Set<string>;
           const added = keysOf(keyed).filter((id) => !seen.has(id));
           if (added.length === 0) continue;
@@ -170,7 +181,11 @@ const sampleOperations = (
             "SELECT row_id AS id FROM data_sample WHERE table_name = 'product_variant'"
           )
           .map((row) => row.id);
+        settleSample(world, registry);
         removeSampleData(context, registry);
+        // What is left on the accounts is what the company moved itself.
+        world.services.treasury.rebuildBalances();
+        world.services.party.ledger.rebuildBalances();
         if (variants.length > 0)
           world.services.stock.rebuild(variants as never);
         return { rows };
