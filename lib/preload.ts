@@ -12,8 +12,6 @@ const SERVICE_PRELOAD_CHANNELS = Object.freeze({
     "outputs:e-invoice": true,
     "attachments:files": true,
     "attachments:photos": true,
-    "transfer:export-excel": true,
-    "transfer:read-sheet": true,
   } as const),
 });
 

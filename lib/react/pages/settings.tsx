@@ -122,12 +122,13 @@ const TransferSection = (): ReactElement => {
   const exportAll = async (): Promise<void> => {
     setBusy(true);
     try {
-      const { fileName } = (await bridge.invoke(
+      const { fileName, error } = (await bridge.invoke(
         "transfer:export-excel",
         {}
-      )) as { fileName: string | null };
+      )) as { fileName: string | null; error: string | null };
+      if (error !== null) toast.error(error);
       // Null: the save dialog was closed.
-      if (fileName !== null)
+      else if (fileName !== null)
         toast.success("Excel dosyası kaydedildi.", { description: fileName });
     } catch {
       toast.error("Excel dosyası oluşturulamadı. Yeniden deneyin.");

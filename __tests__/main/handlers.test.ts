@@ -1,3 +1,4 @@
+import { PROGRAM_CHANNELS } from "@handijitcom/app-kit";
 import {
   createServiceExtensionHandlers,
   SERVICE_CONTRACT,
@@ -90,7 +91,6 @@ const setup = (guard: Guard = OPEN_GUARD) => {
     dialog,
     window: () => "window",
     writeFile,
-    today: () => "2026-12-13",
     attachments,
     files,
     guard,
@@ -113,84 +113,6 @@ const setup = (guard: Guard = OPEN_GUARD) => {
 };
 
 describe("main's handlers of a service program", () => {
-  it("writes the Excel file where the user says and reads a spreadsheet for the dry run", async () => {
-    const { call, dialog, writeFile, request } = setup();
-    dialog.showSaveDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePath: "/d/aktarim.xlsx",
-    });
-    expect(
-      await call("transfer:export-excel", { kinds: ["party.account"] })
-    ).toEqual({
-      fileName: "aktarim.xlsx",
-    });
-    expect(dialog.showSaveDialog.mock.calls[0]?.[1]).toMatchObject({
-      defaultPath: "aktarim-2026-12-13.xlsx",
-    });
-    expect(writeFile).toHaveBeenCalledWith(
-      "/d/aktarim.xlsx",
-      expect.any(Uint8Array)
-    );
-    dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true });
-    expect(await call("transfer:export-excel", {})).toEqual({ fileName: null });
-    dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false });
-    expect(await call("transfer:export-excel", {})).toEqual({ fileName: null });
-    // A refused read is a failure the page says, not a closed dialog.
-    request.mockResolvedValueOnce({ ok: false } as never);
-    await expect(
-      Promise.resolve().then(() => call("transfer:export-excel", {}))
-    ).rejects.toThrow("transfer.export.tables");
-
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: true,
-      filePaths: [],
-    });
-    expect(await call("transfer:read-sheet")).toEqual({
-      fileName: null,
-      sheets: [],
-      error: null,
-    });
-    request.mockResolvedValueOnce({
-      ok: true,
-      sheets: [
-        { name: "Sayfa1", rows: [["a", 1, new Date(Date.UTC(2026, 0, 2))]] },
-      ],
-    } as never);
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePaths: ["/d/x.xlsx"],
-    });
-    expect(await call("transfer:read-sheet")).toEqual({
-      fileName: "x.xlsx",
-      sheets: [{ name: "Sayfa1", rows: [["a", 1, "2026-01-02"]] }],
-      error: null,
-    });
-    request.mockResolvedValueOnce({
-      ok: false,
-      code: "CORRUPT_FILE",
-      message: "Dosya bozuk.",
-    } as never);
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePaths: ["/d/y.xlsx"],
-    });
-    expect(await call("transfer:read-sheet")).toEqual({
-      fileName: "y.xlsx",
-      sheets: [],
-      error: "Dosya bozuk.",
-    });
-    // A dialog closed without a file is nothing chosen.
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePaths: [],
-    });
-    expect(await call("transfer:read-sheet")).toEqual({
-      fileName: null,
-      sheets: [],
-      error: null,
-    });
-  });
-
   it("prints, saves PDFs and Excel files of the outputs and attaches files", async () => {
     const { call, request, dialog, writeFile } = setup();
     const printed = {
@@ -470,6 +392,15 @@ describe("main's handlers of a service program", () => {
     expect(Object.keys(SERVICE_CONTRACT.invoke)).not.toContain(
       "intake:signature"
     );
+  });
+
+  it("answers no channel app-kit answers, but the documents with their photos", () => {
+    // A copy goes stale: app-kit's page sent the import's reader an input ours refused.
+    expect(
+      SERVICE_EXTENSION_CHANNELS.filter(
+        (channel) => channel in PROGRAM_CHANNELS.invoke
+      )
+    ).toEqual(["outputs:render", "outputs:excel"]);
   });
 
   it("names in the bridge exactly the contract's channels", () => {

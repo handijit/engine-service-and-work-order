@@ -7,10 +7,7 @@ export type {
   ServiceHandlers,
   ServiceHandlersOptions,
 } from "./main/handlers";
-export {
-  createServiceExtensionHandlers,
-  MAX_IMPORT_ROWS,
-} from "./main/handlers";
+export { createServiceExtensionHandlers } from "./main/handlers";
 export type { JobSpec, SectorSettings } from "./main/jobs";
 export { SERVICE_JOBS, serviceJobs } from "./main/jobs";
 export type { OperationCall } from "./main/operation-call";

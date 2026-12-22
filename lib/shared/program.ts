@@ -561,8 +561,6 @@ const SERVICE_EXTENSION_CHANNELS = [
   "outputs:e-invoice",
   "attachments:files",
   "attachments:photos",
-  "transfer:export-excel",
-  "transfer:read-sheet",
 ] as const;
 
 /** The same channels for the preload (`exposeProgramBridge(SERVICE_BRIDGE_EXTRA)`). */

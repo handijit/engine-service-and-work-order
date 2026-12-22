@@ -7,6 +7,15 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.0.2] - 2026-12-23
+
+### Fixed
+
+- No file could be chosen for an import: the engine answered `transfer:read-sheet` and
+  `transfer:export-excel` with copies of its own, and the copy refused what app-kit 8.7's page sends.
+  Both are app-kit's now, for every program; `MAX_IMPORT_ROWS` and the handlers' `today` are gone
+  from `/main`. A file that could not be written is said in its own words.
+
 ## [14.0.1] - 2026-12-22
 
 ### Fixed

@@ -55,10 +55,6 @@ const SERVICE_EXTENSION_CONTRACT = {
   events: {},
 };
 
-/** The company's day in its time zone (`YYYY-MM-DD`). */
-const dayIn = (timeZone: string): string =>
-  new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
-
 type Extension = NonNullable<ProgramOptions["extension"]>;
 type ExtensionContext = Parameters<Extension["handlers"]>[0];
 
@@ -85,7 +81,6 @@ const serviceExtensionHandlers = (
     dialog: dialog as never,
     window: window as never,
     writeFile: (path, bytes) => writeFile(path, bytes),
-    today: () => dayIn(timeZone),
     attachments,
     files: createAttachmentDispatcher(
       createAttachmentPageService({
