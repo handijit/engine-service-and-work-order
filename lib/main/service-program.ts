@@ -3,8 +3,14 @@ import { join } from "node:path";
 
 import type { Job } from "@handijitcom/app-kit/main";
 import type { ProgramOptions } from "@handijitcom/app-kit/program";
-import { createRecordsOverData } from "@handijitcom/domain-attachment";
-import { createNativeImageCodec } from "@handijitcom/domain-attachment/electron";
+import {
+  createAttachmentDispatcher,
+  createRecordsOverData,
+} from "@handijitcom/domain-attachment";
+import {
+  createAttachmentPageService,
+  createNativeImageCodec,
+} from "@handijitcom/domain-attachment/electron";
 import {
   backupAttachments,
   createAttachmentService,
@@ -16,7 +22,7 @@ import {
   serviceChannels,
   serviceWriteChannels,
 } from "@handijitcom/engine-service-and-work-order";
-import { app, nativeImage } from "electron";
+import { app, nativeImage, shell } from "electron";
 
 import { SERVICE_CONTRACT } from "./contract";
 import { createServiceExtensionHandlers } from "./handlers";
@@ -25,9 +31,12 @@ import type { SectorSettings } from "./jobs";
 import { operationCall } from "./operation-call";
 import type { OperationCall } from "./operation-call";
 
-/** Main's own channels that write (files attached): refused while the license is read-only. */
+/**
+ * Main's own writes (files attached): refused while the license is read-only. Reads and writes of a
+ * record's files travel on one channel, so its writes go by a name of their own.
+ */
 const MAIN_WRITE_CHANNELS = Object.freeze([
-  "attachments:add",
+  "attachments:write",
   "attachments:photos",
 ]);
 
@@ -69,6 +78,8 @@ const serviceExtensionHandlers = (
     openDirectory: join(app.getPath("userData"), "acilan-belgeler"),
     timeZone,
   });
+  // The read-only copies opened in the last run; one still open elsewhere goes next time.
+  void attachments.clearOpenCopies().catch(() => undefined);
   return createServiceExtensionHandlers({
     data,
     dialog: dialog as never,
@@ -76,6 +87,15 @@ const serviceExtensionHandlers = (
     writeFile: (path, bytes) => writeFile(path, bytes),
     today: () => dayIn(timeZone),
     attachments,
+    files: createAttachmentDispatcher(
+      createAttachmentPageService({
+        service: attachments,
+        dialog: dialog as never,
+        shell,
+        window: window as never,
+      }),
+      { readOnly: () => guard.check("attachments:write") !== null }
+    ),
     guard: guard as never,
   });
 };

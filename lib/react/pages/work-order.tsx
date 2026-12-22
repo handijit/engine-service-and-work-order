@@ -5,6 +5,11 @@ import {
   TableCard,
   useNavigation,
 } from "@handijitcom/app-kit/react";
+import { createAttachmentClient } from "@handijitcom/domain-attachment";
+import {
+  AttachmentPanel,
+  AttachmentTextsProvider,
+} from "@handijitcom/domain-attachment/react";
 import {
   COVERAGE_TYPE_OPTIONS,
   invoiceStatus,
@@ -31,7 +36,7 @@ import {
 } from "@handijitcom/ui";
 import type { DataTableColumn, MenuItem, NextStep } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 
 import {
   Reference,
@@ -131,12 +136,6 @@ type Step = {
 };
 
 type Queued = { readonly id: string; readonly status: string };
-
-type Photo = {
-  readonly id: string;
-  readonly title?: string;
-  readonly fileName?: string;
-};
 
 /**
  * The record's stages: the shop's day, whatever the sector's own stage names; the first step and
@@ -1426,14 +1425,14 @@ const ApprovalTab = ({
   );
 };
 
-/** Fotoğraflar: the intake's and the job's photos, added from a file. */
+/** Fotoğraflar: a record's photos and files, each under its name and opened from its card. */
 const PhotosTab = ({
   workOrder,
   bridge,
   entityType = "workorder.work_order",
-  emptyText = "Kabulde ya da işin sonunda çekilen fotoğrafları ekleyin.",
+  emptyText = "Kabulde ya da işin sonunda çekilen fotoğrafları ve işin belgelerini ekleyin.",
 }: {
-  /** The record the photos are of: a work order, or another (a tyre set) with its type. */
+  /** The record the files are of: a work order, or another (a tyre set) with its type. */
   readonly workOrder: string;
   readonly entityType?: string;
   readonly emptyText?: string;
@@ -1441,88 +1440,26 @@ const PhotosTab = ({
     readonly invoke: (channel: string, input?: unknown) => Promise<unknown>;
   };
 }): ReactElement => {
-  const { call } = useService();
-  const [round, setRound] = useState(0);
-  const [images, setImages] = useState<Readonly<Record<string, string>>>({});
-  const photos = useLoad(
+  const api = useMemo(
     () =>
-      call<readonly Photo[]>("attachments.list", {
-        entity: { type: entityType, id: workOrder },
-      }),
-    [workOrder, entityType, round]
+      createAttachmentClient(
+        (method, args) =>
+          bridge.invoke("attachments:files", { method, args }) as never
+      ),
+    [bridge]
   );
-  useEffect(() => {
-    for (const photo of photos.data ?? [])
-      void (
-        bridge.invoke("attachments:preview", {
-          documentId: photo.id,
-        }) as Promise<{
-          thumbnail: string | null;
-          image: string | null;
-        }>
-      ).then(
-        (preview) => {
-          const source = preview.thumbnail ?? preview.image;
-          if (source !== null)
-            setImages((current) => ({ ...current, [photo.id]: source }));
-        },
-        () => undefined
-      );
-  }, [photos.data, bridge]);
-  const add = async (): Promise<void> => {
-    try {
-      const added = (await bridge.invoke("attachments:add", {
-        entity: { type: entityType, id: workOrder },
-        tag: "photo",
-      })) as { outcomes: { status: string; message?: string }[] };
-      const rejected = added.outcomes.find(
-        (each) => each.status === "rejected"
-      );
-      if (added.outcomes.length === 0) toast.info("Fotoğraf seçilmedi.");
-      else if (rejected !== undefined)
-        toast.error(rejected.message ?? "Fotoğraf eklenemedi.");
-      else toast.success("Fotoğraf eklendi.");
-      setRound((value) => value + 1);
-    } catch {
-      toast.error("Fotoğraf eklenemedi. Dosyayı denetleyip yeniden deneyin.");
-    }
-  };
-  const list = photos.data ?? [];
   return (
-    <ContentCard
-      actions={
-        // Opens the system's file dialog (qa does not drive a native window).
-        <Button
-          variant={UIVariant.SECONDARY}
-          onClick={() => void add()}
-          data-qa-native=""
-        >
-          Fotoğraf ekle
-        </Button>
-      }
-    >
-      {list.length === 0 ? (
-        <EmptyState title="Fotoğraf yok." description={emptyText} />
-      ) : (
-        <FormGrid>
-          {list.map((photo) => (
-            <FormGridItem span={3} key={photo.id}>
-              {images[photo.id] === undefined ? (
-                <ReadOnlyValue
-                  label="Fotoğraf"
-                  value={photo.title ?? photo.fileName ?? "Fotoğraf"}
-                />
-              ) : (
-                <img
-                  src={images[photo.id]}
-                  alt={photo.title ?? photo.fileName ?? "Fotoğraf"}
-                  style={{ width: "100%", borderRadius: "var(--hd-radius-md)" }}
-                />
-              )}
-            </FormGridItem>
-          ))}
-        </FormGrid>
-      )}
+    <ContentCard>
+      <AttachmentTextsProvider
+        texts={{ panel: { emptyTitle: "Fotoğraf ya da belge yok", emptyText } }}
+      >
+        <AttachmentPanel
+          api={api}
+          entity={{ type: entityType, id: workOrder }}
+          title="Fotoğraf ve belgeler"
+          hasOpenButton
+        />
+      </AttachmentTextsProvider>
     </ContentCard>
   );
 };

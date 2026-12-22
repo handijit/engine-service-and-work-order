@@ -41,6 +41,11 @@ type ServiceHandlersOptions<Window> = {
   readonly today: () => string;
   /** domain-attachment's service in main (files, thumbnails). */
   readonly attachments: AttachmentPort;
+  /** The page's half of the same service (`createAttachmentDispatcher`), its own guard in front. */
+  readonly files: (
+    method: string,
+    args: readonly unknown[]
+  ) => Promise<unknown>;
   /** The license's read-only mode (app-kit's program guard), in front of every write. */
   readonly guard: {
     readonly check: (channel: string) => {
@@ -69,6 +74,7 @@ const createServiceExtensionHandlers = <Window>({
   writeFile,
   today,
   attachments,
+  files,
   guard,
 }: ServiceHandlersOptions<Window>): ServiceHandlers => {
   const openOne = async (
@@ -92,21 +98,7 @@ const createServiceExtensionHandlers = <Window>({
   return {
     ...outputs,
     // Main's own writes pass the same guard; a refusal is their typed answer's message.
-    "attachments:add": async (input, event) => {
-      const refused = guard.check("attachments:add");
-      if (refused === null) return outputs["attachments:add"](input, event);
-      return {
-        outcomes: [
-          {
-            status: "rejected",
-            fileName: "",
-            code: refused.code,
-            reason: refused.details?.reason,
-            message: refused.message,
-          },
-        ],
-      };
-    },
+    "attachments:files": ({ method, args }) => files(method, args),
     "attachments:photos": async (input, event) => {
       const refused = guard.check("attachments:photos");
       if (refused === null) return outputs["attachments:photos"](input, event);

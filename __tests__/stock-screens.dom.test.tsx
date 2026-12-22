@@ -53,7 +53,9 @@ const show = (screenOf: ReactElement): void => {
           ? world.call(input.channel, input.input)
           : channel === "program:info"
             ? { name: "Program", version: "1.0.0", readOnly: false }
-            : []
+            : channel === "encryption:state"
+              ? { status: "off" }
+              : []
       ),
   };
   render(

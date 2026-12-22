@@ -98,6 +98,9 @@ const ALLOWED = {
     "@handijitcom/app-kit/react",
     "@handijitcom/app-kit/program-react",
     "@handijitcom/app-kit/records",
+    // 13.8: a record's files are its panel, over its client (both without Node).
+    "@handijitcom/domain-attachment",
+    "@handijitcom/domain-attachment/react",
     "@handijitcom/ui",
     "@handijitcom/engine-kit",
     "@handijitcom/engine-service-and-work-order",

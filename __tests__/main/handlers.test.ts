@@ -9,7 +9,6 @@ import {
   SERVICE_PRELOAD_CHANNELS,
 } from "@handijitcom/engine-service-and-work-order/preload";
 import { contextBridge } from "electron";
-import { attachmentError } from "@handijitcom/domain-attachment";
 import { describe, expect, it, vi } from "vitest";
 
 const settings = () => {
@@ -65,7 +64,6 @@ const setup = (guard: Guard = OPEN_GUARD) => {
   const dialog = { showOpenDialog: vi.fn(), showSaveDialog: vi.fn() };
   const writeFile = vi.fn(async () => undefined);
   const attachments = {
-    attachFiles: vi.fn(async () => [{ status: "added" }]),
     attachBytes: vi.fn(
       async (): Promise<
         { status: string; document?: { id: string }; message?: string }[]
@@ -82,17 +80,11 @@ const setup = (guard: Guard = OPEN_GUARD) => {
         image: "data:image/png;base64,AA==",
       },
     ]),
-    preview: vi.fn<
-      (input: {
-        documentId: string;
-        no?: number;
-      }) => Promise<{ image: string | null; thumbnail: string | null }>
-    >(async () => ({
-      image: "data:image/jpeg;base64,AA==",
-      thumbnail: "data:image/png;base64,AA==",
-    })),
   };
   const store = settings();
+  const files = vi.fn<
+    (method: string, args: readonly unknown[]) => Promise<unknown>
+  >(async () => "answer");
   const handlers = createServiceExtensionHandlers({
     data: { request } as never,
     dialog,
@@ -100,6 +92,7 @@ const setup = (guard: Guard = OPEN_GUARD) => {
     writeFile,
     today: () => "2026-12-13",
     attachments,
+    files,
     guard,
   });
   const call = (channel: string, input?: unknown) =>
@@ -114,6 +107,7 @@ const setup = (guard: Guard = OPEN_GUARD) => {
     store,
     call,
     attachments,
+    files,
     restart,
   };
 };
@@ -195,7 +189,7 @@ describe("main's handlers of a service program", () => {
   });
 
   it("prints, saves PDFs and Excel files of the outputs and attaches files", async () => {
-    const { call, request, dialog, attachments, writeFile } = setup();
+    const { call, request, dialog, writeFile } = setup();
     const printed = {
       ok: true,
       value: { html: "<p>x</p>", paper: "A4", widthMm: 210, heightMm: 297 },
@@ -364,61 +358,21 @@ describe("main's handlers of a service program", () => {
       fileName: null,
       error: "Bu belge çıktısı tanımlı değil.",
     });
-
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: true,
-      filePaths: [],
-    });
-    const entity = { type: "party.account", id: "1" };
-    expect(await call("attachments:add", { entity })).toEqual({ outcomes: [] });
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePaths: [],
-    });
-    expect(await call("attachments:add", { entity })).toEqual({ outcomes: [] });
-    dialog.showOpenDialog.mockResolvedValueOnce({
-      canceled: false,
-      filePaths: ["/d/on.jpg"],
-    });
-    expect(
-      await call("attachments:add", { entity, tag: "intake", angle: undefined })
-    ).toEqual({ outcomes: [{ status: "added" }] });
-    expect(attachments.attachFiles).toHaveBeenLastCalledWith({
-      entity,
-      paths: ["/d/on.jpg"],
-      tag: "intake",
-    });
   });
 
-  it("previews an attachment for a page, a missing one as its sentence", async () => {
-    const { call, attachments } = setup();
-    expect(await call("attachments:preview", { documentId: "d1" })).toEqual({
-      image: "data:image/jpeg;base64,AA==",
-      thumbnail: "data:image/png;base64,AA==",
-      error: null,
-    });
-    expect(attachments.preview).toHaveBeenLastCalledWith({ documentId: "d1" });
-    await call("attachments:preview", { documentId: "d1", no: 2 });
-    expect(attachments.preview).toHaveBeenLastCalledWith({
-      documentId: "d1",
-      no: 2,
-    });
-    attachments.preview.mockRejectedValueOnce(
-      attachmentError("Belge bulunamadı.", "notFound")
-    );
-    expect(await call("attachments:preview", { documentId: "d9" })).toEqual({
-      image: null,
-      thumbnail: null,
-      error: "Belge bulunamadı.",
-    });
-    attachments.preview.mockRejectedValueOnce(new TypeError("bozuk"));
-    await expect(
-      call("attachments:preview", { documentId: "d9" }) as Promise<unknown>
-    ).rejects.toThrow("bozuk");
+  it("answers the page's file panel through its dispatcher", async () => {
+    const { call, files } = setup();
     expect(
-      SERVICE_CONTRACT.invoke["attachments:preview"].input.safeParse({
-        documentId: "d1",
-        no: 0,
+      await call("attachments:files", {
+        method: "open",
+        args: [{ documentId: "d1" }],
+      })
+    ).toBe("answer");
+    expect(files).toHaveBeenLastCalledWith("open", [{ documentId: "d1" }]);
+    expect(
+      SERVICE_CONTRACT.invoke["attachments:files"].input.safeParse({
+        method: "",
+        args: [],
       }).success
     ).toBe(false);
   });
@@ -533,7 +487,7 @@ describe("main's handlers of a service program", () => {
       expect.arrayContaining([
         "program:invoke",
         "outputs:render",
-        "attachments:add",
+        "attachments:files",
       ])
     );
   });
@@ -546,20 +500,6 @@ describe("main's handlers of a service program", () => {
       details: { reason: "expired" },
     };
     const { call, attachments } = setup({ check: () => refused });
-    await expect(
-      call("attachments:add", { entity: { type: "x", id: "1" } })
-    ).resolves.toEqual({
-      outcomes: [
-        {
-          status: "rejected",
-          fileName: "",
-          code: "READ_ONLY",
-          reason: "expired",
-          message:
-            "Geçerli bir lisans olmadan yeni kayıt yapılamaz. Kayıtlarınız duruyor.",
-        },
-      ],
-    });
     await expect(
       call("attachments:photos", {
         entity: { type: "x", id: "1" },
@@ -578,7 +518,6 @@ describe("main's handlers of a service program", () => {
         },
       ],
     });
-    expect(attachments.attachFiles).not.toHaveBeenCalled();
     expect(attachments.attachBytes).not.toHaveBeenCalled();
   });
 });

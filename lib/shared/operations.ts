@@ -26,7 +26,7 @@ const COLLECT = "service.billing.collect";
  * the operation's name. Main's own channels (the backup, the Excel file, the layout, printing,
  * a PDF, attaching files) are the `/main` entry's contract: `outputs.print` and `outputs.merge`
  * are main's `outputs:print` and `outputs:merge` over `outputs.render` and `outputs.merge` here,
- * `attachments.add` is main's `attachments:add`, `parts.purchaseOrder.print` is main's
+ * `attachments.add` is main's `attachments:files`, `parts.purchaseOrder.print` is main's
  * `outputs:pdf` and `outputs:excel` of the `purchase-order` output, `outputs.label.print` is main's `outputs:print` of the
  * `label` output. The scan inbox (main's watched folder) is not built yet;
  * the vehicle stock and the external service come with wave 2. `safekeeping.ready` marks an item

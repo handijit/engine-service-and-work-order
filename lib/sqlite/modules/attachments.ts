@@ -14,7 +14,7 @@ const entity = z.object({ type: z.string().min(1), id: z.string().min(1) });
  * The attachments module (`attachments`): domain-attachment's records for main's attachment
  * service (its `attachment-records` channel), the list and the angle comparison of section 5.2.
  * Adding files and the scan inbox are main's work (files, thumbnails): `attachments.add` is main's
- * `attachments:add`. The `comparison` printout pairs a work order's intake and delivery photos by
+ * `attachments:files`. The `comparison` printout pairs a work order's intake and delivery photos by
  * angle (main hands their images in); its head is the work order's, while `workorder` is on.
  */
 const attachmentsOperations = (world: ServiceWorld): ModuleOps => {

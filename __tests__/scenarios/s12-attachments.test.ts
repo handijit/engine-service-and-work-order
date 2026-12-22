@@ -25,7 +25,7 @@ const filesOf = (world: TestWorld): Record<string, string> =>
       ])
   );
 
-// The file dialog of `attachments:add` names no type: whatever the user attached must come back.
+// The file dialog of the panel names no type: whatever the user attached must come back.
 describe("S12: a backup carries attachments of every type", () => {
   it(
     "restores Word, Excel, text, XML and PDF files on another computer",

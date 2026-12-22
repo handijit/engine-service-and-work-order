@@ -7,6 +7,32 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.8.0] - 2026-12-22
+
+### Added
+
+- A work order's and a tyre set's Fotoğraflar tab is domain-attachment's panel (`AttachmentPanel`,
+  ^1.6.0): a file that is not a photo stands under its own name and type with an "Aç" button, one whose
+  file is gone is marked with main's sentence; the viewer, renaming, new versions, locking, saving
+  a copy and undoable removal come with it. A file is opened by its document's id only, as a read-only
+  copy; a type that runs code is never opened. The copies of the last run are cleared at the start.
+
+### Changed
+
+- Main's channels `attachments:add` and `attachments:preview` are one, `attachments:files` (a method
+  of the attachment page service with its arguments). A program that spreads `serviceProgramOptions`
+  and `exposeServiceProgramBridge` changes nothing.
+- Peers: `@handijitcom/app-kit` ^7.6.0 (with `@handijitcom/ui` ^4.18.2), `@handijitcom/data` ^2.11.1,
+  `@handijitcom/engine-kit` ^2.5.0, `@handijitcom/domain-attachment` ^1.7.1. A backup's files come from
+  the attachment module itself.
+
+### Fixed
+
+- The backup at close is taken: the program ended before it was done, so none was (app-kit 7.6). What the
+  cut backups left in the backup folder is removed (data 2.11.1).
+- A data file that does not open is a screen with the last sound backups, and a backup is restored from any
+  folder (app-kit 7.6).
+
 ## [13.7.1] - 2026-12-22
 
 ### Fixed

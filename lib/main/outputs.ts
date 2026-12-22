@@ -1,7 +1,6 @@
 import { basename } from "node:path";
 
 import { exportTables } from "@handijitcom/data/sheet";
-import { isAttachmentError } from "@handijitcom/domain-attachment";
 import { SERVICE_OUTPUTS } from "@handijitcom/engine-service-and-work-order";
 import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
 
@@ -13,8 +12,6 @@ type OutputHandlers = Pick<
   | "outputs:render"
   | "outputs:excel"
   | "outputs:e-invoice"
-  | "attachments:add"
-  | "attachments:preview"
   | "attachments:photos"
 >;
 
@@ -30,18 +27,10 @@ type Printed = {
 type Entity = { type: string; id: string };
 
 /**
- * The part of domain-attachment's `AttachmentService` (`/node`) main uses: files the user picks
- * (`attachments:add`), a record's images for a
- * printout and a document's preview for a page (`attachments:preview`).
+ * The part of domain-attachment's `AttachmentService` (`/node`) main uses itself: a drop zone's
+ * photos and a record's images for a printout. The page's files go through its page service.
  */
 type AttachmentPort = {
-  readonly attachFiles: (input: {
-    entity: Entity;
-    paths: readonly string[];
-    tag?: string;
-    angle?: string;
-    category?: string;
-  }) => Promise<readonly unknown[]>;
   readonly attachBytes: (input: {
     entity: Entity;
     files: readonly { name: string; bytes: Uint8Array }[];
@@ -62,10 +51,6 @@ type AttachmentPort = {
       image: string | null;
     }[]
   >;
-  readonly preview: (input: { documentId: string; no?: number }) => Promise<{
-    image: string | null;
-    thumbnail: string | null;
-  }>;
 };
 
 /** The longest side of a photo on paper, in pixels. */
@@ -256,53 +241,6 @@ const createOutputHandlers = <Window>({
           }))
         );
       return { outcomes };
-    },
-    // A document's image and thumbnail as `data:` URLs (the before and after screen); a
-    // document that is gone or whose file is missing comes back as its sentence.
-    "attachments:preview": async ({
-      documentId,
-      no,
-    }: {
-      documentId: string;
-      no?: number | undefined;
-    }) => {
-      try {
-        const { image, thumbnail } = await attachments.preview({
-          documentId,
-          ...(no === undefined ? {} : { no }),
-        });
-        return { image, thumbnail, error: null };
-      } catch (error) {
-        if (!isAttachmentError(error)) throw error;
-        return { image: null, thumbnail: null, error: error.message };
-      }
-    },
-    "attachments:add": async ({
-      entity,
-      ...options
-    }: {
-      entity: { type: string; id: string };
-      tag?: string | undefined;
-      angle?: string | undefined;
-      category?: string | undefined;
-    }) => {
-      const chosen = await dialog.showOpenDialog(window(), {
-        title: "Eklenecek dosyaları seçin",
-        properties: ["openFile", "multiSelections"],
-      });
-      if (chosen.canceled || chosen.filePaths.length === 0)
-        return { outcomes: [] };
-      return {
-        outcomes: [
-          ...(await attachments.attachFiles({
-            entity,
-            paths: chosen.filePaths,
-            ...Object.fromEntries(
-              Object.entries(options).filter(([, value]) => value !== undefined)
-            ),
-          })),
-        ],
-      };
     },
   };
 };

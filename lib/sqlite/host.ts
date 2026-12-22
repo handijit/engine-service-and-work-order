@@ -15,8 +15,6 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceTexts } from "@handijitcom/engine-service-and-work-order";
 
-import { attachmentFileNames } from "@handijitcom/domain-attachment/sqlite";
-
 import { SERVICE_MIGRATION_CHAIN } from "./chain";
 import { assetOperations } from "./modules/asset";
 import { approvalOperations } from "./modules/approval";
@@ -190,8 +188,6 @@ const createServiceDataHost = ({
     databaseFile,
     timeZone,
     ...(now === undefined ? {} : { now }),
-    // A backup's snapshot names the attachment files the data refers to; they travel with it.
-    attachments: (db) => attachmentFileNames(db.raw),
     operations: (engine) => {
       const world = createServiceWorld(engine, {
         isModuleOn,
