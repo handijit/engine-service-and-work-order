@@ -17,8 +17,8 @@ const BUDGETS = {
   // the external service, the warranty and its brand claims, the quotes, the support periods, the
   // intake's own fields and the model prices, the e-invoice file and the e-Fatura series, the
   // devices, measurements, fault codes, montaj paketleri, priority rules and sector reports, and
-  // the migration steps (measured 201.9 kB).
-  "build/sqlite.mjs": 207_000,
+  // the migration steps, and what a cleared sample leaves to the company (measured 208.2 kB).
+  "build/sqlite.mjs": 210_000,
   // The screens on app-kit's templates: work orders, approval, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
   // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar, the contracts' list
