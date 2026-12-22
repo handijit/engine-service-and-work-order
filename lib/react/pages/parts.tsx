@@ -1,5 +1,10 @@
 import { formatQuantity, parseQuantity } from "@handijitcom/app-kit";
-import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
+import {
+  ListPage,
+  RulesPanel,
+  useNavigation,
+  WriteFormDialog,
+} from "@handijitcom/app-kit/react";
 import {
   DEFAULT_PARTS_TABS,
   purchaseOrderStatus,
@@ -8,7 +13,6 @@ import {
   Button,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDate,
@@ -27,6 +31,9 @@ import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
 import { classLabel, useQualityClasses } from "../quality";
 import { ServiceRecordDialog } from "../record-dialog";
+import { panelOf, panelTabs } from "../panels";
+import type { PagePanel } from "../panels";
+import { useQualityClassesSection } from "./settings-sections";
 import type { ServiceRoute } from "../routes";
 import { ModelPriceDialog, ModelPricesTable } from "./model-prices";
 import type { ModelPrice } from "./model-prices";
@@ -188,6 +195,30 @@ const PartsPage = ({
   const hasModelPrices = tabs.includes("model-prices");
   const hasPackages = tabs.includes("packages");
   const hasQuality = profile.qualityClasses === true;
+  // After the lists: the quality classes' support periods (TASARIM section 2).
+  const quality = useQualityClassesSection();
+  const panels: readonly PagePanel[] = hasQuality
+    ? [
+        {
+          id: "rules",
+          label: "Kurallar",
+          content: (
+            <RulesPanel
+              sections={[
+                {
+                  id: "quality-classes",
+                  label: "Parça kalitesi ve destek",
+                  description:
+                    "Servisin değiştirdiği parçaya en az 180 gün destek verilir (Satış Sonrası Hizmetler Yönetmeliği md. 10/7); boş bırakılan sınıfa süre yazılmaz.",
+                  ...quality,
+                },
+              ]}
+            />
+          ),
+        },
+      ]
+    : [];
+  const panel = panels.find((each) => each.id === tab);
   const [round, setRound] = useState(0);
   const reload = (): void => {
     setDialog(null);
@@ -368,30 +399,36 @@ const PartsPage = ({
             ? "Parça ve stok"
             : `${term("part.plural")} ve stok`)
         }
-        primaryAction={
-          tab === "to-order" && toOrderLines.length === 0
-            ? {
-                label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
-                onClick: () => setDialog({ kind: "product" }),
-              }
-            : primary
-        }
+        {...(panel === undefined
+          ? {
+              primaryAction:
+                tab === "to-order" && toOrderLines.length === 0
+                  ? {
+                      label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
+                      onClick: () => setDialog({ kind: "product" }),
+                    }
+                  : primary,
+            }
+          : {})}
         tabs={{
-          items: tabs.map((id) => ({
-            id,
-            // The first tab is the sector's word for its goods ("Parçalar", "Ürünler").
-            label:
-              id === "products"
-                ? term("part.plural")
-                : (TAB_LABELS[id] as string),
-            count: counts[id] ?? 0,
-          })),
+          items: [
+            ...tabs.map((id) => ({
+              id,
+              // The first tab is the sector's word for its goods ("Parçalar", "Ürünler").
+              label:
+                id === "products"
+                  ? term("part.plural")
+                  : (TAB_LABELS[id] as string),
+              count: counts[id] ?? 0,
+            })),
+            ...panelTabs(panels),
+          ],
           activeId: tab,
           onChange: (id) => {
-            setTab(id);
             navigation.replace({ view: "parts", tab: id });
           },
         }}
+        {...panelOf(panel)}
         {...(tab === "products" && (costMissing || missingCount > 0)
           ? {
               actions: (
@@ -561,7 +598,7 @@ const PartsPage = ({
                 ? [
                     {
                       key: "actions",
-                      label: "İşlemler",
+                      srLabel: "İşlemler",
                       isPrintHidden: true,
                       isAlwaysVisible: true,
                       render: (row: Product) =>
@@ -824,7 +861,7 @@ const OrderDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Sipariş ver"
@@ -866,7 +903,7 @@ const OrderDialog = ({
           </FormGridItem>
         ))}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -946,7 +983,7 @@ const ReceiveDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`Mal kabul · ${order.number ?? ""}`}
@@ -1037,7 +1074,7 @@ const ReceiveDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

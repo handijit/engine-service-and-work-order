@@ -57,7 +57,7 @@ type StoredItem = {
   readonly ageYears: number | null;
 };
 
-/** A block of the rack layout (Ayarlar > Raf düzeni): its shelves and their bins. */
+/** A block of the rack layout (Lastik deposu › Raf düzeni): its shelves and their bins. */
 type LayoutBlock = {
   readonly id: string;
   readonly code: string;

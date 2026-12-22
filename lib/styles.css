@@ -126,7 +126,7 @@
   font-size: var(--hd-type-caption-size);
 }
 
-/* A cell that keeps its text on one line (a phone, a row's buttons). */
+/* A cell that keeps its text on one line (a phone, a plate, a bin, a row's buttons). */
 .hd-service-nowrap {
   white-space: nowrap;
   flex-wrap: nowrap;
@@ -181,7 +181,7 @@
   white-space: nowrap;
 }
 
-/* Hizmet ekle's parts (ux/oto-servis.md 1.11): a part, its quantity and its remove button on one row. */
+/* Yeni hizmet's parts (ux/oto-servis.md 1.11): a part, its quantity and its remove button on one row. */
 /* The new contract's objects (Kapsamdaki cihazlar): one box a line. */
 .hd-contract-objects {
   display: flex;

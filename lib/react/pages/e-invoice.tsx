@@ -1,10 +1,9 @@
-import { ContentCard } from "@handijitcom/app-kit/react";
+import { ContentCard, WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   Alert,
   Button,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   Heading,
@@ -490,7 +489,7 @@ const EDocumentDialog = ({
       ? null
       : sayError(error);
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="e-Belge bilgisi"
@@ -535,7 +534,7 @@ const EDocumentDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

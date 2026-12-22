@@ -1,3 +1,5 @@
+import type { SettingsSectionId } from "@handijitcom/app-kit/react";
+
 /** Every screen of a service program; a record's page carries its id, a page its tab. */
 type ServiceRoute =
   | { readonly view: "today" }
@@ -46,7 +48,7 @@ type ServiceRoute =
   | { readonly view: "invoice"; readonly id: string }
   | { readonly view: "reports" }
   | { readonly view: "report"; readonly id: string }
-  | { readonly view: "settings"; readonly section?: string }
+  | { readonly view: "settings"; readonly section?: SettingsSectionId }
   | { readonly view: "import" };
 
 export type { ServiceRoute };

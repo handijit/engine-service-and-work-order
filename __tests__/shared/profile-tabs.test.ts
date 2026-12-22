@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 const PROFILE = {
   sector: "test",
   terms: {},
-  menu: ["today", "work-orders", "reports"] as const,
+  menu: ["today", "work-orders", "staff", "reports"] as const,
   intake: {
     title: "Cihaz kabul",
     codeLabel: "IMEI ya da seri no",

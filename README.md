@@ -43,8 +43,8 @@ with program-docs `ORTAK.md`; this README says what the package has.
 - **The tyre hotel** (`safekeeping`, lastik oteli): Takım kabul (a set into a bin, its label
   printed), Lastik deposu (the sets kept, the ones going out today, the racks' occupancy, the
   season's invitations, the uncollected), a set's page with its hand-back by its scanned label,
-  the rack layout and the season's settings in Ayarlar, the replacement advice (tread, DOT age)
-  and report R41. Without Personel, Ayarlar holds the staff (Personel ve usta).
+  the rack layout (Raf düzeni) and the season's rules (Kurallar) as its tabs, the replacement advice (tread, DOT age)
+  and report R41. Without the `personnel` module the menu's Personel is the staff's list.
 - **Personel** (`personnel`, menu id `staff`) is each person's one account over
   `@handijitcom/domain-employee`'s ledger: the monthly net salary, the approved usta primi, the
   person's own job expenses and signed corrections owed; advances, partial and salary payments
@@ -74,7 +74,7 @@ with program-docs `ORTAK.md`; this README says what the package has.
   `service_work_order_field`, `workorder.fields.get`/`.save`, shown and edited on its Özet), the
   work order list's tabs (`workOrderTabs`, "Dış serviste" among them) and its Pano view
   (`workOrderBoard`), Parça ve stok's tabs (`partsTabs`, "Model fiyatları" among them), the quality
-  classes (`qualityClasses`) and Ayarlar's "Onay eşiği" (`approvalThreshold`). A device asks no
+  classes (`qualityClasses`) and "Onay eşiği" on the list's Kurallar tab (`approvalThreshold`). A device asks no
   meter; its intake label is `@handijitcom/barcode`'s `deviceIntakeLabelDocument`. An object type
   in `asset.imeiTypes` takes an all-digit code only as a valid IMEI (`@handijitcom/tr`'s `isImei`),
   kept as its bare digits. A model price is a Hizmet card with the device model (product code kind

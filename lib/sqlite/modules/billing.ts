@@ -1129,17 +1129,36 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     "billing.receivables": operation({
       input: z.object({}).optional(),
       run: () => {
-        const { rows } = party.ledger.debtors({
-          today: world.today(),
-          limit: 2000,
-        });
-        const overdue = rows.filter((row) => row.overdueDays > 0);
-        const sum = (list: typeof rows): number =>
-          list.reduce((total, row) => total + row.balance, 0);
+        // Every debtor of `billing.debtors`, summed by the file itself.
+        const row = world.engine.context.db
+          .prepare(
+            `WITH due AS (
+               SELECT o.account_id, MIN(d.due_on) AS due_on
+               FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
+               JOIN party_item_due d ON d.movement_id = m.id AND d.deleted_at IS NULL
+               WHERE m.side = 'debit' GROUP BY o.account_id),
+             owed AS (
+               SELECT b.debit - b.credit AS balance, COALESCE(due.due_on < ?, 0) AS is_late
+               FROM party_balance b
+               JOIN party_account a ON a.id = b.account_id AND a.deleted_at IS NULL
+               JOIN party_contact c ON c.id = a.contact_id AND c.deleted_at IS NULL
+               LEFT JOIN due ON due.account_id = a.id
+               WHERE b.debit > b.credit)
+             SELECT COUNT(*) AS count, COALESCE(SUM(balance), 0) AS amount,
+               COALESCE(SUM(is_late), 0) AS late,
+               COALESCE(SUM(balance * is_late), 0) AS late_amount
+             FROM owed`
+          )
+          .get(world.today()) as {
+          count: number;
+          amount: number;
+          late: number;
+          late_amount: number;
+        };
         return {
-          count: rows.length,
-          amount: sum(rows),
-          overdue: { count: overdue.length, amount: sum(overdue) },
+          count: row.count,
+          amount: row.amount,
+          overdue: { count: row.late, amount: row.late_amount },
         };
       },
     }),

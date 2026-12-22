@@ -11,6 +11,7 @@ import {
   RecordPage,
   TableCard,
   useNavigation,
+  WriteFormDialog,
 } from "@handijitcom/app-kit/react";
 import {
   OPEN_QUOTE_STATES,
@@ -25,7 +26,6 @@ import {
   ConfirmDialog,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDate,
@@ -52,6 +52,7 @@ import {
   useOpen,
   useService,
 } from "../kit";
+import { useSearch } from "../use-search";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { useCustomerSearch } from "./contracts";
@@ -319,7 +320,7 @@ const NewQuoteDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Yeni teklif"
@@ -352,6 +353,7 @@ const NewQuoteDialog = ({
                   value={account}
                   onChange={setAccount}
                   onSearch={customers.search}
+                  isLoading={customers.isLoading}
                   labels={{
                     placeholder: "Müşteri seçin",
                     searchPlaceholder: "Ad ya da telefonla arayın",
@@ -378,7 +380,7 @@ const NewQuoteDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -431,14 +433,15 @@ const QuoteLineDialog = ({
   const [error, setError] = useState<unknown>(null);
   const [isSaving, setSaving] = useState(false);
   const [isAskingRemove, setAskingRemove] = useState(false);
+  const asking = useSearch<Page<Card>>();
   const search = (text: string): void => {
-    void call<Page<Card>>("catalog.product:list", {
-      ...(text === "" ? {} : { search: text }),
-      filters: { kind: kind === "labour" ? ["service"] : ["stock"] },
-      limit: 30,
-    }).then(
-      (page) => setCards(page.rows),
-      () => setCards([])
+    asking.run(
+      call<Page<Card>>("catalog.product:list", {
+        ...(text === "" ? {} : { search: text }),
+        filters: { kind: kind === "labour" ? ["service"] : ["stock"] },
+        limit: 30,
+      }),
+      (page) => setCards(page?.rows ?? [])
     );
   };
   useEffect(() => search(""), [kind]); // eslint-disable-line react-hooks/exhaustive-deps -- per kind
@@ -520,7 +523,7 @@ const QuoteLineDialog = ({
     kind === "labour" ? "Hizmet (listeden)" : `${term("product")} (listeden)`;
   return (
     <>
-      <FormDialog
+      <WriteFormDialog
         isOpen
         onClose={onClose}
         title={line === undefined ? "Kalem ekle" : "Kalemi düzenle"}
@@ -572,6 +575,7 @@ const QuoteLineDialog = ({
                   value={product}
                   onChange={pick}
                   onSearch={search}
+                  isLoading={asking.isLoading}
                   isClearable
                   labels={{
                     placeholder: "Listeden seçin",
@@ -662,7 +666,7 @@ const QuoteLineDialog = ({
           confirmLabel="Kalemi sil"
           variant="destructive"
         />
-      </FormDialog>
+      </WriteFormDialog>
     </>
   );
 };
@@ -714,7 +718,7 @@ const OptionDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={option === undefined ? "Seçenek ekle" : "Seçeneğin adını değiştir"}
@@ -766,7 +770,7 @@ const OptionDialog = ({
           </FormGridItem>
         ) : null}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -816,7 +820,7 @@ const DecideDialog = ({
   };
   const title = decision === "rejected" ? "Reddedildi" : "Kaybedildi";
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={title}
@@ -867,7 +871,7 @@ const DecideDialog = ({
           </FormGridItem>
         ) : null}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -957,7 +961,7 @@ const AcceptDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Kabul edildi"
@@ -1065,7 +1069,7 @@ const AcceptDialog = ({
           </FormGridItem>
         ) : null}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1101,7 +1105,7 @@ const EditDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Teklifi düzenle"
@@ -1143,7 +1147,7 @@ const EditDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

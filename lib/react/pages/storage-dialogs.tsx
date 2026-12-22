@@ -1,10 +1,10 @@
+import { WriteFormDialog } from "@handijitcom/app-kit/react";
 import { WhatsAppDialog } from "@handijitcom/app-kit/program-react";
 import { fillMessage } from "@handijitcom/engine-service-and-work-order";
 import {
   ChipGroup,
   Combobox,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatPhone,
@@ -82,7 +82,7 @@ const ReleaseDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`${term("custody")} teslim et`}
@@ -120,7 +120,7 @@ const ReleaseDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -158,7 +158,7 @@ const PlaceDialog = ({
     if (bin === null) {
       setError(
         bins.length === 0
-          ? "Boş göz yok. Ayarlar > Raf düzeni'nden yeni blok ekleyin."
+          ? "Boş göz yok. Raf düzeni sekmesinden yeni blok ekleyin."
           : "Bir göz seçin."
       );
       return;
@@ -183,7 +183,7 @@ const PlaceDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={isMove ? "Gözü değiştir" : "Rafa koy"}
@@ -225,7 +225,7 @@ const PlaceDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -378,7 +378,7 @@ const NoticeDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={
@@ -431,7 +431,7 @@ const NoticeDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

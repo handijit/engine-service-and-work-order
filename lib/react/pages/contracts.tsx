@@ -3,6 +3,7 @@ import {
   RecordPage,
   TableCard,
   useNavigation,
+  WriteFormDialog,
 } from "@handijitcom/app-kit/react";
 import {
   accrualStatus,
@@ -25,7 +26,6 @@ import {
   DateField,
   EmptyState,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDate,
@@ -52,6 +52,7 @@ import {
   useOpen,
   useService,
 } from "../kit";
+import { useSearch } from "../use-search";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 
@@ -378,28 +379,30 @@ const useCustomerObjects = (
 const useCustomerSearch = (): {
   readonly options: readonly { value: string; label: string }[];
   readonly search: (text: string) => void;
+  readonly isLoading: boolean;
 } => {
   const { call } = useService();
   const [options, setOptions] = useState<
     readonly { value: string; label: string }[]
   >([]);
+  const asking = useSearch<Page<{ id: string; name: string }>>();
   const search = (text: string): void => {
-    void call<Page<{ id: string; name: string }>>("party.account:list", {
-      ...(text.trim() === "" ? {} : { search: text.trim() }),
-      limit: 50,
-    }).then(
+    asking.run(
+      call<Page<{ id: string; name: string }>>("party.account:list", {
+        ...(text.trim() === "" ? {} : { search: text.trim() }),
+        limit: 50,
+      }),
       (page) =>
         setOptions(
-          page.rows.map((row) => ({ value: row.id, label: row.name }))
-        ),
-      () => setOptions([])
+          (page?.rows ?? []).map((row) => ({ value: row.id, label: row.name }))
+        )
     );
   };
   useEffect(() => {
     search("");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the first list once
   }, []);
-  return { options, search };
+  return { options, search, isLoading: asking.isLoading };
 };
 
 /**
@@ -470,7 +473,7 @@ const ContractDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Yeni sözleşme"
@@ -495,6 +498,7 @@ const ContractDialog = ({
                     setLeft(new Set());
                   }}
                   onSearch={customers.search}
+                  isLoading={customers.isLoading}
                   labels={{
                     placeholder: "Müşteri seçin",
                     searchPlaceholder: "Ad ya da telefonla arayın",
@@ -642,7 +646,7 @@ const ContractDialog = ({
           </FormGridItem>
         )}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -689,7 +693,7 @@ const AccrualDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Sözleşme tahakkuku"
@@ -767,7 +771,7 @@ const AccrualDialog = ({
           </FormGridItem>
         )}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1135,7 +1139,7 @@ const ContractPage = ({
                             ? [
                                 {
                                   key: "remove",
-                                  label: "İşlem",
+                                  srLabel: "İşlemler",
                                   render: (
                                     row: ContractDetail["scope"][number]
                                   ) => (
@@ -1475,7 +1479,7 @@ const ContractEditDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`Sözleşmeyi düzenle · ${contract.code}`}
@@ -1570,7 +1574,7 @@ const ContractEditDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1614,7 +1618,7 @@ const NotesDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Kapsam notları"
@@ -1650,7 +1654,7 @@ const NotesDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1697,7 +1701,7 @@ const ScopeDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`Kapsama ${lower("object")} ekle`}
@@ -1763,7 +1767,7 @@ const ScopeDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1808,7 +1812,7 @@ const RenewDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`Sözleşmeyi yenile · ${contract.code}`}
@@ -1850,7 +1854,7 @@ const RenewDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1895,7 +1899,7 @@ const ReasonDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={title}
@@ -1944,7 +1948,7 @@ const ReasonDialog = ({
           </FormGridItem>
         ) : null}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

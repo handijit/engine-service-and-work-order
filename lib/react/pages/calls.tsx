@@ -3,6 +3,7 @@ import {
   ListPage,
   RecordPage,
   useNavigation,
+  WriteFormDialog,
 } from "@handijitcom/app-kit/react";
 import {
   REQUEST_GRADES,
@@ -22,7 +23,6 @@ import {
   ConfirmDialog,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDateTime,
@@ -49,6 +49,9 @@ import {
   useService,
 } from "../kit";
 import type { Page } from "../kit";
+import { panelOf, panelTabs } from "../panels";
+import type { PagePanel } from "../panels";
+import { PriorityRulesSection } from "./priority-rules";
 import type { ServiceRoute } from "../routes";
 
 /** A call as `request.queue` and `request.get` answer it. */
@@ -115,6 +118,11 @@ const TABS = [
   { id: "awaiting_appointment", label: "Randevu bekleyen" },
   { id: "all", label: "Tümü" },
 ] as const;
+
+/** After the states: how a call's priority is counted (TASARIM section 2). */
+const CALL_PANELS: readonly PagePanel[] = [
+  { id: "rules", label: "Kurallar", content: <PriorityRulesSection /> },
+];
 
 /** Why a call is lost, offered as chips; "Diğer" asks for the reason. */
 const LOST_REASONS = [
@@ -193,13 +201,14 @@ const CallsPage = ({
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "new");
+  const panel = CALL_PANELS.find((each) => each.id === tab);
   const [search, setSearch] = useState("");
   const [isNew, setNew] = useState(opensNew);
   const [round, setRound] = useState(0);
   const queue = useLoad(
     () =>
       call<Queue>("request.queue", {
-        tab,
+        tab: panel === undefined ? tab : "all",
         ...(search === "" ? {} : { search }),
       }),
     [tab, search, round]
@@ -209,19 +218,29 @@ const CallsPage = ({
     <>
       <ListPage
         title={term("request.plural")}
-        primaryAction={{ label: "Yeni çağrı", onClick: () => setNew(true) }}
+        {...(panel === undefined
+          ? {
+              primaryAction: {
+                label: "Yeni çağrı",
+                onClick: () => setNew(true),
+              },
+            }
+          : {})}
         tabs={{
-          items: TABS.map((each) => ({
-            id: each.id,
-            label: each.label,
-            count: queue.data?.counts[each.id] ?? null,
-          })),
+          items: [
+            ...TABS.map((each) => ({
+              id: each.id,
+              label: each.label,
+              count: queue.data?.counts[each.id] ?? null,
+            })),
+            ...panelTabs(CALL_PANELS),
+          ],
           activeId: tab,
           onChange: (id) => {
-            setTab(id);
             navigation.replace({ view: "calls", tab: id });
           },
         }}
+        {...panelOf(panel)}
         search={{
           value: search,
           onChange: setSearch,
@@ -413,7 +432,7 @@ const NewCallDialog = ({
   };
   const message = error === null ? null : sayError(error);
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Yeni çağrı"
@@ -557,7 +576,7 @@ const NewCallDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -672,7 +691,7 @@ const ConvertDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`${sentenceOf(lower("workOrder.dat"))} çevir`}
@@ -751,7 +770,7 @@ const ConvertDialog = ({
           </>
         ) : null}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -789,7 +808,7 @@ const CallbackDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Geri aranacak"
@@ -813,7 +832,7 @@ const CallbackDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -853,7 +872,7 @@ const LostDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Çağrı kaybedildi"
@@ -894,7 +913,7 @@ const LostDialog = ({
           </FormGridItem>
         ) : null}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -934,7 +953,7 @@ const PriorityDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Önceliği değiştir"
@@ -991,7 +1010,7 @@ const PriorityDialog = ({
           </FormGridItem>
         )}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

@@ -5,7 +5,7 @@ import { foldTurkish } from "@handijitcom/tr";
  * paketi, Muadil) with its support period: the days a part of the class, or a repair done with
  * it, is supported after it is handed over; null for no support period. The setting
  * `catalog.qualityClasses` keeps the list; a sector gives its own classes in its default and the
- * user sets each class's days in Ayarlar.
+ * user sets each class's days in Parça ve stok › Kurallar.
  */
 type QualityClass = {
   /** The stored code: domain-product's (`original`, `equivalent`) or a sector's (`service_pack`). */

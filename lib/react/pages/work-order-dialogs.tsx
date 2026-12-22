@@ -1,3 +1,4 @@
+import { WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   formatPct,
   formatQuantity,
@@ -14,7 +15,6 @@ import {
   ConfirmDialog,
   DateField,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatMoney,
@@ -44,6 +44,7 @@ import {
   useService,
   WholeNumberInput,
 } from "../kit";
+import { useSearch } from "../use-search";
 import type { Page } from "../kit";
 import { CollectFor } from "./account";
 
@@ -227,13 +228,14 @@ const LineDialog = ({
   const [services, setServices] = useState<readonly ServiceOption[]>([]);
   const [service, setService] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
+  const serviceSearch = useSearch<Page<ServiceOption>>();
   const loadServices = (text: string): void => {
-    void call<Page<ServiceOption>>("catalog.service.list", {
-      ...(text === "" ? {} : { search: text }),
-      ...(device === undefined || device === "" ? {} : { device }),
-    }).then(
-      (page) => setServices(page.rows),
-      () => setServices([])
+    serviceSearch.run(
+      call<Page<ServiceOption>>("catalog.service.list", {
+        ...(text === "" ? {} : { search: text }),
+        ...(device === undefined || device === "" ? {} : { device }),
+      }),
+      (page) => setServices(page?.rows ?? [])
     );
   };
   const searchServices = (text: string): void => {
@@ -285,14 +287,15 @@ const LineDialog = ({
       () => setStock(null)
     );
   }, [call, line]);
+  const productSearch = useSearch<Page<Product>>();
   const search = (text: string): void => {
-    void call<Page<Product>>("catalog.product:list", {
-      ...(text === "" ? {} : { search: text }),
-      filters: { kind: ["stock"] },
-      limit: 30,
-    }).then(
-      (page) => setProducts(page.rows),
-      () => setProducts([])
+    productSearch.run(
+      call<Page<Product>>("catalog.product:list", {
+        ...(text === "" ? {} : { search: text }),
+        filters: { kind: ["stock"] },
+        limit: 30,
+      }),
+      (page) => setProducts(page?.rows ?? [])
     );
   };
   useEffect(() => search(""), []); // eslint-disable-line react-hooks/exhaustive-deps -- once
@@ -509,7 +512,7 @@ const LineDialog = ({
           : sayError(error)
         : null;
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={line === undefined ? "Kalem ekle" : "Kalemi düzenle"}
@@ -579,6 +582,7 @@ const LineDialog = ({
                   value={product}
                   onChange={pick}
                   onSearch={search}
+                  isLoading={productSearch.isLoading}
                   isClearable
                   labels={{
                     placeholder: "Listeden seçin",
@@ -656,6 +660,7 @@ const LineDialog = ({
                       value={service}
                       onChange={pickService}
                       onSearch={searchServices}
+                      isLoading={serviceSearch.isLoading}
                       isClearable
                       labels={{
                         placeholder: isModelPriced
@@ -916,7 +921,7 @@ const LineDialog = ({
         onClose={() => setAskingRemove(false)}
         onConfirm={remove}
       />
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -977,7 +982,7 @@ const ApprovalRequestDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Müşteriye onaya gönder"
@@ -1000,7 +1005,7 @@ const ApprovalRequestDialog = ({
           </ul>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1094,7 +1099,7 @@ const ApprovalAnswerDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Müşterinin yanıtı"
@@ -1169,7 +1174,7 @@ const ApprovalAnswerDialog = ({
           </FormGridItem>
         ) : null}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1283,7 +1288,7 @@ const DeliveryDialog = ({
       />
     );
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Teslim et"
@@ -1368,7 +1373,7 @@ const DeliveryDialog = ({
           </>
         ) : null}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1477,7 +1482,7 @@ const PlanDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="İşi planla"
@@ -1539,7 +1544,7 @@ const PlanDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1615,7 +1620,7 @@ const SummaryDialog = ({
     </FormGridItem>
   );
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Şikâyet ve yapılan iş"
@@ -1656,7 +1661,7 @@ const SummaryDialog = ({
         {area("Tespit", finding, setFinding)}
         {area("Yapılan işlem", workDone, setWorkDone)}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

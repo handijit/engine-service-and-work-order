@@ -1,4 +1,4 @@
-import { ContentCard } from "@handijitcom/app-kit/react";
+import { ContentCard, WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   Alert,
   Button,
@@ -6,7 +6,6 @@ import {
   DataTable,
   EmptyState,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDate,
@@ -167,7 +166,7 @@ const MeasurementsTab = ({
   /** A finished or cancelled job is read only. */
   readonly isLocked: boolean;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, term } = useService();
   const [round, setRound] = useState(0);
   const [filling, setFilling] = useState<OrderForms["forms"][number] | null>(
     null
@@ -184,7 +183,7 @@ const MeasurementsTab = ({
         <ContentCard>
           <EmptyState
             title="Bu cihazın ölçüm formu yok."
-            description="Ölçüm formları cihaz türüne göre Ayarlar > Ölçüm formları ve sınırları'ndadır."
+            description={`Ölçüm formları cihaz türüne göre ${term("workOrder.plural")} > Ölçüm formları'ndadır.`}
           />
         </ContentCard>
       ) : (
@@ -355,7 +354,7 @@ const MeasurementDialog = ({
   };
   const previous = form.previous;
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={form.name}
@@ -462,7 +461,7 @@ const MeasurementDialog = ({
           );
         })}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -536,7 +535,7 @@ const ObjectMeasurementsTab = ({
   );
 };
 
-/** A measurement form as Ayarlar edits its limits (`forms.measurement.templates`). */
+/** A measurement form as Ölçüm formları edits its limits (`forms.measurement.templates`). */
 type LimitsForm = {
   readonly id: string;
   readonly version: number;
@@ -561,7 +560,7 @@ const bandOf = (field: FormField): Band => ({
 });
 
 /**
- * Ayarlar › Ölçüm formları ve sınırları (the `measurements` module): each form's measurements with
+ * İş emirleri › Ölçüm formları (the `measurements` module): each form's measurements with
  * their normal band, typed in place; Kaydet publishes a new revision of each form changed, the
  * forms already filled keep the band they were filled with.
  */
@@ -579,7 +578,10 @@ const useMeasurementLimits = (): {
     () => call<readonly LimitsForm[]>("forms.measurement.templates", {}),
     [round]
   );
-  const forms = load.data ?? [];
+  // A form of texts and checks alone has no limit to set.
+  const forms = (load.data ?? []).filter((form) =>
+    form.fields.some((field) => field.kind === "measurement")
+  );
   const valueOf = (form: LimitsForm, field: FormField): Band =>
     edits[form.id]?.[field.code] ?? bandOf(field);
   const changed = forms.filter((form) =>

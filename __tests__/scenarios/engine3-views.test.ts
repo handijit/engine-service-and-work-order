@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import {
   appointmentStatus,
@@ -37,7 +37,7 @@ const screen = (name: string): string =>
 const PROFILE = {
   sector: "test",
   terms: {},
-  menu: ["today", "work-orders", "reports"] as const,
+  menu: ["today", "work-orders", "staff", "reports"] as const,
   intake: {
     title: "Cihaz kabul",
     codeLabel: "Seri no",
@@ -65,6 +65,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       "customers",
       "parts",
       "billing",
+      "staff",
       "reports",
     ] as const;
     expect(defineServiceProgram({ ...PROFILE, menu: nine }).menu).toEqual(nine);
@@ -77,9 +78,13 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     expect(() =>
       defineServiceProgram({
         ...PROFILE,
-        menu: ["today", "parts", "parts", "reports"],
+        menu: ["today", "parts", "parts", "staff", "reports"],
       })
     ).toThrow(/twice/);
+    // The staff is a record of its own, with or without the Personel module (TASARIM section 2).
+    expect(() =>
+      defineServiceProgram({ ...PROFILE, menu: ["today", "reports"] })
+    ).toThrow(/menu has staff/);
   });
 
   it("fixes the modules at build time: no switch, a module's menu item only with it", () => {
@@ -119,24 +124,23 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     expect(() =>
       defineServiceProgram({
         ...PROFILE,
-        menu: ["today", "storage", "reports"],
+        menu: ["today", "storage", "staff", "reports"],
       })
     ).toThrow(/storage needs the module safekeeping/);
-    // Personel's item needs its module.
     expect(
       defineServiceProgram({
         ...PROFILE,
         modules: ["safekeeping"],
-        menu: ["today", "storage", "reports"],
+        menu: ["today", "storage", "staff", "reports"],
       }).menu
-    ).toEqual(["today", "storage", "reports"]);
+    ).toEqual(["today", "storage", "staff", "reports"]);
     // Every menu item has its screen: Gönderimler is the external service's.
     expect(
       defineServiceProgram({
         ...PROFILE,
-        menu: ["today", "shipments", "reports"],
+        menu: ["today", "shipments", "staff", "reports"],
       }).menu
-    ).toEqual(["today", "shipments", "reports"]);
+    ).toEqual(["today", "shipments", "staff", "reports"]);
     // 12.0: Bugün's tiles are their modules'; a tyre set's intake is the tyre hotel's.
     expect(() =>
       defineServiceProgram({
@@ -147,7 +151,14 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     // A call-led program's tiles open their screens: Çağrılar, Gün planı, Müşteriler' reminders.
     const callLed = {
       ...PROFILE,
-      menu: ["today", "calls", "day-plan", "customers", "reports"] as const,
+      menu: [
+        "today",
+        "calls",
+        "day-plan",
+        "customers",
+        "staff",
+        "reports",
+      ] as const,
       customerTabs: ["customers", "recalls"] as const,
       home: {
         tiles: ["calls.urgent", "field.today", "calls.callback", "recalls"],
@@ -161,7 +172,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       "recalls",
     ]);
     expect(() =>
-      defineServiceProgram({ ...callLed, menu: ["today", "reports"] })
+      defineServiceProgram({ ...callLed, menu: ["today", "staff", "reports"] })
     ).toThrow(/tile calls.urgent opens calls, which the program has not/);
     expect(() =>
       defineServiceProgram({ ...callLed, customerTabs: ["customers"] })
@@ -182,15 +193,12 @@ describe("engine 3.0: the program's profile and the status colours", () => {
         home: { tiles: ["storage.out", "storage.free"], nextUp: "storage" },
       }).home?.tiles
     ).toEqual(["storage.out", "storage.free"]);
-    expect(() =>
-      defineServiceProgram({ ...PROFILE, menu: ["today", "staff", "reports"] })
-    ).toThrow(/staff needs the module personnel/);
     // A program whose job starts with a call has no intake: no Kabul in its menu, its objects'
     // identity a serial number.
     const devices = defineServiceProgram({
       ...PROFILE,
       intake: undefined,
-      menu: ["today", "customers", "reports"],
+      menu: ["today", "customers", "staff", "reports"],
     } as never);
     expect(objectIdentity(devices)).toEqual({
       codeLabel: "Seri no",
@@ -204,7 +212,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       defineServiceProgram({
         ...PROFILE,
         intake: undefined,
-        menu: ["today", "intake", "reports"],
+        menu: ["today", "intake", "staff", "reports"],
       } as never)
     ).toThrow(/intake needs the intake/);
     // What is kept in custody comes in with the intake: its screens always find it.
@@ -213,7 +221,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
         ...PROFILE,
         intake: undefined,
         modules: ["safekeeping"],
-        menu: ["today", "customers", "reports"],
+        menu: ["today", "customers", "staff", "reports"],
       } as never)
     ).toThrow(/safekeeping needs the intake/);
     expect(intakeOf(PROFILE)).toBe(PROFILE.intake);
@@ -310,27 +318,71 @@ describe("the order rules (a card, print in sight) in the engine's screens", () 
     expect(card).toContain("<DataTable<Line>");
   });
 
-  it("puts every table of Ayarlar in a TableCard with its add button, prim rules with the module", () => {
+  it("puts every small list of a page in a TableCard, its add button in the top bar", () => {
+    const lists = {
+      "pages/work-types.tsx": "Yeni iş türü",
+      "pages/prim-rules.tsx": "Yeni prim kuralı",
+      "pages/priority-rules.tsx": "Yeni kural",
+      "pages/settings-sections.tsx": "Yeni blok",
+      "pages/faults.tsx": "Yeni marka",
+    };
+    for (const [file, button] of Object.entries(lists)) {
+      const source = screen(file);
+      const cards = blocks(source, "TableCard").filter((card) =>
+        card.includes("<DataTable")
+      );
+      expect(cards).toHaveLength(source.split("<DataTable").length - 1);
+      expect(
+        [...source.matchAll(/<PanelAdd\s+label="([^"]+)"/gu)].map(
+          (found) => found[1]
+        )
+      ).toEqual([button]);
+      // The top bar's button is the one primary: a card has none of its own.
+      expect(cards.join("")).not.toContain("UIVariant.PRIMARY");
+    }
+    expect(screen("pages/prim-rules.tsx")).toContain('"commission.rule:list"');
+  });
+
+  it("keeps in Ayarlar only what belongs to the program (TASARIM section 2, the closed list)", () => {
     const source = screen("pages/settings.tsx");
-    const tables = source.split("<DataTable").length - 1;
-    const carded = blocks(source, "TableCard").filter((card) =>
-      card.includes("<DataTable")
-    );
-    expect(tables).toBeGreaterThanOrEqual(2);
-    expect(carded).toHaveLength(tables);
-    for (const card of carded) expect(card).toMatch(/toolbar=\{\s*<Button/u);
+    const page = source.slice(source.indexOf("<SettingsPage"));
+    // app-kit gives every section its name and place; an id outside its list is a type error.
     expect(
-      carded.map((card) => /> *\n? *([^<>\n]+ ekle)/u.exec(card)?.[1]?.trim())
-    ).toEqual(["İş türü ekle", "Prim kuralı ekle"]);
+      [
+        ...page.matchAll(
+          /^ {10}id: (?:"(\w+)"|LICENSE_SECTION)|\{ id: "(\w+)"/gmu
+        ),
+      ].map((found) => found[1] ?? found[2] ?? "license")
+    ).toEqual([
+      "company",
+      "messages",
+      "transfer",
+      "backup",
+      "sample",
+      "license",
+    ]);
+    // İçe aktarma is app-kit's page over the engine's own records and answers.
     expect(source).toMatch(
-      /has\("commission"\)\s*\?\s*\[\s*\{\s*id: "prim-rules" as const,\s*label: "Prim kuralları"/u
+      /<EngineProvider[\s\S]*records=\{SERVICE_RECORDS[\s\S]*<ImportScreen \/>/u
     );
-    expect(source).toContain('"commission.rule:list"');
-    // İçe aktarma's chooser stands in a card, not on the page's ground.
-    const importPage = source.slice(source.indexOf("<PageFrame"));
-    expect(importPage.indexOf("<ContentCard>")).toBeLessThan(
-      importPage.indexOf("<SegmentedControl")
+  });
+
+  it("sends no text to a section Ayarlar has not", () => {
+    const files = readdirSync(new URL("../../lib", import.meta.url), {
+      recursive: true,
+      encoding: "utf8",
+    }).filter((name) => /\.tsx?$/u.test(name));
+    const sent = files.flatMap((name) =>
+      [
+        ...readFileSync(
+          new URL(`../../lib/${name}`, import.meta.url),
+          "utf8"
+        ).matchAll(/Ayarlar\s*(?:>|›|&gt;)[\s/*]*([\p{L} ]+)/gu),
+      ].map((found) => (found[1] ?? "").trim())
     );
+    expect(sent.length).toBeGreaterThan(5);
+    for (const section of sent)
+      expect(section).toMatch(/^(Firma|Mesaj|Yedekleme|Örnek|Lisans|İçe)/u);
   });
 
   it("keeps each print action findable by app-kit's rule: id print or Yazdır / PDF in its label", () => {

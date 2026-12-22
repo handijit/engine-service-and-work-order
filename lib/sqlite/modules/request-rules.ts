@@ -8,7 +8,7 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import type { ServiceWorld } from "../world";
 
-/** A priority rule as Ayarlar › Öncelik kuralları lists it. */
+/** A priority rule as Çağrılar › Kurallar lists it. */
 type RuleView = {
   readonly id: string;
   readonly version: number;
@@ -22,7 +22,7 @@ type RuleView = {
 };
 
 /**
- * Ayarlar › Öncelik kuralları (the request module's priority rules, kombi servis ux section 1.4,
+ * Çağrılar › Kurallar (the request module's priority rules, kombi servis ux section 1.4,
  * engine document section 1.1 "klimada öncelik ağırlıkları"): the rules over the call form's
  * questions (`request.triage`) with their points, each on or off, a new one for a question's
  * answer; the grades' thresholds and the waiting's points beside them. A change scores the open

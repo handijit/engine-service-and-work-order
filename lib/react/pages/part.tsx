@@ -4,13 +4,13 @@ import {
   RecordPage,
   TableCard,
   useNavigation,
+  WriteFormDialog,
 } from "@handijitcom/app-kit/react";
 import {
   Alert,
   Button,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDate,
@@ -678,7 +678,7 @@ const StockEntryDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`Stok girişi · ${part.name}`}
@@ -729,7 +729,7 @@ const StockEntryDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -767,7 +767,8 @@ const PartLabelDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
+      isWrite={false}
       isOpen
       onClose={onClose}
       title={`Parça etiketi · ${part.name}`}
@@ -790,7 +791,7 @@ const PartLabelDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -840,7 +841,8 @@ const ShelfLabelDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
+      isWrite={false}
       isOpen
       onClose={onClose}
       title={`Raf etiketi · ${part.name}`}
@@ -882,7 +884,7 @@ const ShelfLabelDialog = ({
           <ReadOnlyValue label="Etiket" value="100 × 50 mm" />
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -942,7 +944,7 @@ const PartSettingsDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`Stok ayarları · ${part.name}`}
@@ -995,7 +997,7 @@ const PartSettingsDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

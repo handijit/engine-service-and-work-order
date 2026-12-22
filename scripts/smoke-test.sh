@@ -15,6 +15,9 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"; rm -f "$TARBALL"' EXIT
 cd "$WORK"
 npm init -y >/dev/null
+# As every program does (and this package itself): one app-kit, the one it names. domain-treasury 2 asks
+# for app-kit 7 at most, though it works with 8.
+npm pkg set 'overrides.@handijitcom/app-kit=$@handijitcom/app-kit'
 # npm lists a peer's new version minutes before it serves its file (E404): wait for it, five times.
 tries=0
 # shellcheck disable=SC2086

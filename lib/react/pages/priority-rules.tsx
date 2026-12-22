@@ -1,10 +1,8 @@
-import { TableCard } from "@handijitcom/app-kit/react";
+import { TableCard, WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
-  Button,
   Checkbox,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   Input,
@@ -12,12 +10,12 @@ import {
   Select,
   StatusBadge,
   toast,
-  UIVariant,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
 import { sayError, useLoad, useService } from "../kit";
+import { PanelAdd } from "../panels";
 
 /** A rule as `request.rule.list` answers it. */
 type Rule = {
@@ -55,7 +53,7 @@ type Rules = {
 };
 
 /**
- * Ayarlar › Öncelik kuralları (the request module, kombi servis ux section 1.4): the points each
+ * Çağrılar › Kurallar (the request module, kombi servis ux section 1.4): the points each
  * answer of the call form gives, each rule on or off, a new one for a question's answer; how the
  * points make a call's grade is said above the table.
  */
@@ -67,18 +65,13 @@ const PriorityRulesSection = (): ReactElement => {
   const rules = load.data;
   return (
     <>
+      <PanelAdd label="Yeni kural" onAdd={() => setDialog({})} />
       <TableCard
         {...(rules === null
           ? {}
           : {
               footer: `Çağrının puanı kurallardan ve bekleyişten (saatte ${String(rules.waiting.pointsPerHour)}, en çok ${String(rules.waiting.maxPoints)} puan) gelir: ${String(rules.thresholds.urgent)} ve üstü Acil, ${String(rules.thresholds.high)}–${String(rules.thresholds.urgent - 1)} Yüksek, ${String(rules.thresholds.normal)}–${String(rules.thresholds.high - 1)} Normal, altı Düşük.`,
             })}
-
-        toolbar={
-          <Button variant={UIVariant.SECONDARY} onClick={() => setDialog({})}>
-            Kural ekle
-          </Button>
-        }
       >
         <DataTable<Rule>
           label="Öncelik kuralları"
@@ -132,7 +125,7 @@ const PriorityRulesSection = (): ReactElement => {
 };
 
 /**
- * Kural ekle / a rule's dialog (FormDialog 480): a new rule's question and answer, the points
+ * Yeni kural / a rule's dialog (FormDialog 480): a new rule's question and answer, the points
  * (negative lowers a call), what it is for, and whether it counts.
  */
 const RuleDialog = ({
@@ -193,10 +186,10 @@ const RuleDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
-      title={rule === undefined ? "Kural ekle" : rule.condition}
+      title={rule === undefined ? "Yeni kural" : rule.condition}
       submitLabel="Kaydet"
       onSubmit={submit}
       isSubmitting={isSaving}
@@ -301,7 +294,7 @@ const RuleDialog = ({
           />
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

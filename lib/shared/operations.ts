@@ -280,7 +280,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "sales.quote.revise": op("sales", "write"),
     "sales.quote.accept": op("sales", "write"),
     "request.quote": op("request", "write"),
-    // Ayarlar › Öncelik kuralları (the request module's rules).
+    // Çağrılar › Kurallar (the request module's rules).
     "request.rule.list": op("request", "read"),
     "request.rule.save": op("request", "write", "service.core.settings.write"),
     // Bugün of a call-led program: the new, the urgent and the calls to ring back.

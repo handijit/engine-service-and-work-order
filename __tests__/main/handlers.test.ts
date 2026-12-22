@@ -135,8 +135,11 @@ describe("main's handlers of a service program", () => {
     expect(await call("transfer:export-excel", {})).toEqual({ fileName: null });
     dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false });
     expect(await call("transfer:export-excel", {})).toEqual({ fileName: null });
+    // A refused read is a failure the page says, not a closed dialog.
     request.mockResolvedValueOnce({ ok: false } as never);
-    expect(await call("transfer:export-excel", {})).toEqual({ fileName: null });
+    await expect(
+      Promise.resolve().then(() => call("transfer:export-excel", {}))
+    ).rejects.toThrow("transfer.export.tables");
 
     dialog.showOpenDialog.mockResolvedValueOnce({
       canceled: true,

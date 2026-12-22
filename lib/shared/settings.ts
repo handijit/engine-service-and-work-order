@@ -31,7 +31,7 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  * - `catalog.qualityClasses`: the parts' quality classes with their support days
  *   (`shared/quality.ts`); domain-product's Orijinal and Muadil without days by default, a
  *   sector's own list over them (telefon tamiri: Orijinal, Servis paketi, Muadil), the days set in
- *   Ayarlar.
+ *   Parça ve stok › Kurallar.
  * - `forms.repeatWarnings`: a warning an object shows when one form is filled again on it within
  *   some days (`{ template, withinDays, label, text }`, a sector's: kombi, a second refrigerant
  *   refill of a klima within 365 days is "Kaçak şüphesi"); none by default.

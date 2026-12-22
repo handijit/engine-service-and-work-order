@@ -76,8 +76,8 @@ const storageHelp = (
         <p>
           Raf doluluğu sekmesi her bloğun raflarını ve gözlerini gösterir: dolu
           gözde takımın etiketi, boş gözde Boş yazar. Üstte toplam, dolu ve boş
-          göz sayısı ile ilk boş gözler durur. Bloklar ve raflar Ayarlar &gt;
-          Raf düzeni&apos;nde tanımlanır.
+          göz sayısı ile ilk boş gözler durur. Bloklar ve raflar Raf düzeni
+          sekmesinde tanımlanır.
         </p>
       ),
       keywords: ["doluluk", "boş göz", "blok", "raf"],
@@ -104,17 +104,17 @@ const storageHelp = (
     {
       id: "storage-racks",
       title: "Raf düzenini tanımlamak",
-      summary: "Ayarlar > Raf düzeni: blok, raf ve göz sayısı.",
+      summary: `${storage} > Raf düzeni: blok, raf ve göz sayısı.`,
       body: (
         <p>
-          Ayarlar &gt; Raf düzeni&apos;nde blok ekleyin: bloğun adını (A), raf
-          sayısını ve her raftaki göz sayısını yazın. Gözler A-01-01 biçiminde
-          adlanır. Boş blok kaldırılabilir; takım duran blok kaldırılmaz.
+          Raf düzeni sekmesinde blok ekleyin: bloğun adını (A), raf sayısını ve
+          her raftaki göz sayısını yazın. Gözler A-01-01 biçiminde adlanır. Boş
+          blok kaldırılabilir; takım duran blok kaldırılmaz.
         </p>
       ),
-      keywords: ["raf düzeni", "blok", "göz", "ayarlar"],
-      screens: ["settings", "storage"],
-      route: { view: "settings", section: "racks" },
+      keywords: ["raf düzeni", "blok", "göz"],
+      screens: ["storage"],
+      route: { view: "storage", tab: "racks" },
     },
   ];
 };

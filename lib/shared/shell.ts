@@ -204,7 +204,7 @@ const SERVICE_TOUR: readonly ServiceTourStop[] = Object.freeze([
     screen: "settings",
     module: "shell",
     title: "Ayarlar",
-    text: "Firma bilgileri, yedek, şablonlar ve listeler. Örnek veriyi buradan silebilirsiniz.",
+    text: "Firma bilgileri, mesaj metinleri ve yedek. Örnek veriyi buradan silebilirsiniz.",
   },
 ]);
 

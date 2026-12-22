@@ -1,4 +1,8 @@
-import { RecordPage, useNavigation } from "@handijitcom/app-kit/react";
+import {
+  RecordPage,
+  useNavigation,
+  WriteFormDialog,
+} from "@handijitcom/app-kit/react";
 import { safekeepingStatus } from "@handijitcom/engine-service-and-work-order";
 import {
   Alert,
@@ -6,7 +10,6 @@ import {
   Checkbox,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDate,
@@ -681,7 +684,7 @@ const EditSetDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`Düzenle · ${item.label}`}
@@ -693,7 +696,7 @@ const EditSetDialog = ({
       testId="edit-set-dialog"
     >
       <SetFieldsGrid fields={fields} onChange={setFields} error={error} />
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

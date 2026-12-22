@@ -107,7 +107,7 @@ export type { ObjectCard };
  */
 const registerObjectCode = (world: ServiceWorld): void => {
   (
-    world.engine.context.db as unknown as {
+    world.engine.db.raw as unknown as {
       function: (
         name: string,
         options: { deterministic: boolean },

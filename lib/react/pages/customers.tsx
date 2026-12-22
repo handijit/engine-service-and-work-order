@@ -50,6 +50,9 @@ import {
 import type { Page } from "../kit";
 import { MessageDialog, objectValues, PhoneWithMessage } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
+import { panelOf, panelTabs } from "../panels";
+import type { PagePanel } from "../panels";
+import { FaultCodesSection } from "./faults";
 import type { ServiceRoute } from "../routes";
 import { ObjectDeferredWork, useObjectDeferred } from "./deferred-work";
 import { SupportPeriodFields } from "./support-period";
@@ -202,7 +205,7 @@ const CustomersPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term, lower, profile, print } = useService();
+  const { call, term, lower, profile, print, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   // Every customer is a cari (ORTAK §17): the list has its debtors beside it.
@@ -211,7 +214,14 @@ const CustomersPage = ({
       ["customers", "objects", "recalls", "quotes", "contracts"].includes(each)
     )
     .flatMap((each) => (each === "customers" ? [each, "debtors"] : [each]));
-  const [tab, setTab] = useState(initial ?? tabs[0] ?? "customers");
+  // The brands of the devices, their warranty and fault codes (TASARIM section 2).
+  const panels: readonly PagePanel[] =
+    has("faults") || has("warranty")
+      ? [{ id: "brands", label: "Markalar", content: <FaultCodesSection /> }]
+      : [];
+  // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
+  const tab: string = initial ?? tabs[0] ?? "customers";
+  const panel = panels.find((each) => each.id === tab);
   const [search, setSearch] = useState("");
   const [isAdding, setAdding] = useState(false);
   const [isAddingObject, setAddingObject] = useState(false);
@@ -369,14 +379,16 @@ const CustomersPage = ({
   const title =
     profile.labels?.customers ?? `Müşteriler ve ${lower("object.plural")}`;
   const tabsProp = {
-    items: tabs.map((id) => ({
-      id,
-      label: label(id),
-      count: (counts.data as Record<string, number> | null)?.[id] ?? 0,
-    })),
+    items: [
+      ...tabs.map((id) => ({
+        id,
+        label: label(id),
+        count: (counts.data as Record<string, number> | null)?.[id] ?? 0,
+      })),
+      ...panelTabs(panels),
+    ],
     activeId: tab,
     onChange: (id: string) => {
-      setTab(id);
       setSearch("");
       navigation.replace({ view: "customers", tab: id });
     },
@@ -403,17 +415,21 @@ const CustomersPage = ({
     <>
       <ListPage
         title={title}
-        primaryAction={
-          tab === "objects" && addsObjects
-            ? {
-                label: `Yeni ${lower("object")}`,
-                onClick: () => setAddingObject(true),
-              }
-            : { label: "Yeni müşteri", onClick: () => setAdding(true) }
-        }
+        {...(panel === undefined
+          ? {
+              primaryAction:
+                tab === "objects" && addsObjects
+                  ? {
+                      label: `Yeni ${lower("object")}`,
+                      onClick: () => setAddingObject(true),
+                    }
+                  : { label: "Yeni müşteri", onClick: () => setAdding(true) },
+            }
+          : {})}
         // A strip of one tab is no choice (TASARIM §3: 2–7 tabs): a profile of customers only
         // shows the list without one.
-        {...(tabs.length < 2 ? {} : { tabs: tabsProp })}
+        {...(tabsProp.items.length < 2 ? {} : { tabs: tabsProp })}
+        {...panelOf(panel)}
         search={{
           value: search,
           onChange: setSearch,
@@ -707,7 +723,7 @@ const CustomersPage = ({
               },
               {
                 key: "actions",
-                label: "İşlemler",
+                srLabel: "İşlemler",
                 isPrintHidden: true,
                 render: (row) =>
                   row.status === "listed" ? (

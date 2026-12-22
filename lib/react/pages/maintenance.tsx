@@ -1,4 +1,4 @@
-import { ListPage } from "@handijitcom/app-kit/react";
+import { ListPage, WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   Button,
   DataTable,
@@ -6,7 +6,6 @@ import {
   Field,
   formatDate,
   formatDateTime,
-  FormDialog,
   FormGrid,
   FormGridItem,
   ReadOnlyValue,
@@ -261,7 +260,7 @@ const MaintenancePage = (): ReactElement => {
             },
             {
               key: "actions",
-              label: "İşlemler",
+              srLabel: "İşlemler",
               isPrintHidden: true,
               render: (row) => (
                 <div className="hd-service-actions hd-service-nowrap">
@@ -384,7 +383,7 @@ const PostponeDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`Ertele · ${row.plate}`}
@@ -410,7 +409,7 @@ const PostponeDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -544,7 +543,7 @@ const IntervalDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Bakım aralığı"
@@ -581,7 +580,7 @@ const IntervalDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

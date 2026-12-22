@@ -50,16 +50,16 @@ const SERVICE_PROFILE_MODULES: readonly ServiceModuleId[] = Object.freeze([
   "personnel",
   "approval",
   "warranty",
-  // The fault code library on the job (kombi servis): Ayarlar › Markalar ve arıza kodları, a
+  // The fault code library on the job (kombi servis): Müşteriler › Markalar, a
   // work order's Arıza kodu.
   "faults",
-  // The measurement forms' limits (kombi servis): Ayarlar › Ölçüm formları ve sınırları.
+  // The measurement forms' limits (kombi servis): İş emirleri › Ölçüm formları.
   "measurements",
 ]);
 
 /** The menu items that belong to a module: the profile has to have it. */
 const MENU_MODULE: Readonly<Partial<Record<ServiceMenuId, ServiceModuleId>>> =
-  Object.freeze({ storage: "safekeeping", staff: "personnel" });
+  Object.freeze({ storage: "safekeeping" });
 
 /**
  * The modules a profile's module needs (7.0): the usta primi has no screen of its own, its
@@ -285,13 +285,13 @@ type ServiceProgramProfile = {
   readonly partsTabs?: readonly PartsTabId[];
   /**
    * Parts and repairs carry a quality class (Orijinal, Servis paketi, Muadil) and its support
-   * period (`catalog.qualityClasses`): the part's form and list show it, Ayarlar sets each
+   * period (`catalog.qualityClasses`): the part's form and list show it, Parça ve stok › Kurallar sets each
    * class's days, the delivery slip prints them and an object's page says whether its last
    * repair is still in its support period.
    */
   readonly qualityClasses?: boolean;
   /**
-   * Ayarlar has "Onay eşiği" (`approval.autoThreshold`): lines sent for approval below it are
+   * İş emirleri › Kurallar has "Onay eşiği" (`approval.autoThreshold`): lines sent for approval below it are
    * approved without asking.
    */
   readonly approvalThreshold?: boolean;
@@ -383,6 +383,9 @@ const defineServiceProgram = (
     throw new Error("defineServiceProgram: the first menu item is today");
   if (menu.at(-1) !== "reports")
     throw new Error("defineServiceProgram: the last menu item is reports");
+  // The staff is a record of its own: always in the menu (TASARIM section 2).
+  if (!menu.includes("staff"))
+    throw new Error("defineServiceProgram: the menu has staff");
   if (new Set(menu).size !== menu.length)
     throw new Error("defineServiceProgram: a menu item twice");
   if (profile.workOrderTabs !== undefined)

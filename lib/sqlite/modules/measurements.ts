@@ -48,7 +48,7 @@ const id = z.string().min(1);
  * The measurement forms (engine document sections 4.2 Form şablonu, 5.2 forms, 6.5 R39): a
  * work order's or an object's forms of its object type, filled with only what is out of normal
  * typed (the rest takes its normal answer), each value beside the object's previous one, a value
- * outside its band kept and marked; Ayarlar › Ölçüm formları ve sınırları moves a band and
+ * outside its band kept and marked; İş emirleri › Ölçüm formları moves a band and
  * publishes a new revision. A form filled again within a sector's days marks the object (the
  * kombi's leak suspicion).
  */

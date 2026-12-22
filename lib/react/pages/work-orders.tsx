@@ -1,4 +1,8 @@
-import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
+import {
+  ListPage,
+  RulesPanel,
+  useNavigation,
+} from "@handijitcom/app-kit/react";
 import {
   inSentence,
   objectIdentity,
@@ -18,6 +22,11 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 
 import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
+import { panelOf, panelTabs } from "../panels";
+import type { PagePanel } from "../panels";
+import { useMeasurementLimits } from "./measurements";
+import { useApprovalThresholdSection } from "./settings-sections";
+import { WorkTypesSection } from "./work-types";
 import type { ServiceRoute } from "../routes";
 import {
   countOf,
@@ -52,7 +61,45 @@ const WorkOrdersPage = ({
   const tabs = workOrderTabsOf(profile).filter(
     (each) => each.id !== "approval" || has("approval")
   );
-  const [tab, setTab] = useState(initial ?? tabs[0]?.id ?? "open");
+  // After the states: the small lists of the page, then its rules (TASARIM section 2).
+  const threshold = useApprovalThresholdSection();
+  const limits = useMeasurementLimits();
+  const panels: readonly PagePanel[] = [
+    { id: "types", label: "İş türleri", content: <WorkTypesSection /> },
+    ...(has("measurements")
+      ? [
+          {
+            id: "measurements",
+            label: "Ölçüm formları",
+            content: (
+              <RulesPanel
+                sections={[
+                  { id: "limits", label: "Ölçüm sınırları", ...limits },
+                ]}
+              />
+            ),
+          },
+        ]
+      : []),
+    ...(profile.approvalThreshold === true && has("approval")
+      ? [
+          {
+            id: "rules",
+            label: "Kurallar",
+            content: (
+              <RulesPanel
+                sections={[
+                  { id: "threshold", label: "Onay eşiği", ...threshold },
+                ]}
+              />
+            ),
+          },
+        ]
+      : []),
+  ];
+  // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
+  const tab: string = initial ?? tabs[0]?.id ?? "open";
+  const panel = panels.find((each) => each.id === tab);
   const [search, setSearch] = useState("");
   const [abandoning, setAbandoning] = useState<DeferredLine | null>(null);
   const [round, setRound] = useState(0);
@@ -73,9 +120,10 @@ const WorkOrdersPage = ({
   }, [round]);
   const current = tabs.find((each) => each.id === tab);
   const isDeferred = tab === "deferred";
+  const hasNoList = isDeferred || panel !== undefined;
   const list = useLoad(
     () =>
-      isDeferred
+      hasNoList
         ? Promise.resolve({ rows: [], total: 0 })
         : listWorkOrders(call, {
             ...(current?.states === undefined
@@ -175,23 +223,25 @@ const WorkOrdersPage = ({
       ? deferredRows.length === 0
       : rows.length === 0;
   const tabsOfList = {
-    items: tabs.map((each) => ({
-      id: each.id,
-      label: each.label,
-      count:
-        counts.data === null
-          ? null
-          : each.id === "deferred"
-            ? (counts.data?.deferred ?? 0)
-            : each.partsArrived === true
-              ? (byState.arrived ?? 0)
-              : each.states === undefined
-                ? (byState.all ?? 0)
-                : countOf(byState, each.states),
-    })),
+    items: [
+      ...tabs.map((each) => ({
+        id: each.id,
+        label: each.label,
+        count:
+          counts.data === null
+            ? null
+            : each.id === "deferred"
+              ? (counts.data?.deferred ?? 0)
+              : each.partsArrived === true
+                ? (byState.arrived ?? 0)
+                : each.states === undefined
+                  ? (byState.all ?? 0)
+                  : countOf(byState, each.states),
+      })),
+      ...panelTabs(panels),
+    ],
     activeId: tab,
     onChange: (id: string) => {
-      setTab(id);
       navigation.replace({ view: "work-orders", tab: id });
     },
   };
@@ -199,8 +249,9 @@ const WorkOrdersPage = ({
     <>
       <ListPage
         title={term("workOrder.plural")}
-        primaryAction={start}
-        {...(profile.workOrderBoard === true
+        // An open panel has its own primary button.
+        {...(panel === undefined ? { primaryAction: start } : {})}
+        {...(profile.workOrderBoard === true && panel === undefined
           ? {
               actions: (
                 <SegmentedControl<"list" | "board">
@@ -217,7 +268,7 @@ const WorkOrdersPage = ({
             }
           : {})}
         // The board has its own columns: the status tabs belong to the list.
-        {...(isBoard ? {} : { tabs: tabsOfList })}
+        {...(isBoard ? {} : { tabs: tabsOfList, ...panelOf(panel) })}
         search={{
           value: search,
           onChange: setSearch,

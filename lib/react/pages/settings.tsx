@@ -1,37 +1,27 @@
 import {
-  createRecordClient,
-  ImportWizard,
-  recordTerms,
-} from "@handijitcom/app-kit/records";
-import type { ImportSheet, RecordInvoke } from "@handijitcom/app-kit/records";
-import {
-  ContentCard,
-  Page as PageFrame,
   SettingsGroup,
   SettingsPage,
   SettingsRow,
-  TableCard,
   useNavigation,
 } from "@handijitcom/app-kit/react";
+import type { SettingsSectionId } from "@handijitcom/app-kit/react";
 import {
   BackupSettings,
   CompanyLogoSettings,
+  EngineProvider,
+  ImportPage as ImportScreen,
   LICENSE_SECTION,
   LicenseSettingsSection,
 } from "@handijitcom/app-kit/program-react";
 import { SERVICE_RECORDS } from "@handijitcom/engine-service-and-work-order";
-import type { RecordDefinition } from "@handijitcom/engine-kit";
 import {
   Button,
   ConfirmDialog,
-  DataTable,
   Field,
   FormGrid,
   FormGridItem,
   formatPhone,
   Input,
-  SegmentedControl,
-  StatusBadge,
   toast,
   UIVariant,
 } from "@handijitcom/ui";
@@ -39,38 +29,8 @@ import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import { sayError, useLoad, useService } from "../kit";
-import type { Page } from "../kit";
-import { ServiceRecordDialog } from "../record-dialog";
-import { FaultCodesSection } from "./faults";
-import { PriorityRulesSection } from "./priority-rules";
-import { useMeasurementLimits } from "./measurements";
 import type { ServiceRoute } from "../routes";
-import {
-  RacksSection,
-  StaffSection,
-  useApprovalThresholdSection,
-  useQualityClassesSection,
-  useSeasonSection,
-  useTextsSection,
-} from "./settings-sections";
-
-type SectionId =
-  | "company"
-  | typeof LICENSE_SECTION
-  | "staff"
-  | "racks"
-  | "season"
-  | "texts"
-  | "work-types"
-  | "quality-classes"
-  | "approval-threshold"
-  | "faults"
-  | "measurements"
-  | "priority"
-  | "prim-rules"
-  | "backup"
-  | "import"
-  | "sample";
+import { useTextsSection } from "./settings-sections";
 
 type Company = {
   readonly version: number;
@@ -150,262 +110,76 @@ const CompanySection = ({
   </FormGrid>
 );
 
-type WorkType = {
-  readonly id: string;
-  readonly version: number;
-  readonly name: string;
-  readonly code: string;
-};
-
-/** Ayarlar > İş türleri: the work types the intake offers. */
-const WorkTypesSection = (): ReactElement => {
-  const { call } = useService();
-  const [dialog, setDialog] = useState<{ row?: WorkType } | null>(null);
-  const [round, setRound] = useState(0);
-  const types = useLoad(
-    () => call<Page<WorkType>>("workorder.type:list", { limit: 200 }),
-    [round]
-  );
-  // A new type takes the sector's flow and stage set (a kombi's field jobs, a workshop's).
-  const defaults = useLoad(
-    () =>
-      call<{ flow: string; stageSet: string }>("workorder.type.defaults", {}),
-    []
-  );
-  return (
-    <>
-      <TableCard
-        toolbar={
-          <Button variant={UIVariant.SECONDARY} onClick={() => setDialog({})}>
-            İş türü ekle
-          </Button>
-        }
-      >
-        <DataTable<WorkType>
-          label="İş türleri"
-          rows={types.data?.rows ?? []}
-          getRowKey={(row) => row.id}
-          onRowActivate={(row) => setDialog({ row })}
-          emptyMessage="Henüz iş türü yok."
-          columns={[
-            { key: "code", label: "Kod", render: (row) => row.code },
-            {
-              key: "name",
-              label: "Ad",
-              isAlwaysVisible: true,
-              render: (row) => row.name,
-            },
-          ]}
-        />
-      </TableCard>
-      {dialog === null ? null : (
-        <ServiceRecordDialog
-          record="work_order_type"
-          fields={["code", "name", "default_duration_min"]}
-          {...(dialog.row === undefined ? {} : { row: dialog.row })}
-          initial={{
-            flow: defaults.data?.flow ?? "workshop",
-            stage_set: defaults.data?.stageSet ?? "",
-          }}
-          title={dialog.row === undefined ? "İş türü ekle" : dialog.row.name}
-          onClose={() => setDialog(null)}
-          onSaved={() => {
-            setDialog(null);
-            setRound((value) => value + 1);
-          }}
-        />
-      )}
-    </>
-  );
-};
-
-type Rule = {
-  readonly id: string;
-  readonly version: number;
-  readonly name: string;
-  readonly method: string;
-  readonly active: boolean;
-};
-
-const RULE_METHODS: Readonly<Record<string, string>> = {
-  percent: "İşçilikten yüzde",
-  fixed: "İş başına tutar",
-  stage_share: "Aşama payı",
-};
-
-const RULE_FIELDS = [
-  "name",
-  "method",
-  "rate",
-  "amount",
-  "return_window_days",
-  "active",
-] as const;
-
-/** Ayarlar > Prim kuralları (the commission module only): how a job's prim is counted. */
-const PrimRulesSection = (): ReactElement => {
-  const { call } = useService();
-  const [dialog, setDialog] = useState<{ row?: Rule } | null>(null);
-  const [round, setRound] = useState(0);
-  const rules = useLoad(
-    () => call<Page<Rule>>("commission.rule:list", { limit: 200 }),
-    [round]
-  );
-  return (
-    <>
-      <TableCard
-        toolbar={
-          <Button variant={UIVariant.SECONDARY} onClick={() => setDialog({})}>
-            Prim kuralı ekle
-          </Button>
-        }
-      >
-        <DataTable<Rule>
-          label="Prim kuralları"
-          rows={rules.data?.rows ?? []}
-          getRowKey={(row) => row.id}
-          onRowActivate={(row) => setDialog({ row })}
-          emptyMessage="Henüz prim kuralı yok."
-          columns={[
-            {
-              key: "name",
-              label: "Ad",
-              isAlwaysVisible: true,
-              render: (row) => row.name,
-            },
-            {
-              key: "method",
-              label: "Tür",
-              render: (row) => RULE_METHODS[row.method] ?? "–",
-            },
-            {
-              key: "active",
-              label: "Durum",
-              render: (row) => (
-                <StatusBadge tone={row.active ? "success" : "neutral"}>
-                  {row.active ? "Etkin" : "Kapalı"}
-                </StatusBadge>
-              ),
-            },
-          ]}
-        />
-      </TableCard>
-      {dialog === null ? null : (
-        <ServiceRecordDialog
-          record="commission_rule"
-          fields={RULE_FIELDS}
-          {...(dialog.row === undefined ? {} : { row: dialog.row })}
-          title={
-            dialog.row === undefined ? "Yeni prim kuralı" : dialog.row.name
-          }
-          onClose={() => setDialog(null)}
-          onSaved={() => {
-            setDialog(null);
-            setRound((value) => value + 1);
-          }}
-        />
-      )}
-    </>
-  );
-};
-
-type Cell = string | number | boolean | null;
-
-/** Ayarlar > İçe aktarma: the way to the import (its wizard is a page of its own: one primary). */
-const ImportSection = (): ReactElement => {
+/**
+ * Ayarlar > İçe ve dışa aktarma: the way to the import (its wizard is a page of its own: one
+ * primary) and the main records in one Excel file. The export stays open while the program is
+ * read-only: the data is the customer's.
+ */
+const TransferSection = (): ReactElement => {
+  const { bridge } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const [isBusy, setBusy] = useState(false);
+  const exportAll = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      const { fileName } = (await bridge.invoke(
+        "transfer:export-excel",
+        {}
+      )) as { fileName: string | null };
+      // Null: the save dialog was closed.
+      if (fileName !== null)
+        toast.success("Excel dosyası kaydedildi.", { description: fileName });
+    } catch {
+      toast.error("Excel dosyası oluşturulamadı. Yeniden deneyin.");
+    }
+    setBusy(false);
+  };
   return (
-    <SettingsGroup title="İçe aktarma">
-      <SettingsRow
-        label="Excel'den aktar"
-        hint="Müşterileri, parçaları ya da araçları bir Excel dosyasından alın; yazılmadan önce denetlenir."
-      >
-        <Button
-          variant={UIVariant.SECONDARY}
-          onClick={() => navigation.navigate({ view: "import" })}
+    <>
+      <SettingsGroup title="İçe aktarma">
+        <SettingsRow
+          label="Excel'den aktar"
+          hint="Müşteri ve parça gibi listelerinizi bir Excel dosyasından alın; yazılmadan önce denetlenir."
         >
-          İçe aktarmayı başlat
-        </Button>
-      </SettingsRow>
-    </SettingsGroup>
+          <Button
+            variant={UIVariant.SECONDARY}
+            onClick={() => navigation.navigate({ view: "import" })}
+          >
+            İçe aktarmayı başlat
+          </Button>
+        </SettingsRow>
+      </SettingsGroup>
+      <SettingsGroup title="Dışa aktarma">
+        <SettingsRow
+          label="Excel'e aktar"
+          hint="Müşteriler, parçalar ve işler tek bir Excel dosyasına yazılır; her liste ayrı bir sayfadadır."
+        >
+          <Button
+            variant={UIVariant.SECONDARY}
+            isLoading={isBusy}
+            // The operating system's save dialog answers the click.
+            data-qa-native=""
+            onClick={() => void exportAll()}
+          >
+            Excel dosyası oluştur
+          </Button>
+        </SettingsRow>
+      </SettingsGroup>
+    </>
   );
 };
 
-/** İçe aktarma: customers, parts or vehicles from an Excel file, checked before writing. */
+/** İçe aktarma: customers, parts or vehicles from an Excel file, checked before writing (app-kit's). */
 const ImportPage = (): ReactElement => {
-  const { call, bridge, term } = useService();
-  const [kinds, setKinds] = useState<
-    readonly { kind: string; label: string }[]
-  >([]);
-  const [kind, setKind] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    void call<{ kind: string; label: string }[]>(
-      "transfer.import.kinds",
-      {}
-    ).then(
-      (answer) => {
-        setKinds(answer);
-        setKind(answer[0]?.kind ?? null);
-      },
-      () => setKinds([])
-    );
-  }, [call]);
-  const invoke: RecordInvoke = async (channel, input) => {
-    try {
-      return { ok: true, value: await call(channel, input) } as never;
-    } catch (error) {
-      return { ok: false, code: "INVALID", message: sayError(error) } as never;
-    }
-  };
-  const pick = async (): Promise<ImportSheet | null> => {
-    const read = (await bridge.invoke("transfer:read-sheet")) as {
-      fileName: string | null;
-      error: string | null;
-      sheets: { name: string; rows: Cell[][] }[];
-    };
-    if (read.error !== null) throw new Error(read.error);
-    if (read.fileName === null) {
-      toast.info("Dosya seçilmedi.");
-      return null;
-    }
-    const [header = [], ...rows] = read.sheets[0]?.rows ?? [];
-    return {
-      fileName: read.fileName,
-      headers: header.map((cell) => (cell === null ? "" : String(cell))),
-      rows: rows as ImportSheet["rows"],
-    };
-  };
-  const definition = SERVICE_RECORDS.find(
-    (record) => record.channel === kind
-  ) as RecordDefinition | undefined;
+  const { profile, term } = useService();
   return (
-    <PageFrame title="İçe aktarma" layout="scroll" testId="import">
-      {kinds.length < 2 ? null : (
-        <ContentCard>
-          <SegmentedControl
-            label="Ne aktarılacak?"
-            value={kind as string}
-            onChange={setKind}
-            options={kinds.map((entry) => ({
-              value: entry.kind,
-              label: entry.label,
-            }))}
-          />
-        </ContentCard>
-      )}
-      {definition === undefined ? null : (
-        <ImportWizard
-          key={`${String(kind)}:${String(round)}`}
-          definition={definition}
-          terms={recordTerms(definition, (key) => term(key))}
-          client={createRecordClient(definition, invoke)}
-          pickImport={pick}
-          onDone={() => setRound((value) => value + 1)}
-          onCancel={() => setRound((value) => value + 1)}
-        />
-      )}
-    </PageFrame>
+    <EngineProvider
+      profile={profile as never}
+      terms={term}
+      records={SERVICE_RECORDS as never}
+    >
+      <ImportScreen />
+    </EngineProvider>
   );
 };
 
@@ -461,28 +235,24 @@ const SampleSection = (): ReactElement => {
 };
 
 /**
- * Ayarlar (SettingsPage): Firma, Lisans, Personel ve usta (without the Personel module: the staff
- * are a page of the menu when it is there), a tyre hotel's Raf düzeni and Sezon ve eşikler, Mesaj
- * metinleri, İş türleri, Prim kuralları (with the commission module), Yedekleme, İçe aktarma and
- * Örnek veri. No feature switches (7.0): the program's profile decides its modules.
+ * Ayarlar (SettingsPage; TASARIM section 2): only what belongs to the program itself — Firma, Mesaj metinleri, İçe
+ * ve dışa aktarma, Yedekleme, Örnek veri, Lisans. The shop's records, lists and rules are in the
+ * menu, on the page of their subject.
  */
 const ServiceSettingsPage = ({
   section: initial,
 }: {
-  readonly section?: string;
+  readonly section?: SettingsSectionId;
 }): ReactElement => {
-  const { call, bridge, has, profile, term } = useService();
+  const { call, bridge } = useService();
   const navigation = useNavigation<ServiceRoute>();
-  const [section, setSection] = useState<string>(initial ?? "company");
-  const isTyreHotel = profile.intake?.receives === "tyre-set";
-  const season = useSeasonSection();
+  const [section, setSection] = useState<SettingsSectionId>(
+    initial ?? "company"
+  );
   const texts = useTextsSection();
-  const quality = useQualityClassesSection();
-  const threshold = useApprovalThresholdSection();
   const [company, setCompany] = useState<Readonly<Record<string, string>>>({});
   const [stored, setStored] = useState<Company | null>(null);
   const [isSaving, setSaving] = useState(false);
-  const limits = useMeasurementLimits();
   useEffect(() => {
     void call<Company | null>("shell.company.get", {}).then(
       (found) => {
@@ -536,8 +306,8 @@ const ServiceSettingsPage = ({
     setSaving(false);
   };
   return (
-    <SettingsPage<SectionId>
-      current={section as SectionId}
+    <SettingsPage
+      current={section}
       onSelect={(id) => {
         setSection(id);
         navigation.replace({ view: "settings", section: id });
@@ -552,109 +322,21 @@ const ServiceSettingsPage = ({
           isDirty,
           isSaving,
         },
-        {
-          id: LICENSE_SECTION,
-          label: "Lisans",
-          content: <LicenseSettingsSection />,
-        },
-        ...(has("personnel")
-          ? []
-          : [
-              {
-                id: "staff" as const,
-                label: `Personel ve ${term("resource").toLocaleLowerCase("tr-TR")}`,
-                content: <StaffSection />,
-              },
-            ]),
-        ...(isTyreHotel
-          ? [
-              {
-                id: "racks" as const,
-                label: "Raf düzeni",
-                content: <RacksSection />,
-              },
-              { id: "season" as const, label: "Sezon ve eşikler", ...season },
-            ]
-          : []),
         // The ready texts WhatsApp opens with or the user copies (ORTAK §13), in every program.
-        { id: "texts", label: "Mesaj metinleri", ...texts },
+        { id: "messages", ...texts },
         {
-          id: "work-types",
-          label: "İş türleri",
-          content: <WorkTypesSection />,
+          id: "transfer",
+          content: <TransferSection />,
         },
-        ...(profile.qualityClasses === true
-          ? [
-              {
-                id: "quality-classes" as const,
-                label: "Parça kalitesi ve destek",
-                description:
-                  "Servisin değiştirdiği parçaya en az 180 gün destek verilir (Satış Sonrası Hizmetler Yönetmeliği md. 10/7); boş bırakılan sınıfa süre yazılmaz.",
-                ...quality,
-              },
-            ]
-          : []),
-        ...(profile.approvalThreshold === true && has("approval")
-          ? [
-              {
-                id: "approval-threshold" as const,
-                label: "Onay eşiği",
-                ...threshold,
-              },
-            ]
-          : []),
-        // The brands: their warranty (`warranty`) and their fault codes (`faults`).
-        ...(has("faults") || has("warranty")
-          ? [
-              {
-                id: "faults" as const,
-                label: !has("warranty")
-                  ? "Markalar ve arıza kodları"
-                  : has("faults")
-                    ? "Markalar, garanti ve arıza kodları"
-                    : "Markalar ve garanti süreleri",
-                content: <FaultCodesSection />,
-              },
-            ]
-          : []),
-        ...(has("measurements")
-          ? [
-              {
-                id: "measurements" as const,
-                label: "Ölçüm formları ve sınırları",
-                content: limits.content,
-                onSave: limits.onSave,
-                isDirty: limits.isDirty,
-                isSaving: limits.isSaving,
-              },
-            ]
-          : []),
-        // The request module's rules (a program with Çağrılar).
-        ...(profile.menu.includes("calls")
-          ? [
-              {
-                id: "priority" as const,
-                label: "Öncelik kuralları",
-                content: <PriorityRulesSection />,
-              },
-            ]
-          : []),
-        ...(has("commission")
-          ? [
-              {
-                id: "prim-rules" as const,
-                label: "Prim kuralları",
-                content: <PrimRulesSection />,
-              },
-            ]
-          : []),
         {
           id: "backup",
-          label: "Yedekleme",
           content: <BackupSettings bridge={bridge} />,
         },
-        { id: "import", label: "İçe aktarma", content: <ImportSection /> },
-        { id: "sample", label: "Örnek veri", content: <SampleSection /> },
+        { id: "sample", content: <SampleSection /> },
+        {
+          id: LICENSE_SECTION,
+          content: <LicenseSettingsSection />,
+        },
       ]}
       testId="settings"
     />

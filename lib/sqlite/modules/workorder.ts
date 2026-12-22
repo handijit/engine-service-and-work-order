@@ -571,7 +571,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
   const handwritten = operationTable(world, "workorder", {
     "workorder.type.defaults": operation({
       input: z.object({}).optional(),
-      // A new work type's flow and stage set (Ayarlar › İş türleri): the sector's.
+      // A new work type's flow and stage set (İş emirleri › İş türleri): the sector's.
       run: () => world.typeDefaults,
     }),
     "workorder.transition": operation({

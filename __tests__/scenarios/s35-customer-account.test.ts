@@ -613,4 +613,22 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
     },
     SLOW
   );
+
+  it(
+    "sums every debtor, more than one page of them",
+    () => {
+      for (let index = 0; index < 2000; index += 1)
+        save(world, "party.account", {
+          name: `Borçlu ${String(index)}`,
+          kind: "individual",
+          opening_balance: 100,
+        });
+      // The devir of the customer above, and 2,000 debts more.
+      expect(valueOf(world.call("billing.receivables", {}))).toMatchObject({
+        count: 2001,
+        amount: 50_000 + 2000 * 100,
+      });
+    },
+    SLOW
+  );
 });

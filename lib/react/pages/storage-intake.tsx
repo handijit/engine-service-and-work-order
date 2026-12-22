@@ -73,6 +73,8 @@ const TyreIntakeWizard = ({
   const navigation = useNavigation<ServiceRoute>();
   const intake = intakeOf(profile);
   const [fields, setFields] = useState<SetFields>(fieldsOf());
+  // The set's fields as last written: a later change is asked about before it is left behind.
+  const [kept, setKept] = useState<SetFields | null>(null);
   const [received, setReceived] = useState<{
     readonly id: string;
     readonly label: string;
@@ -109,6 +111,7 @@ const TyreIntakeWizard = ({
             }
           )
         );
+        setKept(fields);
         return null;
       }
       const current = await call<{ version: number }>(
@@ -127,6 +130,7 @@ const TyreIntakeWizard = ({
         with_rim: tire.withRim,
         load_index: tire.loadIndex,
       });
+      setKept(fields);
       return null;
     } catch (cause) {
       setError(cause);
@@ -181,7 +185,7 @@ const TyreIntakeWizard = ({
     if (bin === null) {
       toast.error(
         bins.length === 0
-          ? "Boş göz yok. Ayarlar > Raf düzeni'nden yeni blok ekleyin; takım rafa konmadan kaydedildi."
+          ? "Boş göz yok. Raf düzeni sekmesinden yeni blok ekleyin; takım rafa konmadan kaydedildi."
           : "Bir göz seçin."
       );
       return;
@@ -207,7 +211,12 @@ const TyreIntakeWizard = ({
     <Wizard
       title={intake.title}
       finishLabel={intake.finishLabel}
-      isDirty={code !== "" && received === null}
+      // The photos dropped but not yet attached are entered too, after the record is open.
+      isDirty={
+        received === null
+          ? code !== (initialCode ?? "") || found !== null
+          : fields !== kept || photos.some((photo) => !saved.has(photo.id))
+      }
       onFinish={place}
       onCancel={() =>
         received === null

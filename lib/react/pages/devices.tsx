@@ -1,9 +1,9 @@
+import { WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   ChipGroup,
   Combobox,
   DateField,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDate,
@@ -17,6 +17,7 @@ import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import { sayError, useLoad, useService } from "../kit";
+import { useSearch } from "../use-search";
 import type { Load, Page } from "../kit";
 
 /** A type's field as the device form draws it (`asset.device.types`). */
@@ -159,16 +160,17 @@ const DeviceDialog = ({
   const type =
     list.find((each) => each.id === typeId) ??
     (device === undefined ? list[0] : device.type);
+  const asking = useSearch<Page<{ id: string; name: string }>>();
   const searchCustomers = (text: string): void => {
-    void call<Page<{ id: string; name: string }>>("party.account:list", {
-      ...(text.trim() === "" ? {} : { search: text.trim() }),
-      limit: 50,
-    }).then(
+    asking.run(
+      call<Page<{ id: string; name: string }>>("party.account:list", {
+        ...(text.trim() === "" ? {} : { search: text.trim() }),
+        limit: 50,
+      }),
       (page) =>
         setCustomers(
-          page.rows.map((row) => ({ value: row.id, label: row.name }))
-        ),
-      () => setCustomers([])
+          (page?.rows ?? []).map((row) => ({ value: row.id, label: row.name }))
+        )
     );
   };
   useEffect(() => {
@@ -227,7 +229,7 @@ const DeviceDialog = ({
       ? `Yeni ${term("object").toLocaleLowerCase("tr-TR")}`
       : `${term("object")} düzenle`;
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={title}
@@ -253,6 +255,7 @@ const DeviceDialog = ({
                   value={owner}
                   onChange={setOwner}
                   onSearch={searchCustomers}
+                  isLoading={asking.isLoading}
                   labels={{
                     placeholder: "Müşteri seçin",
                     searchPlaceholder: "Ad ya da telefonla arayın",
@@ -387,7 +390,7 @@ const DeviceDialog = ({
           </FormGridItem>
         ))}
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

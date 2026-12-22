@@ -6,6 +6,7 @@ import {
   TableCard,
   useNavigation,
   Wizard,
+  WriteFormDialog,
 } from "@handijitcom/app-kit/react";
 import {
   STAFF_EXPENSE_PAYER_OPTIONS,
@@ -21,7 +22,6 @@ import {
   DataTable,
   DateField,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDate,
@@ -49,6 +49,9 @@ import {
   useService,
 } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
+import { panelOf, panelTabs } from "../panels";
+import type { PagePanel } from "../panels";
+import { PrimRulesSection } from "./prim-rules";
 import type { ServiceRoute } from "../routes";
 
 /** A row of the list, `personnel.summary`'s. */
@@ -253,7 +256,13 @@ const PersonnelPage = ({
 }): ReactElement => {
   const { call, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
-  const [tab, setTab] = useState(initial === "left" ? "left" : "active");
+  // After the states: how a job's prim is counted (TASARIM section 2).
+  const panels: readonly PagePanel[] = has("commission")
+    ? [{ id: "rules", label: "Kurallar", content: <PrimRulesSection /> }]
+    : [];
+  const panel = panels.find((each) => each.id === initial);
+  // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
+  const tab = panel?.id ?? (initial === "left" ? "left" : "active");
   const [month, setMonth] = useState(thisMonth());
   const [search, setSearch] = useState("");
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -262,7 +271,7 @@ const PersonnelPage = ({
     () =>
       call<Summary>("personnel.summary", {
         month,
-        status: tab,
+        status: tab === "left" ? "left" : "active",
         ...(search.trim() === "" ? {} : { search: search.trim() }),
       }),
     [month, tab, search, round]
@@ -284,39 +293,43 @@ const PersonnelPage = ({
     <>
       <ListPage
         title="Personel"
-        subtitle={`${monthLabel(month)}: her kişinin hak ettiği, aldığı ve kalan alacağı.`}
-        primaryAction={{
-          label: "Ödeme yap",
-          onClick: () => setDialog({ kind: "payment" }),
-        }}
-        actions={
-          <MonthPicker
-            value={month}
-            onChange={(chosen) => setMonth(chosen ?? thisMonth())}
-          />
-        }
-        moreActions={[
-          {
-            id: "expense",
-            label: "Masraf ekle",
-            onSelect: () => setDialog({ kind: "expense" }),
-          },
-          ...(has("commission")
-            ? [
+        {...(panel === undefined
+          ? {
+              subtitle: `${monthLabel(month)}: her kişinin hak ettiği, aldığı ve kalan alacağı.`,
+              primaryAction: {
+                label: "Ödeme yap",
+                onClick: () => setDialog({ kind: "payment" }),
+              },
+              actions: (
+                <MonthPicker
+                  value={month}
+                  onChange={(chosen) => setMonth(chosen ?? thisMonth())}
+                />
+              ),
+              moreActions: [
                 {
-                  id: "commission",
-                  label: "Ayın primini hesapla",
-                  onSelect: () =>
-                    navigation.navigate({ view: "commission-month" }),
+                  id: "expense",
+                  label: "Masraf ekle",
+                  onSelect: () => setDialog({ kind: "expense" }),
                 },
-              ]
-            : []),
-          {
-            id: "new",
-            label: "Yeni personel",
-            onSelect: () => setDialog({ kind: "new" }),
-          },
-        ]}
+                ...(has("commission")
+                  ? [
+                      {
+                        id: "commission",
+                        label: "Ayın primini hesapla",
+                        onSelect: () =>
+                          navigation.navigate({ view: "commission-month" }),
+                      },
+                    ]
+                  : []),
+                {
+                  id: "new",
+                  label: "Yeni personel",
+                  onSelect: () => setDialog({ kind: "new" }),
+                },
+              ],
+            }
+          : {})}
         tabs={{
           items: [
             {
@@ -329,13 +342,14 @@ const PersonnelPage = ({
               label: "Ayrılanlar",
               count: load.data?.counts.left ?? null,
             },
+            ...panelTabs(panels),
           ],
           activeId: tab,
           onChange: (id) => {
-            setTab(id);
             navigation.replace({ view: "staff", tab: id });
           },
         }}
+        {...panelOf(panel)}
         search={{
           value: search,
           onChange: setSearch,
@@ -660,7 +674,7 @@ const PaymentDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Ödeme yap"
@@ -726,7 +740,7 @@ const PaymentDialog = ({
           />
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -789,7 +803,7 @@ const ExpenseDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Masraf ekle"
@@ -873,7 +887,7 @@ const ExpenseDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -925,7 +939,7 @@ const AdjustDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Düzelt"
@@ -973,7 +987,7 @@ const AdjustDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1025,7 +1039,7 @@ const NewStaffDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Yeni personel"
@@ -1099,7 +1113,7 @@ const NewStaffDialog = ({
           />
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1144,7 +1158,7 @@ const SalaryDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Maaşı değiştir"
@@ -1177,7 +1191,7 @@ const SalaryDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -1402,7 +1416,7 @@ const PersonPage = ({
                 },
                 {
                   key: "remove",
-                  label: "",
+                  srLabel: "Kaldır",
                   isPrintHidden: true,
                   // A prim comes from its approved month and the salary is accrued: neither is
                   // removed here.
@@ -1833,7 +1847,7 @@ type MonthPrim = {
 /**
  * Ayın primini hesapla (Wizard; Personel's, with the commission module): the month, then each
  * person's prim with the work orders it comes from (computed from the month's completed work
- * orders and the prim rules of Ayarlar), then the approval, which writes each person's prim to
+ * orders and the prim rules of Kurallar), then the approval, which writes each person's prim to
  * their account as owed. An approved month is shown as it was; it is not computed again.
  */
 const CommissionMonthWizard = (): ReactElement => {
@@ -1926,7 +1940,7 @@ const CommissionMonthWizard = (): ReactElement => {
               label="Kişi başına prim"
               rows={result?.entries ?? []}
               getRowKey={(row) => row.staffId}
-              emptyMessage="Bu ay prim doğuran iş yok: tamamlanan iş, işi yapanı yazılmış işçilik kalemi ve Ayarlar > Prim kuralları gerekir."
+              emptyMessage="Bu ay prim doğuran iş yok: tamamlanan iş, işi yapanı yazılmış işçilik kalemi ve Personel > Kurallar'da bir prim kuralı gerekir."
               columns={[
                 {
                   key: "name",

@@ -1,7 +1,7 @@
+import { WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   Button,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   Select,
@@ -111,7 +111,8 @@ const FormChooser = ({
     forms[0]?.template ?? null
   );
   return (
-    <FormDialog
+    <WriteFormDialog
+      isWrite={false}
       isOpen
       onClose={onClose}
       title="Ölçüm formu"
@@ -141,7 +142,7 @@ const FormChooser = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

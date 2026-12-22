@@ -1,9 +1,12 @@
-import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
+import {
+  ListPage,
+  useNavigation,
+  WriteFormDialog,
+} from "@handijitcom/app-kit/react";
 import {
   ChipGroup,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDate,
@@ -107,7 +110,7 @@ const ExternalSendDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Dış servise gönder"
@@ -173,7 +176,7 @@ const ExternalSendDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -213,7 +216,7 @@ const ExternalReturnDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Dış servisten döndü"
@@ -266,7 +269,7 @@ const ExternalReturnDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 
@@ -310,7 +313,7 @@ const ReceivePackageDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Paket teslim al"
@@ -349,7 +352,7 @@ const ReceivePackageDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

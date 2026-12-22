@@ -66,12 +66,14 @@ import { TodayPage } from "./pages/today";
 import { WorkOrderPage } from "./pages/work-order";
 import { MaintenancePage } from "./pages/maintenance";
 import { ServicePage, ServicesPage } from "./pages/services";
+import { StaffPage } from "./pages/staff";
 import { StoragePage } from "./pages/storage";
 import { TyreIntakeWizard } from "./pages/storage-intake";
 import { StorageItemPage } from "./pages/storage-item";
 import { WorkOrdersPage } from "./pages/work-orders";
 import { WorkshopPage } from "./pages/workshop";
 import type { ServiceRoute } from "./routes";
+import { ServiceSearch } from "./search";
 import { storageHelp } from "./storage-help";
 
 /**
@@ -259,7 +261,8 @@ const screenOf = (
     case "import":
       return <ImportPage />;
     case "staff":
-      if (!hasModule(profile, "personnel")) return <TodayPage />;
+      // Without the Personel module (accounts, salaries) the page is the staff's list.
+      if (!hasModule(profile, "personnel")) return <StaffPage />;
       return (
         <PersonnelPage
           key={route.tab ?? "active"}
@@ -627,10 +630,11 @@ const serviceHelp = (
             body: (
               <p>
                 Prim, ayda tamamlanan işlerin işi yapanı yazılmış işçilik
-                kalemlerinden Ayarlar &gt; Prim kuralları ile hesaplanır. Ayı
-                seçin, kişi başına primi ve dayandığı işleri görün, onaylayın:
-                prim kişinin hesabına alacak olarak geçer ve ay kilitlenir.
-                Ödeme Personel&apos;den Ödeme yap ile yapılır.
+                kalemlerinden, Personel&apos;in Kurallar sekmesindeki prim
+                kuralıyla hesaplanır. Ayı seçin, kişi başına primi ve dayandığı
+                işleri görün, onaylayın: prim kişinin hesabına alacak olarak
+                geçer ve ay kilitlenir. Ödeme Personel&apos;den Ödeme yap ile
+                yapılır.
               </p>
             ),
             keywords: [
@@ -711,6 +715,7 @@ const Frame = ({
       )}
       help={[...serviceHelp(profile, term), ...(help ?? [])]}
       helpScreenOf={helpScreenOf}
+      search={<ServiceSearch profile={profile} />}
       {...(tours === undefined ? {} : { tours })}
     >
       {(route) => (

@@ -487,7 +487,7 @@ const createServiceWorld = (
 ): ServiceWorld => {
   const { context, undo } = engine;
   // domain-custom-field's text folding, which an object's custom field search and sort use.
-  registerCustomFieldFunctions(context.db as never);
+  registerCustomFieldFunctions(engine.db.raw as never);
   const data = context.data;
   const emit = (event: { type: string; id: string }): void => {
     context.events.emit(event);

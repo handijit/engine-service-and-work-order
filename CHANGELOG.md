@@ -7,6 +7,62 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.0.0] - 2026-12-22
+
+### Added
+
+- The top bar's search on every page but a wizard's (Ctrl+K): a work order by its number, a vehicle or device by its plate or
+  serial (a part of it is enough), a customer by name or phone, a part by name or code. `shell.search` answers parts
+  only, no service card of the catalogue.
+
+### Changed
+
+- **Breaking:** `defineServiceProgram` wants `staff` in every menu: the staff is a record of its own. With the
+  `personnel` module the item is Personel as before; without it the page is the staff's list (name, role, phone,
+  in the calendar or not), which was Ayarlar › Personel ve usta.
+- Ayarlar is the closed list of TASARIM section 2 (Firma, Mesaj metinleri, İçe ve dışa aktarma, Yedekleme, Örnek veri,
+  Lisans). The rest are tabs after the states of their subject's page: İş türleri, Ölçüm formları and Kurallar (Onay
+  eşiği) on İş emirleri; Kurallar (Öncelik kuralları) on Çağrılar; Markalar on Müşteriler; Kurallar (Parça
+  kalitesi ve destek) on Parça ve stok; Kurallar (Prim kuralları) on Personel; Raf düzeni and Kurallar (Sezon ve
+  eşikler) on Lastik deposu. No data, channel or schema changes.
+- Ayarlar › İçe ve dışa aktarma has the export its name says: the main records in one Excel file.
+- A small list's button and dialog are "Yeni …" (Yeni iş türü, Yeni kural, Yeni marka, Yeni arıza kodu, Yeni blok, Yeni
+  personel), and so is the services page's: Yeni hizmet. The fault codes are a titled card, its button at the right.
+- Bugün's boxes begin their line with a capital: "Bugünkü saha işi", "60 gözden boş olan".
+- A plate and a bin keep one line in Lastik deposu's lists.
+- Every text, hint, help article and the first steps' list name the new places.
+- Peer: `@handijitcom/app-kit` ^8.4.1 (`ListPage`'s `panel`, `RulesPanel`, the closed `SettingsPage`; a wizard asks
+  before any way out drops what was entered), with `@handijitcom/data` ^2.14.0 and `@handijitcom/tr-codes` ^1.4.0.
+- A program names app-kit's own version in its `overrides` (`"@handijitcom/app-kit": "$@handijitcom/app-kit"`):
+  `@handijitcom/domain-treasury` 2 asks for app-kit 7 at most, though it works with 8.
+- Peer: `@handijitcom/engine-kit` ^2.13.0: a file's rows are taken in any order, a large file imports in seconds, and
+  what a form refuses is said in Turkish.
+- Peer: `@handijitcom/electron` ^2.4.1: a copy button's text reaches the clipboard.
+- Peer: `@handijitcom/ui` ^4.19.2: a chosen tab past the edge comes into view; Enter in a searched choice
+  (customer, device, part, service) never takes a row of the list before the typed text, and the choice is kept
+  when the user goes straight on to the next field; a refused save's sentence comes into view in a long form.
+
+### Removed
+
+- The route `settings` with the sections `staff`, `racks`, `season`, `work-types`, `quality-classes`,
+  `approval-threshold`, `faults`, `measurements`, `priority` and `prim-rules`; `texts` is `messages`, `import` is
+  `transfer`.
+
+### Fixed
+
+- Every dialog that writes is app-kit's `WriteFormDialog`: greyed with its reason while the program is read-only, and
+  asked about before what was typed is dropped, by the window's close too.
+- İçe aktarma ended in a blank screen at its preview, so no file could be imported from a program's page. The page is
+  app-kit's `ImportPage` over the engine's own records and answers: leaving it asks once a file is chosen, another kind keeps the file, and
+  "Geri al" of an earlier import leaves the one under way alone.
+- Araç kabul, Cihaz kabul and Takım kabul: photos dropped but not yet attached, and a set's fields changed after it
+  was taken in, were left behind without a question. Every step now counts what it holds; an intake opened with its
+  code already filled asks nothing until something is entered.
+- "Ödenmemiş alacaklar" (`billing.receivables`) sums every debtor; it stopped at the first 2,000.
+- A searched choice (customer, part, service, fault code) keeps the answer of the last text only and tells the
+  `Combobox` while it is awaited (`isLoading`): fast typing and Enter took the first row of the list before, another
+  record.
+
 ## [13.8.1] - 2026-12-22
 
 ### Fixed

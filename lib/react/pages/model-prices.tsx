@@ -1,8 +1,8 @@
+import { WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   ChipGroup,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatMoney,
@@ -180,7 +180,7 @@ const ModelPriceDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={
@@ -285,7 +285,7 @@ const ModelPriceDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

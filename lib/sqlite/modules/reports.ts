@@ -1654,7 +1654,7 @@ const reportOperations = (
   world: ServiceWorld,
   granted: () => readonly string[]
 ): Record<string, OperationSpec> => {
-  const db = world.engine.context.db as unknown as {
+  const db = world.engine.db.raw as unknown as {
     function: (
       name: string,
       options: { deterministic: boolean },

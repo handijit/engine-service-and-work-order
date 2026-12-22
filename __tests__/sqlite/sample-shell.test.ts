@@ -371,6 +371,10 @@ describe("shell: the global search and the company's identity", () => {
         expect(search("34ABC123")).toMatchObject([
           { kind: "object", title: "34 ABC 123" },
         ]);
+        // A part of the plate finds it too, once.
+        expect(search("34 AB").filter((hit) => hit.kind === "object")).toEqual([
+          { kind: "object", id: car.object, title: "34 ABC 123" },
+        ]);
         const db = writer(world);
         db.prepare("UPDATE asset_object SET name = 'Beyaz Doblo'").run();
         db.close();

@@ -1,4 +1,8 @@
-import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
+import {
+  ListPage,
+  RulesPanel,
+  useNavigation,
+} from "@handijitcom/app-kit/react";
 import {
   intakeOf,
   recallStatus,
@@ -31,6 +35,9 @@ import {
 } from "../kit";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
+import { panelOf, panelTabs } from "../panels";
+import type { PagePanel } from "../panels";
+import { RacksSection, useSeasonSection } from "./settings-sections";
 import type { ServiceRoute } from "../routes";
 import { InviteTextDialog, NoticeDialog } from "./storage-dialogs";
 import { ADVICE_STATUS, adviceText, setText } from "./storage-kit";
@@ -98,6 +105,7 @@ const TAB_LABELS: Readonly<Record<TabId, string>> = {
   season: "Sezon daveti",
   uncollected: "Teslim alınmayanlar",
 };
+type PageTabId = TabId | "racks" | "rules";
 
 /** A season row's state in the hotel's words (the set handed back ends it). */
 const seasonStatus = (status: string): ServiceStatus =>
@@ -132,9 +140,26 @@ const StoragePage = ({
   const { call, term, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState<TabId>(
-    TABS.includes(initial as TabId) ? (initial as TabId) : "sets"
-  );
+  // After the lists: the racks' layout, then the season's rules (TASARIM section 2).
+  const rules = useSeasonSection();
+  const panels: readonly PagePanel[] = [
+    { id: "racks", label: "Raf düzeni", content: <RacksSection /> },
+    {
+      id: "rules",
+      label: "Kurallar",
+      content: (
+        <RulesPanel
+          sections={[{ id: "season", label: "Sezon ve eşikler", ...rules }]}
+        />
+      ),
+    },
+  ];
+  // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
+  const pageTab: PageTabId = [...TABS, "racks", "rules"].includes(initial ?? "")
+    ? (initial as PageTabId)
+    : "sets";
+  const panel = panels.find((each) => each.id === pageTab);
+  const tab: TabId = panel === undefined ? (pageTab as TabId) : "sets";
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
   const [inviting, setInviting] = useState<SeasonRow | null>(null);
@@ -311,7 +336,7 @@ const StoragePage = ({
       grid: {
         title: "Raf düzeni tanımlı değil.",
         description:
-          "Ayarlar > Raf düzeni'nden blokları, rafları ve gözleri tanımlayın.",
+          "Raf düzeni sekmesinden blokları, rafları ve gözleri tanımlayın.",
       },
       season: {
         title: "Sezon daveti bekleyen takım yok.",
@@ -329,21 +354,31 @@ const StoragePage = ({
     <>
       <ListPage
         title={profile.labels?.storage ?? term("custody.plural")}
-        primaryAction={{ label: intakeOf(profile).title, onClick: intake }}
+        {...(panel === undefined
+          ? {
+              primaryAction: {
+                label: intakeOf(profile).title,
+                onClick: intake,
+              },
+            }
+          : {})}
         tabs={{
-          items: TABS.map((id) => ({
-            id,
-            label: TAB_LABELS[id],
-            count: (counts.data as Record<string, number> | null)?.[id] ?? 0,
-          })),
-          activeId: tab,
+          items: [
+            ...TABS.map((id) => ({
+              id,
+              label: TAB_LABELS[id],
+              count: (counts.data as Record<string, number> | null)?.[id] ?? 0,
+            })),
+            ...panelTabs(panels),
+          ],
+          activeId: pageTab,
           onChange: (id: string) => {
-            setTab(id as TabId);
             setSearch("");
             setSelected(new Set());
             navigation.replace({ view: "storage", tab: id });
           },
         }}
+        {...panelOf(panel)}
         search={{
           value: search,
           onChange: setSearch,
@@ -394,8 +429,8 @@ const StoragePage = ({
                     label: "Raf düzenini tanımla",
                     onClick: () =>
                       navigation.navigate({
-                        view: "settings",
-                        section: "racks",
+                        view: "storage",
+                        tab: "racks",
                       }),
                   },
                 }
@@ -449,10 +484,12 @@ const StoragePage = ({
                 key: "plate",
                 label: intakeOf(profile).codeLabel,
                 render: (row) => (
-                  <Reference
-                    text={row.plate}
-                    onOpen={open("object", row.object)}
-                  />
+                  <span className="hd-service-nowrap">
+                    <Reference
+                      text={row.plate}
+                      onOpen={open("object", row.object)}
+                    />
+                  </span>
                 ),
               },
               { key: "title", label: "Takım", render: (row) => row.title },
@@ -468,7 +505,7 @@ const StoragePage = ({
               },
               {
                 key: "actions",
-                label: "İşlemler",
+                srLabel: "İşlemler",
                 isPrintHidden: true,
                 render: (row) => (
                   <div className="hd-service-actions hd-service-nowrap">
@@ -595,7 +632,7 @@ const StoragePage = ({
               },
               {
                 key: "actions",
-                label: "İşlemler",
+                srLabel: "İşlemler",
                 isPrintHidden: true,
                 render: (row) => (
                   <Button
@@ -697,7 +734,12 @@ const setColumns = (
     key: "object",
     label: "Araç",
     render: (row) => (
-      <Reference text={row.objectCode} onOpen={open("object", row.objectId)} />
+      <span className="hd-service-nowrap">
+        <Reference
+          text={row.objectCode}
+          onOpen={open("object", row.objectId)}
+        />
+      </span>
     ),
   },
   {
@@ -708,7 +750,13 @@ const setColumns = (
     ),
   },
   { key: "set", label: "Takım", render: (row) => setText(row) },
-  { key: "bin", label: "Göz", render: (row) => row.bin ?? "–" },
+  {
+    key: "bin",
+    label: "Göz",
+    render: (row) => (
+      <span className="hd-service-nowrap">{row.bin ?? "–"}</span>
+    ),
+  },
   {
     key: "received",
     label: "Giriş",

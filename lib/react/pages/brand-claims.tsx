@@ -1,9 +1,8 @@
-import { TableCard } from "@handijitcom/app-kit/react";
+import { TableCard, WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   Button,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatDate,
@@ -324,7 +323,7 @@ const WarrantyDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Garantili yap"
@@ -353,7 +352,7 @@ const WarrantyDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

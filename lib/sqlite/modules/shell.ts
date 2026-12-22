@@ -88,11 +88,23 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const data = world.engine.context.data;
   const call = (channel: string, input?: unknown): unknown =>
     (ops[channel] as (input?: unknown) => unknown)(input);
-  const page = (channel: string, search: string): Row[] =>
-    (call(channel, { search, limit: PER_KIND }) as { rows: Row[] }).rows;
+  const page = (channel: string, search: string, filters = {}): Row[] =>
+    (call(channel, { search, filters, limit: PER_KIND }) as { rows: Row[] })
+      .rows;
 
+  // The whole code first (however its spaces are typed), then the ones that hold the text.
   const objects = (text: string): ShellHit[] =>
-    (call("asset.object.lookup", { code: text }) as { value: Row[] }).value
+    [
+      ...new Map(
+        [
+          ...(call("asset.object.lookup", { code: text }) as { value: Row[] })
+            .value,
+          ...page("asset.object:list", text),
+          // A plate is kept without its spaces.
+          ...page("asset.object:list", text.replace(/\s/g, "")),
+        ].map((row) => [row.id, row])
+      ).values(),
+    ]
       .slice(0, PER_KIND)
       .map((row) => ({
         kind: "object",
@@ -135,7 +147,7 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       }));
   };
   const products = (text: string): ShellHit[] =>
-    page("catalog.product:list", text).map((row) => ({
+    page("catalog.product:list", text, { kind: ["stock"] }).map((row) => ({
       kind: "product",
       id: row.id,
       title: String(row.name),

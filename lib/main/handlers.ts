@@ -121,7 +121,7 @@ const createServiceExtensionHandlers = <Window>({
         input: kinds === undefined ? {} : { kinds },
         actorId: null,
       });
-      if (!answer.ok) return { fileName: null };
+      if (!answer.ok) throw new Error("transfer.export.tables was refused");
       const chosen = await dialog.showSaveDialog(window(), {
         title: "Excel dosyasını kaydedin",
         defaultPath: `aktarim-${today()}.xlsx`,

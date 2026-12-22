@@ -2,11 +2,11 @@ import {
   CalendarBoard,
   ListPage,
   useNavigation,
+  WriteFormDialog,
 } from "@handijitcom/app-kit/react";
 import {
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   Input,
@@ -138,7 +138,8 @@ const PrintDayDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
+      isWrite={false}
       isOpen
       onClose={onClose}
       title="Saha formlarını yazdır"
@@ -179,7 +180,7 @@ const PrintDayDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

@@ -227,7 +227,12 @@ const IntakeWizard = ({
     <Wizard
       title={intake.title}
       finishLabel={intake.finishLabel}
-      isDirty={code !== "" && finished === null}
+      // The photos dropped but not yet attached are entered too, after the record is open.
+      isDirty={
+        finished === null
+          ? code !== (initialCode ?? "") || found !== null
+          : photos.some((photo) => !saved.has(photo.id))
+      }
       onFinish={done}
       onCancel={() =>
         finished === null

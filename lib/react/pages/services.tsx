@@ -2,6 +2,7 @@ import {
   ListPage,
   RecordPage,
   useNavigation,
+  WriteFormDialog,
 } from "@handijitcom/app-kit/react";
 import {
   Button,
@@ -9,7 +10,6 @@ import {
   ConfirmDialog,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   formatMoney,
@@ -25,6 +25,7 @@ import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import { sayError, useLoad, useService, WholeNumberInput } from "../kit";
+import { useSearch } from "../use-search";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 
@@ -70,7 +71,7 @@ const pieces = (qty4: number): string =>
 
 /**
  * Hizmetler (ux/oto-servis.md 1.11): the shop's services, a type-to-search list with
- * "Hizmet ekle"; no service is made for the user.
+ * "Yeni hizmet"; no service is made for the user.
  */
 const ServicesPage = (): ReactElement => {
   const { call, lower } = useService();
@@ -91,7 +92,7 @@ const ServicesPage = (): ReactElement => {
     <>
       <ListPage
         title="Hizmetler"
-        primaryAction={{ label: "Hizmet ekle", onClick: () => setAdding(true) }}
+        primaryAction={{ label: "Yeni hizmet", onClick: () => setAdding(true) }}
         search={{
           value: search,
           onChange: setSearch,
@@ -106,7 +107,7 @@ const ServicesPage = (): ReactElement => {
         empty={{
           title: "Henüz hizmet yok.",
           description: `Sık yaptığınız işleri fiyatı, süresi ve parçalarıyla ekleyin; ${lower("workOrder.dat")} kalem eklerken listeden seçilir.`,
-          action: { label: "Hizmet ekle", onClick: () => setAdding(true) },
+          action: { label: "Yeni hizmet", onClick: () => setAdding(true) },
         }}
         testId="services"
       >
@@ -351,7 +352,7 @@ const ServicePage = ({
 type PartRow = { readonly product: string | null; readonly quantity: string };
 
 /**
- * Hizmet ekle / Düzenle (FormDialog 640): ad, iş türü, fiyat (KDV dahil), KDV oranı, yapılan
+ * Yeni hizmet / Düzenle (FormDialog 640): ad, iş türü, fiyat (KDV dahil), KDV oranı, yapılan
  * işler, süre (tam saat) and the parts it brings along (a part from the stock list and its
  * quantity; no price is kept on the service). Paket ekle (`isPackage`): a montaj paketi, whose
  * price includes those quantities of its parts.
@@ -417,13 +418,16 @@ const ServiceDialog = ({
       () => setTypes([])
     );
   }, [call]);
+  const partSearch = useSearch<Page<Part>>();
   const searchParts = (text: string): void => {
-    void call<Page<Part>>("catalog.product:list", {
-      ...(text === "" ? {} : { search: text }),
-      filters: { kind: ["stock"] },
-      limit: 30,
-    }).then(
+    partSearch.run(
+      call<Page<Part>>("catalog.product:list", {
+        ...(text === "" ? {} : { search: text }),
+        filters: { kind: ["stock"] },
+        limit: 30,
+      }),
       (page) => {
+        if (page === null) return;
         setResults(page.rows);
         setKnown(
           (current) =>
@@ -432,8 +436,7 @@ const ServiceDialog = ({
               ...page.rows.map((row) => [row.id, row] as const),
             ])
         );
-      },
-      () => undefined
+      }
     );
   };
   useEffect(() => searchParts(""), []); // eslint-disable-line react-hooks/exhaustive-deps -- once
@@ -492,7 +495,7 @@ const ServiceDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title={
@@ -500,7 +503,7 @@ const ServiceDialog = ({
           ? service.name
           : isPackage
             ? "Paket ekle"
-            : "Hizmet ekle"
+            : "Yeni hizmet"
       }
       submitLabel="Kaydet"
       onSubmit={submit}
@@ -628,6 +631,7 @@ const ServiceDialog = ({
                         )
                       }
                       onSearch={searchParts}
+                      isLoading={partSearch.isLoading}
                       labels={{
                         placeholder: "Parça seçin",
                         searchPlaceholder: "Ad ya da kodla arayın",
@@ -675,7 +679,7 @@ const ServiceDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

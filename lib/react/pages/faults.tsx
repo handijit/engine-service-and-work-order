@@ -1,10 +1,9 @@
-import { TableCard } from "@handijitcom/app-kit/react";
+import { TableCard, WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   Button,
   Combobox,
   DataTable,
   Field,
-  FormDialog,
   FormGrid,
   FormGridItem,
   ReadOnlyValue,
@@ -15,6 +14,8 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 
 import { sayError, useLoad, useService } from "../kit";
+import { PanelAdd } from "../panels";
+import { useSearch } from "../use-search";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 
@@ -53,7 +54,7 @@ const faultText = (fault: Fault): string =>
     .join(", ")})`;
 
 /**
- * Ayarlar › Markalar (the `faults` and `warranty` modules): the brands, each with its warranty in
+ * Müşteriler › Markalar (the `faults` and `warranty` modules): the brands, each with its warranty in
  * months (with `warranty`), and their fault codes the technician picks on the job (with `faults`),
  * each code with what it means and the causes to check.
  */
@@ -88,16 +89,8 @@ const FaultCodesSection = (): ReactElement => {
   };
   return (
     <div className="hd-service-cards">
-      <TableCard
-        toolbar={
-          <Button
-            variant={UIVariant.SECONDARY}
-            onClick={() => setBrandDialog({})}
-          >
-            Marka ekle
-          </Button>
-        }
-      >
+      <PanelAdd label="Yeni marka" onAdd={() => setBrandDialog({})} />
+      <TableCard>
         <DataTable<Brand>
           label="Markalar"
           rows={brands.data?.rows ?? []}
@@ -141,12 +134,13 @@ const FaultCodesSection = (): ReactElement => {
       </TableCard>
       {hasFaults ? (
         <TableCard
+          title="Arıza kodları"
           toolbar={
             <Button
               variant={UIVariant.SECONDARY}
               onClick={() => setFaultDialog({})}
             >
-              Arıza kodu ekle
+              Yeni arıza kodu
             </Button>
           }
         >
@@ -186,7 +180,7 @@ const FaultCodesSection = (): ReactElement => {
 
           {...(brandDialog.row === undefined ? {} : { row: brandDialog.row })}
           title={
-            brandDialog.row === undefined ? "Marka ekle" : brandDialog.row.name
+            brandDialog.row === undefined ? "Yeni marka" : brandDialog.row.name
           }
           onClose={() => setBrandDialog(null)}
           onSaved={saved}
@@ -199,7 +193,7 @@ const FaultCodesSection = (): ReactElement => {
           {...(faultDialog.row === undefined ? {} : { row: faultDialog.row })}
           title={
             faultDialog.row === undefined
-              ? "Arıza kodu ekle"
+              ? "Yeni arıza kodu"
               : `Arıza kodu · ${faultDialog.row.code}`
           }
           onClose={() => setFaultDialog(null)}
@@ -288,13 +282,14 @@ const FaultCodeDialog = ({
   );
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
+  const asking = useSearch<readonly Fault[]>();
   const search = (text: string): void => {
-    void call<readonly Fault[]>("catalog.faultCode.search", {
-      search: text,
-      limit: 50,
-    }).then(
-      (rows) => setFound(rows),
-      () => setFound([])
+    asking.run(
+      call<readonly Fault[]>("catalog.faultCode.search", {
+        search: text,
+        limit: 50,
+      }),
+      (rows) => setFound(rows ?? [])
     );
   };
   const picked = found.find((fault) => fault.id === chosen) ?? null;
@@ -312,7 +307,7 @@ const FaultCodeDialog = ({
     }
   };
   return (
-    <FormDialog
+    <WriteFormDialog
       isOpen
       onClose={onClose}
       title="Arıza kodu seç"
@@ -344,6 +339,7 @@ const FaultCodeDialog = ({
                 value={chosen}
                 onChange={setChosen}
                 onSearch={search}
+                isLoading={asking.isLoading}
                 labels={{
                   placeholder: "Marka, kod ya da arızayı yazın",
                   searchPlaceholder: "Marka, kod ya da arıza",
@@ -355,7 +351,7 @@ const FaultCodeDialog = ({
           </Field>
         </FormGridItem>
       </FormGrid>
-    </FormDialog>
+    </WriteFormDialog>
   );
 };
 

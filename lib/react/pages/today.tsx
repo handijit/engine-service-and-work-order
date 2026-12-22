@@ -119,10 +119,10 @@ const TodayPage = (): ReactElement => {
           {
             id: "racks",
             label: "Raf düzeninizi tanımlayın",
-            hint: "Ayarlar > Raf düzeni: bloklar, raflar ve gözler.",
+            hint: `${profile.labels?.storage ?? term("custody.plural")} > Raf düzeni: bloklar, raflar ve gözler.`,
             isDone: (load.data?.data.storage?.bins ?? 0) > 0,
             onSelect: () =>
-              navigation.navigate({ view: "settings", section: "racks" }),
+              navigation.navigate({ view: "storage", tab: "racks" }),
           },
           {
             id: "intake",
@@ -148,18 +148,15 @@ const TodayPage = (): ReactElement => {
             onSelect: start.onClick,
           },
         ]),
-    // The staff, planned in the calendar: Personel's, or Ayarlar' without it.
+    // The staff, planned in the calendar: the page Personel's.
     {
       id: "staff",
       label: "Çalışanlarınızı ekleyin",
       hint: has("personnel")
         ? "Personel > Yeni personel: aylık net maaşıyla."
-        : `Ayarlar > Personel ve ${lower("resource")}.`,
+        : "Personel > Yeni personel.",
       isDone: load.data?.hasStaff === true,
-      onSelect: () =>
-        has("personnel")
-          ? navigation.navigate({ view: "staff" })
-          : navigation.navigate({ view: "settings", section: "staff" }),
+      onSelect: () => navigation.navigate({ view: "staff" }),
     },
     {
       id: "backup",

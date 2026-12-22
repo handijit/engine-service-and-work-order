@@ -73,8 +73,8 @@ describe("Personel: the staff ledger's screens and contract", () => {
     const page = source("react/pages/personnel.tsx");
     // The list: Çalışanlar and Ayrılanlar, the month in the header, Ödeme yap, the ⋯ actions.
     expect(page).toMatch(/label: "Çalışanlar"[\s\S]*label: "Ayrılanlar"/u);
-    expect(page).toMatch(/primaryAction=\{\{\s*label: "Ödeme yap"/u);
-    expect(page).toMatch(/actions=\{\s*<MonthPicker/u);
+    expect(page).toMatch(/primaryAction: \{\s*label: "Ödeme yap"/u);
+    expect(page).toMatch(/actions: \(\s*<MonthPicker/u);
     for (const label of [
       "Masraf ekle",
       "Ayın primini hesapla",

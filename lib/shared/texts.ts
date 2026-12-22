@@ -36,7 +36,7 @@ const SERVICE_TEXTS = Object.freeze({
   periodNote: "Dönem: {from} – {to}",
   periodDays: "Dönemin ilk günü son gününden sonra olamaz.",
   depositWorkOrder: "Kapora iptal edilmemiş bir {lower:workOrder.dat} alınır.",
-  tillUnknown: "Kasa bulunamadı; Ayarlar'daki kasalardan birini seçin.",
+  tillUnknown: "Kasa bulunamadı; listedeki kasalardan birini seçin.",
   openingDifference:
     "Kasada {balance} olmalı, sayım {count}. Farkın nedenini yazın.",
   receiptPayer: "Ödeyen",
@@ -167,7 +167,7 @@ const SERVICE_TEXTS = Object.freeze({
   contractRenewEnd:
     "Yeni bitiş günü sözleşmenin bugünkü bitişinden sonra olmalı.",
   contractVisitWorkType:
-    "Bu {term:object} türünün bakım ziyareti için iş türü yok; Ayarlar > İş türleri'nden ekleyin.",
+    "Bu {term:object} türünün bakım ziyareti için iş türü yok; {term:workOrder.plural} > İş türleri'nden ekleyin.",
   contractVisitComplaint: "Sözleşmeli bakım ziyareti ({code})",
   contractVisitCancelled: "{term:workOrder} iptal edildi.",
   contractVisitDropped: "Sözleşme ziyareti iptal edildi.",
