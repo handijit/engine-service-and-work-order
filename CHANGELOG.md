@@ -7,6 +7,15 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [13.7.1] - 2026-12-22
+
+### Fixed
+
+- A backup carries attachments of every type (`@handijitcom/engine-kit` ^2.4.1, which needs
+  `@handijitcom/data` ^2.10.0). Only JPEG, PNG, WebP and PDF went in: a Word, Excel, text or XML
+  file attached to a work order was left out without a word. A backup taken by an earlier version
+  stays without them, so a new one is to be taken after the update.
+
 ## [13.7.0] - 2026-12-22
 
 ### Added
