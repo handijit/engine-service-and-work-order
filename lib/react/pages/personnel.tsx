@@ -14,6 +14,7 @@ import {
   STAFF_EXPENSE_TYPE_OPTIONS,
   STAFF_PAYMENT_KIND_OPTIONS,
   STAFF_PAYMENT_METHOD_OPTIONS,
+  monthLabel,
 } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
@@ -164,27 +165,6 @@ const PERIOD_STATUS: Readonly<
 };
 const periodStatus = (status: string): { label: string; tone: StatusTone } =>
   PERIOD_STATUS[status] ?? { label: status, tone: "neutral" };
-
-const MONTH_NAMES = [
-  "Ocak",
-  "Şubat",
-  "Mart",
-  "Nisan",
-  "Mayıs",
-  "Haziran",
-  "Temmuz",
-  "Ağustos",
-  "Eylül",
-  "Ekim",
-  "Kasım",
-  "Aralık",
-];
-
-/** "Aralık 2026" of `2026-12`. */
-const monthLabel = (month: string): string => {
-  const [year, number] = month.split("-").map(Number) as [number, number];
-  return `${MONTH_NAMES[number - 1] as string} ${String(year)}`;
-};
 
 /** This month (`YYYY-MM`) on the company's wall clock. */
 const thisMonth = (): string => todayIso().slice(0, 7);
