@@ -7,6 +7,19 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.3.0] - 2026-12-23
+
+### Fixed
+
+- A till that closes short or over says so in words ("Eksik 1,00 TL", "Fazla 1,00 TL", "Fark yok") in the day end, in
+  Kasa kapanışları and on the printed report; it was a negative amount.
+- Money that names no till goes to the oldest active one. It went to the first by name, so a second till could take over
+  the day in the middle of it.
+
+### Changed
+
+- Needs domain-treasury ^3.12.0. An opening count's difference is journaled by it (`treasury.opening_difference`).
+
 ## [14.2.0] - 2026-12-23
 
 ### Added

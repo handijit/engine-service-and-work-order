@@ -101,6 +101,8 @@ const ALLOWED = {
     // 13.8: a record's files are its panel, over its client (both without Node).
     "@handijitcom/domain-attachment",
     "@handijitcom/domain-attachment/react",
+    // 14.3: a till's difference in the words of its report (the pure entry, without React or Node).
+    "@handijitcom/domain-treasury",
     "@handijitcom/ui",
     "@handijitcom/engine-kit",
     "@handijitcom/engine-service-and-work-order",

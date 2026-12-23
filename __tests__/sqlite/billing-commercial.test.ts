@@ -228,6 +228,8 @@ describe("billing: deposits, the till's session and the day end", () => {
         })
       );
       expect(report.paper).toBe("receipt-80");
+      expect(report.html).toContain("Eksik 10,00 TL");
+      expect(report.html).not.toContain("-10,00");
       // A closed day stays in the list its report is printed again from.
       expect(
         valueOf<unknown[]>(world.call("billing.cashSession.closed", {}))

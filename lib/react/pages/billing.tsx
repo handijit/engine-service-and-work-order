@@ -7,6 +7,7 @@ import {
   useNavigation,
   Wizard,
 } from "@handijitcom/app-kit/react";
+import { formatCashDifference } from "@handijitcom/domain-treasury";
 import { invoiceStatus } from "@handijitcom/engine-service-and-work-order";
 import {
   DataTable,
@@ -502,9 +503,9 @@ const ClosedDaysDialog = ({
           {
             key: "difference",
             label: "Fark",
-            isMoney: true,
+            align: "end",
             isAlwaysVisible: true,
-            render: (row) => formatMoney(row.difference),
+            render: (row) => formatCashDifference(row.difference),
           },
         ]}
       />
@@ -823,11 +824,7 @@ const CashCloseWizard = ({
                 <ReadOnlyValue
                   label="Fark"
                   value={
-                    difference === null
-                      ? "–"
-                      : difference === 0
-                        ? "Fark yok"
-                        : formatMoney(difference)
+                    difference === null ? "–" : formatCashDifference(difference)
                   }
                 />
               </FormGridItem>

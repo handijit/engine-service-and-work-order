@@ -119,16 +119,22 @@ const lineKey = (line: {
 /** The payment methods a collection takes (section 5.2: nakit, kart, havale). */
 const COLLECT_METHODS = ["cash", "card", "wire_transfer"] as const;
 
-/** The till money goes to or from when none is named: the first active one, made once. */
+/**
+ * The till money goes to or from when none is named: the oldest active one, made once. The list
+ * comes by name, so its first would change with a new till's name while the day is open; an id
+ * starts with the time it was made (UUID v7).
+ */
 const defaultTill = (world: ServiceWorld): TreasuryAccountId => {
   const { treasury } = world.services;
   return (
-    treasury.listAccounts({ kind: "cash" })[0] ??
+    treasury
+      .listAccounts({ kind: "cash" })
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))[0] ??
     treasury.createAccount({ kind: "cash", name: "Kasa" })
   ).id;
 };
 
-/** A till by its id (default the first active one), else `NOT_FOUND` on `till`. */
+/** A till by its id (default the oldest active one), else `NOT_FOUND` on `till`. */
 const tillAccount = (
   world: ServiceWorld,
   till: string | undefined
@@ -1171,8 +1177,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       write: true,
       run: ({ till, openingCount, note }) => {
         const accountId = tillOf(till);
-        // A count other than what the till holds is a difference: it needs its reason, kept in
-        // the journal beside domain-treasury's difference line.
+        // A count other than what the till holds is a difference: it needs its reason, which
+        // domain-treasury keeps in the journal beside its difference line.
         const balance = (
           treasury
             .listAccounts({ kind: "cash", includeInactive: true })
@@ -1193,15 +1199,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           accountId,
           date: world.today(),
           openingCount: (openingCount ?? balance) as never,
+          ...(note === undefined ? {} : { note }),
         });
-        if (isDifferent)
-          world.engine.context.data.journal.event({
-            type: "service.billing.opening_difference",
-            table: "treasury_session",
-            rowId: session.id,
-            data: { balance, openingCount },
-            reason: note as string,
-          });
         return session;
       },
     }),
