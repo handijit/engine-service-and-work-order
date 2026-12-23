@@ -7,6 +7,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.1.1] - 2026-12-23
+
+### Fixed
+
+- "Kasa kapandı." stayed on every screen until it was closed by hand, and covered the page's main button while the help
+  or a tour was open. The till's report opens in the preview by itself now, ready to print, as a delivery's slip does.
+- A row with fewer buttons than the others keeps them at the table's right edge (Sezon daveti).
+
 ## [14.1.0] - 2026-12-23
 
 ### Added

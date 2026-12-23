@@ -73,6 +73,11 @@
   gap: var(--hd-space-2);
 }
 
+/* A table's row actions lean to its right edge, a row with fewer of them too (TASARIM section 6). */
+td:last-child > .hd-service-actions {
+  justify-content: flex-end;
+}
+
 .hd-service-bins {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));

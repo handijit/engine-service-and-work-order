@@ -662,15 +662,10 @@ const CashCloseWizard = ({
         } catch (error) {
           throw new Error(sayError(error), { cause: error });
         }
-        const closed = session.session.id;
-        toast.success("Kasa kapandı.", {
-          duration: 0,
-          action: {
-            label: "Tutanağı yazdır",
-            onClick: () => void print({ output: "cash-close", record: closed }),
-          },
-        });
+        toast.success("Kasa kapandı.");
         onDone();
+        // The day's report opens in the preview, ready to print, as a delivery's slip does.
+        void print({ output: "cash-close", record: session.session.id });
       }}
       testId="cash-close"
       steps={[
