@@ -78,6 +78,13 @@ td:last-child > .hd-service-actions {
   justify-content: flex-end;
 }
 
+/* The states of one record on one line, under their column's title. */
+.hd-service-badges {
+  display: flex;
+  gap: var(--hd-space-2);
+  white-space: nowrap;
+}
+
 .hd-service-bins {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));

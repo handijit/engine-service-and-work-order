@@ -6,7 +6,7 @@
 // `styles.css`; a rendering package also needs its stylesheets that belong to no entry (ui's
 // tokens, fonts and page baseline). A dependency that adds a stylesheet fails here until
 // `lib/styles.css` imports it.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -175,5 +175,15 @@ describe("the engine's one stylesheet", () => {
     const rule = /\.hd-service-fields\s*\{([^}]*)\}/.exec(sheet)?.[1] ?? "";
     // A field with a hint or an error grows downwards; its neighbours stay in line.
     expect(rule).toMatch(/align-items:\s*start;/);
+  });
+
+  it("keeps a record's states out of the row actions, which lean right", () => {
+    const pages = join(ROOT, "lib/react/pages");
+    const wrong = readdirSync(pages).filter((file) =>
+      /hd-service-actions[^>]*>\s*(?:\{[^}]*\}\s*)?<StatusBadge/.test(
+        readFileSync(join(pages, file), "utf8")
+      )
+    );
+    expect(wrong).toEqual([]);
   });
 });

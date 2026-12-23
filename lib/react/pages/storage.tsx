@@ -763,7 +763,7 @@ const setColumns = (
       const status = safekeepingStatus(row.status);
       const advice = adviceText(row);
       return (
-        <span className="hd-service-actions hd-service-nowrap">
+        <span className="hd-service-badges">
           <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
           {advice === null ? null : (
             <span title={advice}>
