@@ -17,6 +17,7 @@ import {
   formatDateTime,
   formatMoney,
   Input,
+  Modal,
   ReadOnlyValue,
   StatusBadge,
   toast,
@@ -88,6 +89,15 @@ type Money = {
   readonly isReversal: boolean;
 };
 
+/** A closed day of a till (`billing.cashSession.closed`). */
+type ClosedDay = {
+  readonly id: string;
+  readonly date: string;
+  readonly account: string;
+  readonly counted: number;
+  readonly difference: number;
+};
+
 /** A movement's kind in words; the engine's `expense` is the staff's money (Personel). */
 const MONEY_KINDS: Readonly<Record<string, string>> = {
   collection: "Tahsilat",
@@ -145,6 +155,7 @@ const BillingPage = ({
     initial === "cash" ? "invoices" : (initial ?? "invoices")
   );
   const [isClosing, setClosing] = useState(initial === "cash");
+  const [isListingClosed, setListingClosed] = useState(false);
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
   const invoices = useLoad(
@@ -211,218 +222,293 @@ const BillingPage = ({
           ? money
           : invoices;
   return (
-    <ListPage
-      title="Kasa ve faturalar"
-      primaryAction={{
-        label: "Gün sonu kasa kapanışı",
-        onClick: () => setClosing(true),
-      }}
-      tabs={{
-        items: tabs.map((each) => ({
-          id: each.id,
-          label: each.label,
-          count: counts[each.id] ?? 0,
-        })),
-        activeId: tab,
-        onChange: (id) => {
-          setTab(id);
-          navigation.replace({ view: "billing", tab: id });
-        },
-      }}
-      search={{
-        value: search,
-        onChange: setSearch,
-        placeholder: "Fatura no ya da müşteri",
-      }}
-      isLoading={current.isLoading && current.data === null}
-      error={current.error}
-      onRetry={current.reload}
-      isEmpty={
-        tab === "claims"
-          ? claims.rows.length === 0
-          : tab === "collections"
-            ? (collections.data?.rows.length ?? 0) === 0
-            : tab === "money"
-              ? moneyRows.length === 0
-              : rows.length === 0
-      }
-      isFiltered={search !== ""}
-      onClearFilter={() => setSearch("")}
-      empty={
-        tab === "claims"
-          ? {
-              title: "Bu ay garantili iş yok.",
-              description: `Garantili ${lower("workOrder")} tamamlanınca markanın hakediş satırı burada listelenir.`,
-            }
-          : tab === "money"
-            ? {
-                title: "Kasa ve banka hareketi yok.",
-                description:
-                  "Tahsilatlar, kaporalar ve personele yapılan ödemeler burada listelenir.",
-              }
+    <>
+      <ListPage
+        title="Kasa ve faturalar"
+        primaryAction={{
+          label: "Gün sonu kasa kapanışı",
+          onClick: () => setClosing(true),
+        }}
+        tabs={{
+          items: tabs.map((each) => ({
+            id: each.id,
+            label: each.label,
+            count: counts[each.id] ?? 0,
+          })),
+          activeId: tab,
+          onChange: (id) => {
+            setTab(id);
+            navigation.replace({ view: "billing", tab: id });
+          },
+        }}
+        search={{
+          value: search,
+          onChange: setSearch,
+          placeholder: "Fatura no ya da müşteri",
+        }}
+        isLoading={current.isLoading && current.data === null}
+        error={current.error}
+        onRetry={current.reload}
+        isEmpty={
+          tab === "claims"
+            ? claims.rows.length === 0
             : tab === "collections"
+              ? (collections.data?.rows.length ?? 0) === 0
+              : tab === "money"
+                ? moneyRows.length === 0
+                : rows.length === 0
+        }
+        isFiltered={search !== ""}
+        onClearFilter={() => setSearch("")}
+        empty={
+          tab === "claims"
+            ? {
+                title: "Bu ay garantili iş yok.",
+                description: `Garantili ${lower("workOrder")} tamamlanınca markanın hakediş satırı burada listelenir.`,
+              }
+            : tab === "money"
               ? {
-                  title: "Tahsilat yok.",
+                  title: "Kasa ve banka hareketi yok.",
                   description:
-                    "Faturadan tahsil edilen ödemeler burada listelenir.",
+                    "Tahsilatlar, kaporalar ve personele yapılan ödemeler burada listelenir.",
                 }
-              : tab === "unpaid"
+              : tab === "collections"
                 ? {
-                    title: "Ödenmemiş fatura yok.",
-                    description: "Bütün faturalar tahsil edildi.",
+                    title: "Tahsilat yok.",
+                    description:
+                      "Faturadan tahsil edilen ödemeler burada listelenir.",
                   }
-                : {
-                    title: "Henüz fatura yok.",
-                    description: `İş tamamlanınca ${lower("workOrder.abl")} Fatura kes ile kesilir.`,
-                  }
-      }
-      // Marka hakedişi's month and brand stand at the title's right.
-      {...(tab === "claims" ? { actions: claims.actions } : {})}
-      testId="billing"
-    >
-      {tab === "claims" ? (
-        claims.view
-      ) : tab === "money" ? (
-        <DataTable<Money>
-          label="Kasa ve banka"
-          rows={moneyRows}
-          getRowKey={(row) => row.id}
-          columns={[
-            {
-              key: "date",
-              label: "Gün",
-              render: (row) => formatDate(row.date),
-            },
-            {
-              key: "account",
-              label: "Kasa / banka",
-              render: (row) => row.account,
-            },
-            {
-              key: "kind",
-              label: "Hareket",
-              isAlwaysVisible: true,
-              render: (row) =>
-                row.isReversal
-                  ? "Ters kayıt"
-                  : (MONEY_KINDS[row.kind] ?? "Diğer"),
-            },
-            {
-              key: "description",
-              label: "Açıklama",
-              render: (row) => row.description || row.party || "–",
-            },
-            {
-              key: "amount",
-              label: "Tutar",
-              isMoney: true,
-              isAlwaysVisible: true,
-              // In is plus, out is minus: one amount, never an empty money cell.
-              render: (row) => formatMoney(row.amount),
-            },
-          ]}
-        />
-      ) : tab === "collections" ? (
-        <DataTable<Collection>
-          label="Tahsilatlar"
-          rows={collections.data?.rows ?? []}
-          getRowKey={(row) => row.id}
-          onRowActivate={(row) =>
-            void print({ output: "receipt", record: row.id })
-          }
-          columns={[
-            {
-              key: "date",
-              label: "Tarih",
-              render: (row) => formatDate(row.date),
-            },
-            {
-              key: "customer",
-              label: "Müşteri",
-              isAlwaysVisible: true,
-              render: (row) => (
-                <Reference
-                  text={row.customer}
-                  onOpen={open("customer", row.customerId)}
-                />
-              ),
-            },
-            {
-              key: "method",
-              label: "Ödeme yolu",
-              render: (row) => METHODS[row.method ?? ""] ?? "–",
-            },
-            {
-              key: "amount",
-              label: "Tutar",
-              isMoney: true,
-              isAlwaysVisible: true,
-              render: (row) => formatMoney(row.amount),
-            },
-          ]}
-        />
-      ) : (
-        <DataTable<Invoice>
-          label="Faturalar"
-          rows={rows}
-          getRowKey={(row) => row.id}
-          onRowActivate={(row) =>
-            navigation.navigate({ view: "invoice", id: row.id })
-          }
-          columns={[
-            {
-              key: "number",
-              label: "Fatura no",
-              isAlwaysVisible: true,
-              render: (row) => row.number ?? "Taslak",
-            },
-            {
-              key: "e_document",
-              label: "e-Belge no",
-              render: (row) => row.e_document_number ?? "–",
-            },
-            {
-              key: "date",
-              label: "Tarih",
-              render: (row) => formatDate(row.date),
-            },
-            {
-              key: "customer",
-              label: "Müşteri",
-              render: (row) => (
-                <Reference
-                  text={row.party_name}
-                  onOpen={open("customer", row.account)}
-                />
-              ),
-            },
-            {
-              key: "status",
-              label: "Durum",
-              render: (row) => {
-                const status = invoiceBadge(row);
-                return (
-                  <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-                );
+                : tab === "unpaid"
+                  ? {
+                      title: "Ödenmemiş fatura yok.",
+                      description: "Bütün faturalar tahsil edildi.",
+                    }
+                  : {
+                      title: "Henüz fatura yok.",
+                      description: `İş tamamlanınca ${lower("workOrder.abl")} Fatura kes ile kesilir.`,
+                    }
+        }
+        // A closed day's report is printed again from here.
+        {...(tab === "money"
+          ? {
+              moreActions: [
+                {
+                  id: "closed-days",
+                  label: "Kasa kapanışları",
+                  onSelect: () => setListingClosed(true),
+                },
+              ],
+            }
+          : {})}
+        // Marka hakedişi's month and brand stand at the title's right.
+        {...(tab === "claims" ? { actions: claims.actions } : {})}
+        testId="billing"
+      >
+        {tab === "claims" ? (
+          claims.view
+        ) : tab === "money" ? (
+          <DataTable<Money>
+            label="Kasa ve banka"
+            rows={moneyRows}
+            getRowKey={(row) => row.id}
+            columns={[
+              {
+                key: "date",
+                label: "Gün",
+                render: (row) => formatDate(row.date),
               },
-            },
-            {
-              key: "payable",
-              label: "Tutar",
-              isMoney: true,
-              render: (row) => formatMoney(row.payable),
-            },
-            {
-              key: "open",
-              label: "Kalan",
-              isMoney: true,
-              isAlwaysVisible: true,
-              render: (row) => formatMoney(row.open_amount),
-            },
-          ]}
-        />
-      )}
-    </ListPage>
+              {
+                key: "account",
+                label: "Kasa / banka",
+                render: (row) => row.account,
+              },
+              {
+                key: "kind",
+                label: "Hareket",
+                isAlwaysVisible: true,
+                render: (row) =>
+                  row.isReversal
+                    ? "Ters kayıt"
+                    : (MONEY_KINDS[row.kind] ?? "Diğer"),
+              },
+              {
+                key: "description",
+                label: "Açıklama",
+                render: (row) => row.description || row.party || "–",
+              },
+              {
+                key: "amount",
+                label: "Tutar",
+                isMoney: true,
+                isAlwaysVisible: true,
+                // In is plus, out is minus: one amount, never an empty money cell.
+                render: (row) => formatMoney(row.amount),
+              },
+            ]}
+          />
+        ) : tab === "collections" ? (
+          <DataTable<Collection>
+            label="Tahsilatlar"
+            rows={collections.data?.rows ?? []}
+            getRowKey={(row) => row.id}
+            onRowActivate={(row) =>
+              void print({ output: "receipt", record: row.id })
+            }
+            columns={[
+              {
+                key: "date",
+                label: "Tarih",
+                render: (row) => formatDate(row.date),
+              },
+              {
+                key: "customer",
+                label: "Müşteri",
+                isAlwaysVisible: true,
+                render: (row) => (
+                  <Reference
+                    text={row.customer}
+                    onOpen={open("customer", row.customerId)}
+                  />
+                ),
+              },
+              {
+                key: "method",
+                label: "Ödeme yolu",
+                render: (row) => METHODS[row.method ?? ""] ?? "–",
+              },
+              {
+                key: "amount",
+                label: "Tutar",
+                isMoney: true,
+                isAlwaysVisible: true,
+                render: (row) => formatMoney(row.amount),
+              },
+            ]}
+          />
+        ) : (
+          <DataTable<Invoice>
+            label="Faturalar"
+            rows={rows}
+            getRowKey={(row) => row.id}
+            onRowActivate={(row) =>
+              navigation.navigate({ view: "invoice", id: row.id })
+            }
+            columns={[
+              {
+                key: "number",
+                label: "Fatura no",
+                isAlwaysVisible: true,
+                render: (row) => row.number ?? "Taslak",
+              },
+              {
+                key: "e_document",
+                label: "e-Belge no",
+                render: (row) => row.e_document_number ?? "–",
+              },
+              {
+                key: "date",
+                label: "Tarih",
+                render: (row) => formatDate(row.date),
+              },
+              {
+                key: "customer",
+                label: "Müşteri",
+                render: (row) => (
+                  <Reference
+                    text={row.party_name}
+                    onOpen={open("customer", row.account)}
+                  />
+                ),
+              },
+              {
+                key: "status",
+                label: "Durum",
+                render: (row) => {
+                  const status = invoiceBadge(row);
+                  return (
+                    <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+                  );
+                },
+              },
+              {
+                key: "payable",
+                label: "Tutar",
+                isMoney: true,
+                render: (row) => formatMoney(row.payable),
+              },
+              {
+                key: "open",
+                label: "Kalan",
+                isMoney: true,
+                isAlwaysVisible: true,
+                render: (row) => formatMoney(row.open_amount),
+              },
+            ]}
+          />
+        )}
+      </ListPage>
+      {isListingClosed ? (
+        <ClosedDaysDialog onClose={() => setListingClosed(false)} />
+      ) : null}
+    </>
+  );
+};
+
+/** Kasa kapanışları: the closed days, newest first; a row opens its report, ready to print again. */
+const ClosedDaysDialog = ({
+  onClose,
+}: {
+  readonly onClose: () => void;
+}): ReactElement => {
+  const { call, print } = useService();
+  const load = useLoad(
+    () => call<readonly ClosedDay[]>("billing.cashSession.closed", {}),
+    []
+  );
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title="Kasa kapanışları"
+      closeLabel="Kapat"
+      size="document"
+      testId="closed-days"
+    >
+      <DataTable<ClosedDay>
+        label="Kasa kapanışları"
+        rows={load.data ?? []}
+        isLoading={load.isLoading && load.data === null}
+        error={load.error}
+        emptyMessage="Kapanmış gün yok."
+        getRowKey={(row) => row.id}
+        onRowActivate={(row) => {
+          onClose();
+          void print({ output: "cash-close", record: row.id });
+        }}
+        columns={[
+          {
+            key: "date",
+            label: "Gün",
+            isAlwaysVisible: true,
+            render: (row) => formatDate(row.date),
+          },
+          { key: "account", label: "Kasa", render: (row) => row.account },
+          {
+            key: "counted",
+            label: "Sayılan",
+            isMoney: true,
+            render: (row) => formatMoney(row.counted),
+          },
+          {
+            key: "difference",
+            label: "Fark",
+            isMoney: true,
+            isAlwaysVisible: true,
+            render: (row) => formatMoney(row.difference),
+          },
+        ]}
+      />
+    </Modal>
   );
 };
 

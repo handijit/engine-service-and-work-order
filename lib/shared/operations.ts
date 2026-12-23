@@ -184,6 +184,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "billing.cashSession.open": op("billing", "write", COLLECT),
     "billing.cashSession.current": op("billing", "read"),
     "billing.cashSession.close": op("billing", "write", COLLECT),
+    "billing.cashSession.closed": op("billing", "read"),
     "billing.dayEnd": op("billing", "read"),
     "billing.account.state": op("billing", "read"),
     "billing.statement": op("billing", "read"),

@@ -7,6 +7,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.2.0] - 2026-12-23
+
+### Added
+
+- Kasa ve banka has "Kasa kapanışları": the closed days, and each one's report printed again
+  (`billing.cashSession.closed`).
+
 ## [14.1.1] - 2026-12-23
 
 ### Fixed

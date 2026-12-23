@@ -228,6 +228,18 @@ describe("billing: deposits, the till's session and the day end", () => {
         })
       );
       expect(report.paper).toBe("receipt-80");
+      // A closed day stays in the list its report is printed again from.
+      expect(
+        valueOf<unknown[]>(world.call("billing.cashSession.closed", {}))
+      ).toEqual([
+        {
+          id: summary.session.id,
+          date: "2026-11-12",
+          account: expect.any(String) as string,
+          counted: 59_000,
+          difference: -1_000,
+        },
+      ]);
       // Cash taken while the till is closed opens its session at what it holds: the next count
       // sees it once.
       valueOf(

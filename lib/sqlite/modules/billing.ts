@@ -1235,6 +1235,21 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             : { handover: { accountId: tillOf(handoverTill) } }),
         }),
     }),
+    "billing.cashSession.closed": operation({
+      input: z
+        .object({ limit: z.number().int().min(1).max(500).default(100) })
+        .default({ limit: 100 }),
+      run: ({ limit }) =>
+        db
+          .prepare(
+            `SELECT s.id AS id, s.closing_date AS date, a.name AS account, s.counted AS counted,
+               s.difference AS difference
+             FROM treasury_session s JOIN treasury_account a ON a.id = s.account_id
+             WHERE s.deleted_at IS NULL AND s.status = 'closed'
+             ORDER BY s.closed_at DESC, s.id DESC LIMIT ?`
+          )
+          .all(limit),
+    }),
     "billing.dayEnd": operation({
       input: z.object({
         date: day.optional(),
