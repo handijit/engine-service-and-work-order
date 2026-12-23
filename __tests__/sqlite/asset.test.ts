@@ -2,7 +2,15 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  refusalOf,
+  reportRows,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+  writer,
+} from "../support/world";
 
 let world: TestWorld;
 beforeEach(() => {
@@ -334,6 +342,52 @@ describe("asset: section 5.2's operations", () => {
       expect(
         refusalOf(world.call("asset.labels.assign", { objects: [] })).code
       ).toBe("INVALID");
+    },
+    SLOW
+  );
+
+  it(
+    "shows a plan's next day after an undo wrote its rule back",
+    () => {
+      const owner = save(world, "party.account", {
+        name: "Ayşe Yılmaz",
+        kind: "individual",
+      });
+      const car = save(world, "vehicle.profile", {
+        plate: "35 KL 778",
+        owner: owner.id,
+      });
+      const plan = save(world, "asset.plan", {
+        object: car.object as string,
+        name: "Kontrol",
+        interval_unit: "month",
+        interval_every: 12,
+        start_on: "2026-08-14",
+        reminder_days: 15,
+      });
+      expect(plan.due_on).toBe("2027-08-14");
+      // An undo writes the row's earlier values itself, past the plans' service.
+      const undo = (every: number): void => {
+        const db = writer(world);
+        db.prepare(
+          "UPDATE asset_plan_rule SET interval_every = ? WHERE id = ?"
+        ).run(every, plan.id);
+        db.close();
+      };
+      const reportedDay = (): unknown =>
+        reportRows(world, "R10").find((row) => row.plan === "Kontrol")?.due_on;
+      undo(6);
+      expect(rowOf(world.call("asset.plan:get", plan.id)).due_on).toBe(
+        "2027-02-14"
+      );
+      undo(3);
+      expect(
+        world
+          .call<Page>("asset.plan:list", { filters: { object: [car.object] } })
+          .rows.find((row) => row.id === plan.id)?.due_on
+      ).toBe("2026-11-14");
+      undo(9);
+      expect(reportedDay()).toBe("2027-05-14");
     },
     SLOW
   );

@@ -14,6 +14,7 @@ All notable changes to this package are documented here. The format follows
   engine kept an older copy of engine-kit's list search; the copy and its phone text are gone, and what is searched in
   memory is searched by one function, `findsText`, which folds Turkish letters as the lists do.
 - A page opened when a save finishes no longer pulls back a user who has left it meanwhile.
+- A periodic job's next day is right in its list, on its card and in "Yaklaşan periyodik işler" (R10) after an undo.
 
 ### Changed
 

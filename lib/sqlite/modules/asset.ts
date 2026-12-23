@@ -212,7 +212,9 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
         ? daysBetween(world.today(), raw.due_on)
         : null,
   });
+  // Every read of the plans' states here settles them first: an undo takes a changed rule's away.
   const getPlan = (id: string): RecordServiceRow | null => {
+    asset.plans.settle();
     const raw = db
       .prepare(
         `SELECT ${PLAN_SELECT} FROM ${PLAN_FROM} WHERE r.deleted_at IS NULL AND r.id = ?`
@@ -222,6 +224,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
   };
   const planOps = world.bridge(ASSET_PLAN, {
     list: ({ search, filters, offset, limit }) => {
+      asset.plans.settle();
       const page = readPage<Raw>(db, {
         select: PLAN_SELECT,
         from: PLAN_FROM,

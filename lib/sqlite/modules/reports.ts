@@ -417,9 +417,12 @@ const report = (
 });
 
 const serviceReports = ({
+  settlePlans,
   stages,
   treadMin,
 }: {
+  /** Works out the plans' days an undo took away, before a report's own SQL reads them. */
+  readonly settlePlans: () => void;
   /** The stage sets' stages as `<set>|<stage>` and their labels (the sector's flows). */
   readonly stages: () => readonly { value: string; label: string }[];
   /** The tread a tyre set is worn at (`safekeeping.treadMin`, `Qty4` mm). */
@@ -786,8 +789,10 @@ const serviceReports = ({
       description:
         "Bakım, muayene ve sigorta gibi periyodik işlerin gelen ve geçen günleri.",
       keywords: "bakım muayene sigorta süresi geçen",
-      source: (values) => ({
-        sql: `SELECT r.id AS id, service_object_code(o.id, o.code) AS object, o.name AS object_name, r.name AS plan,
+      source: (values) => {
+        settlePlans();
+        return {
+          sql: `SELECT r.id AS id, service_object_code(o.id, o.code) AS object, o.name AS object_name, r.name AS plan,
             r.name_sort AS plan_sort, ${labelSql("r.kind", PLAN_KIND_OPTIONS)} AS kind, s.due_on AS due_on,
             s.forecast_on AS forecast_on, s.remind_on AS remind_on,
             CAST(julianday(s.due_on) - julianday(?) AS INTEGER) AS days_left,
@@ -801,8 +806,9 @@ const serviceReports = ({
             ORDER BY ow.from_date DESC LIMIT 1)
           WHERE r.deleted_at IS NULL AND r.active = 1 AND o.deleted_at IS NULL
             AND s.due_on IS NOT NULL`,
-        params: [asOf(values), asOf(values)],
-      }),
+          params: [asOf(values), asOf(values)],
+        };
+      },
       rowKey: "id",
       columns: [
         code("object", OBJECT_CODE),
@@ -1695,6 +1701,9 @@ const reportOperations = (
     readonly tyresOnly?: true;
   })[] = [
     ...serviceReports({
+      settlePlans: () => {
+        world.services.asset.plans.settle();
+      },
       stages: () =>
         [WORKSHOP_FLOW, FIELD_FLOW].flatMap((flow) =>
           world.services.workflow
