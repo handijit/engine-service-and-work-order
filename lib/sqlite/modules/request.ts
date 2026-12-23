@@ -578,7 +578,7 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             ]),
             search: z.string().default(""),
             offset: z.number().int().min(0).default(0),
-            limit: z.number().int().min(1).max(500).default(100),
+            limit: z.number().int().min(1).max(1000).default(100),
           })
           .default({ tab: "open", search: "", offset: 0, limit: 100 }),
         run: ({ tab, search, offset, limit }) => {

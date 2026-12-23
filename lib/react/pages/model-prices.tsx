@@ -14,7 +14,7 @@ import type { QualityClass } from "@handijitcom/engine-service-and-work-order";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useService, WholeNumberInput } from "../kit";
+import { DecimalField, sayError, useService, WholeNumberInput } from "../kit";
 import { classLabel, supportDaysOf, supportDaysText } from "../quality";
 import type { Service } from "./services";
 import { toKurus, toPrice4 } from "./services";
@@ -259,16 +259,12 @@ const ModelPriceDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="KDV oranı (%)" error={errors.vat}>
-            {(props) => (
-              <Input
-                {...props}
-                inputMode="decimal"
-                value={vat}
-                onChange={(event) => setVat(event.target.value)}
-              />
-            )}
-          </Field>
+          <DecimalField
+            label="KDV oranı (%)"
+            error={errors.vat}
+            value={vat}
+            onChange={setVat}
+          />
         </FormGridItem>
         <FormGridItem span={6}>
           <Field

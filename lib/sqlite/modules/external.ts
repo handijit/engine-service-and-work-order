@@ -232,7 +232,7 @@ const externalOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           workOrder: id.optional(),
           search: z.string().default(""),
           offset: z.number().int().min(0).default(0),
-          limit: z.number().int().min(1).max(500).default(200),
+          limit: z.number().int().min(1).max(1000).default(200),
         })
         .default({ tab: "sent", search: "", offset: 0, limit: 200 }),
       run: ({ tab, workOrder, search, offset, limit }) => {

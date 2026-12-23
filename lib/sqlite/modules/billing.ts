@@ -46,6 +46,7 @@ import {
   toReportDocument,
 } from "@handijitcom/report/print";
 import { readReport } from "@handijitcom/report/sqlite";
+import { searchClause } from "@handijitcom/engine-kit/sqlite";
 import { toReportTables } from "@handijitcom/report";
 import { z } from "zod";
 
@@ -317,24 +318,25 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   };
 
   // --- Records: invoices, series, tills --------------------------------------------------------
+  const invoiceRow = documentRow((invoice) => ({
+    due_date: invoice.dueDate,
+    e_document_number: invoice.eDocumentNumber,
+    e_document_uuid: invoice.eDocumentUuid,
+    work_order:
+      invoice.origin?.type === WORK_ORDER_TYPE ? invoice.origin.id : null,
+    // ORTAK §17: the invoice posts no debt; what is unpaid of it is its work orders' open debt.
+    open_amount: debts.invoiceOpen({
+      id: invoice.id,
+      accountId: invoice.accountId,
+      status: invoice.status,
+      payable: invoice.totals.payable,
+    }),
+  }));
   const invoiceOps = documentRecordOps(world, {
     definition: INVOICE as never,
     type: SALES_INVOICE,
     origin: WORK_ORDER_TYPE,
-    row: documentRow((invoice) => ({
-      due_date: invoice.dueDate,
-      e_document_number: invoice.eDocumentNumber,
-      e_document_uuid: invoice.eDocumentUuid,
-      work_order:
-        invoice.origin?.type === WORK_ORDER_TYPE ? invoice.origin.id : null,
-      // ORTAK §17: the invoice posts no debt; what is unpaid of it is its work orders' open debt.
-      open_amount: debts.invoiceOpen({
-        id: invoice.id,
-        accountId: invoice.accountId,
-        status: invoice.status,
-        payable: invoice.totals.payable,
-      }),
-    })),
+    row: invoiceRow,
     header: (value) => ({
       date: value("date"),
       dueDate: value("due_date"),
@@ -1087,6 +1089,44 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         return debts.statement(account, { from, to });
       },
     }),
+    // Ödenmemiş: the issued invoices with money still open, newest first, whatever their age.
+    "billing.invoice.unpaid": operation({
+      input: z.object({
+        search: z.string().max(100).optional(),
+        offset: z.number().int().min(0).default(0),
+        limit: z.number().int().min(1).max(1000).default(200),
+      }),
+      run: ({ search, offset, limit }) => {
+        // Only an account with an open debt can have one: the paid years are not read.
+        const accountIds = (
+          db
+            .prepare(
+              `SELECT DISTINCT m.account_id AS id
+               FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
+               WHERE m.side = 'debit' AND o.open_amount > 0`
+            )
+            .all() as { id: string }[]
+        ).map((row) => row.id);
+        const rows: RecordServiceRow[] = [];
+        for (let from = 0, total = 1; accountIds.length > 0 && from < total;) {
+          const page = documents.list({
+            types: [SALES_INVOICE],
+            accountIds,
+            ...(search === undefined || search === "" ? {} : { search }),
+            offset: from,
+            limit: 200,
+          });
+          rows.push(
+            ...page.rows
+              .map(invoiceRow)
+              .filter((row) => Number(row.open_amount) > 0)
+          );
+          from += 200;
+          total = page.total;
+        }
+        return { rows: rows.slice(offset, offset + limit), total: rows.length };
+      },
+    }),
     "billing.debtors": operation({
       input: z
         .object({
@@ -1236,7 +1276,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     }),
     "billing.cashSession.closed": operation({
       input: z
-        .object({ limit: z.number().int().min(1).max(500).default(100) })
+        .object({ limit: z.number().int().min(1).max(1000).default(100) })
         .default({ limit: 100 }),
       run: ({ limit }) =>
         db
@@ -1269,16 +1309,22 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         .object({
           from: day.optional(),
           to: day.optional(),
+          search: z.string().max(100).optional(),
           offset: z.number().int().min(0).optional(),
-          limit: z.number().int().min(1).max(500).optional(),
+          limit: z.number().int().min(1).max(1000).optional(),
         })
         .optional(),
       run: (input) => {
         const from = input?.from ?? null;
         const to = input?.to ?? null;
+        const found = searchClause(
+          "customfield_fold(COALESCE(m.party_name, '') || ' ' || COALESCE(m.description, ''))",
+          input?.search ?? ""
+        );
         const where = `m.deleted_at IS NULL AND a.kind IN ('cash', 'bank')
-          AND (? IS NULL OR m.date >= ?) AND (? IS NULL OR m.date <= ?)`;
-        const params = [from, from, to, to];
+          AND (? IS NULL OR m.date >= ?) AND (? IS NULL OR m.date <= ?)
+          ${found.sql === "" ? "" : `AND (${found.sql})`}`;
+        const params = [from, from, to, to, ...found.params];
         const total = (
           db
             .prepare(

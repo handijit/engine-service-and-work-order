@@ -20,7 +20,7 @@ import type { ServiceWorld } from "../world";
 const id = z.uuid();
 const page = {
   search: z.string().max(100).optional(),
-  limit: z.number().int().min(1).max(500).default(100),
+  limit: z.number().int().min(1).max(1000).default(100),
   offset: z.number().int().min(0).default(0),
 };
 
@@ -193,8 +193,8 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
       },
     }),
     "workorder.view.objects": operation({
-      input: z.object({ owner: id.optional(), ...page }),
-      run: ({ owner, search, limit, offset }) => {
+      input: z.object({ id: id.optional(), owner: id.optional(), ...page }),
+      run: ({ id: objectId, owner, search, limit, offset }) => {
         const vehicle = vehicleJoin();
         const ownerOf = `(SELECT s.party_id FROM asset_ownership s WHERE s.object_id = o.id
           AND s.role = 'owner' AND s.to_date IS NULL AND s.deleted_at IS NULL
@@ -211,6 +211,7 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
             LEFT JOIN party_contact c ON c.id = a.contact_id`,
           where: allOf([
             { sql: "o.deleted_at IS NULL", params: [] },
+            inClause("o.id", objectId === undefined ? undefined : [objectId]),
             owner === undefined
               ? { sql: "", params: [] }
               : { sql: `${ownerOf} = ?`, params: [owner] },

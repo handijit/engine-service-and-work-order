@@ -46,17 +46,19 @@ import { useEffect, useState } from "react";
 
 import { grossKurusOf, LINE_PRICE_LABELS } from "../line-price";
 import {
+  DecimalField,
   fieldError,
   Reference,
   sayError,
   useLoad,
   useOpen,
+  useRows,
   useService,
 } from "../kit";
 import { useSearch } from "../use-search";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
-import { useCustomerSearch } from "./contracts";
+import { CustomerField } from "./contracts";
 
 /** A quote's line as `sales.quote.get` answers it (`Qty4`, `Price4`, `Pct2`, kuruş). */
 type QuoteLine = {
@@ -176,20 +178,13 @@ const QuotesTab = ({
   /** Tells the page its tab's count after a change (a new quote). */
   readonly onCounted: () => void;
 }): ReactElement => {
-  const { call } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
   const [search, setSearch] = useState("");
   const [isNew, setNew] = useState(false);
-  const list = useLoad(
-    () =>
-      call<Page<QuoteRow>>("sales.quote.list", {
-        ...(search === "" ? {} : { search }),
-      }),
-    [search]
-  );
-  const rows = list.data?.rows ?? [];
+  const list = useRows<QuoteRow>("sales.quote.list", { search });
+  const { rows } = list;
   return (
     <>
       <ListPage
@@ -202,6 +197,7 @@ const QuotesTab = ({
           placeholder: "Teklif no, müşteri ya da konu",
         }}
         isLoading={list.isLoading && list.data === null}
+        {...list.foot}
         error={list.error}
         onRetry={list.reload}
         isEmpty={rows.length === 0}
@@ -298,7 +294,6 @@ const NewQuoteDialog = ({
   readonly onMade: (id: string) => void;
 }): ReactElement => {
   const { call } = useService();
-  const customers = useCustomerSearch();
   const [account, setAccount] = useState<string | null>(fixed ?? null);
   const [subject, setSubject] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -342,29 +337,11 @@ const NewQuoteDialog = ({
       <FormGrid>
         {fixed === undefined ? (
           <FormGridItem span={12}>
-            <Field
-              label="Müşteri"
-              isRequired
+            <CustomerField
+              value={account}
+              onChange={setAccount}
               error={fieldError(error, "account")}
-            >
-              {(props) => (
-                <Combobox<string>
-                  id={props.id}
-                  label="Müşteri"
-                  options={[...customers.options]}
-                  value={account}
-                  onChange={setAccount}
-                  onSearch={customers.search}
-                  isLoading={customers.isLoading}
-                  labels={{
-                    placeholder: "Müşteri seçin",
-                    searchPlaceholder: "Ad ya da telefonla arayın",
-                    emptyMessage: "Bulunamadı.",
-                    clearLabel: "Seçimi kaldır",
-                  }}
-                />
-              )}
-            </Field>
+            />
           </FormGridItem>
         ) : null}
         <FormGridItem span={12}>
@@ -636,16 +613,7 @@ const QuoteLineDialog = ({
             </Field>
           </FormGridItem>
           <FormGridItem span={4}>
-            <Field label="KDV oranı (%)">
-              {(props) => (
-                <Input
-                  {...props}
-                  inputMode="decimal"
-                  value={vat}
-                  onChange={(event) => setVat(event.target.value)}
-                />
-              )}
-            </Field>
+            <DecimalField label="KDV oranı (%)" value={vat} onChange={setVat} />
           </FormGridItem>
           {line === undefined ? null : (
             <FormGridItem span={12}>

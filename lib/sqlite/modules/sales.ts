@@ -369,7 +369,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       input: z.object({
         search: z.string().trim().optional(),
         account: id.optional(),
-        limit: z.number().int().min(1).max(500).default(200),
+        limit: z.number().int().min(1).max(1000).default(200),
       }),
       run: ({ search, account, limit }) => {
         const rows = listOf({

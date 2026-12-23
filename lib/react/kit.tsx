@@ -1,6 +1,8 @@
 import { fieldError, ProgramRefusalError } from "@handijitcom/app-kit";
 import type { ProgramBridge, ProgramClient } from "@handijitcom/app-kit";
 import { DocumentPreview, useNavigation } from "@handijitcom/app-kit/react";
+import type { ListPageProps } from "@handijitcom/app-kit/react";
+import type { Load } from "@handijitcom/app-kit/program-react";
 import {
   useDocumentActions,
   useLoad,
@@ -11,7 +13,16 @@ import type {
   ServiceModuleId,
   ServiceProgramProfile,
 } from "@handijitcom/engine-service-and-work-order";
-import { RecordLink, ScaledInput, toast } from "@handijitcom/ui";
+import {
+  Button,
+  DateField,
+  Field,
+  Input,
+  RecordLink,
+  ScaledInput,
+  toast,
+  UIVariant,
+} from "@handijitcom/ui";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { createContext, useContext, useMemo, useState } from "react";
 
@@ -294,9 +305,113 @@ const WholeNumberInput = ({
   );
 };
 
+type TypedField = {
+  readonly label: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly isRequired?: boolean;
+  readonly error?: ComponentProps<typeof Field>["error"];
+};
+
+/** A day in a form. */
+const DayField = ({ value, onChange, ...field }: TypedField): ReactElement => (
+  <Field {...field}>
+    {(props) => (
+      <DateField
+        {...props}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    )}
+  </Field>
+);
+
+/** An amount, a rate or a quantity in a form, as typed. */
+const DecimalField = ({
+  value,
+  onChange,
+  ...field
+}: TypedField): ReactElement => (
+  <Field {...field}>
+    {(props) => (
+      <Input
+        {...props}
+        inputMode="decimal"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    )}
+  </Field>
+);
+
+/** How many rows a list reads at first and at each "Daha fazla göster", and the most it shows. */
+const LIST_STEP = 200;
+const LIST_MAX = 1000;
+
+/** What `useRows` answers: the load, its rows, how many there are and the line under the table. */
+type Rows<Row, Answer> = Load<Answer> & {
+  readonly rows: readonly Row[];
+  readonly total: number;
+  readonly foot: Pick<ListPageProps, "footer">;
+};
+
+/**
+ * A page's list: its first rows, and more of them on asking. A list that is cut says so under its
+ * table (`foot`, `ListPage`'s `footer`): never a silent end. `input` null reads nothing.
+ */
+const useRows = <Row, Answer extends Page<Row> = Page<Row>>(
+  channel: string,
+  input: Readonly<Record<string, unknown>> | null,
+  keys: readonly unknown[] = []
+): Rows<Row, Answer> => {
+  const { call } = useService();
+  // An empty search box asks nothing.
+  const query = input?.search === "" ? { ...input, search: undefined } : input;
+  const asked = JSON.stringify([channel, query]);
+  const [grown, setGrown] = useState({ asked, limit: LIST_STEP });
+  const limit = grown.asked === asked ? grown.limit : LIST_STEP;
+  const load = useLoad(
+    () =>
+      query === null
+        ? Promise.resolve({ rows: [] as Row[], total: 0 } as unknown as Answer)
+        : call<Answer>(channel, { ...query, limit }),
+    [asked, limit, ...keys]
+  );
+  const rows: readonly Row[] = load.data?.rows ?? [];
+  const total = load.data?.total ?? 0;
+  const isFull = rows.length >= LIST_MAX;
+  return {
+    ...load,
+    // The rows on screen stay while more of them are read.
+    isLoading: load.isLoading && limit === LIST_STEP,
+    rows,
+    total,
+    foot:
+      rows.length === 0 || rows.length >= total
+        ? {}
+        : {
+            footer: {
+              count: `${total.toLocaleString("tr-TR")} kayıttan ${rows.length.toLocaleString("tr-TR")} tanesi gösteriliyor.`,
+              hint: isFull ? (
+                "Ötekileri arama kutusundan bulun."
+              ) : (
+                <Button
+                  variant={UIVariant.SECONDARY}
+                  onClick={() => setGrown({ asked, limit: limit + LIST_STEP })}
+                >
+                  Daha fazla göster
+                </Button>
+              ),
+            },
+          },
+  };
+};
+
 export type { Load } from "@handijitcom/app-kit/program-react";
 export type { OutputItem, Page, Service, ShownDocument };
 export {
+  DayField,
+  DecimalField,
   fieldError,
   WholeNumberInput,
   readSetting,
@@ -309,5 +424,6 @@ export {
   todayIso,
   useLoad,
   useOpen,
+  useRows,
   useService,
 };

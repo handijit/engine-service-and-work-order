@@ -28,6 +28,16 @@ const external = [
 const ts = () =>
   typescript({ tsconfig: "./tsconfig.json", noEmitOnError: true });
 
+// The linter's own directives say nothing in a published file. Their lines stay, empty, so the
+// source maps still point right.
+const withoutLintDirectives = () => ({
+  name: "without-lint-directives",
+  renderChunk: (code) => ({
+    code: code.replace(/^[ \t]*\/\/ eslint-disable.*$/gmu, ""),
+    map: null,
+  }),
+});
+
 export default ENTRIES.flatMap(({ name, isClient }) => {
   const input = `./lib/${name}.ts`;
   // Rollup drops module-level directives, so the boundary is written on the output files.
@@ -46,7 +56,7 @@ export default ENTRIES.flatMap(({ name, isClient }) => {
           banner,
         },
       ],
-      plugins: [ts()],
+      plugins: [ts(), withoutLintDirectives()],
     },
     {
       // One bundled declaration per entry, written twice: TypeScript reads the format of a

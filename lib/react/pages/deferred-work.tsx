@@ -86,7 +86,7 @@ const useObjectDeferred = (
         : call<{ rows: readonly DeferredLine[] }>("workorder.deferred.list", {
             object,
             outcome: "open",
-            limit: 500,
+            limit: 1000,
           }),
     [object]
   );

@@ -1,8 +1,6 @@
 import { WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   ChipGroup,
-  Combobox,
-  DateField,
   Field,
   FormGrid,
   FormGridItem,
@@ -14,11 +12,11 @@ import {
   toast,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
-import { useSearch } from "../use-search";
-import type { Load, Page } from "../kit";
+import { DayField, sayError, useLoad, useService } from "../kit";
+import { CustomerField } from "./contracts";
+import type { Load } from "../kit";
 
 /** A type's field as the device form draws it (`asset.device.types`). */
 type DeviceField = {
@@ -150,9 +148,6 @@ const DeviceDialog = ({
           ])
         )
   );
-  const [customers, setCustomers] = useState<
-    readonly { value: string; label: string }[]
-  >([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -160,23 +155,6 @@ const DeviceDialog = ({
   const type =
     list.find((each) => each.id === typeId) ??
     (device === undefined ? list[0] : device.type);
-  const asking = useSearch<Page<{ id: string; name: string }>>();
-  const searchCustomers = (text: string): void => {
-    asking.run(
-      call<Page<{ id: string; name: string }>>("party.account:list", {
-        ...(text.trim() === "" ? {} : { search: text.trim() }),
-        limit: 50,
-      }),
-      (page) =>
-        setCustomers(
-          (page?.rows ?? []).map((row) => ({ value: row.id, label: row.name }))
-        )
-    );
-  };
-  useEffect(() => {
-    if (device === undefined && account === undefined) searchCustomers("");
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the first list once
-  }, []);
   const submit = async (): Promise<void> => {
     if (type === undefined) return;
     const found: Record<string, string> = {};
@@ -242,29 +220,11 @@ const DeviceDialog = ({
       <FormGrid>
         {device === undefined && account === undefined ? (
           <FormGridItem span={6}>
-            <Field
-              label="Müşteri"
-              isRequired
-              {...(errors.owner === undefined ? {} : { error: errors.owner })}
-            >
-              {(props) => (
-                <Combobox<string>
-                  id={props.id}
-                  label="Müşteri"
-                  options={[...customers]}
-                  value={owner}
-                  onChange={setOwner}
-                  onSearch={searchCustomers}
-                  isLoading={asking.isLoading}
-                  labels={{
-                    placeholder: "Müşteri seçin",
-                    searchPlaceholder: "Ad ya da telefonla arayın",
-                    emptyMessage: "Bulunamadı.",
-                    clearLabel: "Seçimi kaldır",
-                  }}
-                />
-              )}
-            </Field>
+            <CustomerField
+              value={owner}
+              onChange={setOwner}
+              error={errors.owner}
+            />
           </FormGridItem>
         ) : null}
         {device === undefined && list.length > 1 ? (
@@ -319,15 +279,11 @@ const DeviceDialog = ({
         </FormGridItem>
         {device === undefined ? null : (
           <FormGridItem span={6}>
-            <Field label="Kurulum tarihi">
-              {(props) => (
-                <DateField
-                  {...props}
-                  value={inServiceOn}
-                  onChange={(event) => setInServiceOn(event.target.value)}
-                />
-              )}
-            </Field>
+            <DayField
+              label="Kurulum tarihi"
+              value={inServiceOn}
+              onChange={setInServiceOn}
+            />
           </FormGridItem>
         )}
         {(type?.fields ?? []).map((field) => (

@@ -47,6 +47,7 @@ import {
   todayIso,
   useLoad,
   useOpen,
+  useRows,
   useService,
 } from "../kit";
 import type { Page } from "../kit";
@@ -198,7 +199,7 @@ const CallsPage = ({
   /** Opens "Yeni çağrı" at once. */
   readonly isNew?: boolean;
 }): ReactElement => {
-  const { call, term } = useService();
+  const { term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "new");
@@ -206,15 +207,15 @@ const CallsPage = ({
   const [search, setSearch] = useState("");
   const [isNew, setNew] = useState(opensNew);
   const [round, setRound] = useState(0);
-  const queue = useLoad(
-    () =>
-      call<Queue>("request.queue", {
-        tab: panel === undefined ? tab : "all",
-        ...(search === "" ? {} : { search }),
-      }),
-    [tab, search, round]
+  const queue = useRows<Queue["rows"][number], Queue>(
+    "request.queue",
+    {
+      tab: panel === undefined ? tab : "all",
+      search,
+    },
+    [round]
   );
-  const rows = queue.data?.rows ?? [];
+  const { rows } = queue;
   return (
     <>
       <ListPage
@@ -248,6 +249,7 @@ const CallsPage = ({
           placeholder: "Ad, telefon, adres ya da cihaz",
         }}
         isLoading={queue.isLoading && queue.data === null}
+        {...queue.foot}
         error={queue.error}
         onRetry={queue.reload}
         isEmpty={rows.length === 0}

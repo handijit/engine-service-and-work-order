@@ -22,7 +22,6 @@ import {
   ChipGroup,
   ConfirmDialog,
   DataTable,
-  DateField,
   Field,
   FormGrid,
   FormGridItem,
@@ -43,6 +42,7 @@ import type { ReactElement } from "react";
 import { Fragment, useState } from "react";
 
 import {
+  DayField,
   Reference,
   sayError,
   todayIso,
@@ -568,25 +568,6 @@ const AmountField = ({
   </Field>
 );
 
-/** A day field. */
-const DayField = ({
-  value,
-  onChange,
-}: {
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-}): ReactElement => (
-  <Field label="Gün" isRequired>
-    {(props) => (
-      <DateField
-        {...props}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    )}
-  </Field>
-);
-
 /**
  * Ödeme yap (FormDialog 480): the person, an advance or partial payment or a salary payment
  * (which suggests what is left), the amount, the day and Nakit (out of the till) or Havale (out of
@@ -706,6 +687,8 @@ const PaymentDialog = ({
         </FormGridItem>
         <FormGridItem span={6}>
           <DayField
+            label="Gün"
+            isRequired
             value={date}
             onChange={(day) => {
               setDate(day);
@@ -838,7 +821,7 @@ const ExpenseDialog = ({
           <AmountField value={amount} onChange={setAmount} />
         </FormGridItem>
         <FormGridItem span={6}>
-          <DayField value={date} onChange={setDate} />
+          <DayField label="Gün" isRequired value={date} onChange={setDate} />
         </FormGridItem>
         {isBusiness ? (
           <FormGridItem span={12}>
@@ -1069,15 +1052,12 @@ const NewStaffDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="İşe giriş" isRequired>
-            {(props) => (
-              <DateField
-                {...props}
-                value={hiredOn}
-                onChange={(event) => setHiredOn(event.target.value)}
-              />
-            )}
-          </Field>
+          <DayField
+            label="İşe giriş"
+            isRequired
+            value={hiredOn}
+            onChange={setHiredOn}
+          />
         </FormGridItem>
         <FormGridItem span={6}>
           <AmountField

@@ -32,6 +32,7 @@ import {
   todayIso,
   useLoad,
   useOpen,
+  useRows,
   useService,
 } from "../kit";
 import type { Page } from "../kit";
@@ -198,17 +199,16 @@ const StoragePage = ({
       uncollected: uncollected.length,
     };
   }, [round]);
-  const sets = useLoad(
-    () =>
-      // Saklanan takımlar, or the sets planned to go out today (Bugün çıkacak).
-      tab === "sets" || tab === "out"
-        ? call<Page<StoredItem>>("safekeeping.view.list", {
-            ...(search === "" ? {} : { search }),
-            ...(tab === "out" ? { plannedOut: todayIso() } : {}),
-            limit: 500,
-          })
-        : Promise.resolve({ rows: [] as StoredItem[], total: 0 }),
-    [tab, search, round]
+  const asked = { search };
+  // Saklanan takımlar, or the sets planned to go out today (Bugün çıkacak).
+  const sets = useRows<StoredItem>(
+    "safekeeping.view.list",
+    tab === "sets"
+      ? asked
+      : tab === "out"
+        ? { ...asked, plannedOut: todayIso() }
+        : null,
+    [round]
   );
   const grid = useLoad(
     () =>
@@ -217,16 +217,12 @@ const StoragePage = ({
         : Promise.resolve(null),
     [tab, round]
   );
-  const season = useLoad(
-    () =>
-      tab === "season"
-        ? call<Page<SeasonRow>>("recall.recall:list", {
-            filters: { reason: ["season"], status: SEASON_OPEN },
-            ...(search === "" ? {} : { search }),
-            limit: 500,
-          })
-        : Promise.resolve({ rows: [] as SeasonRow[], total: 0 }),
-    [tab, search, round]
+  const season = useRows<SeasonRow>(
+    "recall.recall:list",
+    tab === "season"
+      ? { filters: { reason: ["season"], status: SEASON_OPEN }, ...asked }
+      : null,
+    [round]
   );
   const uncollected = useLoad(
     () =>
@@ -279,11 +275,11 @@ const StoragePage = ({
           : uncollected;
   const rowCount =
     tab === "sets" || tab === "out"
-      ? (sets.data?.rows.length ?? 0)
+      ? sets.rows.length
       : tab === "grid"
         ? (grid.data?.bins ?? 0)
         : tab === "season"
-          ? (season.data?.rows.length ?? 0)
+          ? season.rows.length
           : uncollectedRows.length;
 
   const moreActions: MenuItem[] =
@@ -410,6 +406,7 @@ const StoragePage = ({
             }
           : {})}
         isLoading={current.isLoading && current.data === null}
+        {...("foot" in current ? current.foot : {})}
         error={current.error}
         onRetry={current.reload}
         isEmpty={rowCount === 0}
@@ -437,7 +434,7 @@ const StoragePage = ({
         {tab === "sets" || tab === "out" ? (
           <DataTable<StoredItem>
             label={TAB_LABELS[tab]}
-            rows={sets.data?.rows ?? []}
+            rows={sets.rows}
             getRowKey={(row) => row.id}
             onRowActivate={(row) => openSet(row.id)}
             columns={setColumns(open)}
@@ -453,7 +450,7 @@ const StoragePage = ({
         ) : tab === "season" ? (
           <DataTable<SeasonRow>
             label={TAB_LABELS.season}
-            rows={bySeasonStep(season.data?.rows ?? [])}
+            rows={bySeasonStep(season.rows)}
             getRowKey={(row) => row.id}
             onRowActivate={(row) => openSet(row.source)}
             columns={[

@@ -46,6 +46,7 @@ import {
   todayIso,
   useLoad,
   useOpen,
+  useRows,
   useService,
 } from "../kit";
 import type { Page } from "../kit";
@@ -269,25 +270,16 @@ const CustomersPage = ({
       quotes: quotes.open,
     };
   }, [round]);
-  const accounts = useLoad(
-    () =>
-      tab === "customers"
-        ? call<Page<Account>>("party.account:list", {
-            ...(search === "" ? {} : { search }),
-            limit: 200,
-          })
-        : Promise.resolve({ rows: [] as Account[], total: 0 }),
-    [tab, search, round]
+  const asked = { search };
+  const accounts = useRows<Account>(
+    "party.account:list",
+    tab === "customers" ? asked : null,
+    [round]
   );
-  const objects = useLoad(
-    () =>
-      tab === "objects"
-        ? call<Page<ObjectRow>>("workorder.view.objects", {
-            ...(search === "" ? {} : { search }),
-            limit: 200,
-          })
-        : Promise.resolve({ rows: [] as ObjectRow[], total: 0 }),
-    [tab, search, round]
+  const objects = useRows<ObjectRow>(
+    "workorder.view.objects",
+    tab === "objects" ? asked : null,
+    [round]
   );
   // Each object's support period (a phone repair's Cihazlar: "destek süresi").
   const supports = useLoad(
@@ -302,26 +294,17 @@ const CustomersPage = ({
         : Promise.resolve({} as Readonly<Record<string, SupportState>>),
     [tab, objects.data, profile.qualityClasses]
   );
-  const debtors = useLoad(
-    () =>
-      tab === "debtors"
-        ? call<Page<Debtor>>("billing.debtors", {
-            ...(search === "" ? {} : { search }),
-            limit: 200,
-          })
-        : Promise.resolve({ rows: [] as Debtor[], total: 0 }),
-    [tab, search, round]
+  const debtors = useRows<Debtor>(
+    "billing.debtors",
+    tab === "debtors" ? asked : null,
+    [round]
   );
-  const recalls = useLoad(
-    () =>
-      tab === "recalls"
-        ? call<Page<Recall>>("recall.recall:list", {
-            filters: { status: ["listed", "invited"] },
-            ...(search === "" ? {} : { search }),
-            limit: 200,
-          })
-        : Promise.resolve({ rows: [] as Recall[], total: 0 }),
-    [tab, search, round]
+  const recalls = useRows<Recall>(
+    "recall.recall:list",
+    tab === "recalls"
+      ? { filters: { status: ["listed", "invited"] }, ...asked }
+      : null,
+    [round]
   );
   const current =
     tab === "customers"
@@ -331,7 +314,7 @@ const CustomersPage = ({
         : tab === "objects"
           ? objects
           : recalls;
-  const rowsCount = current.data?.rows.length ?? 0;
+  const rowsCount = current.rows.length;
   const label = (id: string): string =>
     id === "customers"
       ? "Müşteriler"
@@ -446,6 +429,7 @@ const CustomersPage = ({
         }}
         moreActions={moreActions}
         isLoading={current.isLoading}
+        {...current.foot}
         error={current.error}
         onRetry={current.reload}
         isEmpty={rowsCount === 0}
@@ -841,9 +825,9 @@ const CustomerPage = ({
       call<Account>("party.account:get", id),
       call<Page<ObjectRow>>("workorder.view.objects", {
         owner: id,
-        limit: 100,
+        limit: 1000,
       }),
-      listWorkOrders(call, { account: id, limit: 200 }),
+      listWorkOrders(call, { account: id, limit: 1000 }),
       call<AccountStateRow>("billing.account.state", { account: id }),
     ]);
     return { account, objects: objects.rows, orders: orders.rows, state };
@@ -1276,8 +1260,8 @@ const ObjectPage = ({
   const { isVehicle } = identity;
   const load = useLoad(async () => {
     const [objects, orders, kept, own] = await Promise.all([
-      call<Page<ObjectRow>>("workorder.view.objects", { limit: 500 }),
-      listWorkOrders(call, { object: id, limit: 200 }),
+      call<Page<ObjectRow>>("workorder.view.objects", { id }),
+      listWorkOrders(call, { object: id, limit: 1000 }),
       hasStorage
         ? call<Page<KeptItem>>("safekeeping.item:list", {
             filters: { object: [id] },
@@ -1294,7 +1278,7 @@ const ObjectPage = ({
     ]);
     return {
       own,
-      object: objects.rows.find((row) => row.id === id) ?? null,
+      object: objects.rows[0] ?? null,
       orders: orders.rows,
       kept: kept.rows,
     };

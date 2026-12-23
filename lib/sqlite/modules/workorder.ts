@@ -943,7 +943,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           .union([z.enum(DEFER_URGENCIES), z.array(z.enum(DEFER_URGENCIES))])
           .optional(),
         offset: z.number().int().min(0).optional(),
-        limit: z.number().int().min(1).max(500).optional(),
+        limit: z.number().int().min(1).max(1000).optional(),
       }),
       run: ({ account, object, ...query }) =>
         workOrders.listDeferred({

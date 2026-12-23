@@ -1,4 +1,3 @@
-import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { parsePrice } from "@handijitcom/app-kit";
 import {
   ContentCard,
@@ -27,8 +26,14 @@ import {
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
-import type { Page } from "../kit";
+import {
+  Reference,
+  sayError,
+  useLoad,
+  useOpen,
+  useRows,
+  useService,
+} from "../kit";
 import type { ServiceRoute } from "../routes";
 import { useBrandClaims } from "./brand-claims";
 import { CollectFor } from "./account";
@@ -149,7 +154,7 @@ const BillingPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, print, has, lower } = useService();
+  const { print, has, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(
@@ -159,26 +164,13 @@ const BillingPage = ({
   const [isListingClosed, setListingClosed] = useState(false);
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
-  const invoices = useLoad(
-    () =>
-      call<Page<Invoice>>("billing.invoice:list", {
-        ...(search === "" ? {} : { search }),
-        limit: 300,
-      }),
-    [search, round]
-  );
-  const collections = useLoad(
-    () =>
-      call<Page<Collection>>("workorder.view.collections", {
-        ...(search === "" ? {} : { search }),
-        limit: 300,
-      }),
-    [search, round]
-  );
-  const money = useLoad(
-    () => call<Page<Money>>("billing.movements", { limit: 300 }),
-    [round]
-  );
+  const asked = { search };
+  const invoices = useRows<Invoice>("billing.invoice:list", asked, [round]);
+  const unpaid = useRows<Invoice>("billing.invoice.unpaid", asked, [round]);
+  const collections = useRows<Collection>("workorder.view.collections", asked, [
+    round,
+  ]);
+  const money = useRows<Money>("billing.movements", asked, [round]);
   // Marka hakedişi (the warranty module's): a month's claims by brand.
   const claims = useBrandClaims({
     isShown: tab === "claims",
@@ -199,21 +191,14 @@ const BillingPage = ({
         }}
       />
     );
-  const issued = (invoices.data?.rows ?? []).filter(
-    (row) => row.status !== "draft" && row.status !== "cancelled"
-  );
-  const unpaid = issued.filter((row) => row.open_amount > 0);
-  const rows = tab === "unpaid" ? unpaid : (invoices.data?.rows ?? []);
+  const { rows } = tab === "unpaid" ? unpaid : invoices;
   const counts: Readonly<Record<string, number>> = {
-    invoices: invoices.data?.total ?? 0,
-    unpaid: unpaid.length,
-    collections: collections.data?.total ?? 0,
-    money: money.data?.total ?? 0,
+    invoices: invoices.total,
+    unpaid: unpaid.total,
+    collections: collections.total,
+    money: money.total,
     claims: claims.load.data?.rows.length ?? 0,
   };
-  const moneyRows = (money.data?.rows ?? []).filter((row) =>
-    findsText([row.party, row.description], search)
-  );
   const current =
     tab === "claims"
       ? claims.load
@@ -221,7 +206,9 @@ const BillingPage = ({
         ? collections
         : tab === "money"
           ? money
-          : invoices;
+          : tab === "unpaid"
+            ? unpaid
+            : invoices;
   return (
     <>
       <ListPage
@@ -248,15 +235,16 @@ const BillingPage = ({
           placeholder: "Fatura no ya da müşteri",
         }}
         isLoading={current.isLoading && current.data === null}
+        {...("foot" in current ? current.foot : {})}
         error={current.error}
         onRetry={current.reload}
         isEmpty={
           tab === "claims"
             ? claims.rows.length === 0
             : tab === "collections"
-              ? (collections.data?.rows.length ?? 0) === 0
+              ? collections.rows.length === 0
               : tab === "money"
-                ? moneyRows.length === 0
+                ? money.rows.length === 0
                 : rows.length === 0
         }
         isFiltered={search !== ""}
@@ -310,7 +298,7 @@ const BillingPage = ({
         ) : tab === "money" ? (
           <DataTable<Money>
             label="Kasa ve banka"
-            rows={moneyRows}
+            rows={money.rows}
             getRowKey={(row) => row.id}
             columns={[
               {
@@ -350,7 +338,7 @@ const BillingPage = ({
         ) : tab === "collections" ? (
           <DataTable<Collection>
             label="Tahsilatlar"
-            rows={collections.data?.rows ?? []}
+            rows={collections.rows}
             getRowKey={(row) => row.id}
             onRowActivate={(row) =>
               void print({ output: "receipt", record: row.id })

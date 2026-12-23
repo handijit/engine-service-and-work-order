@@ -163,6 +163,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "catalog.service.remove": op("catalog", "write"),
     "workorder.line.addService": op("workorder", "write"),
     "workorder.serviceHours": op("workorder", "read"),
+    "billing.invoice.unpaid": op("billing", "read"),
     "billing.invoice.fromWorkOrder": op("billing", "write"),
     "billing.invoice.periodic": op("billing", "write"),
     "billing.proforma.fromWorkOrder": op("billing", "write"),

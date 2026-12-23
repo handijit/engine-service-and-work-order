@@ -25,7 +25,13 @@ import {
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { sayError, useLoad, useService, WholeNumberInput } from "../kit";
+import {
+  DecimalField,
+  sayError,
+  useLoad,
+  useService,
+  WholeNumberInput,
+} from "../kit";
 import { useSearch } from "../use-search";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
@@ -567,16 +573,12 @@ const ServiceDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="KDV oranı (%)" error={errors.vat}>
-            {(props) => (
-              <Input
-                {...props}
-                inputMode="decimal"
-                value={vat}
-                onChange={(event) => setVat(event.target.value)}
-              />
-            )}
-          </Field>
+          <DecimalField
+            label="KDV oranı (%)"
+            error={errors.vat}
+            value={vat}
+            onChange={setVat}
+          />
         </FormGridItem>
         <FormGridItem span={12}>
           <Field

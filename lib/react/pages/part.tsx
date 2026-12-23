@@ -36,6 +36,7 @@ import {
   useService,
   WholeNumberInput,
 } from "../kit";
+import { useSuppliers } from "./contracts";
 import type { Page } from "../kit";
 import {
   classLabel,
@@ -906,22 +907,9 @@ const PartSettingsDialog = ({
   const [supplier, setSupplier] = useState<string | null>(
     part.supplier?.id ?? null
   );
-  const [suppliers, setSuppliers] = useState<
-    readonly { value: string; label: string }[]
-  >([]);
+  const suppliers = useSuppliers();
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
-  useEffect(() => {
-    void call<Page<{ id: string; name: string }>>("party.account:list", {
-      limit: 200,
-    }).then(
-      (page) =>
-        setSuppliers(
-          page.rows.map((row) => ({ value: row.id, label: row.name }))
-        ),
-      () => setSuppliers([])
-    );
-  }, [call]);
   const submit = async (): Promise<void> => {
     const level = critical.trim() === "" ? null : parseQuantity(critical);
     if (critical.trim() !== "" && (level === null || level < 0)) {

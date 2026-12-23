@@ -8,8 +8,7 @@ import { DataTable, formatDateTime, StatusBadge, toast } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
-import type { Page } from "../kit";
+import { sayError, useRows, useService } from "../kit";
 import { MessageButton, MessageDialog, momentValues } from "../messages";
 import type { MessageRecipient } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
@@ -99,19 +98,16 @@ const WorkshopPage = ({
     onAppointmentOpen: openAppointment,
   });
   const plan = calendar.plan;
-  const appointments = useLoad(
-    () =>
-      call<Page<Appointment>>("planning.appointment:list", {
-        ...(search === "" ? {} : { search }),
-        limit: 200,
-      }),
-    [search, round]
+  const appointments = useRows<Appointment>(
+    "planning.appointment:list",
+    { search },
+    [round]
   );
   const cards = boardCards(board.data, search);
   const counts: Readonly<Record<string, number>> = {
     board: board.data?.cards.length ?? 0,
     calendar: plan.data?.items.length ?? 0,
-    appointments: appointments.data?.total ?? 0,
+    appointments: appointments.total,
   };
   const current =
     tab === "board" ? board : tab === "calendar" ? plan : appointments;
@@ -119,7 +115,7 @@ const WorkshopPage = ({
     tab === "board"
       ? cards.length === 0
       : tab === "appointments"
-        ? (appointments.data?.rows.length ?? 0) === 0
+        ? appointments.rows.length === 0
         : false;
   return (
     <>
@@ -147,6 +143,7 @@ const WorkshopPage = ({
           placeholder: `${term("workOrder")} no, müşteri ya da ${lower("object")}`,
         }}
         isLoading={current.isLoading && current.data === null}
+        {...("foot" in current ? current.foot : {})}
         error={current.error}
         onRetry={current.reload}
         isEmpty={isEmpty}
@@ -185,7 +182,7 @@ const WorkshopPage = ({
         ) : (
           <DataTable<Appointment>
             label="Randevular"
-            rows={appointments.data?.rows ?? []}
+            rows={appointments.rows}
             getRowKey={(row) => row.id}
             onRowActivate={(row) => openAppointment(row.id)}
             columns={[

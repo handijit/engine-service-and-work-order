@@ -23,8 +23,8 @@ import {
   Reference,
   sayError,
   todayIso,
-  useLoad,
   useOpen,
+  useRows,
   useService,
 } from "../kit";
 import type { ServiceRoute } from "../routes";
@@ -372,22 +372,19 @@ const ShipmentsPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term } = useService();
+  const { term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "sent");
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
   const [isReceiving, setReceiving] = useState(false);
-  const list = useLoad(
-    () =>
-      call<ExternalList>("workorder.external.list", {
-        tab,
-        ...(search === "" ? {} : { search }),
-      }),
-    [tab, search, round]
+  const list = useRows<ExternalList["rows"][number], ExternalList>(
+    "workorder.external.list",
+    { tab, search },
+    [round]
   );
-  const rows = list.data?.rows ?? [];
+  const { rows } = list;
   return (
     <>
       <ListPage
@@ -414,6 +411,7 @@ const ShipmentsPage = ({
           placeholder: `Sevk no, ${term("workOrder").toLocaleLowerCase("tr-TR")} no ya da yer`,
         }}
         isLoading={list.isLoading && list.data === null}
+        {...list.foot}
         error={list.error}
         onRetry={list.reload}
         isEmpty={rows.length === 0}

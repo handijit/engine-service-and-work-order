@@ -21,7 +21,14 @@ import type { DataTableColumn } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
+import {
+  Reference,
+  sayError,
+  useLoad,
+  useOpen,
+  useRows,
+  useService,
+} from "../kit";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { useMeasurementLimits } from "./measurements";
@@ -30,7 +37,6 @@ import { WorkTypesSection } from "./work-types";
 import type { ServiceRoute } from "../routes";
 import {
   countOf,
-  listWorkOrders,
   objectText,
   workOrderStatus,
   workOrderTabsOf,
@@ -121,28 +127,23 @@ const WorkOrdersPage = ({
   const current = tabs.find((each) => each.id === tab);
   const isDeferred = tab === "deferred";
   const hasNoList = isDeferred || panel !== undefined;
-  const list = useLoad(
-    () =>
-      hasNoList
-        ? Promise.resolve({ rows: [], total: 0 })
-        : listWorkOrders(call, {
-            ...(current?.states === undefined
-              ? {}
-              : { statuses: current.states }),
-            ...(current?.partsArrived === true ? { partsArrived: true } : {}),
-            search,
-          }),
-    [tab, search, round]
+  const list = useRows<WorkOrderRow>(
+    "workorder.view.list",
+    hasNoList
+      ? null
+      : {
+          ...(current?.states === undefined
+            ? {}
+            : { statuses: current.states }),
+          ...(current?.partsArrived === true ? { partsArrived: true } : {}),
+          search,
+        },
+    [round]
   );
-  const deferred = useLoad(
-    () =>
-      isDeferred
-        ? call<{ rows: readonly DeferredLine[] }>("workorder.deferred.list", {
-            outcome: "open",
-            limit: 500,
-          })
-        : Promise.resolve({ rows: [] as readonly DeferredLine[] }),
-    [tab, round]
+  const deferred = useRows<DeferredLine>(
+    "workorder.deferred.list",
+    isDeferred ? { outcome: "open" } : null,
+    [round]
   );
   // The main action: a tyre hotel's work orders open with the vehicle's intake (its own intake
   // keeps a set); a program without an intake starts its job with a new call.
@@ -215,8 +216,8 @@ const WorkOrdersPage = ({
   ];
   const deferredColumns = useDeferredColumns();
   const byState = counts.data?.byState ?? {};
-  const rows = list.data?.rows ?? [];
-  const deferredRows = deferred.data?.rows ?? [];
+  const { rows } = list;
+  const deferredRows = deferred.rows;
   const isEmpty = isBoard
     ? cards.length === 0
     : isDeferred
@@ -285,6 +286,7 @@ const WorkOrdersPage = ({
               ? deferred.isLoading
               : list.isLoading
         }
+        {...(isBoard ? {} : isDeferred ? deferred.foot : list.foot)}
         error={isBoard ? board.error : isDeferred ? deferred.error : list.error}
         onRetry={
           isBoard ? board.reload : isDeferred ? deferred.reload : list.reload

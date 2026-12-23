@@ -28,13 +28,21 @@ import {
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
+import {
+  Reference,
+  sayError,
+  useLoad,
+  useOpen,
+  useRows,
+  useService,
+} from "../kit";
 import type { Page } from "../kit";
 import { classLabel, useQualityClasses } from "../quality";
 import { ServiceRecordDialog } from "../record-dialog";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { useQualityClassesSection } from "./settings-sections";
+import { useSuppliers } from "./contracts";
 import type { ServiceRoute } from "../routes";
 import { ModelPriceDialog, ModelPricesTable } from "./model-prices";
 import type { ModelPrice } from "./model-prices";
@@ -226,18 +234,18 @@ const PartsPage = ({
     setDialog(null);
     setRound((value) => value + 1);
   };
-  const products = useLoad(
-    () =>
-      call<Page<Product>>("catalog.product:list", {
-        ...(search === "" ? {} : { search }),
-        // Parça ve stok lists parts only (ux/oto-servis.md 1.3).
-        filters: {
-          kind: ["stock"],
-          ...(costMissing ? { "cost-missing": true } : {}),
-        },
-        limit: 300,
-      }),
-    [search, round, costMissing]
+  const asked = { search };
+  // Parça ve stok lists parts only (ux/oto-servis.md 1.3).
+  const products = useRows<Product>(
+    "catalog.product:list",
+    {
+      ...asked,
+      filters: {
+        kind: ["stock"],
+        ...(costMissing ? { "cost-missing": true } : {}),
+      },
+    },
+    [round]
   );
   // How many parts lack their cost, whatever is searched: the filter shows while there are any.
   const missing = useLoad(
@@ -249,26 +257,16 @@ const PartsPage = ({
     [round]
   );
   const missingCount = missing.data?.total ?? 0;
-  const movements = useLoad(
-    () =>
-      call<Page<Movement>>("workorder.view.stockMovements", {
-        ...(search === "" ? {} : { search }),
-        limit: 300,
-      }),
-    [search, round]
-  );
+  const movements = useRows<Movement>("workorder.view.stockMovements", asked, [
+    round,
+  ]);
   const toOrder = useLoad(
     () => call<ToOrder>("parts.toOrder.list", {}).catch(() => [] as ToOrder),
     [round]
   );
-  const orders = useLoad(
-    () =>
-      call<Page<PurchaseOrder>>("parts.purchase-order:list", {
-        ...(search === "" ? {} : { search }),
-        limit: 200,
-      }),
-    [search, round]
-  );
+  const orders = useRows<PurchaseOrder>("parts.purchase-order:list", asked, [
+    round,
+  ]);
   const classes = useQualityClasses(round);
   // Model fiyatları: the shop's repairs by device model (Hizmet cards with a model).
   const modelPrices = useLoad(
@@ -293,16 +291,16 @@ const PartsPage = ({
     [search, round, hasPackages]
   );
   const toOrderLines = (toOrder.data ?? []).flatMap((group) => group.lines);
-  const toReceive = (orders.data?.rows ?? []).filter(
+  const toReceive = orders.rows.filter(
     (row) => row.status === "final" || row.status === "approved"
   );
   const counts: Readonly<Record<string, number>> = {
-    products: products.data?.total ?? 0,
+    products: products.total,
     "model-prices": modelPrices.data?.total ?? 0,
     packages: packages.data?.total ?? 0,
-    movements: movements.data?.total ?? 0,
+    movements: movements.total,
     "to-order": toOrderLines.length,
-    orders: orders.data?.total ?? 0,
+    orders: orders.total,
     receive: toReceive.length,
   };
   const current =
@@ -319,17 +317,17 @@ const PartsPage = ({
               : orders;
   const isEmpty =
     tab === "products"
-      ? (products.data?.rows.length ?? 0) === 0
+      ? products.rows.length === 0
       : tab === "packages"
         ? (packages.data?.rows.length ?? 0) === 0
         : tab === "model-prices"
           ? (modelPrices.data?.rows.length ?? 0) === 0
           : tab === "movements"
-            ? (movements.data?.rows.length ?? 0) === 0
+            ? movements.rows.length === 0
             : tab === "to-order"
               ? toOrderLines.length === 0
               : tab === "orders"
-                ? (orders.data?.rows.length ?? 0) === 0
+                ? orders.rows.length === 0
                 : toReceive.length === 0;
   const primary =
     tab === "to-order"
@@ -456,6 +454,7 @@ const PartsPage = ({
                 : "Ad, kod ya da tedarikçi",
         }}
         isLoading={current.isLoading && current.data === null}
+        {...("foot" in current ? current.foot : {})}
         error={current.error}
         onRetry={current.reload}
         isEmpty={isEmpty}
@@ -531,7 +530,7 @@ const PartsPage = ({
         ) : tab === "products" ? (
           <DataTable<Product>
             label={term("part.plural")}
-            rows={products.data?.rows ?? []}
+            rows={products.rows}
             getRowKey={(row) => row.id}
             // A part opens its page (ux/oto-servis.md 1.3), not a dialog.
             onRowActivate={(row) =>
@@ -623,7 +622,7 @@ const PartsPage = ({
         ) : tab === "movements" ? (
           <DataTable<Movement>
             label="Stok hareketleri"
-            rows={movements.data?.rows ?? []}
+            rows={movements.rows}
             getRowKey={(row) => row.id}
             columns={[
               {
@@ -721,7 +720,7 @@ const PartsPage = ({
         ) : (
           <DataTable<PurchaseOrder>
             label={tab === "receive" ? "Mal kabul" : "Tedarikçi siparişleri"}
-            rows={tab === "receive" ? toReceive : (orders.data?.rows ?? [])}
+            rows={tab === "receive" ? toReceive : orders.rows}
             getRowKey={(row) => row.id}
             // An order opens its page; on Mal kabul, a row is received at once.
             onRowActivate={(row) => {
@@ -804,9 +803,7 @@ const OrderDialog = ({
 }): ReactElement => {
   const { call } = useService();
   const open = useOpen();
-  const [suppliers, setSuppliers] = useState<
-    readonly { value: string; label: string }[]
-  >([]);
+  const suppliers = useSuppliers();
   const [chosen, setChosen] = useState<Readonly<Record<string, string | null>>>(
     () =>
       Object.fromEntries(
@@ -817,17 +814,6 @@ const OrderDialog = ({
   );
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
-  useEffect(() => {
-    void call<Page<{ id: string; name: string }>>("party.account:list", {
-      limit: 200,
-    }).then(
-      (page) =>
-        setSuppliers(
-          page.rows.map((row) => ({ value: row.id, label: row.name }))
-        ),
-      () => setSuppliers([])
-    );
-  }, [call]);
   const lines = groups.flatMap((group) => group.lines);
   const submit = async (): Promise<void> => {
     const items = lines.flatMap((line) => {

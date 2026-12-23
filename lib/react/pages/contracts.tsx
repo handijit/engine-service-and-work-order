@@ -45,6 +45,8 @@ import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import {
+  DayField,
+  DecimalField,
   readSetting,
   Reference,
   sayError,
@@ -370,11 +372,27 @@ const useCustomerObjects = (
         ? Promise.resolve({ rows: [] as ObjectChoice[], total: 0 })
         : call<Page<ObjectChoice>>("workorder.view.objects", {
             owner: account,
-            limit: 200,
+            limit: 1000,
           }),
     [account]
   );
   return load.data?.rows ?? [];
+};
+
+/** The accounts to buy from, as a select's choices. */
+const useSuppliers = (): readonly { value: string; label: string }[] => {
+  const { call } = useService();
+  const load = useLoad(
+    () =>
+      call<Page<{ id: string; name: string }>>("party.account:list", {
+        limit: 1000,
+      }),
+    []
+  );
+  return (load.data?.rows ?? []).map((row) => ({
+    value: row.id,
+    label: row.name,
+  }));
 };
 
 /** The customers to choose from, searched by name or phone as the user types. */
@@ -407,6 +425,73 @@ const useCustomerSearch = (): {
   return { options, search, isLoading: asking.isLoading };
 };
 
+/** Müşteri, chosen by typing a name or a phone. */
+const CustomerField = ({
+  value,
+  onChange,
+  error,
+}: {
+  readonly value: string | null;
+  readonly onChange: (value: string | null) => void;
+  readonly error?: string | null | undefined;
+}): ReactElement => {
+  const customers = useCustomerSearch();
+  return (
+    <Field label="Müşteri" isRequired error={error ?? undefined}>
+      {(props) => (
+        <Combobox<string>
+          id={props.id}
+          label="Müşteri"
+          options={[...customers.options]}
+          value={value}
+          onChange={onChange}
+          onSearch={customers.search}
+          isLoading={customers.isLoading}
+          labels={{
+            placeholder: "Müşteri seçin",
+            searchPlaceholder: "Ad ya da telefonla arayın",
+            emptyMessage: "Bulunamadı.",
+            clearLabel: "Seçimi kaldır",
+          }}
+        />
+      )}
+    </Field>
+  );
+};
+
+/** One of a few choices as chips; one is always chosen. */
+const ChoiceField = ({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  readonly label: string;
+  readonly options: readonly {
+    readonly value: string;
+    readonly label: string;
+  }[];
+  readonly value: string | null;
+  readonly onChange: (value: string) => void;
+}): ReactElement => (
+  <Field label={label} isRequired>
+    {(props) => (
+      <ChipGroup<string>
+        id={props.id}
+        label={label}
+        options={options.map((option) => ({
+          value: option.value,
+          label: option.label,
+        }))}
+        value={value}
+        onChange={(chosen) => {
+          if (chosen !== null) onChange(chosen);
+        }}
+      />
+    )}
+  </Field>
+);
+
 /**
  * Yeni sözleşme (FormDialog 640): the customer, its term, its period fee and how it is paid,
  * how often its objects are visited and which of them it covers (all of them chosen; a storage
@@ -423,7 +508,6 @@ const ContractDialog = ({
   readonly onSaved: (id: string) => void;
 }): ReactElement => {
   const { call, term } = useService();
-  const customers = useCustomerSearch();
   const kinds = useContractKinds() ?? [];
   const [picked, setPicked] = useState<string | null>(null);
   const kind = picked ?? kinds[0] ?? null;
@@ -488,50 +572,25 @@ const ContractDialog = ({
       <FormGrid>
         {fixed === undefined ? (
           <FormGridItem span={kinds.length > 1 ? 6 : 12}>
-            <Field label="Müşteri" isRequired>
-              {(props) => (
-                <Combobox<string>
-                  id={props.id}
-                  label="Müşteri"
-                  options={[...customers.options]}
-                  value={account}
-                  onChange={(value) => {
-                    setAccount(value);
-                    setLeft(new Set());
-                  }}
-                  onSearch={customers.search}
-                  isLoading={customers.isLoading}
-                  labels={{
-                    placeholder: "Müşteri seçin",
-                    searchPlaceholder: "Ad ya da telefonla arayın",
-                    emptyMessage: "Bulunamadı.",
-                    clearLabel: "Seçimi kaldır",
-                  }}
-                />
-              )}
-            </Field>
+            <CustomerField
+              value={account}
+              onChange={(value) => {
+                setAccount(value);
+                setLeft(new Set());
+              }}
+            />
           </FormGridItem>
         ) : null}
         {kinds.length > 1 ? (
           <FormGridItem span={6}>
-            <Field label="Tür" isRequired>
-              {(props) => (
-                <ChipGroup<string>
-                  id={props.id}
-                  label="Tür"
-                  options={CONTRACT_KIND_OPTIONS.filter((option) =>
-                    kinds.includes(option.value)
-                  ).map((option) => ({
-                    value: option.value,
-                    label: option.label,
-                  }))}
-                  value={kind}
-                  onChange={(chosen) => {
-                    if (chosen !== null) setPicked(chosen);
-                  }}
-                />
+            <ChoiceField
+              label="Tür"
+              options={CONTRACT_KIND_OPTIONS.filter((option) =>
+                kinds.includes(option.value)
               )}
-            </Field>
+              value={kind}
+              onChange={setPicked}
+            />
           </FormGridItem>
         ) : null}
         <FormGridItem span={6}>
@@ -549,15 +608,12 @@ const ContractDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="Bitiş" isRequired>
-            {(props) => (
-              <DateField
-                {...props}
-                value={endsOn}
-                onChange={(event) => setEndsOn(event.target.value)}
-              />
-            )}
-          </Field>
+          <DayField
+            label="Bitiş"
+            isRequired
+            value={endsOn}
+            onChange={setEndsOn}
+          />
         </FormGridItem>
         <FormGridItem span={6}>
           <Field
@@ -576,41 +632,21 @@ const ContractDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="Ödeme düzeni" isRequired>
-            {(props) => (
-              <ChipGroup<string>
-                id={props.id}
-                label="Ödeme düzeni"
-                options={PAYMENT_TERM_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                }))}
-                value={paymentTerms}
-                onChange={(chosen) => {
-                  if (chosen !== null) setPaymentTerms(chosen);
-                }}
-              />
-            )}
-          </Field>
+          <ChoiceField
+            label="Ödeme düzeni"
+            options={PAYMENT_TERM_OPTIONS}
+            value={paymentTerms}
+            onChange={setPaymentTerms}
+          />
         </FormGridItem>
         {kind === null || isStorage(kind) ? null : (
           <FormGridItem span={6}>
-            <Field label="Bakım sıklığı" isRequired>
-              {(props) => (
-                <ChipGroup<string>
-                  id={props.id}
-                  label="Bakım sıklığı"
-                  options={VISIT_FREQUENCY_OPTIONS.map((option) => ({
-                    value: option.value,
-                    label: option.label,
-                  }))}
-                  value={frequency}
-                  onChange={(chosen) => {
-                    if (chosen !== null) setFrequency(chosen);
-                  }}
-                />
-              )}
-            </Field>
+            <ChoiceField
+              label="Bakım sıklığı"
+              options={VISIT_FREQUENCY_OPTIONS}
+              value={frequency}
+              onChange={setFrequency}
+            />
           </FormGridItem>
         )}
         {kind === null || isStorage(kind) ? null : (
@@ -1496,70 +1532,44 @@ const ContractEditDialog = ({
         {isDraft ? (
           <>
             <FormGridItem span={6}>
-              <Field label="Başlangıç" isRequired>
-                {(props) => (
-                  <DateField
-                    {...props}
-                    value={startsOn}
-                    onChange={(event) => setStartsOn(event.target.value)}
-                  />
-                )}
-              </Field>
+              <DayField
+                label="Başlangıç"
+                isRequired
+                value={startsOn}
+                onChange={setStartsOn}
+              />
             </FormGridItem>
             <FormGridItem span={6}>
-              <Field label="Bitiş" isRequired>
-                {(props) => (
-                  <DateField
-                    {...props}
-                    value={endsOn}
-                    onChange={(event) => setEndsOn(event.target.value)}
-                  />
-                )}
-              </Field>
+              <DayField
+                label="Bitiş"
+                isRequired
+                value={endsOn}
+                onChange={setEndsOn}
+              />
             </FormGridItem>
           </>
         ) : null}
         <FormGridItem span={6}>
-          <Field label="Dönem bedeli (TL)">
-            {(props) => (
-              <Input
-                {...props}
-                inputMode="decimal"
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-              />
-            )}
-          </Field>
+          <DecimalField
+            label="Dönem bedeli (TL)"
+            value={amount}
+            onChange={setAmount}
+          />
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="Ödeme düzeni" isRequired>
-            {(props) => (
-              <ChipGroup<string>
-                id={props.id}
-                label="Ödeme düzeni"
-                options={PAYMENT_TERM_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                }))}
-                value={paymentTerms}
-                onChange={(chosen) => {
-                  if (chosen !== null) setPaymentTerms(chosen);
-                }}
-              />
-            )}
-          </Field>
+          <ChoiceField
+            label="Ödeme düzeni"
+            options={PAYMENT_TERM_OPTIONS}
+            value={paymentTerms}
+            onChange={setPaymentTerms}
+          />
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="Yenilemede artış (%)">
-            {(props) => (
-              <Input
-                {...props}
-                inputMode="decimal"
-                value={increase}
-                onChange={(event) => setIncrease(event.target.value)}
-              />
-            )}
-          </Field>
+          <DecimalField
+            label="Yenilemede artış (%)"
+            value={increase}
+            onChange={setIncrease}
+          />
         </FormGridItem>
         <FormGridItem span={6}>
           <Field
@@ -1741,33 +1751,20 @@ const ScopeDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={12}>
-          <Field label="Bakım sıklığı" isRequired>
-            {(props) => (
-              <ChipGroup<string>
-                id={props.id}
-                label="Bakım sıklığı"
-                options={VISIT_FREQUENCY_OPTIONS.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                }))}
-                value={frequency}
-                onChange={(chosen) => {
-                  if (chosen !== null) setFrequency(chosen);
-                }}
-              />
-            )}
-          </Field>
+          <ChoiceField
+            label="Bakım sıklığı"
+            options={VISIT_FREQUENCY_OPTIONS}
+            value={frequency}
+            onChange={setFrequency}
+          />
         </FormGridItem>
         <FormGridItem span={12}>
-          <Field label="İlk ziyaret" isRequired>
-            {(props) => (
-              <DateField
-                {...props}
-                value={start}
-                onChange={(event) => setStart(event.target.value)}
-              />
-            )}
-          </Field>
+          <DayField
+            label="İlk ziyaret"
+            isRequired
+            value={start}
+            onChange={setStart}
+          />
         </FormGridItem>
       </FormGrid>
     </WriteFormDialog>
@@ -1827,15 +1824,12 @@ const RenewDialog = ({
     >
       <FormGrid>
         <FormGridItem span={12}>
-          <Field label="Yeni bitiş" isRequired>
-            {(props) => (
-              <DateField
-                {...props}
-                value={endsOn}
-                onChange={(event) => setEndsOn(event.target.value)}
-              />
-            )}
-          </Field>
+          <DayField
+            label="Yeni bitiş"
+            isRequired
+            value={endsOn}
+            onChange={setEndsOn}
+          />
         </FormGridItem>
         <FormGridItem span={12}>
           <Field
@@ -1915,15 +1909,12 @@ const ReasonDialog = ({
       <FormGrid>
         {withDay ? (
           <FormGridItem span={12}>
-            <Field label="Fesih günü" isRequired>
-              {(props) => (
-                <DateField
-                  {...props}
-                  value={day}
-                  onChange={(event) => setDay(event.target.value)}
-                />
-              )}
-            </Field>
+            <DayField
+              label="Fesih günü"
+              isRequired
+              value={day}
+              onChange={setDay}
+            />
           </FormGridItem>
         ) : null}
         <FormGridItem span={12}>
@@ -1955,4 +1946,10 @@ const ReasonDialog = ({
   );
 };
 
-export { ContractDialog, ContractPage, ContractsTab, useCustomerSearch };
+export {
+  ContractDialog,
+  ContractPage,
+  ContractsTab,
+  CustomerField,
+  useSuppliers,
+};

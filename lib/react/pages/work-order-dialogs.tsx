@@ -38,6 +38,7 @@ import {
   useQualityClasses,
 } from "../quality";
 import {
+  DecimalField,
   fieldError,
   sayError,
   todayIso,
@@ -730,16 +731,12 @@ const LineDialog = ({
               </Field>
             </FormGridItem>
             <FormGridItem span={4}>
-              <Field label="KDV oranı (%)" error={problem("vatRate")}>
-                {(props) => (
-                  <Input
-                    {...props}
-                    inputMode="decimal"
-                    value={vat}
-                    onChange={(event) => setVat(event.target.value)}
-                  />
-                )}
-              </Field>
+              <DecimalField
+                label="KDV oranı (%)"
+                error={problem("vatRate")}
+                value={vat}
+                onChange={setVat}
+              />
             </FormGridItem>
           </>
         ) : (
@@ -797,16 +794,12 @@ const LineDialog = ({
               </Field>
             </FormGridItem>
             <FormGridItem span={4}>
-              <Field label="KDV oranı (%)" error={problem("vatRate")}>
-                {(props) => (
-                  <Input
-                    {...props}
-                    inputMode="decimal"
-                    value={vat}
-                    onChange={(event) => setVat(event.target.value)}
-                  />
-                )}
-              </Field>
+              <DecimalField
+                label="KDV oranı (%)"
+                error={problem("vatRate")}
+                value={vat}
+                onChange={setVat}
+              />
             </FormGridItem>
           </>
         )}

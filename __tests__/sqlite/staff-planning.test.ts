@@ -275,6 +275,16 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         }).rows.map((row) => row.id)
       ).toEqual([first.id]);
       expect(list("planning.appointment").total).toBe(3);
+      // Another window's save in between is told as it is, not as a field to correct.
+      expect(
+        refusalOf(
+          world.call("planning.appointment:save", {
+            id: first.id,
+            version: first.version,
+            title: "Eski sürüm",
+          })
+        ).code
+      ).not.toBe("INVALID");
       // The coming one on top, then the past from the last (today is the 12th).
       for (const date of ["2026-11-02", "2026-11-05"])
         save(world, "planning.appointment", {

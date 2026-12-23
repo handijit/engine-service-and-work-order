@@ -7,13 +7,26 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
-## [14.3.1] - 2026-12-23
+## [14.4.0] - 2026-12-23
+
+### Added
+
+- A list never ends silently: it reads 200 rows, says how many there are and reads more with "Daha fazla göster", up to
+  1,000; past them it points to the search box. Work orders, deferred work, customers, objects, debtors, recalls,
+  appointments, stored sets, parts, stock movements, purchase orders, invoices, collections, till movements, quotes,
+  calls and shipments use it (`useRows`).
+- `billing.invoice.unpaid`, the invoices with money still open whatever their age; `id` of `workorder.view.objects`;
+  `search` of `billing.movements`.
 
 ### Fixed
 
+- An object's page opens however many objects there are. It looked among the 500 visited last and stayed empty for the rest.
+- Ödenmemiş lists every unpaid invoice. It chose them among the last 300 invoices.
+- Kasa ve banka searches every movement, not the last 300.
 - Atölye › Randevular lists the coming appointments first, the nearest on top, then the past ones from the last. It showed
-  the oldest 200, so past 200 appointments a new one was not in the list. The list reads its page alone.
-- An appointment longer than seven days is refused in days, not in minutes, a refused day stands at its field, and İşi planla says how many hours it takes.
+  the oldest 200.
+- An appointment longer than seven days is refused in days, not in minutes, at its own field, and İşi planla says how many
+  hours it takes.
 
 ## [14.3.0] - 2026-12-23
 
