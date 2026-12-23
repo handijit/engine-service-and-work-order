@@ -1463,7 +1463,7 @@ const PlanDialog = ({
       return;
     }
     if (!Number.isInteger(wholeHours) || wholeHours < 1 || wholeHours > 24) {
-      setError("Süreyi tam saat olarak yazın (1, 2, 3…).");
+      setError("Süreyi tam saat yazın; en çok 24 saat.");
       return;
     }
     setSaving(true);

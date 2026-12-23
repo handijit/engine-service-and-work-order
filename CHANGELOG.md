@@ -7,6 +7,14 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.3.1] - 2026-12-23
+
+### Fixed
+
+- Atölye › Randevular lists the coming appointments first, the nearest on top, then the past ones from the last. It showed
+  the oldest 200, so past 200 appointments a new one was not in the list. The list reads its page alone.
+- An appointment longer than seven days is refused in days, not in minutes, a refused day stands at its field, and İşi planla says how many hours it takes.
+
 ## [14.3.0] - 2026-12-23
 
 ### Fixed

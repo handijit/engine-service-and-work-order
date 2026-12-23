@@ -1,6 +1,11 @@
 import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { addDays } from "@handijitcom/date";
-import { addMinutes, wallOfInstant } from "@handijitcom/domain-scheduling";
+import {
+  addMinutes,
+  isSchedulingError,
+  SchedulingError,
+  wallOfInstant,
+} from "@handijitcom/domain-scheduling";
 import type { Appointment, Resource } from "@handijitcom/domain-scheduling";
 import {
   SIDE_STATES,
@@ -29,6 +34,31 @@ import { PERSON } from "./staff";
 const id = z.string().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const wall = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+
+/** An appointment's fields as the record names them, by domain-scheduling's names. */
+const APPOINTMENT_NAMES: Readonly<Record<string, string>> = {
+  startsAt: "starts_at",
+  endsAt: "ends_at",
+  accountId: "account",
+  subjectId: "object",
+};
+
+/** A refused save with its fields as the form knows them, so each message stands at its field. */
+const inFormNames = <T>(work: () => T): T => {
+  try {
+    return work();
+  } catch (error) {
+    if (!isSchedulingError(error)) throw error;
+    throw new SchedulingError(error.message, error.code, {
+      fields: error.fields.map((each) => ({
+        ...each,
+        field: APPOINTMENT_NAMES[each.field] ?? each.field,
+      })),
+      details: error.details,
+      cause: error,
+    });
+  }
+};
 
 /** The states that leave the workshop board: the delivered, closed and cancelled work. */
 const OFF_BOARD: readonly string[] = ["delivered", "closed", "cancelled"];
@@ -212,15 +242,34 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       const statuses = Array.isArray(filters.status)
         ? (filters.status as string[])
         : [];
-      const rows = scheduling.appointments
-        .list(resource === undefined ? {} : { resourceId: resource })
-        .filter(
-          (appointment) =>
-            (statuses.length === 0 || statuses.includes(appointment.status)) &&
-            findsText([appointment.title], search)
-        )
-        .map(appointmentRow);
-      return { rows: rows.slice(offset, offset + limit), total: rows.length };
+      // The coming ones first, the nearest on top, then the past ones from the last: a screen
+      // shows the first page alone, and the oldest stood there.
+      const today = world.today();
+      const found = (
+        db
+          .prepare(
+            `SELECT id, title FROM scheduling_appointment
+             WHERE deleted_at IS NULL
+               AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(resources)
+                 WHERE json_extract(value, '$.resourceId') = ?))
+               ${statuses.length === 0 ? "" : `AND status IN (${statuses.map(() => "?").join(", ")})`}
+             ORDER BY ends_at < ?, CASE WHEN ends_at < ? THEN '' ELSE starts_at END,
+               starts_at DESC, id`
+          )
+          .all(
+            resource ?? null,
+            resource ?? null,
+            ...statuses,
+            today,
+            today
+          ) as { id: string; title: string | null }[]
+      ).filter((row) => findsText([row.title], search));
+      return {
+        rows: found
+          .slice(offset, offset + limit)
+          .map((row) => appointmentRow(scheduling.appointments.get(row.id))),
+        total: found.length,
+      };
     },
     get: (appointmentId) => {
       const appointment = appointmentOf(appointmentId);
@@ -230,23 +279,25 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       const value = fieldOf(values, previous);
       const object = value("object") as string | null;
       const reason = textOf(value("override_reason"));
-      const saved = scheduling.appointments.save(
-        {
-          ...(previous === null
-            ? {}
-            : { id: previous.id, version: version as number }),
-          startsAt: textOf(value("starts_at")),
-          endsAt: textOf(value("ends_at")),
-          resources: ((value("resources") as string[] | null) ?? []).map(
-            (resourceId) => ({ resourceId })
-          ),
-          title: textOf(value("title")) || null,
-          accountId: value("account") as string | null,
-          subjectType: object === null ? null : "asset.object",
-          subjectId: object,
-          note: textOf(value("note")) || null,
-        },
-        reason === "" ? {} : { override: { reason } }
+      const saved = inFormNames(() =>
+        scheduling.appointments.save(
+          {
+            ...(previous === null
+              ? {}
+              : { id: previous.id, version: version as number }),
+            startsAt: textOf(value("starts_at")),
+            endsAt: textOf(value("ends_at")),
+            resources: ((value("resources") as string[] | null) ?? []).map(
+              (resourceId) => ({ resourceId })
+            ),
+            title: textOf(value("title")) || null,
+            accountId: value("account") as string | null,
+            subjectType: object === null ? null : "asset.object",
+            subjectId: object,
+            note: textOf(value("note")) || null,
+          },
+          reason === "" ? {} : { override: { reason } }
+        )
       );
       const workOrder = value("work_order") as string | null;
       if (workOrder !== null && workOrder !== saved.linkId)

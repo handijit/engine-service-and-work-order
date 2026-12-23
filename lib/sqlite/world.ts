@@ -740,6 +740,8 @@ const createServiceWorld = (
       // Section 4.2: the plan books staff only, scheduling's person (7.0: no lift, team or
       // vehicle kind of the engine's own).
       timeZone,
+      // Days, as people say it: the package's sentence counts minutes.
+      texts: { fields: { tooLongDuration: "Süre en çok 7 gün olabilir." } },
     }),
     safekeeping: safekeeping(),
     // No message port: a code request answers its code once, for the screen and the printed

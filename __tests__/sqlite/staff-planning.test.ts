@@ -275,6 +275,35 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         }).rows.map((row) => row.id)
       ).toEqual([first.id]);
       expect(list("planning.appointment").total).toBe(3);
+      // The coming one on top, then the past from the last (today is the 12th).
+      for (const date of ["2026-11-02", "2026-11-05"])
+        save(world, "planning.appointment", {
+          starts_at: `${date}T09:00`,
+          ends_at: `${date}T10:00`,
+          resources: [technician.id],
+        });
+      expect(
+        list("planning.appointment").rows.map((row) => row.starts_at)
+      ).toEqual([
+        "2026-11-16T08:00",
+        "2026-11-16T10:30",
+        "2026-11-17T09:00",
+        "2026-11-05T09:00",
+        "2026-11-02T09:00",
+      ]);
+      expect(list("planning.appointment", { limit: 1 })).toMatchObject({
+        rows: [{ id: first.id }],
+        total: 5,
+      });
+      expect(
+        world.call("planning.appointment:save", {
+          starts_at: "2026-11-20T09:00",
+          ends_at: "2026-11-30T09:00",
+          resources: [technician.id],
+        })
+      ).toMatchObject({
+        fields: [{ field: "ends_at", message: "Süre en çok 7 gün olabilir." }],
+      });
       expect(world.call("planning.appointment:get", MISSING)).toMatchObject({
         ok: false,
       });

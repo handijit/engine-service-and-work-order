@@ -661,7 +661,7 @@ const ConvertDialog = ({
         return;
       }
       if (!Number.isInteger(wholeHours) || wholeHours < 1 || wholeHours > 12) {
-        setError("Süreyi tam saat olarak yazın (1, 2, 3…).");
+        setError("Süreyi tam saat yazın; en çok 12 saat.");
         return;
       }
     }
