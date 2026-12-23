@@ -1,6 +1,6 @@
 {
   "name": "@handijitcom/engine-service-and-work-order",
-  "version": "14.0.2",
+  "version": "14.1.0",
   "description": "The service and work order engine of Han Dijit desktop programs: its modules on @handijitcom/engine-kit, the service_ schema and the migration chain of the domain packages, records, operations and screens.",
   "author": "Ahmet ilhan <ahmetilhan.dev@gmail.com>",
   "license": "MIT",

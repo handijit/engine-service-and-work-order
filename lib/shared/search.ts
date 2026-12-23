@@ -1,4 +1,10 @@
-import { searchText } from "@handijitcom/data";
+import { foldTurkish } from "@handijitcom/tr";
+
+/** A text's words as data's `searchText` keeps them; this entry loads no data package. */
+const wordsOf = (text: string | null | undefined): string =>
+  foldTurkish(text ?? "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 
 /** A number typed with its country code ("+90 532…", "0090532…"), as the parts keep it: without. */
 const withoutCountry = (typed: string, digits: string): string =>
@@ -15,9 +21,9 @@ const findsText = (
   parts: readonly (string | null | undefined)[],
   search: string
 ): boolean => {
-  const typed = searchText(search);
+  const typed = wordsOf(search);
   if (typed === "") return true;
-  const texts = parts.map((part) => searchText(part));
+  const texts = parts.map((part) => wordsOf(part));
   if (
     typed.split(" ").every((word) => texts.some((text) => text.includes(word)))
   )

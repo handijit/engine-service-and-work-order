@@ -7,6 +7,12 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.1.0] - 2026-12-23
+
+### Added
+
+- `findsText(parts, search)`: whether a row held in memory has what was typed, for a program's own list.
+
 ### Fixed
 
 - A phone finds its record in every list, however it is typed ("0532 555 12 34", "05325551234", "+90 532…", its last
