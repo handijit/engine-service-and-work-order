@@ -21,7 +21,12 @@ import { operation, operationTable } from "../operation";
 import { serviceOperations } from "./services";
 import type { ModuleOps } from "../operation";
 import { costMissing } from "../cost";
-import { allOf, inClause, readPage, searchClause } from "../read";
+import {
+  allOf,
+  inClause,
+  readPage,
+  searchClause,
+} from "@handijitcom/engine-kit/sqlite";
 import { SERVICE_TABLE } from "../schema";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";

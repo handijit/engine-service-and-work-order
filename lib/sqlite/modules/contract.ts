@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { addDays, daysBetween } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import type { Contract, ScopeLine, Visit } from "@handijitcom/domain-contract";
@@ -512,19 +513,10 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
               : { accountId: input.account }),
           })
           .map(rowOf);
-        const words = (input?.search ?? "")
-          .trim()
-          .toLocaleLowerCase("tr-TR")
-          .split(/\s+/u)
-          .filter(Boolean);
         const shown = rows.filter(
           (row) =>
             (input?.status === undefined || input.status.includes(row.shown)) &&
-            words.every((word) =>
-              `${row.code} ${row.customer}`
-                .toLocaleLowerCase("tr-TR")
-                .includes(word)
-            )
+            findsText([row.code, row.customer], input?.search ?? "")
         );
         shown.sort((a, b) => b.code.localeCompare(a.code));
         return { rows: shown, total: shown.length };

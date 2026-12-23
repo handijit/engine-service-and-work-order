@@ -7,6 +7,18 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A phone finds its record in every list, however it is typed ("0532 555 12 34", "05325551234", "+90 532…", its last
+  digits): the customers, the season and maintenance invitations, the staff and the sets not collected found none. The
+  engine kept an older copy of engine-kit's list search; the copy and its phone text are gone, and what is searched in
+  memory is searched by one function, `findsText`, which folds Turkish letters as the lists do.
+- A page opened when a save finishes no longer pulls back a user who has left it meanwhile.
+
+### Changed
+
+- Needs app-kit ^8.14.0, engine-kit ^2.22.0, ui ^4.22.5 and electron ^2.6.1.
+
 ## [14.0.2] - 2026-12-23
 
 ### Fixed

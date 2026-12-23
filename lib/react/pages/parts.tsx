@@ -2,6 +2,7 @@ import { formatQuantity, parseQuantity } from "@handijitcom/app-kit";
 import {
   ListPage,
   RulesPanel,
+  useLanding,
   useNavigation,
   WriteFormDialog,
 } from "@handijitcom/app-kit/react";
@@ -179,6 +180,7 @@ const PartsPage = ({
 }): ReactElement => {
   const { call, term, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const open = useOpen();
   const tabs = profile.partsTabs ?? DEFAULT_PARTS_TABS;
   const [tab, setTab] = useState<string>(initial ?? tabs[0] ?? "products");
@@ -753,7 +755,7 @@ const PartsPage = ({
           onClose={() => setDialog(null)}
           onSaved={(saved) => {
             setDialog(null);
-            navigation.navigate({ view: "package", id: saved });
+            land({ view: "package", id: saved });
           }}
         />
       ) : null}

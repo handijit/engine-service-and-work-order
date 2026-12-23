@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { readablePhone } from "../company";
+import { readablePhone } from "@handijitcom/engine-kit";
 import type { ServiceWorld } from "../world";
 
 /** A record the global search found (app-kit's `SearchHit`). */

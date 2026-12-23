@@ -2,6 +2,7 @@ import {
   ContentCard,
   ListPage,
   RecordPage,
+  useLanding,
   useNavigation,
   WriteFormDialog,
 } from "@handijitcom/app-kit/react";
@@ -1026,6 +1027,7 @@ type CallDialog =
 const CallPage = ({ id }: { readonly id: string }): ReactElement => {
   const { call, term, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const open = useOpen();
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<CallDialog>(null);
@@ -1065,7 +1067,7 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
         version: request.version,
       });
       toast.success("Teklif hazırlandı; kalemlerini ekleyin.");
-      navigation.navigate({ view: "quote", id: made.quote });
+      land({ view: "quote", id: made.quote });
     } catch (cause) {
       toast.error(sayError(cause));
     }
@@ -1078,7 +1080,7 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
         version: request.version,
       });
       toast.success(`${request.code} silindi.`);
-      navigation.navigate({ view: "calls" });
+      land({ view: "calls" });
     } catch (cause) {
       toast.error(sayError(cause));
       setDialog(null);
@@ -1325,7 +1327,7 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
           request={request}
           onClose={() => setDialog(null)}
           onConverted={(workOrder) =>
-            navigation.navigate({ view: "work-order", id: workOrder })
+            land({ view: "work-order", id: workOrder })
           }
         />
       ) : null}

@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import type { Staff } from "@handijitcom/domain-employee";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import {
@@ -55,17 +56,10 @@ const staffOperations = (world: ServiceWorld): ModuleOps => {
   };
   const skillOps = world.bridge(SKILL as never, {
     list: ({ search, offset, limit }) => {
-      const needle = search.toLocaleLowerCase("tr");
       return pageOf(
         employees.skills
           .list()
-          .filter(
-            (skill) =>
-              needle === "" ||
-              `${skill.code} ${skill.name}`
-                .toLocaleLowerCase("tr")
-                .includes(needle)
-          )
+          .filter((skill) => findsText([skill.code, skill.name], search))
           .map(skillRow),
         offset,
         limit

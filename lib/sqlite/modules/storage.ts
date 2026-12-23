@@ -4,11 +4,11 @@ import type { Item } from "@handijitcom/domain-safekeeping";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { readablePhone } from "../company";
+import { readablePhone } from "@handijitcom/engine-kit";
 import { shownCode } from "../object-card";
 import { operation } from "../operation";
 import type { OperationSpec } from "../operation";
-import { allOf, inClause, readPage } from "../read";
+import { allOf, inClause, readPage } from "@handijitcom/engine-kit/sqlite";
 import { safekeepingUndoLabels } from "../safekeeping-texts";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";

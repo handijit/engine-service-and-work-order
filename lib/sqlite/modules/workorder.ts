@@ -29,7 +29,12 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { allOf, inClause, readPage, searchClause } from "../read";
+import {
+  allOf,
+  inClause,
+  readPage,
+  searchClause,
+} from "@handijitcom/engine-kit/sqlite";
 import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
 import { notFound, SYSTEM_ACTOR } from "../world";

@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import {
   ListPage,
   RulesPanel,
@@ -264,13 +265,8 @@ const StoragePage = ({
   };
 
   // Teslim alınmayanlar: what the filter leaves (a set's label, its owner).
-  const words = search.trim().toLocaleLowerCase("tr-TR");
-  const uncollectedRows = (uncollected.data ?? []).filter(
-    (row) =>
-      words === "" ||
-      `${row.item.label} ${row.owner} ${row.phone ?? ""}`
-        .toLocaleLowerCase("tr-TR")
-        .includes(words)
+  const uncollectedRows = (uncollected.data ?? []).filter((row) =>
+    findsText([row.item.label, row.owner, row.phone], search)
   );
 
   const current =
@@ -833,16 +829,10 @@ const OccupancyGrid = ({
   readonly search: string;
   readonly onOpen: (id: string) => void;
 }): ReactElement => {
-  const words = search
-    .trim()
-    .toLocaleUpperCase("tr-TR")
-    .replace(/[\s-]+/g, "");
   const rows = shelvesOf(occupancy);
   const width = Math.max(0, ...rows.map((each) => each.bins.length));
   const matches = (cell: Occupancy["cells"][number]): boolean =>
-    words !== "" &&
-    (cell.code.replace(/-/g, "").includes(words) ||
-      (cell.item?.label.toLocaleUpperCase("tr-TR") ?? "").includes(words));
+    search.trim() !== "" && findsText([cell.code, cell.item?.label], search);
   const cellOf = (cell: Occupancy["cells"][number] | undefined): ReactNode => {
     if (cell === undefined) return "";
     const found = matches(cell);

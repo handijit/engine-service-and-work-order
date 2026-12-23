@@ -1,5 +1,6 @@
 import {
   PhotoDropZone,
+  useLanding,
   useNavigation,
   Wizard,
 } from "@handijitcom/app-kit/react";
@@ -71,6 +72,7 @@ const TyreIntakeWizard = ({
 }): ReactElement => {
   const { call, bridge, term, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const intake = intakeOf(profile);
   const [fields, setFields] = useState<SetFields>(fieldsOf());
   // The set's fields as last written: a later change is asked about before it is left behind.
@@ -201,7 +203,7 @@ const TyreIntakeWizard = ({
         record: received.id,
         params: { kind: "item" },
       });
-      navigation.replace({ view: "storage-item", id: received.id });
+      land({ view: "storage-item", id: received.id }, "replace");
     } catch (cause) {
       toast.error(sayError(cause));
     }

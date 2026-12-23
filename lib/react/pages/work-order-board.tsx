@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { KanbanBoard, useNavigation } from "@handijitcom/app-kit/react";
 import type { ReactElement } from "react";
 
@@ -44,13 +45,8 @@ const boardCards = (
   board: BoardData | null,
   search: string
 ): readonly BoardCard[] => {
-  const query = search.trim().toLocaleLowerCase("tr-TR");
-  return (board?.cards ?? []).filter(
-    (card) =>
-      query === "" ||
-      [card.code, card.account, card.object ?? ""].some((text) =>
-        text.toLocaleLowerCase("tr-TR").includes(query)
-      )
+  return (board?.cards ?? []).filter((card) =>
+    findsText([card.code, card.account, card.object], search)
   );
 };
 

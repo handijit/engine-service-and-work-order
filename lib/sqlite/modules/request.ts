@@ -24,7 +24,12 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { allOf, inClause, readPage, searchClause } from "../read";
+import {
+  allOf,
+  inClause,
+  readPage,
+  searchClause,
+} from "@handijitcom/engine-kit/sqlite";
 import { SERVICE_TABLE } from "../schema";
 import { fieldOf } from "../values";
 import { notFound } from "../world";

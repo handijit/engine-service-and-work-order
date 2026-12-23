@@ -14,7 +14,12 @@ import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import { ownerSetter } from "../ownership";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { allOf, inClause, readPage, searchClause } from "../read";
+import {
+  allOf,
+  inClause,
+  readPage,
+  searchClause,
+} from "@handijitcom/engine-kit/sqlite";
 import type { ServiceWorld } from "../world";
 import { shownCode } from "../object-card";
 

@@ -1,6 +1,7 @@
 import type { ServiceIntake } from "@handijitcom/engine-service-and-work-order";
 import {
   PhotoDropZone,
+  useLanding,
   useNavigation,
   Wizard,
 } from "@handijitcom/app-kit/react";
@@ -79,6 +80,7 @@ const IntakeWizard = ({
 }): ReactElement => {
   const { call, bridge, term, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const openRecord = useOpen();
   // The route draws the wizard only for a profile with an intake (`screenOf`).
   const intake = given ?? (profile.intake as ServiceIntake);
@@ -217,7 +219,7 @@ const IntakeWizard = ({
   const done = async (): Promise<void> => {
     if (finished === null) return;
     toast.success(`${term("workOrder")} ${finished.workOrder.code} açıldı.`);
-    navigation.replace({ view: "work-order", id: finished.workOrder.id });
+    land({ view: "work-order", id: finished.workOrder.id }, "replace");
   };
 
   const typeName = types.find((each) => each.id === type)?.name ?? "–";

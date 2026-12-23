@@ -32,7 +32,7 @@ import {
 import { costOf } from "../cost";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { allOf, inClause, readPage } from "../read";
+import { allOf, inClause, readPage } from "@handijitcom/engine-kit/sqlite";
 import { SERVICE_TABLE } from "../schema";
 import { fieldOf } from "../values";
 import { notFound } from "../world";

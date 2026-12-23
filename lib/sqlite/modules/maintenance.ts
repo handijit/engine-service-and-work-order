@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { maintenanceCardDocument } from "@handijitcom/barcode";
 import { addDays } from "@handijitcom/date";
 import { readCompany } from "@handijitcom/data/sqlite";
@@ -9,7 +10,7 @@ import { createStore } from "@handijitcom/data/sqlite";
 import type { PlanView } from "@handijitcom/domain-asset";
 import { z } from "zod";
 
-import { readablePhone } from "../company";
+import { readablePhone } from "@handijitcom/engine-kit";
 import { labelFonts } from "../label-fonts";
 import { shownCode } from "../object-card";
 import { operation } from "../operation";
@@ -196,7 +197,6 @@ const maintenanceOperations = (
             AND (r.kind = ? OR (r.kind = '' AND r.name = ?))`
       )
       .all(MAINTENANCE_KIND, MAINTENANCE_NAME) as { id: string }[];
-    const query = search.trim().toLocaleLowerCase("tr-TR");
     return plans
       .flatMap(({ id: plan }) => {
         const view = asset.plans.get(plan as never, { today }) as PlanView;
@@ -249,13 +249,7 @@ const maintenanceOperations = (
           } satisfies MaintenanceDue,
         ];
       })
-      .filter(
-        (row) =>
-          query === "" ||
-          [row.plate, row.customer, row.phone ?? ""].some((text) =>
-            text.toLocaleLowerCase("tr-TR").includes(query)
-          )
-      )
+      .filter((row) => findsText([row.plate, row.customer, row.phone], search))
       .sort(
         (a, b) =>
           a.dueOn.localeCompare(b.dueOn) || a.plate.localeCompare(b.plate)

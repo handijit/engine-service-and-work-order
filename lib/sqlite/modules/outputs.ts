@@ -10,7 +10,7 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { readablePhone } from "../company";
+import { readablePhone } from "@handijitcom/engine-kit";
 import { objectCard } from "../object-card";
 import type { OutputProvider, ServiceWorld } from "../world";
 

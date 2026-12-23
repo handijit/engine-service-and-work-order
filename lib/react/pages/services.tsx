@@ -1,6 +1,7 @@
 import {
   ListPage,
   RecordPage,
+  useLanding,
   useNavigation,
   WriteFormDialog,
 } from "@handijitcom/app-kit/react";
@@ -76,6 +77,7 @@ const pieces = (qty4: number): string =>
 const ServicesPage = (): ReactElement => {
   const { call, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
   const [isAdding, setAdding] = useState(false);
@@ -160,7 +162,7 @@ const ServicesPage = (): ReactElement => {
           onSaved={(saved) => {
             setAdding(false);
             setRound((value) => value + 1);
-            navigation.navigate({ view: "service", id: saved });
+            land({ view: "service", id: saved });
           }}
         />
       ) : null}
@@ -181,6 +183,7 @@ const ServicePage = ({
 }): ReactElement => {
   const { call, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<"edit" | "remove" | null>(null);
   const load = useLoad(
@@ -201,7 +204,7 @@ const ServicePage = ({
         version: service.version,
       });
       toast.success(`${service.name} silindi.`);
-      navigation.navigate(list);
+      land(list);
     } catch (cause) {
       toast.error(sayError(cause));
       setDialog(null);

@@ -2,8 +2,13 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { allOf, inClause, readPage, searchClause } from "../read";
-import type { Clause } from "../read";
+import {
+  allOf,
+  inClause,
+  readPage,
+  searchClause,
+} from "@handijitcom/engine-kit/sqlite";
+import type { Clause } from "@handijitcom/engine-kit/sqlite";
 import type { ServiceWorld } from "../world";
 
 /**
@@ -253,10 +258,10 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
             { sql: "m.deleted_at IS NULL", params: [] },
             search === undefined || search.trim() === ""
               ? { sql: "", params: [] }
-              : {
-                  sql: "(p.name LIKE ? OR p.code LIKE ?)",
-                  params: [`%${search.trim()}%`, `%${search.trim()}%`],
-                },
+              : searchClause(
+                  "customfield_fold(p.name || ' ' || p.code)",
+                  search
+                ),
           ]),
           orderBy: "m.date DESC, m.occurred_at DESC",
           offset,

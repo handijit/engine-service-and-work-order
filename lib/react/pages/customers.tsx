@@ -7,6 +7,7 @@ import {
   StatementTable,
   TableCard,
   useAccountStatus,
+  useLanding,
   useNavigation,
 } from "@handijitcom/app-kit/react";
 import type { StatementRange, StatementRow } from "@handijitcom/app-kit/react";
@@ -207,6 +208,7 @@ const CustomersPage = ({
 }): ReactElement => {
   const { call, term, lower, profile, print, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const open = useOpen();
   // Every customer is a cari (ORTAK §17): the list has its debtors beside it.
   const tabs = profile.customerTabs
@@ -763,7 +765,7 @@ const CustomersPage = ({
           onClose={() => setAddingObject(false)}
           onSaved={(id) => {
             setAddingObject(false);
-            navigation.navigate({ view: "object", id });
+            land({ view: "object", id });
           }}
         />
       ) : null}
@@ -776,7 +778,7 @@ const CustomersPage = ({
           onClose={() => setAdding(false)}
           onSaved={(row) => {
             setAdding(false);
-            navigation.navigate({ view: "customer", id: row.id });
+            land({ view: "customer", id: row.id });
           }}
         />
       ) : null}
@@ -825,6 +827,7 @@ const CustomerPage = ({
 }): ReactElement => {
   const { call, term, profile, print, excel } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [dialog, setDialog] = useState<
     "edit" | "invoice" | "collect" | "object" | null
@@ -1178,7 +1181,7 @@ const CustomerPage = ({
           onClose={() => setDialog(null)}
           onSaved={(objectId) => {
             setDialog(null);
-            navigation.navigate({ view: "object", id: objectId });
+            land({ view: "object", id: objectId });
           }}
         />
       ) : null}

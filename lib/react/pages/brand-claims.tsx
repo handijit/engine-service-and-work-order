@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { TableCard, WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   Button,
@@ -96,14 +97,10 @@ const useBrandClaims = ({
   );
   const brands = load.data?.brands ?? [];
   const shown = brand ?? brands[0]?.id ?? null;
-  const query = search.trim().toLocaleLowerCase("tr-TR");
   const rows = (load.data?.rows ?? []).filter(
     (row) =>
       (shown === null || row.brand.id === shown) &&
-      (query === "" ||
-        `${row.customer.name} ${row.workOrder.code}`
-          .toLocaleLowerCase("tr-TR")
-          .includes(query))
+      findsText([row.customer.name, row.workOrder.code], search)
   );
   const ready = rows.filter((row) => row.status === "ready");
   const markReported = async (): Promise<void> => {

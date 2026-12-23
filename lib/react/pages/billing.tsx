@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { parsePrice } from "@handijitcom/app-kit";
 import {
   ContentCard,
@@ -198,13 +199,8 @@ const BillingPage = ({
     money: money.data?.total ?? 0,
     claims: claims.load.data?.rows.length ?? 0,
   };
-  const query = search.trim().toLocaleLowerCase("tr-TR");
-  const moneyRows = (money.data?.rows ?? []).filter(
-    (row) =>
-      query === "" ||
-      `${row.party} ${row.description}`
-        .toLocaleLowerCase("tr-TR")
-        .includes(query)
+  const moneyRows = (money.data?.rows ?? []).filter((row) =>
+    findsText([row.party, row.description], search)
   );
   const current =
     tab === "claims"

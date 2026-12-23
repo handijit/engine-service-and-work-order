@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { ListPage, WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   Checkbox,
@@ -31,18 +32,6 @@ type Resource = {
   readonly employee: string;
 };
 
-/** Whether a person's name, role or phone has the searched words. */
-const isFound = (row: Employee, search: string): boolean => {
-  const text = search.trim().toLocaleLowerCase("tr-TR");
-  const digits = text.replace(/\D/g, "").replace(/^0/, "");
-  return (
-    `${row.name} ${row.title ?? ""}`
-      .toLocaleLowerCase("tr-TR")
-      .includes(text) ||
-    (digits !== "" && (row.phone ?? "").replace(/\D/g, "").includes(digits))
-  );
-};
-
 /**
  * Personel (ListPage) of a program without the Personel module: the staff and their place in the
  * plan (the calendar, the appointments, the work order's usta). Yeni personel makes the card and
@@ -67,7 +56,7 @@ const StaffPage = (): ReactElement => {
   const resourceOf = (employee: string): Resource | undefined =>
     staff.data?.resources.find((each) => each.employee === employee);
   const rows = (staff.data?.employees ?? []).filter((row) =>
-    isFound(row, search)
+    findsText([row.name, row.title, row.phone], search)
   );
   const add = {
     label: "Yeni personel",

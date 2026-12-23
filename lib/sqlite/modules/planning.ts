@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { addDays } from "@handijitcom/date";
 import { addMinutes, wallOfInstant } from "@handijitcom/domain-scheduling";
 import type { Appointment, Resource } from "@handijitcom/domain-scheduling";
@@ -211,16 +212,12 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       const statuses = Array.isArray(filters.status)
         ? (filters.status as string[])
         : [];
-      const needle = search.toLocaleLowerCase("tr");
       const rows = scheduling.appointments
         .list(resource === undefined ? {} : { resourceId: resource })
         .filter(
           (appointment) =>
             (statuses.length === 0 || statuses.includes(appointment.status)) &&
-            (needle === "" ||
-              (appointment.title ?? "")
-                .toLocaleLowerCase("tr")
-                .includes(needle))
+            findsText([appointment.title], search)
         )
         .map(appointmentRow);
       return { rows: rows.slice(offset, offset + limit), total: rows.length };

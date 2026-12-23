@@ -2,6 +2,7 @@ import {
   ListPage,
   RecordPage,
   TableCard,
+  useLanding,
   useNavigation,
   WriteFormDialog,
 } from "@handijitcom/app-kit/react";
@@ -222,6 +223,7 @@ const ContractsTab = ({
 }): ReactElement => {
   const { call } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const open = useOpen();
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
@@ -340,7 +342,7 @@ const ContractsTab = ({
           onSaved={(id) => {
             setDialog(null);
             onCounted();
-            navigation.navigate({ view: "contract", id });
+            land({ view: "contract", id });
           }}
         />
       ) : null}
@@ -790,6 +792,7 @@ const ContractPage = ({
 }): ReactElement => {
   const { call, term, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [round, setRound] = useState(0);
@@ -842,7 +845,7 @@ const ContractPage = ({
         version: contract.version,
       });
       toast.success(`${contract.code} silindi.`);
-      navigation.navigate({ view: "customers", tab: "contracts" });
+      land({ view: "customers", tab: "contracts" });
     } catch (cause) {
       toast.error(sayError(cause));
       setDialog(null);

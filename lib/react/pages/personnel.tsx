@@ -4,6 +4,7 @@ import {
   ListPage,
   RecordPage,
   TableCard,
+  useLanding,
   useNavigation,
   Wizard,
   WriteFormDialog,
@@ -256,6 +257,7 @@ const PersonnelPage = ({
 }): ReactElement => {
   const { call, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   // After the states: how a job's prim is counted (TASARIM section 2).
   const panels: readonly PagePanel[] = has("commission")
     ? [{ id: "rules", label: "Kurallar", content: <PrimRulesSection /> }]
@@ -442,7 +444,7 @@ const PersonnelPage = ({
         onSaved={saved}
         onCreated={(id) => {
           setDialog(null);
-          navigation.navigate({ view: "person", id });
+          land({ view: "person", id });
         }}
       />
     </>
@@ -1853,6 +1855,7 @@ type MonthPrim = {
 const CommissionMonthWizard = (): ReactElement => {
   const { call, print, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const open = useOpen();
   const [month, setMonth] = useState(shift(thisMonth(), -1));
   const [step, setStep] = useState(0);
@@ -1882,7 +1885,7 @@ const CommissionMonthWizard = (): ReactElement => {
             `${result?.label ?? ""} primi onaylandı; her kişinin hesabına geçti.`
           );
         }
-        leave();
+        land({ view: "staff" });
       }}
       testId="commission-month"
       steps={[

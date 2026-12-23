@@ -67,11 +67,15 @@ describe("forms: templates and responses", () => {
   it(
     "lists, changes, publishes and fills a template; the previous answers stand beside",
     () => {
+      // A template is kept without a field yet; only its publish asks for one.
+      const empty = save(world, "forms.template", { code: "BOS", name: "Boş" });
+      const { id: emptyId, version } = empty;
       expect(
         refusalOf(
-          world.call("forms.template:save", { code: "BOS", name: "Boş" })
-        ).code
-      ).toBe("INVALID");
+          world.call("forms.template.publish", { id: emptyId, version })
+        )
+      ).toMatchObject({ code: "INVALID", fields: ["fields"] });
+      world.call("forms.template:remove", { id: emptyId, version });
       const id = installIntakeForm();
       const template = rowOf(world.call("forms.template:get", id));
       expect(

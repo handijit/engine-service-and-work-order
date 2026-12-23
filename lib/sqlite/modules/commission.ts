@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { uniqueKey } from "@handijitcom/data";
 import { createStore } from "@handijitcom/data/sqlite";
 import { instantToZonedTime } from "@handijitcom/date";
@@ -157,7 +158,6 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
   });
   const ruleOps = world.bridge(COMMISSION_RULE as never, {
     list: ({ search, filters, offset, limit }) => {
-      const needle = search.toLocaleLowerCase("tr");
       const methods = Array.isArray(filters.method)
         ? (filters.method as string[])
         : [];
@@ -165,8 +165,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
         .list()
         .filter(
           (rule) =>
-            (needle === "" ||
-              rule.name.toLocaleLowerCase("tr").includes(needle)) &&
+            findsText([rule.name], search) &&
             (methods.length === 0 || methods.includes(rule.method))
         )
         .map(ruleRow);

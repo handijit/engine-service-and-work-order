@@ -7,7 +7,7 @@ import { costMissing, costOf } from "../cost";
 import { labelFonts, shelfWords } from "../label-fonts";
 import { operation } from "../operation";
 import type { OperationSpec } from "../operation";
-import { readPage } from "../read";
+import { readPage } from "@handijitcom/engine-kit/sqlite";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 

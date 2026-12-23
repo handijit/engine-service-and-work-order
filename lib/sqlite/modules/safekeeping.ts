@@ -21,8 +21,8 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { readablePhone } from "../company";
-import { allOf, inClause, readPage } from "../read";
+import { readablePhone } from "@handijitcom/engine-kit";
+import { allOf, inClause, readPage } from "@handijitcom/engine-kit/sqlite";
 import { fieldOf, textOf } from "../values";
 import {
   safekeepingPrintTexts,

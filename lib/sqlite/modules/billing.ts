@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { addDays } from "@handijitcom/date";
 import { formatLira } from "@handijitcom/tr";
 import {
@@ -406,9 +407,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     treasury.listAccounts({ kind: "cash", includeInactive: true });
   const tillOps = world.bridge(TILL as never, {
     list: ({ search, offset, limit }) => {
-      const words = search.toLocaleLowerCase("tr");
       const rows = tills()
-        .filter((till) => till.name.toLocaleLowerCase("tr").includes(words))
+        .filter((till) => findsText([till.name], search))
         .map(tillRow);
       return { rows: rows.slice(offset, offset + limit), total: rows.length };
     },

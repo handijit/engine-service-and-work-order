@@ -10,6 +10,7 @@ import {
   ListPage,
   RecordPage,
   TableCard,
+  useLanding,
   useNavigation,
   WriteFormDialog,
 } from "@handijitcom/app-kit/react";
@@ -177,6 +178,7 @@ const QuotesTab = ({
 }): ReactElement => {
   const { call } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const open = useOpen();
   const [search, setSearch] = useState("");
   const [isNew, setNew] = useState(false);
@@ -276,7 +278,7 @@ const QuotesTab = ({
           onMade={(id) => {
             setNew(false);
             onCounted();
-            navigation.navigate({ view: "quote", id });
+            land({ view: "quote", id });
           }}
         />
       ) : null}
@@ -1172,6 +1174,7 @@ type QuoteDialog =
 const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
   const { call, print, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState("lines");
   const [dialog, setDialog] = useState<QuoteDialog | null>(null);
@@ -1221,7 +1224,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
     run(async () => {
       const made = await call<{ id: string }>("sales.quote.revise", { id });
       toast.success("Yeni sürüm açıldı; değişiklikleri yapıp yeniden verin.");
-      navigation.navigate({ view: "quote", id: made.id });
+      land({ view: "quote", id: made.id });
     });
   const removeOption = (option: Option): Promise<void> =>
     run(async () => {
@@ -1696,7 +1699,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
           onClose={() => setDialog(null)}
           onDone={(workOrder) => {
             setDialog(null);
-            navigation.navigate({ view: "work-order", id: workOrder });
+            land({ view: "work-order", id: workOrder });
           }}
         />
       ) : null}

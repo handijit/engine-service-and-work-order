@@ -123,6 +123,7 @@ export {
   SAFEKEEPING_TYPE_OPTIONS,
   TIRE_SEASON_OPTIONS,
 } from "./shared/records/safekeeping";
+export { findsText } from "./shared/search";
 export { SERVICE_SETTINGS } from "./shared/settings";
 export type { MessageKind, MessageText } from "./shared/messages";
 export { COMMON_MARKS, fillMessage, MESSAGE_TEXTS } from "./shared/messages";

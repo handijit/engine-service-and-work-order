@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import type { ProductDetail } from "@handijitcom/domain-product";
 import { systemUnitId } from "@handijitcom/domain-product/sqlite";
 import { createStore } from "@handijitcom/data/sqlite";
@@ -169,7 +170,7 @@ const serviceOperations = (
         })
         .optional(),
       run: (input) => {
-        const query = (input?.search ?? "").trim().toLocaleLowerCase("tr-TR");
+        const search = input?.search ?? "";
         const device = input?.device ?? "";
         const rows = (
           db
@@ -184,15 +185,8 @@ const serviceOperations = (
             (row) =>
               input?.packages === undefined || row.isPackage === input.packages
           )
-          .filter(
-            (row) =>
-              query === "" ||
-              [
-                row.name,
-                row.code,
-                row.workTypeName ?? "",
-                row.model ?? "",
-              ].some((text) => text.toLocaleLowerCase("tr-TR").includes(query))
+          .filter((row) =>
+            findsText([row.name, row.code, row.workTypeName, row.model], search)
           )
           .map((row) => ({
             ...row,

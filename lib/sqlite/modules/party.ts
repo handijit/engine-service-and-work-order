@@ -17,7 +17,12 @@ import type {
 } from "@handijitcom/engine-kit";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
-import { allOf, inClause, readPage, searchClause } from "../read";
+import {
+  allOf,
+  inClause,
+  readPage,
+  searchClause,
+} from "@handijitcom/engine-kit/sqlite";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 

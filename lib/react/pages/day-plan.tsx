@@ -1,3 +1,4 @@
+import { findsText } from "@handijitcom/engine-service-and-work-order";
 import {
   CalendarBoard,
   ListPage,
@@ -223,17 +224,13 @@ const DayPlanPage = ({
       (load.data?.jobs ?? []).some((job) => job.technician?.id === each.id)
     )?.id ??
     null;
-  const query = search.trim().toLocaleLowerCase("tr-TR");
   const jobs = (load.data?.jobs ?? []).filter(
     (job) =>
       (shown === null || job.technician?.id === shown) &&
-      (query === "" ||
-        [
-          job.workOrder.code,
-          job.customer.name,
-          job.address,
-          job.device?.label ?? "",
-        ].some((text) => text.toLocaleLowerCase("tr-TR").includes(query)))
+      findsText(
+        [job.workOrder.code, job.customer.name, job.address, job.device?.label],
+        search
+      )
   );
   const toReturn = jobs.filter((job) => OPEN.includes(job.workOrder.status));
   const entryOf = (job: Job): Entry =>
