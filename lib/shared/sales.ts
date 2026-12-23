@@ -70,10 +70,10 @@ const QUOTE_TEMPLATE: TemplateDefinition = Object.freeze({
 {{#each options as option}}
 <div class="hd-section">{{option.heading}}</div>
 <table class="hd-table">
-<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Birim fiyat</th><th class="num">KDV</th><th class="num">Tutar</th></tr></thead>
+<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Birim fiyat</th><th class="num hd-vat">KDV</th><th class="num">Tutar</th></tr></thead>
 <tbody>
 {{#each option.lines as line}}
-<tr><td>{{line.position}}</td><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num">{{line.vatRate | pct}}</td><td class="num">{{line.amount | money}}</td></tr>
+<tr><td>{{line.position}}</td><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num hd-vat">{{line.vatRate | pct}}</td><td class="num">{{line.amount | money}}</td></tr>
 {{/each}}
 </tbody>
 </table>

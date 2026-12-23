@@ -10,18 +10,10 @@ const SERVICE_TEXTS = Object.freeze({
   versionRequired: "Kaydı değiştirmek için okunduğu sürümü de gönderin.",
   staleVersion:
     "Kayıt siz açtıktan sonra değişmiş; yeniden açıp değişikliğinizi tekrar yapın.",
-  restoreByUndo: "Bu kayıt silindiği ekrandaki Geri al ile geri getirilir.",
-  settingUnknown: "Bu ayar tanımlı değil.",
-  settingValue: "Ayarın değeri JSON olarak yazılabilmeli.",
   personEnded:
     "Görevi biten ilgili kişi silinmez; geçmiş kayıtlarda adı görünmeye devam eder.",
-  locationAccount: "Üst lokasyon aynı hesabın lokasyonu olmalı.",
-  noVehicleType:
-    "Araç türü kurulmamış; araç modülü açılışta türü kurar, programı yeniden başlatın.",
-  lookupEmpty: "Aranacak bir kimlik, plaka ya da etiket yazın.",
   phoneUnreadable: "Bu telefon numarası okunamadı.",
   formTemplateUnknown: "Bu kayıt için uygun form şablonu yok.",
-  meterAt: "Okuma anı geçerli bir zaman olmalı.",
   causeTooMany: "En çok 50 olası neden yazılabilir.",
   formIncomplete: "Formun zorunlu alanları boş: {fields}.",
   typeFixed: "{term:workOrder} türü açıldıktan sonra değişmez.",
@@ -59,17 +51,12 @@ const SERVICE_TEXTS = Object.freeze({
   serialNotInStock: "Bu seri no depoda bulunamadı.",
   returnReason: "Tedarikçiye dönüş nedenini yazın.",
   negativeStock: "{product} stoğu eksiye düştü: {quantity}.",
-  partsShort: "Stokta olmayan parça: {parts}",
   awaitingParts:
     "Stokta olmayan parça var ({parts}); sipariş edilecekler listesinde. İşi bekletmek için Parça bekliyor'a basın.",
-  mergeMixed:
-    "Tek dosyada yalnız aynı belge çıktısının aynı düzeni birleştirilir.",
-  excelUnknown: "Bu belgenin Excel dosyası yok.",
   notInvoice: "Bu belge bir satış faturası değil.",
   collectAccount:
     "Tahsilat için bir müşteri, {lower:workOrder} ya da fatura seçin.",
   dueBeforeToday: "Ödeme tarihi bugünden önce olamaz.",
-  dueRequired: "Veresiye bırakmak için ödeme tarihini seçin.",
   nothingDue: "Bu işin ödenmemiş tutarı yok.",
   statementOpening: "Devir",
   statementCarried: "Devreden",
@@ -81,8 +68,6 @@ const SERVICE_TEXTS = Object.freeze({
   openingDescription: "Önceki borç",
   invoiceNoDebt: "Fatura işin belgesidir; borç {lower:workOrder.abl} gelir.",
   taskClosed: "Görev kapanmış; değiştirilemez.",
-  outputUnknown: "Bu belge çıktısı tanımlı değil.",
-  layoutUnknown: "Bu belge bu düzende basılmaz.",
   transferKindUnknown: "Bu kayıt türü dışa ya da içe aktarılmaz.",
   sampleLoaded:
     "Örnek veri zaten yüklü; yeniden yüklemek için önce örnek veriyi silin.",
@@ -154,9 +139,6 @@ const SERVICE_TEXTS = Object.freeze({
   recallWrongStatus: "Bu satır bu adım için uygun durumda değil.",
   recallMaintenance: "{plan} ({object})",
   recallDeferred: "Ertelenen iş: {line}",
-  commissionValue:
-    "Yüzde kuralında oranı, iş başı ve saatlik kuralda tutarı yazın.",
-  commissionPeriodDays: "Dönemin başlangıç ve bitiş gününü yazın.",
   workOrderEnded:
     "Kapanmış ya da iptal edilmiş {lower:workOrder.dat} {lower:custody} alınamaz. {term:custody} {lower:workOrder} olmadan ya da yeni bir {lower:workOrder} açarak alınır.",
   stageUnknown: "Bu aşama {lower:workOrder.gen} aşama setinde yok: {stage}.",
@@ -179,6 +161,15 @@ const SERVICE_TEXTS = Object.freeze({
   // A device back within its support period (warranty): the free return job's reason and the
   // refusal when the period is over.
   supportReturn: "Destek süresi içinde geri geldi.",
+  pastJob: "Geçmiş tarihli iş girildi.",
+  pastJobInvoiced:
+    "Bu işin faturası var. Kalemlerini değiştirmek için önce faturayı iptal edin.",
+  workTypeRequired: "İş türünü seçin.",
+  pastDayAhead: "Tarih bugünden ileri olamaz.",
+  pastDeliveredOn: "Bu tarih ilk tarihle bugün arasında olmalı.",
+  pastMeter:
+    "Yazdığınız kilometre {date} tarihli {value} km kaydıyla çelişiyor. Kontrol edin.",
+  pastWorkDay: "İşin tarihi {date}",
   supportOver:
     "Bu {term:object} için destek süresi sürmüyor; ücretli olarak kabul edin.",
   supportReturnDeferred:

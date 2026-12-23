@@ -48,6 +48,7 @@ import { partyOperations } from "./modules/party";
 import { personnelOperations } from "./modules/personnel";
 import { planningOperations } from "./modules/planning";
 import { recallOperations } from "./modules/recall";
+import { removalOperations } from "./modules/removal";
 import { requestOperations } from "./modules/request";
 import { safekeepingOperations } from "./modules/safekeeping";
 import { createSampleClock, sampleOperations } from "./modules/sample";
@@ -180,6 +181,10 @@ const createServiceDataHost = ({
   const sentences = serviceTexts(texts, termOf(sector.terms));
   // The company's moment a sample load moves back while it writes its past (section 10, N05).
   const sampleClock = createSampleClock();
+  const registry = moduleTables([
+    ...SERVICE_MIGRATION_CHAIN,
+    ...(sector.modules ?? []),
+  ]);
   return createEngineDataHost({
     engine: { name: "service", prefix: "service_" },
     modules: SERVICE_MIGRATION_CHAIN,
@@ -235,11 +240,9 @@ const createServiceDataHost = ({
           script: sector.sample ?? SERVICE_SAMPLE_SCRIPT,
           clock: sampleClock,
           stageSet: stageSetsOf(sector.workOrderFlows ?? {})[0]?.key ?? "",
-          registry: moduleTables([
-            ...SERVICE_MIGRATION_CHAIN,
-            ...(sector.modules ?? []),
-          ]),
+          registry,
         }),
+        removalOperations(world, registry),
         shellOperations(world, ops)
       );
     },

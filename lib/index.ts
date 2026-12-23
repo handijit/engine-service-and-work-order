@@ -168,6 +168,7 @@ export {
 } from "./shared/field-outputs";
 export type { ServiceOutputCode } from "./shared/outputs";
 export {
+  DOCUMENT_RULES,
   ACCOUNT_LINE,
   ACCOUNT_STATEMENT_TEMPLATE,
   APPROVAL_LIST_TEMPLATES,

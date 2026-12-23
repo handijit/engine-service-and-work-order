@@ -74,11 +74,20 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
   Object.freeze({
     "core.settings.get": op("core", "read"),
     "core.settings.save": op("core", "write", "service.core.settings.write"),
+    "core.document.choices": op("core", "read"),
+    "core.document.choices.save": op(
+      "core",
+      "write",
+      "service.core.settings.write"
+    ),
     "core.terms.get": op("core", "read"),
     "party.contactPerson.replace": op("party", "write"),
     "party.parentAccount.summary": op("party", "read"),
     "party.duplicates.find": op("party", "read"),
     "party.duplicates.merge": op("party", "write", "service.party.merge"),
+    // Deleting a customer or a vehicle with everything of theirs (ORTAK §7).
+    "records.removal.read": op("party", "read"),
+    "records.removal.run": op("party", "write"),
     "party.caller.lookup": op("party", "read"),
     "party.interaction.log": op("party", "write"),
     "attachments.list": op("attachments", "read"),
@@ -355,6 +364,9 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "intake.compare": op("intake", "read"),
     "outputs.render": op("outputs", "read"),
     "outputs.merge": op("outputs", "read"),
+    // Whoever may print a document keeps what they printed.
+    "outputs.keep": op("outputs", "write", "service.outputs.read"),
+    "outputs.slips": op("outputs", "read"),
     "outputs.excel": op("outputs", "read"),
     "outputs.template.save": op("outputs", "write", "service.outputs.design"),
     "transfer.export.tables": op("transfer", "read"),

@@ -473,7 +473,7 @@ const serviceHelp = (
           {
             id: isTyreHotel ? "work-order-intake" : "intake",
             title: `${workIntake.title} ve ${order} açmak`,
-            summary: `${workIntake.codeLabel}, şikâyet, fotoğraf, özet: dört adım.`,
+            summary: `${workIntake.codeLabel}, şikâyet ve fotoğraf tek ekranda; sonra özet.`,
             body: (
               <p>
                 {isTyreHotel
@@ -486,8 +486,10 @@ const serviceHelp = (
                   : `İş türünü ve şikâyeti yazın${fieldsNote(
                       (workIntake.fields ?? []).map((field) => field.label)
                     )}.`}{" "}
-                İstenirse fotoğraf ekleyin; son adımda {order} açılır, kabul
-                fişi ve etiket yazıcıya gider.
+                İstenirse fotoğraf ekleyin. İlk ekran kaydedilince {order}{" "}
+                açılır; özette kabul fişi ve etiket yazdırılır. Daha önce gelmiş
+                bir işi yazmak için Kabul tarihini değiştirin; iş bittiyse Bu iş
+                teslim edildi&apos;yi işaretleyip teslim tarihini yazın.
               </p>
             ),
             keywords: [
@@ -509,8 +511,10 @@ const serviceHelp = (
       body: (
         <p>
           {term("workOrder")} sayfasında sağ üstteki düğme sıradaki adımı
-          söyler: {steps}. Planlama, parça bekleme, yazdırma ve iptal ⋯
-          menüsündedir.
+          söyler: {steps}. İşçilik ve parçalar Kalemler sekmesinde listenin
+          altındaki satırdan eklenir: seçin ya da yazın, Enter&apos;a basın.
+          Fotoğraf, fatura ve geçmiş Bilgiler sekmesindedir. Planlama, yazdırma
+          ve iptal Diğer işlemler&apos;dedir.
         </p>
       ),
       keywords: ["tamamla", "fatura", "tahsil", "teslim"],
@@ -648,6 +652,41 @@ const serviceHelp = (
         ] satisfies HelpArticle<ServiceRoute>[])
       : []),
     {
+      id: "removal",
+      title: "Bir müşteriyi ya da kaydını silmek",
+      summary: `Müşterinin sayfasında Müşteriyi sil, diğerinde ${term("object")} kaydını sil.`,
+      body: (
+        <p>
+          Müşterinin sayfasında Diğer işlemler&apos;den Müşteriyi sil&apos;i
+          seçin. Program önce neyin silineceğini sayar: kayıtları, işleri,
+          faturaları, tahsilatları ve fotoğrafları birlikte silinir; kasadan
+          çıkacak tutar da yazar. Başkasına kesilmiş fatura ve kapanmış günün
+          tutanağı kalır. Silmeden önce yedek alınır; geri dönmek için o yedeği
+          yükleyin. {term("object")} kaydını sil, onun kendi sayfasındadır.
+        </p>
+      ),
+      keywords: ["sil", "silmek", "müşteri", object, "kaldır"],
+      screens: ["customers"],
+      route: { view: "customers" },
+    },
+    {
+      id: "look",
+      title: "Yazı boyutu ve belgelerin görünümü",
+      summary: "Ayarlar > Görünüm ve Ayarlar > Belge seçenekleri.",
+      body: (
+        <p>
+          Yazılar küçük geliyorsa Ayarlar &gt; Görünüm&apos;de Yazı boyutunu
+          büyütün; basılı belgeler değişmez. Belgelerde logonun, telefonun,
+          fotoğrafların ve belge altındaki notun yer alıp almayacağını Ayarlar
+          &gt; Belge seçenekleri&apos;nde seçin. Kesilmiş belgeler ilk basıldığı
+          gibi kalır.
+        </p>
+      ),
+      keywords: ["yazı", "büyük", "küçük", "logo", "belge", "fiş"],
+      screens: ["settings"],
+      route: { view: "settings", section: "documents" },
+    },
+    {
       id: "backup",
       title: "Yedek almak ve geri yüklemek",
       summary: "Ayarlar > Yedekleme.",
@@ -655,10 +694,12 @@ const serviceHelp = (
         <p>
           Program her gün bir kez ve kapanırken yedek alır. Ayarlar &gt;
           Yedekleme&apos;den hemen yedek alabilir, ikinci bir klasör seçebilir
-          ve eski bir yedeği geri yükleyebilirsiniz.
+          ve eski bir yedeği geri yükleyebilirsiniz. Aynı yerdeki Tüm verileri
+          sil programı ilk kurulduğu güne döndürür; önce yedek alınır,
+          lisansınız ve yedekleriniz kalır.
         </p>
       ),
-      keywords: ["yedek", "geri yükle"],
+      keywords: ["yedek", "geri yükle", "sıfırla", "tüm verileri sil"],
       screens: ["settings"],
       route: { view: "settings", section: "backup" },
     },

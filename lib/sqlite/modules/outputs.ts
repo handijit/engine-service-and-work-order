@@ -1,7 +1,13 @@
 import { readCompany } from "@handijitcom/data/sqlite";
+import {
+  createOutputs,
+  DOCUMENT_CHOICE_CHANNELS,
+  documentChoiceOps,
+} from "@handijitcom/doc-template/sqlite";
 import { companyLogoUrl } from "@handijitcom/engine-kit/sqlite";
 import type { DocumentCompany } from "@handijitcom/document-theme";
 import {
+  DOCUMENT_RULES,
   LABEL_TEMPLATES,
   SERVICE_OUTPUTS,
   serviceError,
@@ -11,8 +17,9 @@ import { z } from "zod";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { readablePhone } from "@handijitcom/engine-kit";
+import { createSlips, isCorrected } from "../slips";
 import { objectCard } from "../object-card";
-import type { OutputProvider, ServiceWorld } from "../world";
+import type { ServiceWorld } from "../world";
 
 const text = (value: string | null): string | null =>
   value === null || value === "" ? null : value;
@@ -25,6 +32,7 @@ const text = (value: string | null): string | null =>
  * modules registered, their Excel files (`outputs.excel`), several records of one output merged
  * (`outputs.merge`), their templates installed in `@handijitcom/doc-template`'s store at every
  * start (idempotent) in `@handijitcom/document-theme`'s look, rendered as a printable HTML document
+ * (`createOutputs`: a final one is kept as it was first printed, ORTAK §15)
  * with the company's identity at its head (ORTAK §15), and a template's change published as its
  * next revision. A PDF and a printer are main's (`@handijitcom/print`).
  *
@@ -51,11 +59,6 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
         return fields(record);
       },
     });
-    templates.install(
-      [...world.registry.outputs.values()].flatMap((provider) =>
-        Object.values(provider.layouts)
-      )
-    );
   }
 
   const companyOf = (): DocumentCompany => {
@@ -127,41 +130,44 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
       object: card === null ? given : { ...given, ...card },
     };
   };
-  const providerOf = (code: string): OutputProvider => {
-    const provider = world.registry.outputs.get(code);
-    if (provider === undefined)
-      throw serviceError("NOT_FOUND", world.texts.outputUnknown, {
-        fields: [{ field: "output", message: world.texts.outputUnknown }],
-        details: { reason: "outputUnknown" },
-      });
-    return provider;
-  };
-
-  const layoutOf = (provider: OutputProvider, layout: string | undefined) => {
-    const papers = Object.keys(provider.layouts);
-    const paper = layout ?? (papers[0] as string);
-    const template = provider.layouts[paper];
-    if (template === undefined)
-      throw serviceError("INVALID", world.texts.layoutUnknown, {
-        fields: [{ field: "layout", message: world.texts.layoutUnknown }],
-        details: { reason: "layoutUnknown", layouts: papers },
-      });
-    return { paper, template };
-  };
-  const printedOf = (
-    paper: string,
-    printed: ReturnType<typeof templates.render>,
-    title?: string
-  ) => ({
-    html: printed.html,
-    // The document's name on screen and as a file when its output words it (a work order's).
-    ...(title === undefined ? {} : { title }),
-    paper,
-    widthMm: printed.widthMm,
-    heightMm: printed.heightMm,
-    missing: printed.missing,
-    revisionId: printed.revisionId,
+  const slips = createSlips(world);
+  const outputs = createOutputs({
+    data,
+    store: templates,
+    company: companyOf,
+    stylesheet: world.stylesheet,
+    decorate: ({ output, record }, given) => documentOf(output, record, given),
+    // A label kind with an approved design prints that document whole (ux/oto-servis.md 1.10).
+    whole: ({ output, record, params }) =>
+      output === "label"
+        ? (world.registry.labelDocuments.get(String(params?.kind))?.(record) ??
+          null)
+        : null,
   });
+  if (world.isModuleOn("outputs")) {
+    for (const { slip, ...given } of world.registry.outputs.values()) {
+      const provider = {
+        choices:
+          DOCUMENT_RULES[given.code as keyof typeof DOCUMENT_RULES] ?? {},
+        ...given,
+      };
+      outputs.register(
+        slip === undefined
+          ? provider
+          : {
+              ...provider,
+              frozen: (record, params, layout) => {
+                const of = slip(record, layout);
+                return (
+                  of !== null &&
+                  slips.nameOf(provider.code, record, of, params.slip)
+                );
+              },
+            }
+      );
+    }
+    outputs.install();
+  }
   const item = z.object({
     output: z.string().min(1),
     record: z.string().min(1),
@@ -169,115 +175,89 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
     params: z.record(z.string(), z.unknown()).optional(),
   });
 
-  return operationTable(world, "outputs", {
-    "outputs.render": operation({
-      input: item,
-      run: ({ output, record, layout, params }) => {
-        const provider = providerOf(output);
-        // A label kind with an approved design prints that document whole (ux/oto-servis.md 1.10).
-        const designed =
-          output === "label"
-            ? world.registry.labelDocuments.get(String(params?.kind))
-            : undefined;
-        if (designed !== undefined) {
-          const printed = designed(record);
-          return {
-            html: printed.html,
-            title: printed.title,
-            paper: `label-${String(printed.widthMm)}x${String(printed.heightMm)}`,
-            widthMm: printed.widthMm,
-            heightMm: printed.heightMm,
-            missing: [],
-            revisionId: null,
-          };
-        }
-        const { paper, template } = layoutOf(provider, layout);
-        const title = provider.title?.();
-        return printedOf(
-          paper,
-          templates.render(
-            template.key,
+  const choices = documentChoiceOps(outputs);
+  return {
+    ...operationTable(world, "core", {
+      // Ayarlar's document choices (app-kit's section), over every document of the program.
+      [DOCUMENT_CHOICE_CHANNELS.get]: operation({
+        input: z.unknown(),
+        run: choices.get,
+      }),
+      [DOCUMENT_CHOICE_CHANNELS.save]: operation({
+        input: z.unknown(),
+        undo: "Belge seçenekleri değişti",
+        run: choices.save,
+      }),
+    }),
+    ...operationTable(world, "outputs", {
+      "outputs.render": operation({
+        input: item,
+        run: (asked) => outputs.render(asked, { keep: false }),
+      }),
+      // Keeps the final documents just printed or saved as a PDF (ORTAK §15), as they were drawn.
+      "outputs.keep": operation({
+        input: z.object({ items: z.array(item).min(1).max(500) }),
+        write: true,
+        run: ({ items }) => {
+          outputs.merge(items);
+        },
+      }),
+      // The slips given of a record, the last first, the one its printout is, and whether the job
+      // was changed since that was given.
+      "outputs.slips": operation({
+        input: item,
+        run: ({ output, record, layout = "" }) => {
+          const provider = world.registry.outputs.get(output);
+          const of = provider?.slip?.(record, layout) ?? null;
+          if (provider === undefined || of === null)
+            return { slips: [], current: null, isChanged: false };
+          const given = slips.given(output, record, of.kind);
+          // The one a printout gives when none is asked for: kept already, or not given yet.
+          const current = slips.nameOf(output, record, of, undefined);
+          const kept = given.find(({ slip }) => slip === current);
+          /** The record as its slip would print it now. */
+          const now = () =>
             documentOf(
               output,
               record,
-              provider.data(record, companyOf(), params ?? {}, paper)
-            ),
-            { title: title ?? template.name, stylesheet: world.stylesheet }
-          ),
-          title
-        );
-      },
-    }),
-    // Several records of one output in one document, each on its own page (main makes it one
-    // PDF). TODO(package): doc-template prints the pages of one template only
-    // (`renderPages`), so outputs of different templates are not merged.
-    "outputs.merge": operation({
-      input: z.object({ items: z.array(item).min(1).max(500) }),
-      run: ({ items }) => {
-        const first = items[0] as (typeof items)[number];
-        const provider = providerOf(first.output);
-        const { paper, template } = layoutOf(provider, first.layout);
-        if (
-          items.some(
-            (other) =>
-              other.output !== first.output ||
-              layoutOf(provider, other.layout).paper !== paper
-          )
-        )
-          throw serviceError("INVALID", world.texts.mergeMixed, {
-            fields: [{ field: "items", message: world.texts.mergeMixed }],
-            details: { reason: "mergeMixed" },
-          });
-        const company = companyOf();
-        const title = provider.title?.();
-        return printedOf(
-          paper,
-          templates.renderPages(
-            template.key,
-            items.map((other) =>
-              documentOf(
-                other.output,
-                other.record,
-                provider.data(other.record, company, other.params ?? {}, paper)
-              )
-            ),
-            { title: title ?? template.name, stylesheet: world.stylesheet }
-          ),
-          title
-        );
-      },
-    }),
-    "outputs.excel": operation({
-      input: item.omit({ layout: true }),
-      run: ({ output, record, params }) => {
-        const excel = providerOf(output).excel;
-        if (excel === undefined)
-          throw serviceError("INVALID", world.texts.excelUnknown, {
-            fields: [{ field: "output", message: world.texts.excelUnknown }],
-            details: { reason: "excelUnknown" },
-          });
-        return excel(record, params ?? {});
-      },
-    }),
-    "outputs.template.save": operation({
-      input: z.object({
-        key: z.string().min(1),
-        version: z.number().int().min(1),
-        source: z.string().optional(),
-        css: z.string().optional(),
-        note: z.string().optional(),
+              provider.data(record, companyOf(), {}, layout)
+            );
+          return {
+            slips: given.map(({ slip, issuedOn }) => ({ slip, issuedOn })),
+            current,
+            isChanged: kept !== undefined && isCorrected(kept.data, now()),
+          };
+        },
       }),
-      write: true,
-      run: ({ key, version, note, ...patch }) => {
-        const template = templates.get(key);
-        const draft = templates.saveDraft(template.id, version, patch);
-        const published = templates.publish(draft.id, draft.version, {
-          note: note ?? null,
-        });
-        return published;
-      },
+      // Several records of one output in one document, each on its own page (main makes it one PDF).
+      "outputs.merge": operation({
+        input: z.object({ items: z.array(item).min(1).max(500) }),
+        run: ({ items }) => outputs.merge(items, { keep: false }),
+      }),
+      "outputs.excel": operation({
+        input: item.omit({ layout: true }),
+        run: outputs.excel,
+      }),
+      "outputs.template.save": operation({
+        input: z.object({
+          key: z.string().min(1),
+          version: z.number().int().min(1),
+          source: z.string().optional(),
+          css: z.string().optional(),
+          note: z.string().optional(),
+        }),
+        write: true,
+        run: ({ key, version, note, ...patch }) => {
+          const template = templates.get(key);
+          const draft = templates.saveDraft(template.id, version, patch);
+          const published = templates.publish(draft.id, draft.version, {
+            note: note ?? null,
+          });
+          return published;
+        },
+      }),
     }),
-  });
+  };
 };
 
 export { outputsOperations };

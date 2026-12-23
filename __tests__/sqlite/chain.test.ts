@@ -70,7 +70,8 @@ describe("the migration chain", () => {
       ]
     `);
     // Section 3.1: eleven work tables, the stage work, the intake fields, a work order's fault
-    // code, the installation packages and their parts on a work order, and the version row.
+    // code, the installation packages and their parts on a work order, the jobs entered
+    // on a later day, and the version row.
     const tables = (
       db
         .prepare(
@@ -78,7 +79,8 @@ describe("the migration chain", () => {
         )
         .all() as { name: string }[]
     ).map((row) => row.name);
-    expect(tables).toHaveLength(17);
+    expect(tables).toHaveLength(18);
+    expect(tables).toContain("service_past_job");
     expect(tables).toContain("service_stage_work");
     expect(tables).toContain("service_work_order_field");
     expect(tables).toContain("service_work_order_fault");
@@ -175,7 +177,7 @@ describe("the engine's second step (7.0.0: no lift, no satisfaction call)", () =
 
 describe("the engine's third step (7.0.0: no complaints)", () => {
   it("keeps the earlier steps as they were released", () => {
-    expect(SERVICE_MODULE.steps).toHaveLength(7);
+    expect(SERVICE_MODULE.steps).toHaveLength(8);
     expect(SERVICE_MODULE.steps.slice(0, 2)).toEqual([
       SERVICE_SCHEMA_SQL,
       SERVICE_STEP_2_SQL,

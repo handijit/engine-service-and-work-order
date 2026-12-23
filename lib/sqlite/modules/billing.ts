@@ -2,6 +2,7 @@ import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { addDays } from "@handijitcom/date";
 import { formatLira } from "@handijitcom/tr";
 import {
+  commercialDocumentLiveData,
   commercialDocumentPrintData,
   commercialDocumentTemplates,
 } from "@handijitcom/domain-commercial-document";
@@ -11,6 +12,7 @@ import type {
   Series,
 } from "@handijitcom/domain-commercial-document";
 import {
+  receiptLiveData,
   receiptPrintData,
   sessionPrintData,
   TREASURY_RECORD_TYPES,
@@ -77,6 +79,7 @@ import {
 } from "./reports";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
+import { pastJobs } from "../past-jobs";
 
 const id = z.string().min(1);
 const version = z.number().int().min(1);
@@ -263,6 +266,7 @@ const PERIOD_REPORT = defineReport({
  * Settings edits them.
  */
 const billingOperations = (world: ServiceWorld): ModuleOps => {
+  const past = pastJobs(world);
   const { documents, treasury, workOrders, party } = world.services;
   // The period report names the object in the sector's words ("Plaka", "Araç").
   const periodReportOf = (): typeof PERIOD_REPORT =>
@@ -513,6 +517,9 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           secondSign: world.texts.receiptCollector,
         };
       },
+      frozen: () => true,
+      live: (movementId) =>
+        receiptLiveData(treasury.receiptData(movementId as never)),
     });
     const invoiceTemplate = commercialDocumentTemplates().invoice;
     world.registry.outputs.set("invoice", {
@@ -540,6 +547,9 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           }),
         };
       },
+      frozen: (invoiceId) => requiredInvoice(invoiceId).finalizedAt !== null,
+      live: (invoiceId) =>
+        commercialDocumentLiveData(requiredInvoice(invoiceId)),
     });
     world.registry.outputs.set("proforma", {
       code: "proforma",
@@ -590,6 +600,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         sessionPrintData(treasury.sessionSummary(sessionId as never), {
           company,
         }),
+      frozen: (sessionId) =>
+        treasury.sessionSummary(sessionId as never).session.status === "closed",
     });
     world.registry.outputs.set("period-report", {
       code: "period-report",
@@ -648,6 +660,13 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
                 code: string;
               }
             ).code
+          ),
+      // Money taken today for a job of a past day says that day.
+      of === null || past.of(of.id) === null
+        ? null
+        : world.texts.pastWorkDay.replace(
+            "{date}",
+            dayText(of.completedOn ?? of.openedOn)
           ),
     ].filter((part): part is string => part !== null);
     return parts.length === 0 ? null : parts.join(" · ");
@@ -765,6 +784,16 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       .rows.some(
         (invoice) =>
           invoice.status !== "cancelled" && invoice.status !== "rejected"
+      );
+
+  world.registry.invoices.has = (orderId) =>
+    documents
+      .list({
+        types: [SALES_INVOICE],
+        origin: { type: WORK_ORDER_TYPE, id: orderId },
+      })
+      .rows.some(
+        ({ status }) => status !== "cancelled" && status !== "rejected"
       );
 
   // --- Deposits --------------------------------------------------------------------------------
@@ -1282,7 +1311,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         db
           .prepare(
             `SELECT s.id AS id, s.closing_date AS date, a.name AS account, s.counted AS counted,
-               s.difference AS difference
+               s.difference AS difference, s.removed AS removed
              FROM treasury_session s JOIN treasury_account a ON a.id = s.account_id
              WHERE s.deleted_at IS NULL AND s.status = 'closed'
              ORDER BY s.closed_at DESC, s.id DESC LIMIT ?`
@@ -1337,6 +1366,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           .prepare(
             `SELECT m.id AS id, m.date AS date, a.name AS account, a.kind AS accountKind,
                m.kind AS kind, m.amount AS amount, m.method AS method,
+               COALESCE(m.first_amount - m.amount, 0) AS removed,
                COALESCE(m.party_name, '') AS party, COALESCE(m.description, '') AS description,
                COALESCE(m.category, '') AS category, m.reversal_of IS NOT NULL AS isReversal,
                m.reversed_by IS NOT NULL AS isReversed

@@ -360,6 +360,27 @@ CREATE TABLE service_work_order_field (
 ${liveUniqueIndexSql("service_work_order_field_key_idx", "service_work_order_field", ["work_order_id", "key"])};
 `;
 
+/**
+ * A job entered after its day (`ux/oto-servis.md` section 1.5, "Kabul tarihi"): the day it was
+ * received and, when it was handed over then, the day of that; the row's own stamp says when it was
+ * entered.
+ */
+const SERVICE_STEP_PAST_JOB_SQL = `
+CREATE TABLE service_past_job (
+  ${COMMON_COLUMNS_SQL},
+  work_order_id TEXT REFERENCES workorder_work_order (id),
+  request_id TEXT REFERENCES service_request (id),
+  item_id TEXT REFERENCES safekeeping_item (id),
+  received_on TEXT NOT NULL,
+  delivered_on TEXT,
+  CHECK ((work_order_id IS NOT NULL) + (request_id IS NOT NULL) + (item_id IS NOT NULL) = 1),
+  CHECK (delivered_on IS NULL OR delivered_on >= received_on)
+);
+${liveUniqueIndexSql("service_past_job_order_idx", "service_past_job", ["work_order_id"])};
+${liveUniqueIndexSql("service_past_job_request_idx", "service_past_job", ["request_id"])};
+${liveUniqueIndexSql("service_past_job_item_idx", "service_past_job", ["item_id"])};
+`;
+
 /** The declarations of the engine's tables (`defineTable`), in the step's order. */
 const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
   table("service_setting", {
@@ -588,6 +609,18 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     description:
       "A part an installation package includes on a work order: its line and its surcharge line.",
   }),
+  table("service_past_job", {
+    class: "main",
+    columns: {
+      work_order_id: ref("workorder_work_order"),
+      request_id: ref("service_request"),
+      item_id: ref("safekeeping_item"),
+      received_on: { type: "date" },
+      delivered_on: optionalDate,
+    },
+    description:
+      "A job, a call or a kept set entered after its day: the day it was received and handed over (intake).",
+  }),
 ]);
 
 /** The declarations of the engine's tables by name. */
@@ -607,7 +640,8 @@ type ServiceTableName =
   | "service_work_order_field"
   | "service_work_order_fault"
   | "service_package"
-  | "service_package_use";
+  | "service_package_use"
+  | "service_past_job";
 
 const SERVICE_TABLE = Object.freeze(
   Object.fromEntries(
@@ -624,6 +658,7 @@ export {
   SERVICE_STEP_FAULT_PACKAGE_SQL,
   SERVICE_STEP_REQUEST_SQL,
   SERVICE_STEP_INTAKE_FIELDS_SQL,
+  SERVICE_STEP_PAST_JOB_SQL,
   SERVICE_TABLE,
   SERVICE_TABLES,
 };

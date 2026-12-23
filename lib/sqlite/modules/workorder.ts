@@ -1,3 +1,4 @@
+import { instantToZonedTime } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import {
   APPROVAL_STATUSES,
@@ -37,6 +38,8 @@ import {
 } from "@handijitcom/engine-kit/sqlite";
 import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
+import { jobAddress } from "../job-address";
+import { pastJobs } from "../past-jobs";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import { formAnswers } from "./intake-data";
 import type { PackagePort } from "./packages";
@@ -91,6 +94,9 @@ type LineView = WorkOrderLine & { readonly stock: unknown };
  * 5.2), and the `work-order` printout's data (section 6.4).
  */
 const workorderOperations = (world: ServiceWorld): ModuleOps => {
+  const past = pastJobs(world);
+  const dayOf = (instant: string): string =>
+    instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;
   const { workOrders, workflow, product } = world.services;
   const db = world.engine.context.db;
   const actor = (): string => world.actor() ?? SYSTEM_ACTOR;
@@ -240,10 +246,16 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         fields: [{ field: "type", message: world.texts.typeFixed }],
         details: { reason: "typeFixed" },
       });
-    workOrders.updateWorkOrder({
-      id: previous.id,
-      version: stored as number,
-      ...fieldsOf(value),
+    past.change(previous.id, () => {
+      workOrders.updateWorkOrder({
+        id: previous.id,
+        // A past job's change opens the order first: the version seen is the one it had then.
+        version:
+          stored === previous.version
+            ? requiredOrder(previous.id).version
+            : (stored as number),
+        ...fieldsOf(value),
+      });
     });
     if (COVERAGE_FIELDS.some((field) => Object.hasOwn(values, field))) {
       workOrders.saveCoverage({
@@ -474,7 +486,15 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         finding: order.finding,
         workDone: order.workDone,
       },
-      customer,
+      customer: {
+        ...customer,
+        address: jobAddress(world, {
+          locationId: order.locationId,
+          originType: order.originType,
+          originId: order.originId,
+          account: order.customerAccountId as string,
+        }),
+      },
       object: object === null ? null : { code: object.code, name: object.name },
       lines: workOrders
         .listLines({ workOrderId: order.id })
@@ -647,8 +667,28 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           objectId === null
             ? null
             : world.services.asset.meters.last(objectId as never);
+        const entered = past.of(orderId);
         return {
           customer,
+          // A job entered after its day; its parts that left on another day (the shelf was counted
+          // since) are said.
+          past:
+            entered === null
+              ? null
+              : {
+                  receivedOn: entered.received_on,
+                  deliveredOn: entered.delivered_on,
+                  enteredOn: dayOf(entered.created_at),
+                  stockMoved:
+                    entered.delivered_on !== null &&
+                    db
+                      .prepare(
+                        `SELECT 1 FROM stock_movement
+                          WHERE source_type = ? AND source_id = ? AND date <> ? LIMIT 1`
+                      )
+                      .get(WORK_ORDER_TYPE, orderId, entered.delivered_on) !==
+                      undefined,
+                },
           object:
             object === null
               ? null
@@ -710,22 +750,23 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         deferUntil: day.optional(),
       }),
       undo: "Kalem eklendi",
-      run: ({ workOrder, kind, quantity, ...input }) => {
-        const fields = lineFieldsOf(input, kind === "part");
-        requireDescription(fields.description);
-        requirePrice(fields);
-        const added = workOrders.addLine({
-          ...fields,
-          workOrderId: workOrder,
-          kind,
-          quantity,
-          // Labour is counted in hours: GİB's code of "saat" is HUR (engine document section
-          // 3.4); everything else is a piece (C62) unless the line names its unit.
-          unitCode: input.unitCode ?? (kind === "labour" ? "HUR" : "C62"),
-        } as never).id;
-        syncParts(workOrder);
-        return added;
-      },
+      run: ({ workOrder, kind, quantity, ...input }) =>
+        past.change(workOrder, () => {
+          const fields = lineFieldsOf(input, kind === "part");
+          requireDescription(fields.description);
+          requirePrice(fields);
+          const added = workOrders.addLine({
+            ...fields,
+            workOrderId: workOrder,
+            kind,
+            quantity,
+            // Labour is counted in hours: GİB's code of "saat" is HUR (engine document section
+            // 3.4); everything else is a piece (C62) unless the line names its unit.
+            unitCode: input.unitCode ?? (kind === "labour" ? "HUR" : "C62"),
+          } as never).id;
+          syncParts(workOrder);
+          return added;
+        }),
     }),
     // ux/oto-servis.md 1.11: a service picked in Kalem ekle's İşçilik: its labour line (the values
     // the user kept or changed) and one part line per part, as if added by hand (the part's sale
@@ -741,100 +782,103 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         employee: id.nullable().optional(),
       }),
       undo: "Hizmet eklendi",
-      run: ({ workOrder, service: serviceId, employee, ...given }) => {
-        const card = product.products.get(serviceId as never);
-        if (card === null || card.kind !== "service")
-          notFound(world, "service", "serviceNotFound");
-        const service = card as NonNullable<typeof card>;
-        const gross = (service.variants[0] as { salePrice: number }).salePrice;
-        const vatRate = given.vatRate ?? service.vatRate;
-        const fields = lineFieldsOf({
-          product: serviceId,
-          description:
-            given.description ??
-            (service.description.trim() === ""
-              ? service.name
-              : service.description),
-          unitPrice: given.unitPrice ?? netOf(gross, service.vatRate),
-          vatRate,
-          ...(employee === undefined ? {} : { employee }),
-        });
-        requireDescription(fields.description);
-        const labour = workOrders.addLine({
-          ...fields,
-          workOrderId: workOrder,
-          kind: "labour",
-          quantity: 10_000,
-          unitCode: "HUR",
-          // A model price's quality class stays on its line (the support period's class).
-          ...(service.qualityClass === null
-            ? {}
-            : { partClass: service.qualityClass }),
-        } as never).id;
-        const parts: string[] = [];
-        const skipped: string[] = [];
-        // A montaj paketi's price includes its parts: they come at no price, kept with what it
-        // includes (`packages.ts`).
-        const isPackage = packages().isPackage(serviceId);
-        const included: { line: string; part: string; included: number }[] = [];
-        for (const component of service.components) {
-          const part = product.products.get(component.productId);
-          if (part === null || part.status !== "active") {
-            skipped.push(
-              (
-                db
-                  .prepare("SELECT name FROM product_product WHERE id = ?")
-                  .get(component.productId) as { name: string }
-              ).name
-            );
-            continue;
-          }
-          const partFields = lineFieldsOf(
-            {
-              product: component.productId,
-              deductStock: true,
-              ...(isPackage
-                ? {
-                    description: `${part.name} ${world.texts.packageIncluded}`,
-                    unitPrice: 0,
-                  }
-                : {}),
-            },
-            true
-          );
-          requirePrice(partFields);
-          const partLine = workOrders.addLine({
-            ...partFields,
+      run: ({ workOrder, service: serviceId, employee, ...given }) =>
+        past.change(workOrder, () => {
+          const card = product.products.get(serviceId as never);
+          if (card === null || card.kind !== "service")
+            notFound(world, "service", "serviceNotFound");
+          const service = card as NonNullable<typeof card>;
+          const gross = (service.variants[0] as { salePrice: number })
+            .salePrice;
+          const vatRate = given.vatRate ?? service.vatRate;
+          const fields = lineFieldsOf({
+            product: serviceId,
+            description:
+              given.description ??
+              (service.description.trim() === ""
+                ? service.name
+                : service.description),
+            unitPrice: given.unitPrice ?? netOf(gross, service.vatRate),
+            vatRate,
+            ...(employee === undefined ? {} : { employee }),
+          });
+          requireDescription(fields.description);
+          const labour = workOrders.addLine({
+            ...fields,
             workOrderId: workOrder,
-            kind: "part",
-            quantity: component.quantity,
-            unitCode: "C62",
+            kind: "labour",
+            quantity: 10_000,
+            unitCode: "HUR",
+            // A model price's quality class stays on its line (the support period's class).
+            ...(service.qualityClass === null
+              ? {}
+              : { partClass: service.qualityClass }),
           } as never).id;
-          parts.push(partLine);
-          included.push({
-            line: partLine,
-            part: component.productId,
-            included: component.quantity,
+          const parts: string[] = [];
+          const skipped: string[] = [];
+          // A montaj paketi's price includes its parts: they come at no price, kept with what it
+          // includes (`packages.ts`).
+          const isPackage = packages().isPackage(serviceId);
+          const included: { line: string; part: string; included: number }[] =
+            [];
+          for (const component of service.components) {
+            const part = product.products.get(component.productId);
+            if (part === null || part.status !== "active") {
+              skipped.push(
+                (
+                  db
+                    .prepare("SELECT name FROM product_product WHERE id = ?")
+                    .get(component.productId) as { name: string }
+                ).name
+              );
+              continue;
+            }
+            const partFields = lineFieldsOf(
+              {
+                product: component.productId,
+                deductStock: true,
+                ...(isPackage
+                  ? {
+                      description: `${part.name} ${world.texts.packageIncluded}`,
+                      unitPrice: 0,
+                    }
+                  : {}),
+              },
+              true
+            );
+            requirePrice(partFields);
+            const partLine = workOrders.addLine({
+              ...partFields,
+              workOrderId: workOrder,
+              kind: "part",
+              quantity: component.quantity,
+              unitCode: "C62",
+            } as never).id;
+            parts.push(partLine);
+            included.push({
+              line: partLine,
+              part: component.productId,
+              included: component.quantity,
+            });
+          }
+          if (isPackage)
+            packages().added({
+              workOrder,
+              package: serviceId,
+              packageLine: labour,
+              parts: included,
+            });
+          syncParts(workOrder);
+          const short = parts.flatMap((lineId) => {
+            const line = workOrders.getLine({ id: lineId }) as {
+              description: string;
+            };
+            return workOrders.lineStock({ id: lineId })?.toOrder === true
+              ? [line.description]
+              : [];
           });
-        }
-        if (isPackage)
-          packages().added({
-            workOrder,
-            package: serviceId,
-            packageLine: labour,
-            parts: included,
-          });
-        syncParts(workOrder);
-        const short = parts.flatMap((lineId) => {
-          const line = workOrders.getLine({ id: lineId }) as {
-            description: string;
-          };
-          return workOrders.lineStock({ id: lineId })?.toOrder === true
-            ? [line.description]
-            : [];
-        });
-        return { labour, parts, skipped, short };
-      },
+          return { labour, parts, skipped, short };
+        }),
     }),
     // İşi planla's hours (ux/oto-servis.md 1.11): the hours of the services its labour lines came
     // from.
@@ -860,40 +904,42 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         ...LINE_FIELDS,
       }),
       undo: "Kalem değiştirildi",
-      run: ({ id: lineId, version: seen, ...input }) => {
-        const fields = lineFieldsOf(input);
-        if (fields.description !== undefined)
-          requireDescription(fields.description);
-        const updated = workOrders.updateLine({
-          ...fields,
-          id: lineId,
-          version: seen,
-        } as never);
-        syncParts(updated.workOrderId);
-        return updated.version;
-      },
+      run: ({ id: lineId, version: seen, ...input }) =>
+        past.change(orderOfLine(lineId), () => {
+          const fields = lineFieldsOf(input);
+          if (fields.description !== undefined)
+            requireDescription(fields.description);
+          const updated = workOrders.updateLine({
+            ...fields,
+            id: lineId,
+            version: seen,
+          } as never);
+          syncParts(updated.workOrderId);
+          return updated.version;
+        }),
     }),
     "workorder.line.remove": operation({
       input: ref,
       undo: "Kalem silindi",
-      run: (item) => {
-        const orderId = orderOfLine(item.id);
-        // A package's line takes its parts' lines with it, a part line its surcharge.
-        const along = packages().removing(item.id);
-        workOrders.removeLine(item);
-        // Each is there: a line removed by hand leaves no package's row naming it.
-        for (const lineId of along) {
-          const { version: current } = workOrders.getLine({
-            id: lineId,
-          }) as NonNullable<ReturnType<typeof workOrders.getLine>>;
-          workOrders.removeLine({ id: lineId, version: current });
-        }
+      run: (item) =>
+        past.change(orderOfLine(item.id), () => {
+          const orderId = orderOfLine(item.id);
+          // A package's line takes its parts' lines with it, a part line its surcharge.
+          const along = packages().removing(item.id);
+          workOrders.removeLine(item);
+          // Each is there: a line removed by hand leaves no package's row naming it.
+          for (const lineId of along) {
+            const { version: current } = workOrders.getLine({
+              id: lineId,
+            }) as NonNullable<ReturnType<typeof workOrders.getLine>>;
+            workOrders.removeLine({ id: lineId, version: current });
+          }
 
-        syncParts(orderId);
-        // domain-work-order tells no event of a removed line: the debt is set again here.
-        world.registry.debts.port?.sync(orderId);
-        return { along: along.length };
-      },
+          syncParts(orderId);
+          // domain-work-order tells no event of a removed line: the debt is set again here.
+          world.registry.debts.port?.sync(orderId);
+          return { along: along.length };
+        }),
     }),
     "workorder.line.setApproval": operation({
       input: z.object({
@@ -903,15 +949,16 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         deferUntil: day.optional(),
       }),
       undo: "Kalem onayı değişti",
-      run: ({ lines, ...approval }) => {
-        const orders = new Set<string>();
-        for (const line of lines)
-          orders.add(
-            workOrders.setLineApproval({ ...line, ...approval }).workOrderId
-          );
-        for (const orderId of orders) syncParts(orderId);
-        return {};
-      },
+      run: ({ lines, ...approval }) =>
+        past.change(orderOfLine((lines[0] as { id: string }).id), () => {
+          const orders = new Set<string>();
+          for (const line of lines)
+            orders.add(
+              workOrders.setLineApproval({ ...line, ...approval }).workOrderId
+            );
+          for (const orderId of orders) syncParts(orderId);
+          return {};
+        }),
     }),
     "workorder.line.defer": operation({
       input: z.object({
@@ -921,17 +968,18 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         until: day,
       }),
       undo: "Kalem ertelendi",
-      run: ({ urgency, until, ...line }) => {
-        syncParts(
-          workOrders.setLineApproval({
-            ...line,
-            status: "deferred",
-            deferUrgency: urgency,
-            deferUntil: until,
-          }).workOrderId
-        );
-        return {};
-      },
+      run: ({ urgency, until, ...line }) =>
+        past.change(orderOfLine(line.id), () => {
+          syncParts(
+            workOrders.setLineApproval({
+              ...line,
+              status: "deferred",
+              deferUrgency: urgency,
+              deferUntil: until,
+            }).workOrderId
+          );
+          return {};
+        }),
     }),
     "workorder.deferred.list": operation({
       input: z.object({
@@ -1027,10 +1075,18 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({ id }),
       run: ({ id: subjectId }) => {
         requiredOrder(subjectId);
-        const history = workflow.history(actor(), {
+        const steps = workflow.history(actor(), {
           subjectType: WORK_ORDER_TYPE,
           subjectId,
         });
+        // A past job is opened and delivered again by each of its changes: told once.
+        const history = steps.filter(
+          (row, index) =>
+            row.reason !== world.texts.pastJob ||
+            (row.transition !== "reopen" &&
+              steps.findIndex((each) => each.transition === row.transition) ===
+                index)
+        );
         const first = (transition: string): string | null =>
           history.find((row) => row.transition === transition)?.occurredAt ??
           null;

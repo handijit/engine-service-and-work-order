@@ -298,7 +298,8 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
         workOrderId: string;
         created: boolean;
       };
-      if (!event.created) return;
+      // A visit that is over answers no invitation of today.
+      if (!event.created || world.isPastDelivered()) return;
       const order = db
         .prepare(
           `SELECT object_type, object_id, customer_account_id FROM workorder_work_order

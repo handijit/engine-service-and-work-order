@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 
+import { SETTINGS_SECTION_NAMES } from "@handijitcom/app-kit/react";
 import {
   appointmentStatus,
   approvalStatus,
@@ -301,21 +302,18 @@ describe("the order rules (a card, print in sight) in the engine's screens", () 
       .slice(1)
       .map((part) => part.split(`</${tag}>`)[0] ?? "");
 
-  it("draws the work order's Kalemler as one TableCard with Kalem ekle and the totals", () => {
-    const source = screen("pages/work-order.tsx");
-    const start = source.indexOf('id: "lines"');
-    const lines = source.slice(start, source.indexOf('id: "approval"', start));
-    expect(lines).toContain('frame: "cards"');
-    const [card = ""] = blocks(lines, "TableCard");
-    // The toolbar: Kalem ekle and, while the job is in the workshop, Parça bekliyor
-    // (ux/oto-servis.md 1.7).
-    expect(card).toMatch(
-      /toolbar: \(\s*<div className="hd-service-actions">\s*<Button/u
+  it("draws the work order's Kalemler as one TableCard with the row that adds a line and the totals", () => {
+    const [card = ""] = blocks(
+      screen("pages/work-order-lines.tsx"),
+      "TableCard"
     );
-    expect(card).toContain("Parça bekliyor");
-    expect(card).toContain("Kalem ekle");
-    expect(card).toMatch(/totals=\{\s*<TotalsList/u);
     expect(card).toContain("<DataTable<Line>");
+    expect(card).toMatch(/<LineRow/u);
+    expect(card).toMatch(/totals=\{\s*<TotalsList/u);
+    // While the job is in the workshop: Parça bekliyor (ux/oto-servis.md 1.7).
+    expect(screen("pages/work-order.tsx")).toMatch(
+      /toolbar: \([\s\S]{0,300}Parça bekliyor/u
+    );
   });
 
   it("puts every small list of a page in a TableCard, its add button in the top bar", () => {
@@ -355,6 +353,7 @@ describe("the order rules (a card, print in sight) in the engine's screens", () 
       ].map((found) => found[1] ?? found[2] ?? "license")
     ).toEqual([
       "company",
+      "documents",
       "messages",
       "transfer",
       "backup",
@@ -374,15 +373,19 @@ describe("the order rules (a card, print in sight) in the engine's screens", () 
     }).filter((name) => /\.tsx?$/u.test(name));
     const sent = files.flatMap((name) =>
       [
-        ...readFileSync(
-          new URL(`../../lib/${name}`, import.meta.url),
-          "utf8"
-        ).matchAll(/Ayarlar\s*(?:>|›|&gt;)[\s/*]*([\p{L} ]+)/gu),
+        ...readFileSync(new URL(`../../lib/${name}`, import.meta.url), "utf8")
+          .replace(/[\s*]+/gu, " ")
+          .matchAll(/Ayarlar\s*(?:>|›|&gt;)[\s/*]*([\p{L} ]+)/gu),
       ].map((found) => (found[1] ?? "").trim())
     );
     expect(sent.length).toBeGreaterThan(5);
-    for (const section of sent)
-      expect(section).toMatch(/^(Firma|Mesaj|Yedekleme|Örnek|Lisans|İçe)/u);
+    // The names are app-kit's; the program has no document series and no devices there.
+    const { series, devices, ...shown } = SETTINGS_SECTION_NAMES;
+    expect([series, devices]).not.toContain(undefined);
+    const names = Object.values(shown);
+    expect(
+      sent.filter((text) => !names.some((name) => text.startsWith(name)))
+    ).toEqual([]);
   });
 
   it("keeps each print action findable by app-kit's rule: id print or Yazdır / PDF in its label", () => {

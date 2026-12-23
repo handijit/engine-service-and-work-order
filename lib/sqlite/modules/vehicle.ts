@@ -1,6 +1,12 @@
 import { DEFAULT_PARTY_TYPE } from "@handijitcom/domain-asset";
-import type { Vehicle, VehicleListRow } from "@handijitcom/domain-vehicle";
+import { plateKey } from "@handijitcom/domain-vehicle";
+import type {
+  PlateKind,
+  Vehicle,
+  VehicleListRow,
+} from "@handijitcom/domain-vehicle";
 import { VEHICLE } from "@handijitcom/engine-service-and-work-order";
+import { isLicensePlate } from "@handijitcom/tr";
 import { z } from "zod";
 
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
@@ -12,6 +18,10 @@ import type { ServiceWorld } from "../world";
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 const nullable = <T>(value: unknown): T | null => (value ?? null) as T | null;
+
+/** A plate's kind by how it is written: a foreign plate is taken as it is, never refused. */
+const plateKindOf = (plate: string): PlateKind =>
+  isLicensePlate(plateKey(plate)) ? "tr" : "other";
 
 /**
  * The vehicle module (`vehicle`): domain-vehicle's card on its asset object, the vehicle type
@@ -67,7 +77,12 @@ const vehicleOperations = (world: ServiceWorld): ModuleOps => {
       const id = vehicles.save({
         id: previous === null ? null : previous.id,
         ...(previous === null ? { typeId } : { version: version as number }),
-        ...(has("plate") ? { plate: text(values.plate) as string } : {}),
+        ...(has("plate")
+          ? {
+              plate: text(values.plate) as string,
+              plateKind: plateKindOf(text(values.plate) as string),
+            }
+          : {}),
         ...(has("vin") ? { vin: nullable<string>(values.vin) } : {}),
         ...(has("make") ? { make: text(values.make) ?? "" } : {}),
         ...(has("model") ? { model: text(values.model) ?? "" } : {}),
@@ -109,7 +124,9 @@ const vehicleOperations = (world: ServiceWorld): ModuleOps => {
       }),
       run: ({ plate, vin }) =>
         vehicles.validate({
-          ...(plate === undefined ? {} : { plate }),
+          ...(plate === undefined
+            ? {}
+            : { plate, plateKind: plateKindOf(plate ?? "") }),
           ...(vin === undefined ? {} : { vin }),
         }),
     }),

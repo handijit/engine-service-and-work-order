@@ -1,10 +1,4 @@
-import {
-  PhotoDropZone,
-  useLanding,
-  useNavigation,
-  Wizard,
-} from "@handijitcom/app-kit/react";
-import type { PhotoItem } from "@handijitcom/app-kit/react";
+import { useLanding, useNavigation, Wizard } from "@handijitcom/app-kit/react";
 import { intakeOf } from "@handijitcom/engine-service-and-work-order";
 import {
   Alert,
@@ -21,22 +15,16 @@ import { useEffect, useState } from "react";
 import { sayError, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
+import { IntakeCells } from "./intake-cells";
 import { useIntakeObject } from "./intake-object";
-import { fieldsOf, SetFieldsGrid, setProblem, tireOf } from "./storage-item";
+import { usePastDays } from "../past-days";
+import { useIntakePhotos } from "./intake-photos";
+import { fieldsOf, setCells, setProblem, tireOf } from "./storage-item";
 import type { SetFields } from "./storage-item";
 import { setText } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
 
-/** A `data:` URL's bytes. */
-const bytesOf = (dataUrl: string): Uint8Array => {
-  const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1)
-    bytes[index] = binary.charCodeAt(index);
-  return bytes;
-};
-
-/** The sets a found vehicle already keeps, said on the first step. */
+/** The sets a found vehicle already keeps, said under its plate. */
 const KeptNotice = ({ object }: { readonly object: string }): ReactNode => {
   const { call } = useService();
   const kept = useLoad(
@@ -45,7 +33,7 @@ const KeptNotice = ({ object }: { readonly object: string }): ReactNode => {
   );
   const rows = kept.data?.rows ?? [];
   return rows.length === 0 ? null : (
-    <FormGridItem span={12}>
+    <div className="hd-service-wide">
       <Alert tone="info">
         {`Rafta bu aracın ${rows.length === 1 ? "takımı" : `${String(rows.length)} takımı`} var: ${rows
           .map(
@@ -54,67 +42,78 @@ const KeptNotice = ({ object }: { readonly object: string }): ReactNode => {
           )
           .join("; ")}`}
       </Alert>
-    </FormGridItem>
+    </div>
   );
 };
 
 /**
- * Takım kabul (Wizard, ux/service-and-work-order.md 1.1): the vehicle and its owner (found by the
- * plate or registered on the spot; the sets it already keeps are said), the set (its size with
- * its load index, brand, season, count, DOT week, tread, rims), its photos, then the bin (the
- * first free one suggested) and its label: "Takımı rafa koy" places it and prints the label. No
- * work order is opened; the set's page opens.
+ * Takım kabul (Wizard, two steps; ux/service-and-work-order.md 1.1): on one screen the vehicle and
+ * its owner (found by the plate or registered on the spot; the sets it already keeps are said), the
+ * set (its size with its load index, brand, season, count, DOT week, tread, rims) and its photos;
+ * then the bin (the first free one suggested) and its label: "Takımı rafa koy" places it and prints
+ * the label. No work order is opened; the set's page opens.
  */
 const TyreIntakeWizard = ({
   code: initialCode,
 }: {
   readonly code?: string;
 }): ReactElement => {
-  const { call, bridge, term, profile, print } = useService();
+  const { call, term, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const intake = intakeOf(profile);
-  const [fields, setFields] = useState<SetFields>(fieldsOf());
+  const [blank] = useState<SetFields>(() => fieldsOf());
+  const [fields, setFields] = useState<SetFields>(blank);
   // The set's fields as last written: a later change is asked about before it is left behind.
   const [kept, setKept] = useState<SetFields | null>(null);
   const [received, setReceived] = useState<{
     readonly id: string;
     readonly label: string;
   } | null>(null);
-  const [photos, setPhotos] = useState<readonly PhotoItem[]>([]);
-  const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
+  const [error, setError] = useState<unknown>(null);
+  const past = usePastDays({
+    label: "Kabul tarihi",
+    isReadOnly: received !== null,
+    error,
+  });
   const [bins, setBins] = useState<readonly { id: string; code: string }[]>([]);
   const [bin, setBin] = useState<string | null>(null);
-  const [error, setError] = useState<unknown>(null);
-  const { code, found, step } = useIntakeObject(intake, initialCode, {
-    isLocked: received !== null,
-    notice: (found) => <KeptNotice object={found.object.id} />,
-  });
-  /** The set's step: taken in the first time, its columns changed on a later pass. */
+  const photos = useIntakePhotos("safekeeping.item", "tyre-photos");
+  const { isTouched, cells, notices, resolve } = useIntakeObject(
+    intake,
+    initialCode,
+    {
+      isLocked: received !== null,
+      notice: (found) => <KeptNotice object={found.object.id} />,
+    }
+  );
+  /** The set taken in the first time, its columns changed on a later pass; then its photos. */
   const receive = async (): Promise<string | null> => {
-    const problem = setProblem(fields);
+    const problem = past.problem ?? setProblem(fields);
     if (problem !== null) return problem;
-    const owner = found?.object.owner ?? null;
-    if (found === null || owner === null)
-      return `${term("object")} kaydının sahibi yok; önce müşterisini seçin.`;
     const tire = tireOf(fields);
     try {
       if (received === null) {
-        setReceived(
-          await call<{ id: string; label: string }>(
-            "safekeeping.item.receive",
-            {
-              account: owner,
-              object: found.object.id,
-              type: "tire_set",
-              pieces: Number(fields.pieces),
-              description: [tire.size, tire.brand].filter(Boolean).join(" "),
-              tire,
-            }
-          )
+        const found = await resolve();
+        if (typeof found === "string") return found;
+        const owner = found.object.owner;
+        if (owner === null)
+          return `${term("object")} kaydının sahibi yok; önce müşterisini seçin.`;
+        const taken = await call<{ id: string; label: string }>(
+          "safekeeping.item.receive",
+          {
+            account: owner,
+            object: found.object.id,
+            type: "tire_set",
+            pieces: Number(fields.pieces),
+            description: [tire.size, tire.brand].filter(Boolean).join(" "),
+            tire,
+            ...past.days,
+          }
         );
+        setReceived(taken);
         setKept(fields);
-        return null;
+        return await photos.save(taken.id);
       }
       const current = await call<{ version: number }>(
         "safekeeping.item:get",
@@ -133,37 +132,10 @@ const TyreIntakeWizard = ({
         load_index: tire.loadIndex,
       });
       setKept(fields);
-      return null;
+      return await photos.save(received.id);
     } catch (cause) {
       setError(cause);
       return sayError(cause);
-    }
-  };
-
-  /** The photo step's İleri: the new photos filed on the set, each with its tag. */
-  const savePhotos = async (): Promise<string | null> => {
-    if (received === null) return null;
-    const fresh = photos.filter((photo) => !saved.has(photo.id));
-    if (fresh.length === 0) return null;
-    try {
-      const added = (await bridge.invoke("attachments:photos", {
-        entity: { type: "safekeeping.item", id: received.id },
-        tag: "intake",
-        photos: fresh.map((photo) => ({
-          name: photo.name,
-          bytes: bytesOf(photo.dataUrl),
-          ...(photo.tag === undefined ? {} : { angle: photo.tag }),
-        })),
-      })) as { outcomes: { status: string; message?: string }[] };
-      setSaved(new Set([...saved, ...fresh.map((photo) => photo.id)]));
-      const refused = added.outcomes.find(
-        (outcome) => outcome.status === "rejected"
-      );
-      return refused === undefined
-        ? null
-        : (refused.message ?? "Bir fotoğraf eklenemedi.");
-    } catch {
-      return "Fotoğraflar eklenemedi. Dosyaları denetleyip yeniden deneyin.";
     }
   };
 
@@ -213,11 +185,12 @@ const TyreIntakeWizard = ({
     <Wizard
       title={intake.title}
       finishLabel={intake.finishLabel}
-      // The photos dropped but not yet attached are entered too, after the record is open.
+      // After the set is taken in only what is not written yet is left to lose.
       isDirty={
-        received === null
-          ? code !== (initialCode ?? "") || found !== null
-          : fields !== kept || photos.some((photo) => !saved.has(photo.id))
+        photos.isUnsaved ||
+        (received === null
+          ? isTouched || past.isTouched || fields !== blank
+          : fields !== kept)
       }
       onFinish={place}
       onCancel={() =>
@@ -228,42 +201,24 @@ const TyreIntakeWizard = ({
       canJump={received === null}
       testId="tyre-intake"
       steps={[
-        step,
         {
-          id: "set",
-          label: "Takım bilgisi",
-          description:
-            "Ebadı lastiğin yanağındaki gibi yazın; diş derinliği en az olan lastiğinkidir.",
+          id: "intake",
+          label: intake.title,
+          nextLabel: "Kabul et",
+          isWrite: true,
           validate: receive,
           render: () => (
-            <SetFieldsGrid fields={fields} onChange={setFields} error={error} />
-          ),
-        },
-        {
-          id: "photos",
-          label: "Fotoğraf",
-          description:
-            "Fotoğrafları sürükleyip bırakın ya da seçin; birden çok fotoğraf birlikte eklenir.",
-          isOptional: true,
-          validate: savePhotos,
-          render: () => (
-            <FormGrid>
-              <FormGridItem span={12}>
-                <PhotoDropZone
-                  photos={photos}
-                  onChange={(next) =>
-                    setPhotos(
-                      next.filter(
-                        (photo) =>
-                          !saved.has(photo.id) ||
-                          photos.some((each) => each.id === photo.id)
-                      )
-                    )
-                  }
-                  testId="tyre-photos"
-                />
-              </FormGridItem>
-            </FormGrid>
+            <div className="hd-service-fields">
+              <IntakeCells
+                cells={[
+                  ...cells,
+                  ...setCells({ fields, onChange: setFields, error }),
+                ]}
+              />
+              {notices}
+              {past.fields}
+              {photos.zone}
+            </div>
           ),
         },
         {

@@ -1,13 +1,9 @@
 import { fieldError, ProgramRefusalError } from "@handijitcom/app-kit";
 import type { ProgramBridge, ProgramClient } from "@handijitcom/app-kit";
-import { DocumentPreview, useNavigation } from "@handijitcom/app-kit/react";
+import { useNavigation } from "@handijitcom/app-kit/react";
 import type { ListPageProps } from "@handijitcom/app-kit/react";
 import type { Load } from "@handijitcom/app-kit/program-react";
-import {
-  useDocumentActions,
-  useLoad,
-  useProgramClient,
-} from "@handijitcom/app-kit/program-react";
+import { useLoad, useProgramClient } from "@handijitcom/app-kit/program-react";
 import { hasModule, termOf } from "@handijitcom/engine-service-and-work-order";
 import type {
   ServiceModuleId,
@@ -24,8 +20,21 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
-import { createContext, useContext, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
+import { QueuedPreview } from "./document-queue";
+import type {
+  OutputItem,
+  QueuedDocument,
+  ShownDocument,
+} from "./document-queue";
 import type { ServiceRoute } from "./routes";
 
 /** A failure in the user's words: a refusal says what to do, a fault never shows its text. */
@@ -33,14 +42,6 @@ const sayError = (error: unknown): string =>
   error instanceof ProgramRefusalError
     ? error.message
     : "İşlem yapılamadı. Yeniden deneyin.";
-
-/** A printout the data process renders (`outputs:render`), shown in app-kit's `DocumentPreview`. */
-type OutputItem = {
-  readonly output: string;
-  readonly record: string;
-  readonly layout?: string;
-  readonly params?: Readonly<Record<string, unknown>>;
-};
 
 /** What every screen reaches: the calls, the words, the profile and its modules. */
 type Service = {
@@ -72,14 +73,6 @@ type Service = {
   readonly show: (document: ShownDocument) => void;
 };
 
-/** A printable document as the preview shows it. */
-type ShownDocument = {
-  readonly title: string;
-  readonly html: string;
-  readonly widthMm: number;
-  readonly heightMm?: number;
-};
-
 const ServiceContext = createContext<Service | null>(null);
 
 /**
@@ -96,36 +89,41 @@ const ServiceProvider = ({
   readonly children: ReactNode;
 }): ReactElement => {
   const program = useProgramClient();
-  const documentActions = useDocumentActions();
   // The documents to show, one after the other (a receipt and a label print on their own papers).
-  const [queue, setQueue] = useState<readonly ShownDocument[]>([]);
-  const preview = queue[0] ?? null;
-  const value = useMemo((): Service => {
-    const term = termOf(profile.terms);
-    const show = async (items: readonly OutputItem[]): Promise<void> => {
-      for (const item of items) await showOne(item);
-    };
-    const showOne = async (item: OutputItem): Promise<void> => {
+  const [queue, setQueue] = useState<readonly QueuedDocument[]>([]);
+  const [preview] = queue;
+  const asked = useRef(0);
+  const enqueue = useCallback(
+    (document: ShownDocument, item: OutputItem | null): void => {
+      asked.current += 1;
+      const queued = { id: asked.current, document, item };
+      setQueue((current) => [...current, queued]);
+    },
+    []
+  );
+  /** A document as the data process draws it, or null once its problem is said. */
+  const render = useCallback(
+    async (item: OutputItem): Promise<ShownDocument | null> => {
       try {
         const done = (await bridge.invoke("outputs:render", {
           items: [item],
-        })) as {
-          document: {
-            html: string;
-            title: string;
-            widthMm: number;
-            heightMm?: number;
-          } | null;
-          error: string | null;
-        };
+        })) as { document: ShownDocument | null; error: string | null };
         if (done.document === null)
           toast.error(done.error ?? "Belge hazırlanamadı. Yeniden deneyin.");
-        else {
-          const shown = done.document;
-          setQueue((current) => [...current, shown]);
-        }
+        return done.document;
       } catch {
         toast.error("Belge hazırlanamadı. Yeniden deneyin.");
+        return null;
+      }
+    },
+    [bridge]
+  );
+  const value = useMemo((): Service => {
+    const term = termOf(profile.terms);
+    const show = async (items: readonly OutputItem[]): Promise<void> => {
+      for (const item of items) {
+        const document = await render(item);
+        if (document !== null) enqueue(document, item);
       }
     };
     return {
@@ -138,7 +136,7 @@ const ServiceProvider = ({
       has: (module) => hasModule(profile, module),
       print: (item) => show([item]),
       printAll: (items) => show(items),
-      show: (document) => setQueue((current) => [...current, document]),
+      show: (document) => enqueue(document, null),
       excel: async (item) => {
         try {
           const done = (await bridge.invoke("outputs:excel", item)) as {
@@ -153,25 +151,18 @@ const ServiceProvider = ({
         }
       },
     };
-  }, [bridge, program, profile]);
+  }, [bridge, program, profile, render, enqueue]);
   return (
     <ServiceContext.Provider value={value}>
       {children}
-      {preview === null ? null : (
-        <DocumentPreview
-          isOpen
+      {preview === undefined ? null : (
+        <QueuedPreview
+          // Each document its own: the next one starts afresh.
+          key={preview.id}
+          queued={preview}
           onClose={() => setQueue((current) => current.slice(1))}
-          title={preview.title}
-          document={{
-            html: preview.html,
-            widthMm: preview.widthMm,
-            ...(preview.heightMm === undefined
-              ? {}
-              : { heightMm: preview.heightMm }),
-          }}
-          fileName={preview.title}
-          {...documentActions}
-          testId="document-preview"
+          render={render}
+          call={value.call}
         />
       )}
     </ServiceContext.Provider>
@@ -311,14 +302,24 @@ type TypedField = {
   readonly onChange: (value: string) => void;
   readonly isRequired?: boolean;
   readonly error?: ComponentProps<typeof Field>["error"];
+  /** Shown, not changed. */
+  readonly readOnly?: boolean;
 };
 
-/** A day in a form. */
-const DayField = ({ value, onChange, ...field }: TypedField): ReactElement => (
+/** A day in a form, up to `max` when it is given. */
+const DayField = ({
+  value,
+  onChange,
+  max,
+  readOnly = false,
+  ...field
+}: TypedField & { readonly max?: string }): ReactElement => (
   <Field {...field}>
     {(props) => (
       <DateField
         {...props}
+        {...(max === undefined ? {} : { max })}
+        readOnly={readOnly}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />

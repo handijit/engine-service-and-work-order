@@ -7,6 +7,63 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.5.0] - 2026-12-24
+
+### Added
+
+- A job of a past day: `intake.finish` takes `receivedOn` and, for a job already handed over, `deliveredOn`; its
+  maintenance and support periods run from the real days, its parts leave the shelf on them (today, when the shelf was
+  counted since), its money goes to today's till with the job's day in the note, a closed prim period stays as it is,
+  and no message or recall comes of it. `workorder.head` tells the day it was entered. `safekeeping.item.receive`
+  takes `receivedOn`. New table `service_past_job`.
+- A call of a past day: `request.create` takes `receivedOn` and, for a job already over, `deliveredOn` with its `type`; the
+  call is then saved with its finished work order (`workOrder` of the answer), under the same rules. A call's and a kept
+  set's page tell the day they were entered.
+- The delivery slip prints the customer's address, the complaint and the finding, each only when there is one; both
+  slips a device's kind. The service report prints the address and the totals with the VAT.
+- `outputs.keep` keeps what the user printed or saved, `outputs.slips` lists the slips given of a job. After a correction
+  the preview offers "Güncel bilgilerle yeni fiş kes": a slip of today; the old one stays and prints again as it was.
+- The company's document choices (doc-template 1.7): `core.document.choices` and `core.document.choices.save` for Ayarlar.
+  `DOCUMENT_RULES` says what each printout does with them: the delivery slip and the service report always print the phone,
+  the VAT column may go from the work order, the proforma and the quote, never from the invoice.
+- "Müşteriyi sil" and "… kaydını sil" on a customer's and an object's page: `records.removal.read` counts and sums what goes
+  (and the contracts still running, the tills that lose money, the bin of a set that holds it), `records.removal.run`
+  takes exactly that, for good, after a backup. Jobs, photos, invoices, collections and the slips kept of them go; another
+  customer's, an insurer's or a fleet's invoice and a closed day's report stay and print as they did. A set still on the
+  shelf holds the removal. Kasa ve banka and Kasa kapanışları say what a removed record took out of a line and of a closed
+  day (`removed` of `billing.movements` and `billing.cashSession.closed`).
+- Main's channel `attachments:cleanup`: the removed records' files leave the folder at once.
+- Yardım tells how a customer or an object is removed, all data is wiped, the text size and the documents are chosen.
+- A plate reads "34 ABC 123" while it is typed; a foreign plate is kept as it is written (it was refused).
+
+### Changed
+
+- The intake is one screen and a summary: the plate or code, a new object's owner, the work, the program's own fields and
+  the photos together, in full rows whatever the object asks (`IntakeCells`), closed with "Kabul et". The work order opens once, also after a cut
+  save. Takım kabul the same, then the bin; a set's season is chosen from a list and its hints are in the labels.
+- The work order's page has two tabs, Kalemler and Bilgiler. A line is added and changed in the row under the list, without
+  a dialog. The customer is a link in the head; the card beside the page is gone.
+- Needs app-kit 8.16, ui 4.22.8, print 1.4.1, doc-template 1.7, document-theme 1.7.2, engine-kit 2.24, domain-party 1.15,
+  domain-treasury 3.14 and domain-commercial-document 2.23. A program's guided tours point at the new screens: the card
+  `work-order-customer` and the dialog of a line are gone, the intake ends with "Kabul et".
+- The size budgets: react 174 kB (measured 172.8), sqlite 217 kB (215.7), index 55 kB (54.2), for the jobs of a past day,
+  the line row, the slips given, the document choices and the removal; nothing the new screens replaced is left.
+- A final document is kept as it was first printed (doc-template's `createOutputs`): an issued invoice, a receipt, a closed
+  till, an approved prim period, the intake, delivery and custody slips. A slip printed before this version is kept from
+  its next printout on. Looking at the preview keeps nothing: only a print or a saved PDF does. The printouts'
+  refusals are doc-template's (`OUTPUT_UNKNOWN`, `LAYOUT_UNKNOWN`, `MERGE_MIXED`, `EXCEL_UNKNOWN`).
+
+### Fixed
+
+- The delivery slip lists every line of its total: an outside job and a surcharge were left out.
+- A printout's total goes to the next page with the last rows of its table, never alone; a row is not cut in two.
+- On an 80 mm roll a slip's boxes stand two in a row (document-theme 1.7.1): a date or a make no longer breaks.
+- An object's make and model print in one box, "Marka ve model", on every document, after its reading: the kilometre
+  stands beside the plate.
+- The intake and the delivery slip call the job's day "Kabul tarihi"; "Fiş tarihi" is printed only when it is another day, and
+  the phone fills the row it is alone in.
+- A program without an intake (kombi servis) no longer offers the intake and the delivery slip on a work order.
+
 ## [14.4.1] - 2026-12-23
 
 ### Fixed

@@ -14,7 +14,7 @@ import { useState } from "react";
 import { useLoad, useService } from "../kit";
 import { MeasurementDialog } from "./measurements";
 import type { OrderForms } from "./measurements";
-import { LineDialog } from "./work-order-dialogs";
+import { LineDialog } from "./work-order-lines";
 
 type Form = OrderForms["forms"][number];
 
@@ -90,7 +90,6 @@ const FieldReturnExtras = ({
           workOrder={workOrder}
           kind="part"
           onClose={() => setDialog(null)}
-          onSaved={() => setDialog(null)}
         />
       ) : null}
     </span>

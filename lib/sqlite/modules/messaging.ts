@@ -390,6 +390,8 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
     world.engine.context.events.on(
       "workorder.work_order.transitioned",
       (raised) => {
+        // A job entered after it was handed over: there is nothing left to tell the customer.
+        if (world.isPastDelivered()) return;
         const event = raised as unknown as Extract<
           WorkOrderEvent,
           { type: "workorder.work_order.transitioned" }

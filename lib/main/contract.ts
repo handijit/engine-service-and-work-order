@@ -52,6 +52,11 @@ const SERVICE_CONTRACT = {
       }),
       output: z.unknown(),
     },
+    // ORTAK §7: the files of deleted records leave the attachments folder.
+    "attachments:cleanup": {
+      input: z.object({}),
+      output: z.object({ removedFiles: z.number() }),
+    },
     // ux/oto-servis.md 1.5: the photos of a drop zone, as their bytes, each with its tag.
     "attachments:photos": {
       input: z.object({

@@ -1,12 +1,13 @@
 import { mergePermissions } from "@handijitcom/access";
 import { createAccessStore } from "@handijitcom/access/sqlite";
 import type { AccessStore } from "@handijitcom/access/sqlite";
-import { instantToZonedTime } from "@handijitcom/date";
+import { instantToZonedTime, zonedTimeToInstant } from "@handijitcom/date";
 import { createDocTemplateStore } from "@handijitcom/doc-template/sqlite";
-import type { DocTemplateStore } from "@handijitcom/doc-template/sqlite";
-import type { DataTable, JsonValue } from "@handijitcom/data";
-import type { TemplateDefinition } from "@handijitcom/doc-template";
-import type { DocumentCompany } from "@handijitcom/document-theme";
+import type {
+  DocTemplateStore,
+  OutputProvider as DocumentProvider,
+} from "@handijitcom/doc-template/sqlite";
+import type { JsonValue } from "@handijitcom/data";
 import { createAssetService } from "@handijitcom/domain-asset/sqlite";
 import type { AssetService } from "@handijitcom/domain-asset/sqlite";
 import { createAttachmentStore } from "@handijitcom/domain-attachment/sqlite";
@@ -79,6 +80,7 @@ import type { PackagePort } from "./modules/packages";
 import type { SectorReport } from "./modules/reports";
 
 import type { OperationWorld } from "./operation";
+import type { SlipOf } from "./slips";
 import { safekeepingTexts } from "./safekeeping-texts";
 
 /** The domain services of one open file, each over the engine context's data context. */
@@ -111,30 +113,16 @@ type ServiceServices = {
 /**
  * A printed output a module gives (engine document section 6.4): its code, the record it
  * prints, its layouts (each a `@handijitcom/doc-template` template, installed at the start) and
- * the record's data for them. The owner module registers it with `core`; `outputs` renders it.
+ * the record's data for them. The owner module registers it with `core`; `outputs` renders it. A final
+ * one (`frozen`: an issued invoice, a receipt, a slip) is kept as it was first printed (ORTAK §15).
  */
-type OutputProvider = {
-  readonly code: string;
+type OutputProvider = DocumentProvider & {
   readonly module: string;
-  /** The template of each layout by its paper (`A4`, `A5-landscape`, `receipt-80`). */
-  readonly layouts: Readonly<Record<string, TemplateDefinition>>;
-  /** The document's name in the program's words (a work order's: "İş emri", "Onarım"). */
-  readonly title?: () => string;
   /**
-   * The record's data as its templates read it, the company's identity at its head (ORTAK §15);
-   * `params` are the output's own choices (a period report's days).
+   * Which slip of the record it prints (a job's intake, delivery and custody slips), null while
+   * none is given yet: kept as printed, a corrected job giving a new one beside it (`slips.ts`).
    */
-  readonly data: (
-    id: string,
-    company: DocumentCompany,
-    params: Readonly<Record<string, unknown>>,
-    layout: string
-  ) => Readonly<Record<string, unknown>>;
-  /** The record as an Excel file's tables and its name, for an output that has one (A4 + Excel). */
-  readonly excel?: (
-    id: string,
-    params: Readonly<Record<string, unknown>>
-  ) => { readonly fileName: string; readonly tables: readonly DataTable[] };
+  readonly slip?: (record: string, layout: string) => SlipOf | null;
 };
 
 /** A document rendered whole (a label of `@handijitcom/barcode`): its HTML and its page. */
@@ -205,6 +193,8 @@ type ServiceRegistry = {
    * `billing` is off: no debt is posted.
    */
   readonly debts: { port: Debts | null };
+  /** Whether an order has an invoice not cancelled (`billing`). */
+  readonly invoices: { has: ((orderId: string) => boolean) | null };
   /**
    * The installation packages (`packages.ts`): a package picked on a work order, the lines that
    * go with a line removed, what a part line's package includes. Registered at every start.
@@ -381,6 +371,19 @@ type ServiceWorld = OperationWorld & {
    * its past. A moment kept as a business fact (a recall invited) is this.
    */
   readonly moment: () => string;
+  /**
+   * Runs work as done on a past day of the company (a job entered after its day, `past-jobs.ts`):
+   * `today()` and `moment()` are that day's while it runs, the stamps and the journal stay the
+   * file's clock. `isDelivered` says the job is over: nothing is proposed or reminded for it.
+   */
+  readonly onDay: <T>(
+    day: string,
+    time: string,
+    past: { readonly isDelivered: boolean },
+    work: () => T
+  ) => T;
+  /** The work running now is of a past job that is over (`onDay`). */
+  readonly isPastDelivered: () => boolean;
   /** The signed-in user, or null for the system. */
   readonly actor: () => string | null;
   /** A setting's value (`service_setting`), else the sector's default, else the engine's. */
@@ -512,6 +515,7 @@ const createServiceWorld = (
     stock: { defaultWarehouse: null },
     parts: { sync: null },
     debts: { port: null },
+    invoices: { has: null },
     packages: { port: null },
     statementSources: new Map(),
     tasks: { add: null },
@@ -524,8 +528,26 @@ const createServiceWorld = (
     staffLedger: { postCommission: null },
     commission: { ofStaff: null },
   };
+  /** The past day whose work is being written (`onDay`), else null. */
+  const past: { now: { at: string; isDelivered: boolean } | null } = {
+    now: null,
+  };
+  const onDay: ServiceWorld["onDay"] = (day, time, { isDelivered }, work) => {
+    const before = past.now;
+    past.now = {
+      at: new Date(zonedTimeToInstant(day, time, { timeZone })).toISOString(),
+      isDelivered,
+    };
+    try {
+      return work();
+    } finally {
+      past.now = before;
+    }
+  };
+  const isPastDelivered = (): boolean => past.now?.isDelivered === true;
   /** The company's moment now: the file's clock, moved while a sample load writes its past. */
   const moment = (): string => {
+    if (past.now !== null) return past.now.at;
     const shift = clockShift();
     return shift === 0
       ? context.now()
@@ -609,6 +631,39 @@ const createServiceWorld = (
         }),
     },
   ];
+  /**
+   * The stock a work order's parts leave: on the work's day; one entered for a past day leaves
+   * today when the shelf was counted since, so the count's result stays as it was counted.
+   */
+  const orderStock: typeof stock = {
+    ...stock,
+    post: (source, inputs, options) =>
+      stock.post(
+        source,
+        past.now === null
+          ? inputs
+          : inputs.map((input) =>
+              context.db
+                .prepare(
+                  `SELECT 1 FROM stock_movement WHERE variant_id = ? AND warehouse_id = ?
+                     AND kind IN ('count_surplus', 'count_shortage') AND date > ? LIMIT 1`
+                )
+                .get(
+                  input.variantId,
+                  input.warehouseId,
+                  input.date as string
+                ) === undefined
+                ? input
+                : {
+                    ...input,
+                    date: instantToZonedTime(Date.parse(context.now()), {
+                      timeZone,
+                    }).date,
+                  }
+            ),
+        options
+      ),
+  };
   const workOrders = createWorkOrderService(data, {
     // A sector numbers its work orders in its own word (teknik servis: SF000001).
     ...(workOrderPrefix === undefined
@@ -616,13 +671,15 @@ const createServiceWorld = (
       : { numbering: { prefix: workOrderPrefix, width: 6 } }),
     workflow: () => flow.engine as WorkflowEngine,
     party,
-    stock,
+    stock: orderStock,
     today,
     hostRequirements,
     hooks: {
       // The intake and field forms of the order (`forms`): a completion waits for their
       // required fields (BLOCKED, `formIncomplete`).
       requiredForm: ({ workOrder }) => {
+        // A job entered after it was handed over has no form left to fill.
+        if (isPastDelivered()) return true;
         const missing = forms.responses
           .missingRequired({ type: WORK_ORDER_TYPE, id: workOrder.id })
           .flatMap((form) => form.missing.map((field) => field.label));
@@ -772,6 +829,8 @@ const createServiceWorld = (
     transaction: (work) => context.transaction(work),
     today,
     moment,
+    onDay,
+    isPastDelivered,
     actor: () => context.actor(),
     setting: (key) => {
       const row = context.db

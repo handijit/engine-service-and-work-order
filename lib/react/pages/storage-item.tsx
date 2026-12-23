@@ -6,7 +6,6 @@ import {
 import { safekeepingStatus } from "@handijitcom/engine-service-and-work-order";
 import {
   Alert,
-  ChipGroup,
   Checkbox,
   DataTable,
   Field,
@@ -18,6 +17,7 @@ import {
   ReadOnlyValue,
   ScaledInput,
   toast,
+  Select,
 } from "@handijitcom/ui";
 import type { MenuItem } from "@handijitcom/ui";
 import type { ReactElement } from "react";
@@ -33,6 +33,7 @@ import {
   WholeNumberInput,
 } from "../kit";
 import type { ServiceRoute } from "../routes";
+import type { IntakeCell } from "./intake-cells";
 import { PlaceDialog, ReleaseDialog } from "./storage-dialogs";
 import {
   adviceText,
@@ -110,6 +111,7 @@ const StorageItemPage = ({
     () =>
       call<{
         item: StoredItem;
+        enteredOn: string | null;
         history: readonly Event[];
         notices: readonly Notice[];
       }>("safekeeping.view.get", { id }),
@@ -120,6 +122,7 @@ const StorageItemPage = ({
     setRound((value) => value + 1);
   };
   const item = load.data?.item ?? null;
+  const enteredOn = load.data?.enteredOn ?? null;
   const isOpen =
     item !== null && ["received", "stored", "out"].includes(item.status);
   const advice = item === null ? null : adviceText(item);
@@ -279,7 +282,7 @@ const StorageItemPage = ({
                   </FormGridItem>
                   <FormGridItem span={4}>
                     <ReadOnlyValue
-                      label="Diş derinliği"
+                      label="Diş derinliği (en az)"
                       value={treadText(item.treadDepth)}
                     />
                   </FormGridItem>
@@ -311,7 +314,11 @@ const StorageItemPage = ({
                   <FormGridItem span={4}>
                     <ReadOnlyValue
                       label="Giriş"
-                      value={formatDate(item.receivedOn)}
+                      value={
+                        enteredOn === null
+                          ? formatDate(item.receivedOn)
+                          : `${formatDate(item.receivedOn)} · ${formatDate(enteredOn)} tarihinde girildi`
+                      }
                     />
                   </FormGridItem>
                   <FormGridItem span={4}>
@@ -497,34 +504,38 @@ const tireOf = (
   };
 };
 
-/**
- * The set's seven fields (the wizard's Takım bilgisi and Düzenle): the size with its load
- * index as the sidewall writes it, the brand, the season, the count, the DOT week, the tread,
- * the rims.
- */
-const SetFieldsGrid = ({
-  fields,
-  onChange,
-  error,
-  isReadOnly = false,
-}: {
+type SetFieldsProps = {
   readonly fields: SetFields;
   readonly onChange: (fields: SetFields) => void;
   readonly error: unknown;
   readonly isReadOnly?: boolean;
-}): ReactElement => (
-  <FormGrid>
-    <FormGridItem span={6}>
+  /** The size is where the typing starts (a dialog of the set's own). */
+  readonly isFirst?: boolean;
+};
+
+/**
+ * The set's seven fields (the intake and Düzenle): the size with its load index as the sidewall
+ * writes it, the brand, the season, the count, the DOT week, the tread, the rims.
+ */
+const setCells = ({
+  fields,
+  onChange,
+  error,
+  isReadOnly = false,
+  isFirst = false,
+}: SetFieldsProps): readonly IntakeCell[] => [
+  {
+    key: "marking",
+    node: (
       <Field
         label="Ebat ve yük endeksi"
         isRequired
-        hint="Lastiğin yanağındaki gibi: 205/55 R16 91V."
         error={fieldError(error, "tire.size")}
       >
         {(props) => (
           <Input
             {...props}
-            autoFocus
+            autoFocus={isFirst}
             autoComplete="off"
             placeholder="205/55 R16 91V"
             value={fields.marking}
@@ -535,9 +546,12 @@ const SetFieldsGrid = ({
           />
         )}
       </Field>
-    </FormGridItem>
-    <FormGridItem span={6}>
-      <Field label="Marka" error={fieldError(error, "tire.brand")}>
+    ),
+  },
+  {
+    key: "brand",
+    node: (
+      <Field label="Lastik markası" error={fieldError(error, "tire.brand")}>
         {(props) => (
           <Input
             {...props}
@@ -549,11 +563,14 @@ const SetFieldsGrid = ({
           />
         )}
       </Field>
-    </FormGridItem>
-    <FormGridItem span={6}>
+    ),
+  },
+  {
+    key: "season",
+    node: (
       <Field label="Sezon">
         {(props) => (
-          <ChipGroup<string>
+          <Select<string>
             id={props.id}
             label="Sezon"
             options={SEASONS.map((each) => ({
@@ -561,15 +578,18 @@ const SetFieldsGrid = ({
               label: each.label,
             }))}
             value={fields.season}
-            isReadOnly={isReadOnly}
+            isDisabled={isReadOnly}
             onChange={(value) =>
               onChange({ ...fields, season: value ?? "summer" })
             }
           />
         )}
       </Field>
-    </FormGridItem>
-    <FormGridItem span={6}>
+    ),
+  },
+  {
+    key: "pieces",
+    node: (
       <Field label="Adet">
         {(props) => (
           <WholeNumberInput
@@ -580,11 +600,13 @@ const SetFieldsGrid = ({
           />
         )}
       </Field>
-    </FormGridItem>
-    <FormGridItem span={6}>
+    ),
+  },
+  {
+    key: "week",
+    node: (
       <Field
-        label="Üretim haftası (DOT)"
-        hint="Dört rakam: hafta ve yıl, ör. 2423."
+        label="Üretim haftası ve yılı (DOT)"
         error={fieldError(error, "tire.weekCode")}
       >
         {(props) => (
@@ -604,11 +626,13 @@ const SetFieldsGrid = ({
           />
         )}
       </Field>
-    </FormGridItem>
-    <FormGridItem span={6}>
+    ),
+  },
+  {
+    key: "tread",
+    node: (
       <Field
-        label="Diş derinliği"
-        hint="En az olan lastiğinki."
+        label="Diş derinliği (en az)"
         error={fieldError(error, "tire.treadDepth")}
       >
         {(props) => (
@@ -625,17 +649,33 @@ const SetFieldsGrid = ({
           />
         )}
       </Field>
-    </FormGridItem>
-    <FormGridItem span={12}>
-      <Checkbox
-        label="Jantlı"
-        checked={fields.withRim}
-        disabled={isReadOnly}
-        onChange={(event) =>
-          onChange({ ...fields, withRim: event.target.checked })
-        }
-      />
-    </FormGridItem>
+    ),
+  },
+  {
+    key: "rim",
+    node: (
+      <div className="hd-service-tick">
+        <Checkbox
+          label="Jantlı"
+          checked={fields.withRim}
+          disabled={isReadOnly}
+          onChange={(event) =>
+            onChange({ ...fields, withRim: event.target.checked })
+          }
+        />
+      </div>
+    ),
+  },
+];
+
+/** The set's fields in a dialog: two a row. */
+const SetFieldsGrid = (props: SetFieldsProps): ReactElement => (
+  <FormGrid>
+    {setCells({ ...props, isFirst: true }).map(({ key, node }) => (
+      <FormGridItem key={key} span={key === "rim" ? 12 : 6}>
+        {node}
+      </FormGridItem>
+    ))}
   </FormGrid>
 );
 
@@ -701,4 +741,4 @@ const EditSetDialog = ({
 };
 
 export type { SetFields };
-export { fieldsOf, SetFieldsGrid, setProblem, StorageItemPage, tireOf };
+export { fieldsOf, setCells, setProblem, StorageItemPage, tireOf };

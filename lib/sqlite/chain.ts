@@ -42,6 +42,7 @@ import {
   SERVICE_STEP_FAULT_PACKAGE_SQL,
   SERVICE_STEP_REQUEST_SQL,
   SERVICE_STEP_INTAKE_FIELDS_SQL,
+  SERVICE_STEP_PAST_JOB_SQL,
   SERVICE_TABLES,
 } from "./schema";
 
@@ -50,7 +51,7 @@ import {
  * no complaints), 10.0.0's (Hizmet lines are İşçilik; no signature, no intake form; a
  * maintenance reminder's postponement), the call's address and device (the request module), the
  * program's own intake fields, and a work order's fault code and the installation packages (kombi
- * servis).
+ * servis), and the jobs entered after their day.
  */
 const SERVICE_MODULE: EngineModule = defineEngineModule({
   name: "service",
@@ -64,6 +65,7 @@ const SERVICE_MODULE: EngineModule = defineEngineModule({
     SERVICE_STEP_REQUEST_SQL,
     SERVICE_STEP_INTAKE_FIELDS_SQL,
     SERVICE_STEP_FAULT_PACKAGE_SQL,
+    SERVICE_STEP_PAST_JOB_SQL,
   ],
   after: [
     "access",

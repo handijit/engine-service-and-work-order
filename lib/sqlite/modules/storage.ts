@@ -9,6 +9,7 @@ import { shownCode } from "../object-card";
 import { operation } from "../operation";
 import type { OperationSpec } from "../operation";
 import { allOf, inClause, readPage } from "@handijitcom/engine-kit/sqlite";
+import { pastJobs } from "../past-jobs";
 import { safekeepingUndoLabels } from "../safekeeping-texts";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
@@ -102,6 +103,7 @@ const storageOperations = (
 ): Record<string, OperationSpec> => {
   const { safekeeping, stock } = world.services;
   const db = world.engine.context.db;
+  const past = pastJobs(world);
   const dayOf = (instant: string): string =>
     instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;
 
@@ -287,6 +289,8 @@ const storageOperations = (
         const item = required(itemId);
         return {
           item: view(item),
+          // A set received on a past day: the day it was written.
+          enteredOn: past.enteredOn("item_id", item.id),
           history: safekeeping.history(item.id).map((event) => ({
             id: event.id,
             kind: event.kind,

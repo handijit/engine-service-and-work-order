@@ -32,6 +32,8 @@ type ObjectCard = {
   readonly code: string;
   readonly codeLabel: string;
   readonly name: string;
+  /** Its kind in the program's words ("Kombi"); null for a vehicle, whose card keeps none. */
+  readonly kind: string | null;
   readonly make: string | null;
   readonly model: string | null;
   readonly year: number | null;
@@ -81,6 +83,7 @@ const objectCard = (
         : [vehicle.make, vehicle.model]
             .filter((part) => part !== "")
             .join(" ") || object.name,
+    kind: vehicle === null ? object.type.name : null,
     make: vehicle === null || vehicle.make === "" ? null : vehicle.make,
     model: vehicle === null || vehicle.model === "" ? null : vehicle.model,
     year: vehicle?.modelYear ?? null,

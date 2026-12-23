@@ -31,6 +31,10 @@ type Entity = { type: string; id: string };
  * photos and a record's images for a printout. The page's files go through its page service.
  */
 type AttachmentPort = {
+  /** Forgets the files no record uses and takes them out of the folder. */
+  readonly cleanup: (options?: {
+    graceMs?: number;
+  }) => Promise<{ readonly removedFiles: number }>;
   readonly attachBytes: (input: {
     entity: Entity;
     files: readonly { name: string; bytes: Uint8Array }[];

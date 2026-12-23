@@ -23,27 +23,6 @@
  * The engine's own screens: page layout only (stacks, rows, grids and their gaps, in ui's
  * spacing tokens). Every colour, border, type and component look is ui's and app-kit's.
  */
-.hd-service-screen {
-  display: flex;
-  flex-direction: column;
-  gap: var(--hd-space-3);
-  height: 100%;
-  min-height: 0;
-}
-
-.hd-service-screen__main {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.hd-service-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--hd-space-3);
-}
-
 /* Several cards in one section (a brand list and its fault codes): one rhythm apart. */
 .hd-service-cards {
   display: flex;
@@ -85,15 +64,6 @@ td:last-child > .hd-service-actions {
   white-space: nowrap;
 }
 
-.hd-service-bins {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-  gap: var(--hd-space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 /*
  * A form's fields side by side, as many as the width takes (the intake, the delivery). Each field
  * starts at its row's top, so a field's hint or error grows downwards and never pushes its
@@ -106,14 +76,76 @@ td:last-child > .hd-service-actions {
   gap: var(--hd-space-3);
 }
 
-/* The intake's angle photos, one card each. */
-.hd-service-photos {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+/* The same in a dialog's width. */
+.hd-service-fields--close {
+  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+}
+
+/* A field as wide as its form (the complaint, the photos). */
+.hd-service-wide {
+  grid-column: 1 / -1;
+}
+
+/* A tick beside fields: level with their controls. */
+.hd-service-tick {
+  align-self: end;
+  padding-bottom: calc(var(--hd-space-2) + 2px);
+}
+
+/* The intake's fields: `data-of` of them share a row and fill it; a narrow window wraps them. */
+.hd-service-cells {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: var(--hd-space-3);
+}
+
+.hd-service-cells > * {
+  --of: 1;
+
+  flex: 1 1
+    max(
+      9rem,
+      calc((100% - (var(--of) - 1) * var(--hd-space-3)) / var(--of) - 1px)
+    );
+  min-width: 0;
+}
+
+/* A tick among them: under where its neighbours' labels end, in the middle of their controls. */
+.hd-service-cells .hd-service-tick {
+  padding: 1.95rem 0 0;
+}
+
+.hd-service-cells > [data-of="2"] {
+  --of: 2;
+}
+
+.hd-service-cells > [data-of="3"] {
+  --of: 3;
+}
+
+.hd-service-cells > [data-of="4"] {
+  --of: 4;
+}
+
+.hd-service-cells > [data-of="5"] {
+  --of: 5;
+}
+
+/* What a deletion takes with it: a list, then its consequences. */
+.hd-service-removal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-2);
+}
+
+.hd-service-removal ul,
+.hd-service-removal p {
   margin: 0;
-  padding: 0;
-  list-style: none;
+}
+
+.hd-service-removal ul {
+  padding-inline-start: var(--hd-space-4);
 }
 
 /* A dashboard box's short list: one row a line. */
@@ -212,4 +244,79 @@ td:last-child > .hd-service-actions {
   grid-template-columns: minmax(0, 1fr) 6rem auto;
   gap: var(--hd-space-2);
   align-items: center;
+}
+
+/*
+ * The row under a work order's lines: its fields on one line as far as they fit, each beginning at
+ * the line's top, so a hint or an error grows downwards.
+ */
+.hd-service-line-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-2);
+  padding: var(--hd-space-3) var(--hd-space-4);
+  border-top: 1px solid var(--hd-border);
+  background-color: var(--hd-primary-soft);
+}
+
+.hd-service-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--hd-space-3);
+}
+
+.hd-service-line__text {
+  flex: 6 1 16rem;
+  min-width: 0;
+}
+
+.hd-service-line__staff {
+  flex: 2 1 10rem;
+  min-width: 0;
+}
+
+.hd-service-line__price {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.hd-service-line__number {
+  flex: 0 1 5.5rem;
+  min-width: 0;
+}
+
+/* The buttons stand level with the controls, under the height of a label. */
+.hd-service-line__action {
+  display: flex;
+  gap: var(--hd-space-2);
+  margin-left: auto;
+  padding-top: calc(var(--hd-type-caption-size) * 1.4 + var(--hd-space-1));
+}
+
+.hd-service-line__note {
+  margin: 0;
+  color: var(--hd-text-2);
+  font-size: var(--hd-type-caption-size);
+}
+
+/* Bilgiler: what is told of the job at the left, its photos and its past at the right. */
+.hd-service-info {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: var(--hd-space-3);
+}
+
+.hd-service-info__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-3);
+  min-width: 0;
+}
+
+@container (max-width: 899.98px) {
+  .hd-service-info {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

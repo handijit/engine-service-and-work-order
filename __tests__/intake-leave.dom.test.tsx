@@ -56,6 +56,8 @@ const programOf = (
   });
 
 let world: TestWorld;
+/** The photos' channel is cut (the disk, the window). */
+let photosFail = false;
 beforeEach(() => {
   world = createTestWorld();
   (window as unknown as { desktop: object }).desktop = {
@@ -93,7 +95,9 @@ const show = async (
             : channel === "encryption:state"
               ? { status: "off" }
               : channel === "attachments:photos"
-                ? { outcomes: [{ status: "added" }] }
+                ? photosFail
+                  ? Promise.reject(new Error("cut"))
+                  : { outcomes: [{ status: "added" }] }
                 : []
       ),
   };
@@ -157,36 +161,41 @@ const staysAsked = async (heading: string): Promise<void> => {
     )
   );
   await waitFor(() => expect(question()).toBeNull());
-  screen.getByRole("heading", { name: heading });
+  // The screen's own title may carry the step's name too.
+  expect(
+    screen.getAllByRole("heading", { name: heading }).length
+  ).toBeGreaterThan(0);
 };
 const leavesUnasked = async (view: string): Promise<void> => {
   await screen.findByText(`left to ${view}`);
   expect(question()).toBeNull();
 };
 const dropPhoto = async (): Promise<void> => {
-  await screen.findByRole("heading", { name: "Fotoğraf" });
   const input = document.querySelector("input[type=file]") as HTMLElement;
   fireEvent.change(input, {
     target: { files: [new File(["x"], "on.jpg", { type: "image/jpeg" })] },
   });
   await screen.findByRole("img", { name: "on.jpg" });
 };
-/** The first step: a vehicle not on record yet, registered with its owner. */
+/** A vehicle not on record yet: its owner's fields open under its plate as it is typed. */
 const register = async (): Promise<void> => {
-  await type(/^Plaka/, "34 KYP 101");
-  await staysAsked("Araç");
+  await type(/^Plaka/, "34kyp101");
+  await staysAsked("Kabul");
   expect(screen.getByLabelText<HTMLInputElement>(/^Plaka/).value).toBe(
     "34 KYP 101"
   );
-  await press("İleri");
-  await screen.findByLabelText(/^Sahibinin adı/);
-  await type(/^Sahibinin adı/, "Deneme Kişi");
-  await press("İleri");
+  await type(await ownerField(), "Deneme Kişi");
 };
+const ownerField = async (): Promise<RegExp> => {
+  await screen.findByLabelText(/^Sahibinin adı/);
+  return /^Sahibinin adı/;
+};
+const count = (table: string): number =>
+  world.read<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)[0]?.n ?? 0;
 
 describe("leaving an intake", () => {
   it(
-    "asks on every step of a vehicle's that holds something, and not once it is done",
+    "asks on a vehicle's one screen while it holds something, and not once it is done",
     async () => {
       // The only work type: the wizard chooses it.
       save(world, "workorder.type", {
@@ -196,18 +205,14 @@ describe("leaving an intake", () => {
       });
       await show("work-order");
       await register();
-      await screen.findByRole("heading", { name: "Şikâyet ve kabul" });
       await type(/^Şikâyet$/, "Fren sesi");
-      await staysAsked("Şikâyet ve kabul");
+      await dropPhoto();
+      await staysAsked("Kabul");
       expect(screen.getByLabelText<HTMLInputElement>(/^Şikâyet$/).value).toBe(
         "Fren sesi"
       );
-      await press("İleri");
-      // The work order is open; the photo is not on it yet.
-      await dropPhoto();
-      await staysAsked("Fotoğraf");
       screen.getByRole("img", { name: "on.jpg" });
-      await press("İleri");
+      await press("Kabul et");
       await screen.findByRole("heading", { name: "Özet" });
       await press("Bitir");
       await leavesUnasked("work-order");
@@ -216,38 +221,99 @@ describe("leaving an intake", () => {
   );
 
   it(
-    "asks on every step of a tyre set's, its fields changed after it was taken in too",
+    "opens one work order and one customer when the photos are cut and it is accepted again",
+    async () => {
+      save(world, "workorder.type", {
+        code: "B",
+        name: "Bakım",
+        stage_set: "standart",
+      });
+      photosFail = true;
+      await show("work-order");
+      await register();
+      await dropPhoto();
+      await press("Kabul et");
+      await screen.findByText(/Fotoğraflar eklenemedi/);
+      photosFail = false;
+      await press("Kabul et");
+      await screen.findByRole("heading", { name: "Özet" });
+      expect(count("workorder_work_order")).toBe(1);
+      expect(count("party_account")).toBe(1);
+      expect(count("asset_object")).toBe(1);
+    },
+    SLOW
+  );
+
+  it(
+    "says what is missing of a new vehicle and registers nothing",
+    async () => {
+      save(world, "workorder.type", {
+        code: "B",
+        name: "Bakım",
+        stage_set: "standart",
+      });
+      await show("work-order");
+      await type(/^Plaka/, "34 KYP 103");
+      await press("Kabul et");
+      await screen.findByText(/Bu plaka kayıtlı değil/);
+      expect(count("asset_object")).toBe(0);
+    },
+    SLOW
+  );
+
+  it(
+    "asks on a tyre set's one screen, its fields changed after it was taken in too",
     async () => {
       await show("tyre-set");
       await register();
-      await screen.findByRole("heading", { name: "Takım bilgisi" });
       await type(/^Ebat/, "205/55 R16");
-      await staysAsked("Takım bilgisi");
+      await staysAsked("Kabul");
       expect(screen.getByLabelText<HTMLInputElement>(/^Ebat/).value).toBe(
         "205/55 R16"
       );
-      await press("İleri");
       await dropPhoto();
-      await staysAsked("Fotoğraf");
-      await press("İleri");
+      await press("Kabul et");
       await screen.findByRole("heading", { name: "Göz ve etiket" });
-      const back = (): Promise<void> =>
-        settle(() =>
-          fireEvent.click(
-            within(screen.getByTestId("tyre-intake")).getByRole("button", {
-              name: "Geri",
-            })
-          )
-        );
-      await back();
-      await back();
+      await settle(() =>
+        fireEvent.click(
+          within(screen.getByTestId("tyre-intake")).getByRole("button", {
+            name: "Geri",
+          })
+        )
+      );
       await type(/^Ebat/, "195/65 R15");
-      await staysAsked("Takım bilgisi");
-      await press("İleri");
-      await screen.findByRole("heading", { name: "Fotoğraf" });
+      await staysAsked("Kabul");
+      await press("Kabul et");
+      await screen.findByRole("heading", { name: "Göz ve etiket" });
       // The change is written, the photo attached: nothing is left to lose.
       await toMenu();
       await leavesUnasked("reports");
+    },
+    SLOW
+  );
+
+  it(
+    "takes in a job of a past day that is already handed over",
+    async () => {
+      save(world, "workorder.type", {
+        code: "B",
+        name: "Bakım",
+        stage_set: "standart",
+      });
+      await show("work-order");
+      expect(screen.queryByTestId("past-over")).toBeNull();
+      await register();
+      await type(/^Kabul tarihi/, "2026-12-01");
+      await settle(() =>
+        fireEvent.click(screen.getByLabelText("Bu iş teslim edildi"))
+      );
+      await type(/^Teslim tarihi/, "2026-12-03");
+      await press("Kabul et");
+      await screen.findByRole("heading", { name: "Özet" });
+      screen.getByText(/03\.12\.2026 tarihinde teslim edildi/);
+      expect(
+        world.read("SELECT received_on, delivered_on FROM service_past_job")
+      ).toEqual([{ received_on: "2026-12-01", delivered_on: "2026-12-03" }]);
     },
     SLOW
   );

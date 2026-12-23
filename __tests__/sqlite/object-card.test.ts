@@ -93,7 +93,7 @@ describe("an object as people read it", () => {
           expect(text).toContain("Plaka 34 ORN 100");
           expect(text).not.toContain("34ORN100");
           expect(text).not.toContain("Kimlik");
-          expect(text).toContain("Marka / model Fiat Egea");
+          expect(text).toContain("Marka ve model Fiat Egea");
           expect(text).toContain("Kilometre 48.250 km");
         }
         expect(textOf(render("work-order", order).html)).toContain(
@@ -211,7 +211,7 @@ describe("an object as people read it", () => {
           ).html
         );
         expect(text).toContain("Seri no SN-4411");
-        expect(text).toContain("Ad –");
+        expect(text).toContain("Marka ve model –");
         // A type without a meter (a device) prints none, not an empty "Sayaç".
         expect(text).not.toContain("Sayaç");
         // Two objects of one code (of two types): the request's list keeps the code as given.

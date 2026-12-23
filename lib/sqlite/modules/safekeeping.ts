@@ -29,6 +29,7 @@ import {
   safekeepingUndoLabels,
 } from "../safekeeping-texts";
 import { storageOperations } from "./storage";
+import { pastDay, pastJobs } from "../past-jobs";
 import { notFound } from "../world";
 import { shownCode } from "../object-card";
 import type { SafekeepingPort, ServiceWorld } from "../world";
@@ -342,6 +343,18 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
           release: release as NonNullable<typeof release>,
         });
       },
+      slip: (_record, layout) =>
+        layout.endsWith(":pick")
+          ? null
+          : {
+              kind: layout.endsWith(":release") ? "release" : "intake",
+              given: "",
+            },
+      // Where it lies now: the goods may be put away after the slip was given.
+      live: (record, _params, layout) => {
+        const bin = layout.includes(":") ? null : requiredItem(record).bin;
+        return bin === null ? {} : { bin: bin.code };
+      },
     });
     world.registry.labels.set("item", (itemId) => {
       const item = requiredItem(itemId);
@@ -387,9 +400,19 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
         pieces: z.number().int().min(1).max(99).optional(),
         tire: tire.optional(),
         bin: id.optional(),
+        // A set brought in on a past day ("Kabul tarihi").
+        receivedOn: pastDay.optional(),
       }),
       undo: undo.receive,
-      run: (input) => receive(input as Parameters<typeof receive>[0]),
+      run: ({ receivedOn, ...input }) => {
+        const take = () => receive(input as Parameters<typeof receive>[0]);
+        const past = pastJobs(world);
+        const { receivedOn: day } = past.daysOf({ receivedOn });
+        if (day === world.today()) return take();
+        const taken = world.onDay(day, "09:00", { isDelivered: false }, take);
+        past.note({ item_id: taken.id }, day);
+        return taken;
+      },
     }),
     "safekeeping.position.suggest": operation({
       input: z.object({

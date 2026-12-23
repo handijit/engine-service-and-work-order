@@ -187,12 +187,13 @@ describe("the company's logo", () => {
           name: "Bakım",
           stage_set: "standart",
         });
-        const order = save(world, "workorder.work-order", {
-          type: type.id,
-          account: account.id,
-        });
         for (const logo of Object.values(LOGOS)) {
           world.call(COMPANY_CHANNELS.saveLogo, { logo });
+          // A job of its own for each: a slip once given keeps the logo it was given with.
+          const order = save(world, "workorder.work-order", {
+            type: type.id,
+            account: account.id,
+          });
           for (const { layout, docClass } of PAPERS)
             for (const output of ["intake-receipt", "delivery-receipt"]) {
               const { html } = valueOf<{ html: string }>(
@@ -202,7 +203,10 @@ describe("the company's logo", () => {
                   layout,
                 })
               );
-              expect(html).toContain(`class="hd-doc ${docClass}"`);
+              // The company's choices may add their own class after the paper's.
+              expect(html).toMatch(
+                new RegExp(`<body class="hd-doc ${docClass}[ "]`)
+              );
               expect(html).toContain(
                 `<header class="hd-letterhead"><img class="hd-letterhead__logo" src="${logo}"`
               );

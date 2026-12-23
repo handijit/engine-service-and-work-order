@@ -12,6 +12,7 @@ import {
   ImportPage as ImportScreen,
   LICENSE_SECTION,
   LicenseSettingsSection,
+  useDocumentChoiceSettings,
 } from "@handijitcom/app-kit/program-react";
 import { SERVICE_RECORDS } from "@handijitcom/engine-service-and-work-order";
 import {
@@ -236,8 +237,8 @@ const SampleSection = (): ReactElement => {
 };
 
 /**
- * Ayarlar (SettingsPage; TASARIM section 2): only what belongs to the program itself — Firma, Mesaj metinleri, İçe
- * ve dışa aktarma, Yedekleme, Örnek veri, Lisans. The shop's records, lists and rules are in the
+ * Ayarlar (SettingsPage; TASARIM section 2): only what belongs to the program itself — Firma, Belge
+ * seçenekleri, Mesaj metinleri, İçe ve dışa aktarma, Yedekleme, Görünüm, Örnek veri, Lisans. The shop's records, lists and rules are in the
  * menu, on the page of their subject.
  */
 const ServiceSettingsPage = ({
@@ -251,6 +252,7 @@ const ServiceSettingsPage = ({
     initial ?? "company"
   );
   const texts = useTextsSection();
+  const documents = useDocumentChoiceSettings();
   const [company, setCompany] = useState<Readonly<Record<string, string>>>({});
   const [stored, setStored] = useState<Company | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -324,6 +326,7 @@ const ServiceSettingsPage = ({
           isSaving,
         },
         // The ready texts WhatsApp opens with or the user copies (ORTAK §13), in every program.
+        { id: "documents", ...documents },
         { id: "messages", ...texts },
         {
           id: "transfer",

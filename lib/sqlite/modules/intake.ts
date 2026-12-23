@@ -22,6 +22,7 @@ import type { ModuleOps } from "../operation";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import type { Debts } from "../debt";
 import type { ServiceWorld } from "../world";
+import { pastJobs } from "../past-jobs";
 import { labelFonts } from "../label-fonts";
 import { angleLabels, imagesOf } from "./intake-data";
 import { objectCard, shownCode } from "../object-card";
@@ -29,6 +30,9 @@ import type { SupportPeriod } from "./warranty-support";
 
 const id = z.string().min(1);
 const ref = z.object({ id, version: z.number().int().min(1) });
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** "2026-11-12" as people read it. */
+const dayText = (value: string): string => value.split("-").reverse().join(".");
 const wall = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 
 /** An operation's answer: a record's row or a hand-written operation's value, or its refusal. */
@@ -63,6 +67,7 @@ const intakeOperations = (
   world: ServiceWorld,
   ops: Readonly<Record<string, (input?: unknown) => unknown>>
 ): ModuleOps => {
+  const past = pastJobs(world);
   const { workOrders, workflow, asset } = world.services;
 
   /** Another module's operation: its row or value, or its refusal thrown as it was. */
@@ -100,6 +105,14 @@ const intakeOperations = (
         id: string
       ) => Readonly<Record<string, unknown>>
     )(orderId);
+  /** The order's last handing over; undefined before it. */
+  const deliveryOf = (orderId: string) =>
+    workflow
+      .history(world.actor() ?? SYSTEM_ACTOR, {
+        subjectType: WORK_ORDER_TYPE,
+        subjectId: orderId,
+      })
+      .findLast((row) => row.transition === "deliver");
   /** The labels a delivery accepts for a work order: its number, its object's, its goods'. */
   const verify = (order: WorkOrder, scan: string) => {
     const key = fold(scan);
@@ -206,23 +219,33 @@ const intakeOperations = (
     return { id: orderId, code: requiredOrder(orderId).code };
   };
 
+  /** The day a slip is given, said only when it is not the intake's. */
+  const issuedOn = ({ openedOn }: { openedOn: string }): string | null => {
+    const today = world.today();
+    return today === openedOn ? null : today;
+  };
   if (world.isModuleOn("intake")) {
     world.registry.outputs.set("intake-receipt", {
       code: "intake-receipt",
       module: "intake",
       layouts: INTAKE_RECEIPT_TEMPLATES,
-      data: (orderId, company, params) => ({
+      data: (orderId, company) => ({
         ...orderData(orderId),
         company,
         document: {
           title: "KABUL FİŞİ",
           subtitle: requiredOrder(orderId).code,
         },
+        issuedOn: issuedOn(requiredOrder(orderId)),
         complaintCategory: categoryLabel(
           requiredOrder(orderId).complaintCategory
         ),
-        photos: imagesOf(params, ["intake"], angleLabel),
         declaration: world.texts.intakeDeclaration,
+      }),
+      slip: () => ({ kind: "", given: "" }),
+      // The photos are files of their own, never kept twice.
+      live: (_orderId, params) => ({
+        photos: imagesOf(params, ["intake"], angleLabel),
       }),
     });
     world.registry.outputs.set("delivery-receipt", {
@@ -231,43 +254,44 @@ const intakeOperations = (
       layouts: DELIVERY_RECEIPT_TEMPLATES,
       data: (orderId, company) => {
         const order = requiredOrder(orderId);
-        /** The order's lines of a kind that were done: approved, or not needing approval. */
-        const done = (kind: string) =>
-          workOrders
-            .listLines({ workOrderId: order.id })
-            .filter(
-              (line) =>
-                line.kind === kind &&
-                (line.approvalStatus === "approved" ||
-                  line.approvalStatus === "not_required")
-            );
-        const delivered = workflow
-          .history(world.actor() ?? SYSTEM_ACTOR, {
-            subjectType: WORK_ORDER_TYPE,
-            subjectId: order.id,
-          })
-          .findLast((row) => row.transition === "deliver");
+        /** The order's lines that were done: approved, or not needing approval. */
+        const lines = workOrders
+          .listLines({ workOrderId: order.id })
+          .filter((line) =>
+            ["approved", "not_required"].includes(line.approvalStatus)
+          );
+        // Whatever is no part is the work: an outside job or a surcharge is in the total too.
+        const labour = lines
+          .filter((line) => line.kind !== "part")
+          .map(supported);
+        const parts = lines
+          .filter((line) => line.kind === "part")
+          .map(supported);
+        const delivered = deliveryOf(orderId);
         return {
           ...orderData(orderId),
           company,
           document: { title: "TESLİM FİŞİ", subtitle: order.code },
-          workOrder: {
-            ...(orderData(orderId).workOrder as object),
-            workDone: order.workDone,
-          },
-          // The work done: the order's own words, and its labour lines; each line's quality
-          // class and support period, a repair of a model price's among them.
-          labour: done("labour").map(supported),
-          parts: done("part").map(supported),
-          showQuality: [...done("labour"), ...done("part")]
-            .map(supported)
-            .some((line) => line.qualityClass !== null),
+          issuedOn: issuedOn(requiredOrder(orderId)),
+          hasReport: order.complaint !== "" || order.finding !== "",
+          // The work done: the order's own words, and its lines; each line's quality class and
+          // support period, a repair of a model price's among them.
+          labour,
+          parts,
+          showQuality: [...labour, ...parts].some(
+            (line) => line.qualityClass !== null
+          ),
           handedTo: delivered?.reason ?? null,
           deliveredAt: delivered?.occurredAt ?? null,
           // Önceki borcunuz + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
           account: debts().orderLine(order),
         };
       },
+      // Final once handed over; one opened again and handed over anew has a slip of its own.
+      slip: (orderId) =>
+        ["delivered", "closed"].includes(requiredOrder(orderId).status)
+          ? { kind: "", given: (deliveryOf(orderId) as { id: string }).id }
+          : null,
     });
     // Araç kabul etiketi (ux/oto-servis.md 1.10): the approved 60×40 design of
     // `@handijitcom/barcode`, its fonts embedded; a device's (a phone, an appliance) is the same
@@ -352,6 +376,11 @@ const intakeOperations = (
           `SELECT (SELECT c.name FROM party_account a JOIN party_contact c ON c.id = a.contact_id
                     WHERE a.id = ?) AS name`
         );
+        // Its last visit, so the counter knows the car before opening another job.
+        const lastVisit = world.engine.context.db.prepare(
+          `SELECT MAX(opened_on) AS day FROM workorder_work_order
+            WHERE object_id = ? AND status <> 'cancelled' AND deleted_at IS NULL`
+        );
         return {
           code,
           objects: objects.map((object) => ({
@@ -363,6 +392,8 @@ const intakeOperations = (
             },
             ownerName: (ownerName.get(object.owner) as { name: string | null })
               .name,
+            lastVisitOn: (lastVisit.get(object.id) as { day: string | null })
+              .day,
             deferred: call<{ rows: unknown[] }>("workorder.deferred.list", {
               object: object.id,
               outcome: "open",
@@ -416,100 +447,143 @@ const intakeOperations = (
         fields: z.record(z.string(), z.string()).optional(),
         // Taken back within its last repair's support period: a free return job of that repair.
         supportReturn: z.boolean().optional(),
+        // A job entered after its day ("Kabul tarihi") and, when it was over, its delivery day.
+        receivedOn: day.optional(),
+        deliveredOn: day.optional(),
       }),
       undo: "Kabul",
       run: (input) => {
-        const object = call<{ id: string; owner: string | null; type: string }>(
-          "asset.object:get",
-          input.object
-        );
-        // A device back within its support period may come in as its last repair's free return.
-        const support =
-          input.supportReturn === true ? supportOf(object.id) : null;
-        if (input.supportReturn === true && support?.isActive !== true)
-          throw serviceError("WRONG_STATUS", world.texts.supportOver, {
-            details: { reason: "supportOver" },
-          });
-        // A free return is the repair's own job: paid work the customer put off is another intake.
-        if (support !== null && (input.deferred ?? []).length > 0)
-          throw serviceError("INVALID", world.texts.supportReturnDeferred, {
-            details: { reason: "supportReturnDeferred" },
-          });
-        const fields = {
-          type: input.type,
-          account: input.account ?? object.owner,
-          object: object.id,
-          ...(input.complaint === undefined
-            ? {}
-            : { complaint: input.complaint }),
-          ...(input.complaintCategory === undefined
-            ? {}
-            : { complaint_category: input.complaintCategory }),
-        };
-        const order =
-          support === null
-            ? call<{ id: string; code: string }>(
-                "workorder.work-order:save",
-                fields
-              )
-            : freeReturnOf(support.workOrder.id, fields);
-        if (
-          input.fields !== undefined &&
-          Object.values(input.fields).some((value) => value.trim() !== "")
-        )
-          call("workorder.fields.save", {
-            workOrder: order.id,
-            fields: input.fields,
-          });
-        if (input.meter !== undefined)
-          call("asset.meter.post", {
+        const today = world.today();
+        const { receivedOn, deliveredOn } = past.daysOf(input);
+        // Read as it is now: on the past day the object had no owner on record yet.
+        const object = call<{
+          id: string;
+          owner: string | null;
+          type: string;
+        }>("asset.object:get", input.object);
+        const take = () => {
+          // A device back within its support period may come in as its last repair's free return.
+          const support =
+            input.supportReturn === true ? supportOf(object.id) : null;
+          if (input.supportReturn === true && support?.isActive !== true)
+            throw serviceError("WRONG_STATUS", world.texts.supportOver, {
+              details: { reason: "supportOver" },
+            });
+          // A free return is the repair's own job: paid work the customer put off is another intake.
+          if (support !== null && (input.deferred ?? []).length > 0)
+            throw serviceError("INVALID", world.texts.supportReturnDeferred, {
+              details: { reason: "supportReturnDeferred" },
+            });
+          const fields = {
+            type: input.type,
+            account: input.account ?? object.owner,
             object: object.id,
-            value: input.meter,
-            source: orderRef(order.id),
-          });
-        if (input.deferred !== undefined && input.deferred.length > 0)
-          call("workorder.deferred.move", {
-            lines: input.deferred,
-            to: order.id,
-          });
-        // An optional step: with `safekeeping` off the wizard has no shelf step.
-        const kept =
-          input.safekeeping === undefined || world.registry.safekeeping === null
-            ? null
-            : world.registry.safekeeping.receive({
-                ...input.safekeeping,
-                workOrder: order.id,
-              });
-        const plan =
-          input.plan === undefined
-            ? null
-            : (
-                world.registry.planning.assign as NonNullable<
-                  typeof world.registry.planning.assign
-                >
-              )({ workOrder: order.id, ...input.plan });
+            ...(input.complaint === undefined
+              ? {}
+              : { complaint: input.complaint }),
+            ...(input.complaintCategory === undefined
+              ? {}
+              : { complaint_category: input.complaintCategory }),
+          };
+          const order =
+            support === null
+              ? call<{ id: string; code: string }>(
+                  "workorder.work-order:save",
+                  fields
+                )
+              : freeReturnOf(support.workOrder.id, fields);
+          if (
+            input.fields !== undefined &&
+            Object.values(input.fields).some((value) => value.trim() !== "")
+          )
+            call("workorder.fields.save", {
+              workOrder: order.id,
+              fields: input.fields,
+            });
+          if (input.meter !== undefined)
+            call("asset.meter.post", {
+              object: object.id,
+              value: input.meter,
+              at: world.moment(),
+              source: orderRef(order.id),
+            });
+          if (input.deferred !== undefined && input.deferred.length > 0)
+            call("workorder.deferred.move", {
+              lines: input.deferred,
+              to: order.id,
+            });
+          // An optional step: with `safekeeping` off the wizard has no shelf step.
+          const kept =
+            input.safekeeping === undefined ||
+            world.registry.safekeeping === null
+              ? null
+              : world.registry.safekeeping.receive({
+                  ...input.safekeeping,
+                  workOrder: order.id,
+                });
+          const plan =
+            input.plan === undefined
+              ? null
+              : (
+                  world.registry.planning.assign as NonNullable<
+                    typeof world.registry.planning.assign
+                  >
+                )({ workOrder: order.id, ...input.plan });
+          return {
+            id: order.id,
+            object: object.id,
+            workOrder: { id: order.id, code: order.code },
+            safekeeping: kept,
+            plan,
+            prints: [
+              { output: "intake-receipt", record: order.id },
+              {
+                output: "label",
+                record: order.id,
+                params: { kind: "workOrder" },
+              },
+              ...(kept === null
+                ? []
+                : [
+                    { output: "safekeeping-receipt", record: kept.id },
+                    {
+                      output: "label",
+                      record: kept.id,
+                      params: { kind: "item" },
+                    },
+                  ]),
+            ],
+          };
+        };
+        const {
+          id: orderId,
+          object: objectId,
+          ...taken
+        } = receivedOn === today
+          ? take()
+          : past.enter({ receivedOn, deliveredOn }, take);
+        // A past job's kilometres against the readings since (or before): said, never refused.
+        const clash =
+          receivedOn === today || input.meter === undefined
+            ? undefined
+            : asset.meters
+                .history(objectId as never)
+                .find(
+                  (each) =>
+                    each.trusted &&
+                    each.source?.id !== orderId &&
+                    (each.day > receivedOn
+                      ? each.value < (input.meter as number)
+                      : each.value > (input.meter as number))
+                );
         return {
-          workOrder: { id: order.id, code: order.code },
-          safekeeping: kept,
-          plan,
-          prints: [
-            { output: "intake-receipt", record: order.id },
-            {
-              output: "label",
-              record: order.id,
-              params: { kind: "workOrder" },
-            },
-            ...(kept === null
-              ? []
-              : [
-                  { output: "safekeeping-receipt", record: kept.id },
-                  {
-                    output: "label",
-                    record: kept.id,
-                    params: { kind: "item" },
-                  },
-                ]),
-          ],
+          ...taken,
+          warning:
+            clash === undefined
+              ? null
+              : world.texts.pastMeter
+                  .replace("{date}", dayText(clash.day))
+                  .replace("{value}", clash.value.toLocaleString("tr-TR")),
         };
       },
     }),

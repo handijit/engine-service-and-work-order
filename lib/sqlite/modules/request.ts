@@ -31,6 +31,7 @@ import {
   searchClause,
 } from "@handijitcom/engine-kit/sqlite";
 import { SERVICE_TABLE } from "../schema";
+import { pastDay, pastJobs } from "../past-jobs";
 import { fieldOf } from "../values";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
@@ -79,6 +80,8 @@ type QueueRow = {
   readonly version: number;
   readonly code: string;
   readonly receivedAt: string;
+  /** The day a call of a past day was entered on; null for one entered on its own. */
+  readonly enteredOn: string | null;
   readonly callerName: string;
   readonly phone: string;
   readonly account: { readonly id: string; readonly name: string } | null;
@@ -347,8 +350,11 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       lostReason: raw.lost_reason,
       workOrder: workOrderOf(raw),
       quote: quoteOf(raw),
+      enteredOn: past.enteredOn("request_id", raw.id),
     };
   };
+
+  const past = pastJobs(world);
 
   /** A call that is still to be handled, else the refusal (a converted or lost call stays). */
   const openRow = (rowId: string, stored: number): RequestRaw => {
@@ -485,6 +491,44 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     return account;
   };
 
+  /** The call's work order; the call is its origin (section 4.2 İş emri, "talep (köken)"). */
+  const openOrder = (
+    raw: RequestRaw,
+    type: string,
+    account: string
+  ): { readonly id: string; readonly code: string } => {
+    const order = call<{ id: string; code: string }>(
+      "workorder.work-order:save",
+      {
+        type,
+        account,
+        ...(raw.object_id === null ? {} : { object: raw.object_id }),
+        complaint: [raw.device, raw.description]
+          .filter((part) => part !== "")
+          .join(" · "),
+      }
+    );
+    db.prepare(
+      "UPDATE workorder_work_order SET origin_type = ?, origin_id = ? WHERE id = ?"
+    ).run("service.request", raw.id, order.id);
+    return order;
+  };
+  /** The call is handled: it became this work order. */
+  const turnInto = (
+    raw: RequestRaw,
+    type: string,
+    account: string,
+    order: string
+  ): RequestRaw =>
+    rows.update(raw.id, raw.version, {
+      account_id: account,
+      status: "converted",
+      work_order_type_id: type,
+      converted_type: WORK_ORDER_TYPE,
+      converted_id: order,
+      callback_due_at: null,
+    });
+
   return Object.assign(
     {},
     requestOps,
@@ -503,9 +547,24 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             .default("phone"),
           triage: triage.default({}),
           window: window.default(""),
+          // A call of a past day ("Çağrı tarihi") and, when its job is over, the day it was
+          // completed with its work type: the call is saved with its finished work order.
+          receivedOn: pastDay.optional(),
+          deliveredOn: pastDay.optional(),
+          type: id.optional(),
         }),
         undo: "Çağrı kaydedildi",
         run: (input) => {
+          const cameAt = world.moment();
+          const days = past.daysOf(input);
+          if (days.deliveredOn !== null && input.type === undefined)
+            throw serviceError("INVALID", world.texts.workTypeRequired, {
+              fields: [
+                { field: "type", message: world.texts.workTypeRequired },
+              ],
+              details: { reason: "workTypeRequired" },
+            });
+          const today = world.today();
           const phone = input.phone === "" ? "" : phoneOf(input.phone);
           const account =
             input.account ?? (phone === "" ? null : accountByPhone(phone));
@@ -533,7 +592,15 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           const saved = rows.insert({
             code: number.text,
             code_key: uniqueKey(number.text),
-            received_at: world.moment(),
+            received_at:
+              days.receivedOn === today
+                ? cameAt
+                : world.onDay(
+                    days.receivedOn,
+                    "09:00",
+                    { isDelivered: false },
+                    world.moment
+                  ),
             account_id: account,
             contact_id: null,
             caller_name: input.name,
@@ -561,9 +628,20 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             converted_type: null,
             converted_id: null,
           });
+          if (days.receivedOn !== today)
+            past.note({ request_id: saved.id }, days.receivedOn);
           score([saved]);
           world.emit({ type: "service.request.created", id: saved.id });
-          return { id: saved.id, code: saved.code };
+          if (days.deliveredOn === null)
+            return { id: saved.id, code: saved.code, workOrder: null };
+          // The customer is made (or read) as of today, before the work of the past day.
+          const type = input.type as string;
+          const customer = customerOf(saved);
+          const order = past.enter(days, () =>
+            openOrder(saved, type, customer)
+          );
+          turnInto(saved, type, customer, order.id);
+          return { id: saved.id, code: saved.code, workOrder: order.id };
         },
       }),
       "request.queue": operation({
@@ -742,22 +820,7 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         run: ({ id: rowId, version: stored, type, plan }) => {
           const raw = openRow(rowId, stored);
           const account = customerOf(raw);
-          const complaint = [raw.device, raw.description]
-            .filter((part) => part !== "")
-            .join(" · ");
-          const order = call<{ id: string; code: string }>(
-            "workorder.work-order:save",
-            {
-              type,
-              account,
-              ...(raw.object_id === null ? {} : { object: raw.object_id }),
-              complaint,
-            }
-          );
-          // The call is the service slip's origin (section 4.2 İş emri, "talep (köken)").
-          db.prepare(
-            "UPDATE workorder_work_order SET origin_type = ?, origin_id = ? WHERE id = ?"
-          ).run("service.request", raw.id, order.id);
+          const order = openOrder(raw, type, account);
           const planned =
             plan === undefined
               ? null
@@ -771,14 +834,7 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
                   startsAt: plan.startsAt,
                   durationMin: plan.durationMin,
                 });
-          const saved = rows.update(raw.id, raw.version, {
-            account_id: account,
-            status: "converted",
-            work_order_type_id: type,
-            converted_type: WORK_ORDER_TYPE,
-            converted_id: order.id,
-            callback_due_at: null,
-          });
+          const saved = turnInto(raw, type, account, order.id);
           return {
             version: saved.version,
             workOrder: { id: order.id, code: order.code },

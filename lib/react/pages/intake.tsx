@@ -1,11 +1,5 @@
 import type { ServiceIntake } from "@handijitcom/engine-service-and-work-order";
-import {
-  PhotoDropZone,
-  useLanding,
-  useNavigation,
-  Wizard,
-} from "@handijitcom/app-kit/react";
-import type { PhotoItem } from "@handijitcom/app-kit/react";
+import { useLanding, useNavigation, Wizard } from "@handijitcom/app-kit/react";
 import {
   Alert,
   Button,
@@ -13,6 +7,7 @@ import {
   Field,
   FormGrid,
   FormGridItem,
+  formatDate,
   formatPhone,
   Input,
   ReadOnlyValue,
@@ -35,11 +30,16 @@ import {
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { DeferredChoice } from "./deferred-work";
+import { IntakeCells } from "./intake-cells";
 import { useIntakeObject } from "./intake-object";
+import { usePastDays } from "../past-days";
+import { useIntakePhotos } from "./intake-photos";
 import { supportText } from "./support-period";
 
 type Finished = {
   readonly workOrder: { readonly id: string; readonly code: string };
+  /** What the counter is told of the record (kilometres that clash with a later reading). */
+  readonly warning: string | null;
   readonly prints: readonly {
     output: string;
     record: string;
@@ -56,20 +56,11 @@ type WorkType = {
 };
 
 /**
- * Araç kabul / Cihaz kabul (Wizard, four steps): the plate or code (a new one is registered with
- * its owner on the spot), Şikâyet ve kabul (İş türü, Kilometre, Şikâyet kategorisi and Şikâyet
- * only), the photos (several at once, no required angle, no signature; ux/oto-servis.md 1.5),
- * then the summary; the last step opens the work order and prints the intake slip and the label.
+ * Araç kabul / Cihaz kabul (Wizard, two steps; ux/oto-servis.md 1.5): everything the counter asks on
+ * one screen (the plate or code, a new object's owner, İş türü, Kilometre, the complaint, the
+ * program's own fields, the put-off work, the free return and the photos), then the summary with
+ * the slip and the label. The first step opens the work order and attaches its photos.
  */
-/** A `data:` URL's bytes. */
-const bytesOf = (dataUrl: string): Uint8Array => {
-  const binary = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1)
-    bytes[index] = binary.charCodeAt(index);
-  return bytes;
-};
-
 const IntakeWizard = ({
   code: initialCode,
   intake: given,
@@ -78,7 +69,7 @@ const IntakeWizard = ({
   /** The intake drawn (İş emirleri's "Yeni …" of a tyre hotel); default the profile's. */
   readonly intake?: ServiceIntake;
 }): ReactElement => {
-  const { call, bridge, term, profile, print } = useService();
+  const { call, term, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const openRecord = useOpen();
@@ -90,8 +81,8 @@ const IntakeWizard = ({
   const [complaint, setComplaint] = useState("");
   // The program's own intake fields (a phone's screen lock), by key.
   const [extra, setExtra] = useState<Readonly<Record<string, string>>>({});
-  // Taken in as the free return of its last repair, within its support period.
-  const [isSupportReturn, setSupportReturn] = useState(false);
+  // Taken in as the free return of this earlier repair, within its support period.
+  const [returnOf, setReturnOf] = useState<string | null>(null);
   // The object's deferred lines the customer has done now (by line id; another object's lines
   // are other ids, so a code typed again starts with none ticked).
   const [deferredChosen, setDeferredChosen] = useState<ReadonlySet<string>>(
@@ -99,23 +90,33 @@ const IntakeWizard = ({
   );
   const [categories, setCategories] = useState<readonly Category[]>([]);
   const [category, setCategory] = useState<string | null>(null);
-  const [photos, setPhotos] = useState<readonly PhotoItem[]>([]);
-  // The drop zone's photos already attached to the work order (by the zone's id).
-  const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
   const [finished, setFinished] = useState<Finished | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const { code, found, owner, step } = useIntakeObject(intake, initialCode, {
-    isLocked: finished !== null,
-    // A device back within its last repair's support period (a program with `warranty`).
-    notice: (object) =>
-      object.support?.isActive === true ? (
-        <FormGridItem span={12}>
-          <Alert tone="info" testId="intake-support">
-            {`Destek süresi sürüyor: ${supportText(object.support)}. Aynı arıza için geldiyse sonraki adımda Garantili dönüş'ü işaretleyin; ücret alınmaz.`}
-          </Alert>
-        </FormGridItem>
-      ) : null,
+  const photos = useIntakePhotos("workorder.work_order", "intake-photos");
+  const isOpen = finished !== null;
+  const past = usePastDays({
+    label: "Kabul tarihi",
+    overLabel: "Bu iş teslim edildi",
+    overDayLabel: "Teslim tarihi",
+    isReadOnly: isOpen,
+    error,
   });
+  const { found, owner, isTouched, cells, notices, resolve } = useIntakeObject(
+    intake,
+    initialCode,
+    {
+      isLocked: isOpen,
+      // A device back within its last repair's support period (a program with `warranty`).
+      notice: (object) =>
+        object.support?.isActive === true ? (
+          <div className="hd-service-wide">
+            <Alert tone="info" testId="intake-support">
+              {`Destek süresi sürüyor: ${supportText(object.support)}. Aynı arıza için geldiyse Garantili dönüş'ü işaretleyin; ücret alınmaz.`}
+            </Alert>
+          </div>
+        ) : null,
+    }
+  );
 
   useEffect(() => {
     void Promise.all([
@@ -139,80 +140,55 @@ const IntakeWizard = ({
     );
   }, [call]);
   const support = found?.support?.isActive === true ? found.support : null;
+  const isSupportReturn = support !== null && returnOf === support.workOrder.id;
   const fields = intake.fields ?? [];
   const deferredLines = found?.deferred ?? [];
   const chosenLines = deferredLines.filter((line) =>
     deferredChosen.has(line.id)
   );
-  const open = async (): Promise<string | null> => {
-    if (finished !== null) return null;
-    if (type === null) return "İş türünü seçin.";
+  /**
+   * The first step's check: the object found or registered, the work order opened, its photos
+   * attached. Each is done once: after a cut save the step goes on from where it stopped.
+   */
+  const accept = async (): Promise<string | null> => {
+    if (finished !== null) return photos.save(finished.workOrder.id);
     if (
       intake.isVehicle &&
       meter !== "" &&
       !/^\d+$/.test(meter.replace(/\./g, ""))
     )
       return "Kilometreyi yalnız rakamla yazın (ör. 48.250).";
+    if (type === null) return "İş türünü seçin.";
+    if (past.problem !== null) return past.problem;
+    const object = await resolve();
+    if (typeof object === "string") return object;
     try {
-      setFinished(
-        await call<Finished>("intake.finish", {
-          object: (found as NonNullable<typeof found>).object.id,
-          type,
-          ...(complaint.trim() === "" ? {} : { complaint: complaint.trim() }),
-          ...(category === null ? {} : { complaintCategory: category }),
-          ...(!intake.isVehicle || meter === ""
-            ? {}
-            : { meter: Number(meter.replace(/\./g, "")) }),
-          ...(fields.length === 0 ? {} : { fields: extra }),
-          ...(support !== null && isSupportReturn
-            ? { supportReturn: true }
-            : {}),
-          ...(chosenLines.length === 0
-            ? {}
-            : {
-                deferred: chosenLines.map((line) => ({
-                  id: line.id,
-                  version: line.version,
-                })),
-              }),
-        })
-      );
-      return null;
+      const opened = await call<Finished>("intake.finish", {
+        object: object.object.id,
+        type,
+        ...(complaint.trim() === "" ? {} : { complaint: complaint.trim() }),
+        ...(category === null ? {} : { complaintCategory: category }),
+        ...(!intake.isVehicle || meter === ""
+          ? {}
+          : { meter: Number(meter.replace(/\./g, "")) }),
+        ...(fields.length === 0 ? {} : { fields: extra }),
+        ...(isSupportReturn ? { supportReturn: true } : {}),
+        ...past.days,
+        ...(chosenLines.length === 0
+          ? {}
+          : {
+              deferred: chosenLines.map((line) => ({
+                id: line.id,
+                version: line.version,
+              })),
+            }),
+      });
+      setFinished(opened);
+      if (opened.warning !== null) toast.warning(opened.warning);
+      return await photos.save(opened.workOrder.id);
     } catch (cause) {
       setError(cause);
       return sayError(cause);
-    }
-  };
-
-  /**
-   * The photo step's İleri: the drop zone's new photos attached to the work order, each with its
-   * tag (Ön, Arka … Hasar) as its angle (ux/oto-servis.md 1.5).
-   */
-  const savePhotos = async (): Promise<string | null> => {
-    if (finished === null) return null;
-    const fresh = photos.filter((photo) => !saved.has(photo.id));
-    if (fresh.length === 0) return null;
-    try {
-      const added = (await bridge.invoke("attachments:photos", {
-        entity: { type: "workorder.work_order", id: finished.workOrder.id },
-        tag: "intake",
-        photos: fresh.map((photo) => ({
-          name: photo.name,
-          bytes: bytesOf(photo.dataUrl),
-          ...(photo.tag === undefined ? {} : { angle: photo.tag }),
-        })),
-      })) as {
-        outcomes: { status: string; message?: string }[];
-      };
-      const refused = added.outcomes.find(
-        (outcome) => outcome.status === "rejected"
-      );
-      setSaved(new Set([...saved, ...fresh.map((photo) => photo.id)]));
-      return refused === undefined
-        ? null
-        : (refused.message ?? "Bir fotoğraf eklenemedi.");
-    } catch {
-      return "Fotoğraflar eklenemedi. Dosyaları denetleyip yeniden deneyin.";
     }
   };
 
@@ -229,11 +205,18 @@ const IntakeWizard = ({
     <Wizard
       title={intake.title}
       finishLabel={intake.finishLabel}
-      // The photos dropped but not yet attached are entered too, after the record is open.
+      // After the record is open only a photo not yet attached is left to lose.
       isDirty={
-        finished === null
-          ? code !== (initialCode ?? "") || found !== null
-          : photos.some((photo) => !saved.has(photo.id))
+        photos.isUnsaved ||
+        (!isOpen &&
+          (isTouched ||
+            [
+              meter,
+              complaint,
+              category,
+              past.isTouched,
+              ...Object.values(extra),
+            ].some(Boolean)))
       }
       onFinish={done}
       onCancel={() =>
@@ -244,81 +227,128 @@ const IntakeWizard = ({
               id: finished.workOrder.id,
             })
       }
-      canJump={finished === null}
+      canJump={!isOpen}
       testId="intake"
       steps={[
-        step,
         {
-          id: "complaint",
-          label: "Şikâyet ve kabul",
-          validate: open,
+          id: "intake",
+          label: intake.title,
+          nextLabel: "Kabul et",
+          isWrite: true,
+          validate: accept,
           render: () => (
-            <FormGrid>
-              <FormGridItem span={6}>
-                <Field
-                  label="İş türü"
-                  isRequired
-                  {...(support !== null && isSupportReturn
-                    ? {
-                        hint: `Garantili dönüş ${support.workOrder.code} onarımının iş türüyle açılır.`,
-                      }
-                    : {})}
-                >
-                  {(props) => (
-                    <Select<string>
-                      id={props.id}
-                      label="İş türü"
-                      placeholder="Seçin"
-                      options={types.map((each) => ({
-                        value: each.id,
-                        label: each.name,
-                      }))}
-                      value={type}
-                      onChange={setType}
-                      isDisabled={
-                        finished !== null ||
-                        (support !== null && isSupportReturn)
-                      }
-                    />
-                  )}
-                </Field>
-              </FormGridItem>
-              {intake.isVehicle ? (
-                <FormGridItem span={6}>
-                  <Field label="Kilometre" error={fieldError(error, "meter")}>
-                    {(props) => (
-                      <WholeNumberInput
-                        {...props}
-                        unit="km"
-                        value={meter}
-                        onChange={setMeter}
-                        readOnly={finished !== null}
-                      />
-                    )}
-                  </Field>
-                </FormGridItem>
-              ) : null}
-              {categories.length === 0 ? null : (
-                <FormGridItem span={6}>
-                  <Field label="Şikâyet kategorisi">
-                    {(props) => (
-                      <Select<string>
-                        id={props.id}
-                        label="Şikâyet kategorisi"
-                        placeholder="Seçin"
-                        options={categories.map((each) => ({
-                          value: each.code,
-                          label: each.label,
-                        }))}
-                        value={category}
-                        onChange={setCategory}
-                        isDisabled={finished !== null}
-                      />
-                    )}
-                  </Field>
-                </FormGridItem>
-              )}
-              <FormGridItem span={12}>
+            <div className="hd-service-fields">
+              <IntakeCells
+                cells={[
+                  ...cells,
+                  ...(intake.isVehicle
+                    ? [
+                        {
+                          key: "meter",
+                          node: (
+                            <Field
+                              label="Kilometre"
+                              error={fieldError(error, "meter")}
+                            >
+                              {(props) => (
+                                <WholeNumberInput
+                                  {...props}
+                                  unit="km"
+                                  value={meter}
+                                  onChange={setMeter}
+                                  readOnly={isOpen}
+                                />
+                              )}
+                            </Field>
+                          ),
+                        },
+                      ]
+                    : []),
+                  {
+                    key: "work-type",
+                    node: (
+                      <Field
+                        label="İş türü"
+                        isRequired
+                        {...(isSupportReturn
+                          ? {
+                              hint: `Garantili dönüş ${support.workOrder.code} onarımının iş türüyle açılır.`,
+                            }
+                          : {})}
+                      >
+                        {(props) => (
+                          <Select<string>
+                            id={props.id}
+                            label="İş türü"
+                            placeholder="Seçin"
+                            options={types.map((each) => ({
+                              value: each.id,
+                              label: each.name,
+                            }))}
+                            value={type}
+                            onChange={setType}
+                            isDisabled={isOpen || isSupportReturn}
+                          />
+                        )}
+                      </Field>
+                    ),
+                  },
+                  ...(categories.length === 0
+                    ? []
+                    : [
+                        {
+                          key: "category",
+                          node: (
+                            <Field label="Şikâyet kategorisi">
+                              {(props) => (
+                                <Select<string>
+                                  id={props.id}
+                                  label="Şikâyet kategorisi"
+                                  placeholder="Seçin"
+                                  options={categories.map((each) => ({
+                                    value: each.code,
+                                    label: each.label,
+                                  }))}
+                                  value={category}
+                                  onChange={setCategory}
+                                  isDisabled={isOpen}
+                                />
+                              )}
+                            </Field>
+                          ),
+                        },
+                      ]),
+                  ...fields.map((each) => ({
+                    key: `field-${each.key}`,
+                    node: (
+                      <Field
+                        label={each.label}
+                        error={fieldError(error, `fields.${each.key}`)}
+                      >
+                        {(props) => (
+                          <Input
+                            {...props}
+                            autoComplete="off"
+                            {...(each.placeholder === undefined
+                              ? {}
+                              : { placeholder: each.placeholder })}
+                            value={extra[each.key] ?? ""}
+                            onChange={(event) =>
+                              setExtra({
+                                ...extra,
+                                [each.key]: event.target.value,
+                              })
+                            }
+                            readOnly={isOpen}
+                          />
+                        )}
+                      </Field>
+                    ),
+                  })),
+                ]}
+              />
+              {notices}
+              <div className="hd-service-wide">
                 <Field label="Şikâyet">
                   {(props) => (
                     <Textarea
@@ -326,92 +356,45 @@ const IntakeWizard = ({
                       rows={3}
                       value={complaint}
                       onChange={(event) => setComplaint(event.target.value)}
-                      readOnly={finished !== null}
+                      readOnly={isOpen}
                     />
                   )}
                 </Field>
-              </FormGridItem>
-              {fields.map((each) => (
-                <FormGridItem key={each.key} span={6}>
-                  <Field
-                    label={each.label}
-                    error={fieldError(error, `fields.${each.key}`)}
-                  >
-                    {(props) => (
-                      <Input
-                        {...props}
-                        autoComplete="off"
-                        {...(each.placeholder === undefined
-                          ? {}
-                          : { placeholder: each.placeholder })}
-                        value={extra[each.key] ?? ""}
-                        onChange={(event) =>
-                          setExtra({ ...extra, [each.key]: event.target.value })
-                        }
-                        readOnly={finished !== null}
-                      />
-                    )}
-                  </Field>
-                </FormGridItem>
-              ))}
+              </div>
               {deferredLines.length === 0 ? null : (
-                <FormGridItem span={12}>
+                <div className="hd-service-wide">
                   <DeferredChoice
                     lines={deferredLines}
                     chosen={deferredChosen}
                     onChange={setDeferredChosen}
-                    isDisabled={finished !== null || isSupportReturn}
+                    isDisabled={isOpen || isSupportReturn}
                     isFreeReturn={isSupportReturn}
                   />
-                </FormGridItem>
+                </div>
               )}
               {support === null ? null : (
-                <FormGridItem span={12}>
+                <div className="hd-service-wide">
                   <Checkbox
                     label={`Garantili dönüş: ${support.workOrder.code} için ücret alınmaz`}
                     checked={isSupportReturn}
                     onChange={(event) => {
-                      setSupportReturn(event.target.checked);
+                      setReturnOf(
+                        event.target.checked ? support.workOrder.id : null
+                      );
                       // A free return takes its repair's work type and no paid work put off.
                       if (event.target.checked) {
                         setType(support.workOrder.type);
                         setDeferredChosen(new Set());
                       }
                     }}
-                    disabled={finished !== null}
+                    disabled={isOpen}
                     testId="intake-support-return"
                   />
-                </FormGridItem>
+                </div>
               )}
-            </FormGrid>
-          ),
-        },
-        {
-          id: "photos",
-          label: "Fotoğraf",
-          description:
-            "Fotoğrafları sürükleyip bırakın ya da seçin; birden çok fotoğraf birlikte eklenir. Etiket isteğe bağlıdır.",
-          isOptional: true,
-          validate: savePhotos,
-          render: () => (
-            <FormGrid>
-              <FormGridItem span={12}>
-                <PhotoDropZone
-                  photos={photos}
-                  onChange={(next) =>
-                    // A photo already attached stays: the zone only adds and tags the new ones.
-                    setPhotos(
-                      next.filter(
-                        (photo) =>
-                          !saved.has(photo.id) ||
-                          photos.some((each) => each.id === photo.id)
-                      )
-                    )
-                  }
-                  testId="intake-photos"
-                />
-              </FormGridItem>
-            </FormGrid>
+              {past.fields}
+              {photos.zone}
+            </div>
           ),
         },
         {
@@ -451,6 +434,21 @@ const IntakeWizard = ({
               <FormGridItem span={6}>
                 <ReadOnlyValue label="İş türü" value={typeName} />
               </FormGridItem>
+              {past.days.receivedOn !== undefined ? (
+                <FormGridItem span={6}>
+                  <ReadOnlyValue
+                    label="Kabul tarihi"
+                    value={[
+                      formatDate(past.days.receivedOn),
+                      past.days.deliveredOn === undefined
+                        ? null
+                        : `${formatDate(past.days.deliveredOn)} tarihinde teslim edildi`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  />
+                </FormGridItem>
+              ) : null}
               {intake.isVehicle ? (
                 <FormGridItem span={6}>
                   <ReadOnlyValue
@@ -492,6 +490,14 @@ const IntakeWizard = ({
                     value={chosenLines
                       .map((line) => line.description)
                       .join(", ")}
+                  />
+                </FormGridItem>
+              )}
+              {photos.count === 0 ? null : (
+                <FormGridItem span={6}>
+                  <ReadOnlyValue
+                    label="Fotoğraf"
+                    value={String(photos.count)}
                   />
                 </FormGridItem>
               )}

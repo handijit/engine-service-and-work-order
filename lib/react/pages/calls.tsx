@@ -26,6 +26,7 @@ import {
   Field,
   FormGrid,
   FormGridItem,
+  formatDate,
   formatDateTime,
   formatPhone,
   Input,
@@ -36,7 +37,7 @@ import {
   toast,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   fieldError,
@@ -53,6 +54,7 @@ import {
 import type { Page } from "../kit";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
+import { usePastDays } from "../past-days";
 import { PriorityRulesSection } from "./priority-rules";
 import type { ServiceRoute } from "../routes";
 
@@ -62,6 +64,8 @@ type Call = {
   readonly version: number;
   readonly code: string;
   readonly receivedAt: string;
+  /** The day a call of a past day was entered on. */
+  readonly enteredOn: string | null;
   readonly callerName: string;
   readonly phone: string;
   readonly account: { readonly id: string; readonly name: string } | null;
@@ -201,6 +205,7 @@ const CallsPage = ({
 }): ReactElement => {
   const { term } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "new");
   const panel = CALL_PANELS.find((each) => each.id === tab);
@@ -338,9 +343,14 @@ const CallsPage = ({
       {isNew ? (
         <NewCallDialog
           onClose={() => setNew(false)}
-          onSaved={(code) => {
+          onSaved={({ code, workOrder }) => {
             setNew(false);
             toast.success(`${code} kaydedildi.`);
+            // A job already over goes on to its work order, where its lines are written.
+            if (workOrder !== null) {
+              land({ view: "work-order", id: workOrder });
+              return;
+            }
             setTab((current) => (current === "all" ? current : "new"));
             setRound((value) => value + 1);
           }}
@@ -353,14 +363,15 @@ const CallsPage = ({
 /**
  * Yeni çağrı (FormDialog 640, ux/service-and-work-order.md section 2): the phone first (a known
  * customer is found by it), the name, the address, the device, what is wrong, the program's triage
- * as chips and flags (a warning said while it holds) and when a visit suits.
+ * as chips and flags (a warning said while it holds) and when a visit suits. A call of a past day
+ * whose job is over is saved with its finished work order, so its work type is asked too.
  */
 const NewCallDialog = ({
   onClose,
   onSaved,
 }: {
   readonly onClose: () => void;
-  readonly onSaved: (code: string) => void;
+  readonly onSaved: (saved: SavedCall) => void;
 }): ReactElement => {
   const { call, term } = useService();
   const [triageFields, setTriageFields] = useState<readonly TriageField[]>([]);
@@ -374,6 +385,15 @@ const NewCallDialog = ({
   const [caller, setCaller] = useState<Caller | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [isSaving, setSaving] = useState(false);
+  const past = usePastDays({
+    label: "Çağrı tarihi",
+    overLabel: "Bu iş tamamlandı",
+    overDayLabel: "Tamamlanma tarihi",
+    isClose: true,
+    error,
+  });
+  const isOver = past.days.deliveredOn !== undefined;
+  const { types, type, setType } = useWorkTypes(setError);
   useEffect(() => {
     void call<readonly TriageField[]>("request.triage", {}).then(
       (fields) => {
@@ -414,10 +434,14 @@ const NewCallDialog = ({
   };
   const warnings = triageWarnings(triageFields, triage);
   const submit = async (): Promise<void> => {
+    if (past.problem !== null) {
+      setError(new Error(past.problem));
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
-      const saved = await call<{ code: string }>("request.create", {
+      const saved = await call<SavedCall>("request.create", {
         phone,
         name,
         ...(caller?.account === undefined ? {} : { account: caller.account }),
@@ -426,8 +450,10 @@ const NewCallDialog = ({
         description,
         triage,
         window,
+        ...past.days,
+        ...(isOver && type !== null ? { type } : {}),
       });
-      onSaved(saved.code);
+      onSaved(saved);
     } catch (cause) {
       setError(cause);
       setSaving(false);
@@ -442,11 +468,24 @@ const NewCallDialog = ({
       submitLabel="Çağrıyı kaydet"
       onSubmit={submit}
       isSubmitting={isSaving}
-      isDirty={phone !== "" || name !== "" || description !== ""}
+      isDirty={
+        phone !== "" || name !== "" || description !== "" || past.isTouched
+      }
       error={fieldError(error, "") === null ? message : null}
       testId="new-call"
     >
       <FormGrid>
+        <FormGridItem span={12}>{past.fields}</FormGridItem>
+        {isOver ? (
+          <FormGridItem span={12}>
+            <WorkTypeField
+              types={types}
+              value={type}
+              onChange={setType}
+              error={fieldError(error, "type")}
+            />
+          </FormGridItem>
+        ) : null}
         <FormGridItem span={6}>
           <Field label="Telefon" error={fieldError(error, "phone")}>
             {(props) => (
@@ -521,7 +560,8 @@ const NewCallDialog = ({
             )}
           </Field>
         </FormGridItem>
-        {triageFields.map((field) => (
+        {/* A job already over needs no urgency and no time to come. */}
+        {(isOver ? [] : triageFields).map((field) => (
           <FormGridItem key={field.key} span={field.kind === "flag" ? 6 : 12}>
             {field.kind === "flag" ? (
               <Checkbox
@@ -557,27 +597,29 @@ const NewCallDialog = ({
             )}
           </FormGridItem>
         ))}
-        {warnings.map((warning) => (
+        {(isOver ? [] : warnings).map((warning) => (
           <FormGridItem key={warning} span={12}>
             <Alert tone="danger">{warning}</Alert>
           </FormGridItem>
         ))}
-        <FormGridItem span={12}>
-          <Field label="Uygun zaman">
-            {(props) => (
-              <ChipGroup
-                id={props.id}
-                label="Uygun zaman"
-                options={REQUEST_WINDOWS.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                }))}
-                value={window}
-                onChange={(value) => setWindow(value ?? "")}
-              />
-            )}
-          </Field>
-        </FormGridItem>
+        {isOver ? null : (
+          <FormGridItem span={12}>
+            <Field label="Uygun zaman">
+              {(props) => (
+                <ChipGroup
+                  id={props.id}
+                  label="Uygun zaman"
+                  options={REQUEST_WINDOWS.map((option) => ({
+                    value: option.value,
+                    label: option.label,
+                  }))}
+                  value={window}
+                  onChange={(value) => setWindow(value ?? "")}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        )}
       </FormGrid>
     </WriteFormDialog>
   );
@@ -590,6 +632,64 @@ type WorkType = {
   readonly name: string;
   readonly flow: string;
 };
+
+/** What `request.create` answers; the work order only of a past call whose job is over. */
+type SavedCall = { readonly code: string; readonly workOrder: string | null };
+
+/** The work types, on the sector's usual job of a call (kombi servis: Kombi arızası). */
+const useWorkTypes = (
+  onError: (cause: unknown) => void
+): {
+  readonly types: readonly WorkType[];
+  readonly type: string | null;
+  readonly setType: (type: string | null) => void;
+} => {
+  const { call } = useService();
+  const [types, setTypes] = useState<readonly WorkType[]>([]);
+  const [type, setType] = useState<string | null>(null);
+  const said = useRef(onError);
+  useEffect(() => {
+    void Promise.all([
+      call<Page<WorkType>>("workorder.type:list", { limit: 200 }),
+      readSetting<string>(call, "request.workType").catch(() => null),
+    ]).then(
+      ([found, usual]) => {
+        setTypes(found.rows);
+        setType(
+          (found.rows.find((each) => each.code === usual) ?? found.rows[0])
+            ?.id ?? null
+        );
+      },
+      (cause: unknown) => said.current(cause)
+    );
+  }, [call]);
+  return { types, type, setType };
+};
+
+const WorkTypeField = ({
+  types,
+  value,
+  onChange,
+  error,
+}: {
+  readonly types: readonly WorkType[];
+  readonly value: string | null;
+  readonly onChange: (type: string | null) => void;
+  readonly error?: string | undefined;
+}): ReactElement => (
+  <Field label="İş türü" isRequired error={error}>
+    {(props) => (
+      <Select<string>
+        id={props.id}
+        label="İş türü"
+        placeholder="Seçin"
+        options={types.map((each) => ({ value: each.id, label: each.name }))}
+        value={value}
+        onChange={onChange}
+      />
+    )}
+  </Field>
+);
 
 /** A technician the plan may take (`planning.resource:list`). */
 type Technician = { readonly id: string; readonly name: string };
@@ -616,28 +716,20 @@ const ConvertDialog = ({
   readonly onConverted: (workOrder: string) => void;
 }): ReactElement => {
   const { call, term, lower } = useService();
-  const [types, setTypes] = useState<readonly WorkType[]>([]);
   const [technicians, setTechnicians] = useState<readonly Technician[]>([]);
-  const [type, setType] = useState<string | null>(null);
   const [technician, setTechnician] = useState<string | null>(null);
   const [startsAt, setStartsAt] = useState(tomorrowAtTen);
   const [hours, setHours] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
+  const { types, type, setType } = useWorkTypes((cause) =>
+    setError(sayError(cause))
+  );
   useEffect(() => {
-    void Promise.all([
-      call<Page<WorkType>>("workorder.type:list", { limit: 200 }),
-      call<Page<Technician>>("planning.resource:list", { limit: 200 }),
-      // The sector's usual job of a call (kombi servis: Kombi arızası), else the list's first.
-      readSetting<string>(call, "request.workType").catch(() => null),
-    ]).then(
-      ([found, people, usual]) => {
-        setTypes(found.rows);
-        setType(
-          (found.rows.find((each) => each.code === usual) ?? found.rows[0])
-            ?.id ?? null
-        );
-
+    void call<Page<Technician>>("planning.resource:list", {
+      limit: 200,
+    }).then(
+      (people) => {
         setTechnicians(people.rows);
         setTechnician(people.rows[0]?.id ?? null);
       },
@@ -706,21 +798,7 @@ const ConvertDialog = ({
     >
       <FormGrid>
         <FormGridItem span={12}>
-          <Field label="İş türü" isRequired>
-            {(props) => (
-              <Select<string>
-                id={props.id}
-                label="İş türü"
-                placeholder="Seçin"
-                options={types.map((each) => ({
-                  value: each.id,
-                  label: each.name,
-                }))}
-                value={type}
-                onChange={setType}
-              />
-            )}
-          </Field>
+          <WorkTypeField types={types} value={type} onChange={setType} />
         </FormGridItem>
         {isField ? (
           <>
@@ -1238,7 +1316,10 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
         {...(request === null
           ? {}
           : {
-              meta: `${request.code} · ${formatDateTime(request.receivedAt)}`,
+              meta:
+                request.enteredOn === null
+                  ? `${request.code} · ${formatDateTime(request.receivedAt)}`
+                  : `${request.code} · ${formatDate(request.receivedAt)} · ${formatDate(request.enteredOn)} tarihinde girildi`,
               status: {
                 label: statusLabel(request, workOrderWord),
                 tone: REQUEST_STATUSES[request.status].tone,

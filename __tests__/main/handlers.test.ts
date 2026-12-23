@@ -65,6 +65,7 @@ const setup = (guard: Guard = OPEN_GUARD) => {
   const dialog = { showOpenDialog: vi.fn(), showSaveDialog: vi.fn() };
   const writeFile = vi.fn(async () => undefined);
   const attachments = {
+    cleanup: vi.fn(async () => ({ removedFiles: 2, freedBytes: 10 })),
     attachBytes: vi.fn(
       async (): Promise<
         { status: string; document?: { id: string }; message?: string }[]
@@ -345,6 +346,10 @@ describe("main's handlers of a service program", () => {
       entity: { type: "workorder.work_order", id: "w2" },
       maxSide: 1200,
     });
+
+    // ORTAK §7: a deleted customer's files leave the folder at once.
+    expect(await call("attachments:cleanup", {})).toEqual({ removedFiles: 2 });
+    expect(attachments.cleanup).toHaveBeenCalledWith({ graceMs: 0 });
 
     // ux/oto-servis.md 1.5: the photos of the intake's drop zone, each attached with its tag as its
     // angle.

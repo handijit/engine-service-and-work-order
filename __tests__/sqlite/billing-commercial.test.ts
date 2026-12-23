@@ -240,6 +240,7 @@ describe("billing: deposits, the till's session and the day end", () => {
           account: expect.any(String) as string,
           counted: 59_000,
           difference: -1_000,
+          removed: 0,
         },
       ]);
       // Cash taken while the till is closed opens its session at what it holds: the next count
@@ -491,7 +492,7 @@ describe("outputs: merged pages and Excel files", () => {
             ],
           })
         )
-      ).toMatchObject({ code: "INVALID", reason: "mergeMixed" });
+      ).toMatchObject({ code: "INVALID", reason: "MERGE_MIXED" });
       const order = orderOf(owner.id, {}, { complete: false });
       expect(
         refusalOf(
@@ -502,7 +503,7 @@ describe("outputs: merged pages and Excel files", () => {
             ],
           })
         )
-      ).toMatchObject({ reason: "mergeMixed" });
+      ).toMatchObject({ reason: "MERGE_MIXED" });
       expect(
         refusalOf(
           world.call("outputs.excel", {
@@ -510,7 +511,7 @@ describe("outputs: merged pages and Excel files", () => {
             record: receipts[0],
           })
         )
-      ).toMatchObject({ code: "INVALID", reason: "excelUnknown" });
+      ).toMatchObject({ code: "INVALID", reason: "EXCEL_UNKNOWN" });
     },
     SLOW
   );

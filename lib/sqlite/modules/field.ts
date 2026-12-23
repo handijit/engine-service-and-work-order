@@ -11,6 +11,7 @@ import {
 import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { jobAddress } from "../job-address";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound } from "../world";
@@ -121,35 +122,13 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     LEFT JOIN scheduling_plan p ON p.owner_type = '${WORK_ORDER_TYPE}' AND p.owner_id = w.id
       AND p.deleted_at IS NULL`;
 
-  /** Where a job is done: its location, else what the caller said, else the customer's first. */
-  const addressOf = (raw: JobRaw): string => {
-    const location = (locationId: string): string => {
-      const row = db
-        .prepare(
-          "SELECT address, district, city FROM party_contact_address WHERE id = ?"
-        )
-        .get(locationId) as { address: string; district: string; city: string };
-      return [row.address, [row.district, row.city].filter(Boolean).join("/")]
-        .filter((part) => part !== "")
-        .join(", ");
-    };
-    if (raw.location_id !== null) return location(raw.location_id);
-    if (raw.origin_type === "service.request" && raw.origin_id !== null) {
-      const said = (
-        db
-          .prepare("SELECT address FROM service_request WHERE id = ?")
-          .get(raw.origin_id) as { address: string } | undefined
-      )?.address;
-      if (said !== undefined && said !== "") return said;
-    }
-    const first = db
-      .prepare(
-        `SELECT d.id AS id FROM party_contact_address d JOIN party_account a ON a.contact_id = d.contact_id
-          WHERE a.id = ? AND d.deleted_at IS NULL ORDER BY d.created_at, d.id LIMIT 1`
-      )
-      .get(raw.account) as { id: string } | undefined;
-    return first === undefined ? "" : location(first.id);
-  };
+  const addressOf = (raw: JobRaw): string =>
+    jobAddress(world, {
+      locationId: raw.location_id,
+      originType: raw.origin_type,
+      originId: raw.origin_id,
+      account: raw.account,
+    });
 
   /** The technician of a plan entry: its first resource. */
   const technicianOf = (

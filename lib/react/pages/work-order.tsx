@@ -1,9 +1,9 @@
 import {
   ContentCard,
-  CustomerSideCard,
   RecordPage,
   TableCard,
   useNavigation,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
 import { createAttachmentClient } from "@handijitcom/domain-attachment";
 import {
@@ -31,22 +31,13 @@ import {
   StatusBadge,
   Timeline,
   toast,
-  TotalsList,
   UIVariant,
 } from "@handijitcom/ui";
 import type { DataTableColumn, MenuItem, NextStep } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useMemo, useState } from "react";
 
-import {
-  Reference,
-  sayError,
-  todayIso,
-  useLoad,
-  useOpen,
-  useService,
-} from "../kit";
-import { LINE_PRICE_LABELS } from "../line-price";
+import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
 import { MessageDialog, momentValues, objectValues } from "../messages";
 import type { MessageAsk } from "../messages";
 import type { Page } from "../kit";
@@ -63,11 +54,12 @@ import {
   ApprovalAnswerDialog,
   ApprovalRequestDialog,
   DeliveryDialog,
-  LineDialog,
   PlanDialog,
   SummaryDialog,
 } from "./work-order-dialogs";
 import type { Line, Request } from "./work-order-dialogs";
+import { WorkOrderLines } from "./work-order-lines";
+import type { Totals } from "./work-order-lines";
 import { StageWorkDialog } from "./stage-work-dialog";
 
 type Order = {
@@ -101,13 +93,14 @@ type Head = {
     readonly year: number | null;
   } | null;
   readonly meter: { readonly value: number; readonly unit: string } | null;
-};
-
-type Totals = {
-  readonly net: number;
-  readonly vat: number;
-  readonly gross: number;
-  readonly pendingNet: number;
+  /** A job entered on a later day than it came in (Kabul tarihi); null for any other. */
+  readonly past: {
+    readonly receivedOn: string;
+    readonly deliveredOn: string | null;
+    readonly enteredOn: string;
+    /** Its parts left the shelf on the day they were entered: that shelf was counted since. */
+    readonly stockMoved: boolean;
+  } | null;
 };
 
 type Invoice = {
@@ -163,15 +156,6 @@ const STAGE_OF: Readonly<Record<string, string>> = {
   closed: "delivered",
 };
 
-const LINE_KINDS: Readonly<Record<string, string>> = {
-  labour: "İşçilik",
-  part: "Parça",
-  // An older file's Hizmet line reads as İşçilik (ux/oto-servis.md 1.6).
-  service: "İşçilik",
-  surcharge: "Ek ücret",
-  external_service: "Dış servis",
-};
-
 /** Lines the customer can still be asked about. */
 const isAskable = (line: Line): boolean =>
   line.approvalStatus === "not_required" || line.approvalStatus === "pending";
@@ -189,8 +173,8 @@ const meterText = (meter: Head["meter"]): string =>
 /**
  * A work order (RecordPage): its header with the stage bar, the one next step its state decides
  * (Kalem ekle → Onaya gönder → Onayı kaydet → Tamamla → Fatura kes → Tahsil et → Teslim et),
- * every other step in ⋯, and its tabs: Özet, Kalemler, Müşteri onayı, Fotoğraflar, Fatura ve
- * tahsilat, Geçmiş.
+ * every other step in Diğer işlemler, and its two tabs: Kalemler, the work itself, and Bilgiler,
+ * everything told of it (the vehicle, the photos, the invoices, the customer's answer, its past).
  */
 const WorkOrderPage = ({
   id,
@@ -206,10 +190,13 @@ const WorkOrderPage = ({
   const hasApproval = has("approval");
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initialTab ?? "summary");
+  const [tab, setTab] = useState(
+    initialTab === undefined || initialTab === "lines" ? "lines" : "info"
+  );
+  // Kalem ekle as the next step: the row under the lines takes the focus.
+  const [isLineAsked, setLineAsked] = useState(false);
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<
-    | { kind: "line"; line?: Line }
     | { kind: "approval" }
     | { kind: "answer"; request: Request }
     | { kind: "collect" }
@@ -311,6 +298,7 @@ const WorkOrderPage = ({
   }, [id, round]);
   const reload = (): void => {
     setDialog(null);
+    setLineAsked(false);
     setRound((value) => value + 1);
   };
   const data = load.data;
@@ -372,7 +360,7 @@ const WorkOrderPage = ({
       toast.error(sayError(error));
     }
     setBusy(false);
-    setTab("billing");
+    setTab("info");
     reload();
   };
 
@@ -415,7 +403,10 @@ const WorkOrderPage = ({
       case "open":
       case "planned":
         if (lines.length === 0)
-          return step("Kalem ekle", () => setDialog({ kind: "line" }));
+          return step("Kalem ekle", () => {
+            setTab("lines");
+            setLineAsked(true);
+          });
         return askable.length > 0
           ? step("Onaya gönder", () => setDialog({ kind: "approval" }))
           : step("İşe başla", () => void transit("start"));
@@ -683,12 +674,17 @@ const WorkOrderPage = ({
             onSelect: () =>
               void print({ output: "comparison", record: order.id }),
           },
-          {
-            id: "intake-receipt",
-            label: "Kabul fişini yazdır",
-            onSelect: () =>
-              void print({ output: "intake-receipt", record: order.id }),
-          },
+          // The two slips are the intake module's: a program without it (kombi) has none.
+          ...(profile.intake !== undefined
+            ? [
+                {
+                  id: "intake-receipt",
+                  label: "Kabul fişini yazdır",
+                  onSelect: () =>
+                    void print({ output: "intake-receipt", record: order.id }),
+                },
+              ]
+            : []),
           ...(["completed", "delivered", "closed"].includes(order.status)
             ? [
                 {
@@ -699,7 +695,8 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          ...(["delivered", "closed"].includes(order.status)
+          ...(profile.intake !== undefined &&
+          ["delivered", "closed"].includes(order.status)
             ? [
                 {
                   id: "delivery-receipt",
@@ -768,55 +765,21 @@ const WorkOrderPage = ({
   const title =
     order === null
       ? term("workOrder")
-      : [order.code, head?.object?.code ?? "", objectName]
+      : [head?.object?.code ?? "", objectName]
           .filter((part) => part !== "")
-          .join(" · ");
+          .join(" · ") || order.code;
+  // A past day's job entered as handed over takes its lines afterwards, until its invoice.
+  const isPastOpen =
+    (head?.past?.deliveredOn ?? null) !== null &&
+    order?.status === "delivered" &&
+    issued.length === 0;
   const isLocked =
     order !== null &&
+    !isPastOpen &&
     ["completed", "delivered", "closed", "cancelled"].includes(order.status);
 
   const measurementForms = useMeasurementFormCount(order?.id ?? null);
 
-  const lineColumns: DataTableColumn<Line>[] = [
-    {
-      key: "kind",
-      label: "Tür",
-      render: (line) => LINE_KINDS[line.kind] ?? "Kalem",
-    },
-    {
-      key: "description",
-      label: "Açıklama",
-      isAlwaysVisible: true,
-      // A part's name opens its page (TASARIM §6); the row itself opens the line.
-      render: (line) => (
-        <Reference
-          text={line.description}
-          onOpen={open("part", line.kind === "part" ? line.productId : null)}
-        />
-      ),
-    },
-    ...(hasApproval
-      ? [
-          {
-            key: "approval",
-            label: "Onay",
-            render: (line: Line) => {
-              const status = lineApprovalStatus(line.approvalStatus);
-              return (
-                <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-              );
-            },
-          },
-        ]
-      : []),
-    {
-      key: "net",
-      label: LINE_PRICE_LABELS.amount,
-      isMoney: true,
-      isAlwaysVisible: true,
-      render: (line) => formatMoney(line.net),
-    },
-  ];
   const invoiceColumns: DataTableColumn<Invoice>[] = [
     {
       key: "number",
@@ -861,14 +824,28 @@ const WorkOrderPage = ({
         {...(order === null || head === null
           ? {}
           : {
-              // The customer and the vehicle are Özet's links (TASARIM §6), not repeated as plain
-              // text.
-              meta: [
-                `Açılış ${formatDate(order.opened_on)}`,
-                formatMoney(data?.lines.total.gross ?? 0),
-              ]
-                .filter(Boolean)
-                .join(" · "),
+              meta: (
+                <>
+                  {title === order.code ? "" : `${order.code} · `}
+                  {head.customer.id === "" ? null : (
+                    <>
+                      <Reference
+                        text={head.customer.name}
+                        onOpen={open("customer", head.customer.id)}
+                      />
+                      {" · "}
+                    </>
+                  )}
+                  {`Açılış ${formatDate(order.opened_on)}`}
+                  {head.past === null
+                    ? ""
+                    : ` · ${formatDate(head.past.enteredOn)} tarihinde girildi`}
+                  {head.past?.stockMoved === true
+                    ? "; sonradan sayım yapıldığı için parçalar stoktan o gün düştü"
+                    : ""}
+                </>
+              ),
+              reference: order.code,
             })}
         stages={STAGES.filter(
           (stage) => hasApproval || stage.id !== "approval"
@@ -888,47 +865,6 @@ const WorkOrderPage = ({
         }}
         {...(nextStep === undefined ? {} : { nextStep })}
         actions={actions}
-        {...(head === null || head.customer.id === ""
-          ? {}
-          : {
-              // UX.md item 8: the customer beside the work, the debt and the way to them.
-              side: (
-                <CustomerSideCard
-                  name={head.customer.name}
-                  onOpen={() =>
-                    navigation.navigate({
-                      view: "customer",
-                      id: head.customer.id,
-                    })
-                  }
-                  phone={head.customer.phone}
-                  balance={{
-                    balance: data?.account?.balance ?? 0,
-                    dueDate: data?.account?.dueDate ?? null,
-                    today: todayIso(),
-                  }}
-                  references={
-                    head.object === null
-                      ? []
-                      : [
-                          {
-                            label: term("object"),
-                            value: [head.object.code, objectName]
-                              .filter(Boolean)
-                              .join(" · "),
-                            onOpen: () =>
-                              navigation.navigate({
-                                view: "object",
-                                id: (head.object as { id: string }).id,
-                              }),
-                          },
-                        ]
-                  }
-                  onCollect={() => setDialog({ kind: "collect" })}
-                  testId="work-order-customer"
-                />
-              ),
-            })}
         activeTabId={tab}
         onTabChange={setTab}
         isLoading={load.isLoading && data === null}
@@ -937,336 +873,273 @@ const WorkOrderPage = ({
         testId="work-order"
         tabs={[
           {
-            id: "summary",
-            label: "Özet",
-            content:
-              order === null || head === null ? null : (
-                <FormGrid>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label={term("object")}
-                      value={
-                        [head.object?.code, objectName]
-                          .filter(Boolean)
-                          .join(" · ") || "–"
-                      }
-                      onOpen={open("object", head.object?.id)}
-                    />
-                  </FormGridItem>
-                  {profile.intake?.isVehicle === true ? (
-                    <FormGridItem span={4}>
-                      <ReadOnlyValue
-                        label="Kilometre"
-                        value={meterText(head.meter)}
-                      />
-                    </FormGridItem>
-                  ) : null}
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="İş türü"
-                      value={data?.type.name || "–"}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Ödeme şekli"
-                      value={
-                        COVERAGE_TYPE_OPTIONS.find(
-                          (each) => each.value === order.coverage_type
-                        )?.label ?? "Ücretli"
-                      }
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Plan"
-                      value={
-                        order.planned_start === null
-                          ? "Planlanmadı"
-                          : formatDateTime(order.planned_start)
-                      }
-                    />
-                  </FormGridItem>
-                  {(profile.intake?.fields ?? []).map((each) => (
-                    <FormGridItem key={each.key} span={4}>
-                      <ReadOnlyValue
-                        label={each.label}
-                        value={data?.fields[each.key] ?? "–"}
-                      />
-                    </FormGridItem>
-                  ))}
-                  <FormGridItem span={12}>
-                    <ReadOnlyValue
-                      label="Şikâyet"
-                      value={order.complaint ?? "Yazılmadı."}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={12}>
-                    <ReadOnlyValue
-                      label="Tespit"
-                      value={order.finding ?? "Yazılmadı."}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={12}>
-                    <ReadOnlyValue
-                      label="Yapılan işlem"
-                      value={order.work_done ?? "Yazılmadı."}
-                    />
-                  </FormGridItem>
-                  {order.status === "cancelled" ? null : (
-                    <FormGridItem span={12}>
-                      <Button
-                        variant={UIVariant.SECONDARY}
-                        onClick={() => setDialog({ kind: "summary" })}
-                      >
-                        Şikâyeti ve yapılanı düzenle
-                      </Button>
-                    </FormGridItem>
-                  )}
-                  {/* The fault code library on the job (the `faults` module). */}
-                  {has("faults") ? (
-                    <WorkOrderFault
-                      workOrder={order.id}
-                      isLocked={order.status === "cancelled"}
-                    />
-                  ) : null}
-                </FormGrid>
-              ),
-          },
-          {
             id: "lines",
             label: "Kalemler",
             count: lines.length,
             frame: "cards",
-            content: (
-              <TableCard
-                {...(isLocked
-                  ? {}
-                  : {
-                      toolbar: (
-                        <div className="hd-service-actions">
-                          <Button
-                            variant={UIVariant.SECONDARY}
-                            onClick={() => setDialog({ kind: "line" })}
-                          >
-                            Kalem ekle
-                          </Button>
-                          {/* ux/oto-servis.md 1.7: the job waits for its parts only by this button */}
-                          {order?.status === "in_progress" ? (
-                            <Button
-                              variant={UIVariant.SECONDARY}
-                              onClick={() => void transit("await_parts")}
-                            >
-                              Parça bekliyor
-                            </Button>
-                          ) : null}
-                        </div>
-                      ),
-                    })}
-                totals={
-                  <TotalsList
-                    items={[
-                      {
-                        term: "Ara toplam",
-                        description: formatMoney(data?.lines.total.net ?? 0),
-                      },
-                      {
-                        term: "KDV",
-                        description: formatMoney(data?.lines.total.vat ?? 0),
-                      },
-                      {
-                        term: "Genel toplam",
-                        description: formatMoney(data?.lines.total.gross ?? 0),
-                      },
-                      ...((data?.lines.total.pendingNet ?? 0) > 0
-                        ? [
-                            {
-                              term: "Onay bekleyen (toplama girmez)",
-                              description: formatMoney(
-                                data?.lines.total.pendingNet ?? 0
-                              ),
-                            },
-                          ]
-                        : []),
-                    ]}
-                  />
-                }
-              >
-                <DataTable<Line>
-                  label="Kalemler"
-                  columns={lineColumns}
-                  rows={lines}
-                  getRowKey={(line) => line.id}
-                  {...(isLocked
-                    ? {}
-                    : {
-                        onRowActivate: (line: Line) =>
-                          setDialog({ kind: "line", line }),
-                      })}
-                  emptyMessage={`Henüz kalem yok. İşçilik ve parçaları Kalem ekle ile yazın.`}
-                />
-              </TableCard>
-            ),
-          },
-          ...(hasApproval
-            ? [
-                {
-                  id: "approval",
-                  label: "Müşteri onayı",
-                  content: (
-                    <ApprovalTab
-                      lines={lines}
-                      pending={(data?.pending.length ?? 0) > 0}
-                      onAnswer={() => void answer()}
-                      onPrint={() => {
-                        const request = data?.pending[0];
-                        if (request !== undefined)
-                          void print({
-                            output: "approval-list",
-                            record: request.id,
-                          });
-                      }}
-                    />
-                  ),
-                },
-              ]
-            : []),
-          // The measurement forms of the job's object type (a kombi's combustion, a klima's).
-          ...(order !== null && measurementForms > 0
-            ? [
-                {
-                  id: "measurements",
-                  label: "Ölçümler",
-                  frame: "cards" as const,
-                  content: (
-                    <MeasurementsTab
-                      workOrder={order.id}
-                      isLocked={order.status === "cancelled"}
-                    />
-                  ),
-                },
-              ]
-            : []),
-          {
-            id: "photos",
-            label: "Fotoğraflar",
             content:
               order === null ? null : (
-                <PhotosTab workOrder={order.id} bridge={bridge} />
-              ),
-          },
-          {
-            id: "billing",
-            label: "Fatura ve tahsilat",
-            count: issued.length + proformas.length,
-            frame:
-              issued.length + proformas.length === 0
-                ? ("card" as const)
-                : ("cards" as const),
-            content:
-              issued.length + proformas.length === 0 ? (
-                <EmptyState
-                  title="Henüz fatura yok."
-                  description={`${term("workOrder")} tamamlanınca Fatura kes ile kesilir; öncesinde Proforma yazdır ile teklif verilir.`}
+                <WorkOrderLines
+                  workOrder={order.id}
+                  device={objectName}
+                  lines={lines}
+                  total={
+                    data?.lines.total ?? {
+                      net: 0,
+                      vat: 0,
+                      gross: 0,
+                      pendingNet: 0,
+                    }
+                  }
+                  hasApproval={hasApproval}
+                  isLocked={isLocked}
+                  isAsked={isLineAsked}
+                  // ux/oto-servis.md 1.7: the job waits for its parts only by this button.
+                  {...(order.status === "in_progress"
+                    ? {
+                        toolbar: (
+                          <WriteButton
+                            variant={UIVariant.SECONDARY}
+                            onClick={() => void transit("await_parts")}
+                          >
+                            Parça bekliyor
+                          </WriteButton>
+                        ),
+                      }
+                    : {})}
+                  onChanged={reload}
                 />
-              ) : (
-                <>
-                  {issued.length === 0 ? null : (
-                    <TableCard title="Faturalar">
-                      <DataTable<Invoice>
-                        label="Faturalar"
-                        columns={invoiceColumns}
-                        rows={issued}
-                        getRowKey={(row) => row.id}
-                        onRowActivate={(row) =>
-                          navigation.navigate({ view: "invoice", id: row.id })
-                        }
-                      />
-                    </TableCard>
-                  )}
-                  {proformas.length === 0 ? null : (
-                    <TableCard
-                      title="Proformalar"
-                      footer="Proforma fatura değildir ve borç yazmaz; borç işin kalemlerinden doğar."
-                    >
-                      <DataTable<Proforma>
-                        label="Proformalar"
-                        rows={proformas}
-                        getRowKey={(row) => row.id}
-                        // A proforma has no page: its row shows it as it prints.
-                        onRowActivate={(row) =>
-                          void print({ output: "proforma", record: row.id })
-                        }
-                        columns={[
-                          {
-                            key: "number",
-                            label: "Proforma no",
-                            isAlwaysVisible: true,
-                            render: (row) => row.number ?? "–",
-                          },
-                          {
-                            key: "date",
-                            label: "Tarih",
-                            render: (row) => formatDate(row.date),
-                          },
-                          {
-                            key: "valid",
-                            label: "Geçerlilik",
-                            render: (row) =>
-                              row.validUntil === null
-                                ? "–"
-                                : formatDate(row.validUntil),
-                          },
-                          {
-                            key: "payable",
-                            label: "Tutar (KDV dahil)",
-                            isMoney: true,
-                            isAlwaysVisible: true,
-                            render: (row) => formatMoney(row.payable),
-                          },
-                        ]}
-                      />
-                    </TableCard>
-                  )}
-                </>
               ),
           },
           {
-            id: "history",
-            label: "Geçmiş",
-            content: (
-              <Timeline
-                label="Geçmiş"
-                events={(data?.timeline.history ?? [])
-                  .filter((step, index) => index === 0 || step.from !== step.to)
-                  .map((step, index) => ({
-                    id: `${String(index)}:${step.at}`,
-                    title: workOrderStatus(step.to, term).label,
-                    time: formatDateTime(step.at),
-                    ...(step.reason === null
-                      ? {}
-                      : { description: step.reason }),
-                    status: "done" as const,
-                  }))}
-              />
-            ),
+            id: "info",
+            label: "Bilgiler",
+            frame: "cards",
+            content:
+              order === null || head === null ? null : (
+                <div className="hd-service-info">
+                  <div className="hd-service-info__column">
+                    <ContentCard
+                      title={`${term("object")} ve iş`}
+                      {...(order.status === "cancelled"
+                        ? {}
+                        : {
+                            actions: (
+                              <Button
+                                variant={UIVariant.SECONDARY}
+                                aria-label="Şikâyeti ve yapılanı düzenle"
+                                onClick={() => setDialog({ kind: "summary" })}
+                              >
+                                Düzenle
+                              </Button>
+                            ),
+                          })}
+                    >
+                      <FormGrid>
+                        <FormGridItem span={4}>
+                          <ReadOnlyValue
+                            label={term("object")}
+                            value={
+                              [head.object?.code, objectName]
+                                .filter(Boolean)
+                                .join(" · ") || "–"
+                            }
+                            onOpen={open("object", head.object?.id)}
+                          />
+                        </FormGridItem>
+                        {profile.intake?.isVehicle === true ? (
+                          <FormGridItem span={4}>
+                            <ReadOnlyValue
+                              label="Kilometre"
+                              value={meterText(head.meter)}
+                            />
+                          </FormGridItem>
+                        ) : null}
+                        <FormGridItem span={4}>
+                          <ReadOnlyValue
+                            label="İş türü"
+                            value={data?.type.name || "–"}
+                          />
+                        </FormGridItem>
+                        <FormGridItem span={4}>
+                          <ReadOnlyValue
+                            label="Ödeme şekli"
+                            value={
+                              COVERAGE_TYPE_OPTIONS.find(
+                                (each) => each.value === order.coverage_type
+                              )?.label ?? "Ücretli"
+                            }
+                          />
+                        </FormGridItem>
+                        <FormGridItem span={4}>
+                          <ReadOnlyValue
+                            label="Plan"
+                            value={
+                              order.planned_start === null
+                                ? "Planlanmadı"
+                                : formatDateTime(order.planned_start)
+                            }
+                          />
+                        </FormGridItem>
+                        {(profile.intake?.fields ?? []).map((each) => (
+                          <FormGridItem key={each.key} span={4}>
+                            <ReadOnlyValue
+                              label={each.label}
+                              value={data?.fields[each.key] ?? "–"}
+                            />
+                          </FormGridItem>
+                        ))}
+                        <FormGridItem span={12}>
+                          <ReadOnlyValue
+                            label="Şikâyet"
+                            value={order.complaint ?? "Yazılmadı."}
+                          />
+                        </FormGridItem>
+                        <FormGridItem span={6}>
+                          <ReadOnlyValue
+                            label="Tespit"
+                            value={order.finding ?? "Yazılmadı."}
+                          />
+                        </FormGridItem>
+                        <FormGridItem span={6}>
+                          <ReadOnlyValue
+                            label="Yapılan işlem"
+                            value={order.work_done ?? "Yazılmadı."}
+                          />
+                        </FormGridItem>
+                        {/* The fault code library on the job (the `faults` module). */}
+                        {has("faults") ? (
+                          <WorkOrderFault
+                            workOrder={order.id}
+                            isLocked={order.status === "cancelled"}
+                          />
+                        ) : null}
+                      </FormGrid>
+                    </ContentCard>
+                    {measurementForms > 0 ? (
+                      <MeasurementsTab
+                        workOrder={order.id}
+                        isLocked={order.status === "cancelled"}
+                      />
+                    ) : null}
+                    {issued.length + proformas.length === 0 ? (
+                      <ContentCard title="Fatura ve tahsilat">
+                        <p className="hd-service-line__note">
+                          {`Henüz fatura yok. ${term("workOrder")} tamamlanınca Fatura kes ile kesilir; öncesinde Proforma yazdır ile teklif verilir.`}
+                        </p>
+                      </ContentCard>
+                    ) : (
+                      <>
+                        {issued.length === 0 ? null : (
+                          <TableCard title="Faturalar">
+                            <DataTable<Invoice>
+                              label="Faturalar"
+                              columns={invoiceColumns}
+                              rows={issued}
+                              getRowKey={(row) => row.id}
+                              onRowActivate={(row) =>
+                                navigation.navigate({
+                                  view: "invoice",
+                                  id: row.id,
+                                })
+                              }
+                            />
+                          </TableCard>
+                        )}
+                        {proformas.length === 0 ? null : (
+                          <TableCard
+                            title="Proformalar"
+                            footer="Proforma fatura değildir ve borç yazmaz; borç işin kalemlerinden doğar."
+                          >
+                            <DataTable<Proforma>
+                              label="Proformalar"
+                              rows={proformas}
+                              getRowKey={(row) => row.id}
+                              // A proforma has no page: its row shows it as it prints.
+                              onRowActivate={(row) =>
+                                void print({
+                                  output: "proforma",
+                                  record: row.id,
+                                })
+                              }
+                              columns={[
+                                {
+                                  key: "number",
+                                  label: "Proforma no",
+                                  isAlwaysVisible: true,
+                                  render: (row) => row.number ?? "–",
+                                },
+                                {
+                                  key: "date",
+                                  label: "Tarih",
+                                  render: (row) => formatDate(row.date),
+                                },
+                                {
+                                  key: "valid",
+                                  label: "Geçerlilik",
+                                  render: (row) =>
+                                    row.validUntil === null
+                                      ? "–"
+                                      : formatDate(row.validUntil),
+                                },
+                                {
+                                  key: "payable",
+                                  label: "Tutar (KDV dahil)",
+                                  isMoney: true,
+                                  isAlwaysVisible: true,
+                                  render: (row) => formatMoney(row.payable),
+                                },
+                              ]}
+                            />
+                          </TableCard>
+                        )}
+                      </>
+                    )}
+                    {hasApproval ? (
+                      <ApprovalTab
+                        lines={lines}
+                        pending={(data?.pending.length ?? 0) > 0}
+                        onAnswer={() => void answer()}
+                        onPrint={() => {
+                          const request = data?.pending[0];
+                          if (request !== undefined)
+                            void print({
+                              output: "approval-list",
+                              record: request.id,
+                            });
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                  <div className="hd-service-info__column">
+                    <PhotosTab workOrder={order.id} bridge={bridge} />
+                    <ContentCard title="Geçmiş">
+                      <Timeline
+                        label="Geçmiş"
+                        events={(data?.timeline.history ?? [])
+                          .filter(
+                            (step, index) =>
+                              index === 0 || step.from !== step.to
+                          )
+                          .map((step, index) => ({
+                            id: `${String(index)}:${step.at}`,
+                            title: workOrderStatus(step.to, term).label,
+                            time: formatDateTime(step.at),
+                            ...(step.reason === null
+                              ? {}
+                              : { description: step.reason }),
+                            status: "done" as const,
+                          }))}
+                      />
+                    </ContentCard>
+                  </div>
+                </div>
+              ),
           },
         ]}
       />
       {order === null ? null : (
         <>
-          {dialog?.kind === "line" ? (
-            <LineDialog
-              workOrder={order.id}
-              {...(objectName === "" ? {} : { device: objectName })}
-              {...(dialog.line === undefined ? {} : { line: dialog.line })}
-              onClose={() => setDialog(null)}
-              onSaved={() => {
-                setTab("lines");
-                reload();
-              }}
-            />
-          ) : null}
           {dialog?.kind === "approval" ? (
             <ApprovalRequestDialog
               workOrder={order.id}

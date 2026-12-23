@@ -1,4 +1,7 @@
-import type { TemplateDefinition } from "@handijitcom/doc-template";
+import type {
+  DocumentChoiceRules,
+  TemplateDefinition,
+} from "@handijitcom/doc-template";
 
 /**
  * The printed outputs built so far (engine document section 6.4): each code's name, the module
@@ -175,14 +178,45 @@ const SERVICE_OUTPUTS = Object.freeze({
 type ServiceOutputCode = keyof typeof SERVICE_OUTPUTS;
 
 /**
- * An object's block: its identity under its own name ("Plaka" 34 ORN 100, the
- * outputs module's object card), its make and model or name, and the document's meter reading.
+ * What each printout does with the company's document choices (Ayarlar, ORTAK §15); unsaid, the logo,
+ * the phone and the note are the company's to choose and the rest is always printed. The slips given
+ * to the customer keep the firm's phone; a VAT column may go only from what is not an invoice (its
+ * totals keep the VAT).
  */
-const OBJECT_BOXES = `<div class="hd-boxes">
-<div class="hd-field hd-field--accent"><div class="hd-field__label">{{object.codeLabel | default:"Kimlik no"}}</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">{{#if object.make}}Marka / model{{else}}Ad{{/if}}</div><div class="hd-field__value">{{object.name | default:"–"}}</div></div>
+const DOCUMENT_RULES: Readonly<
+  Partial<Record<ServiceOutputCode, DocumentChoiceRules>>
+> = Object.freeze({
+  "work-order": { signs: "off", vat: "on" },
+  "intake-receipt": { signs: "off", photos: "on" },
+  "delivery-receipt": { signs: "off", phone: "always" },
+  "service-report": { signs: "off", phone: "always" },
+  proforma: { vat: "on" },
+  quote: { vat: "on" },
+});
+
+/**
+ * An object's block: its identity under its own name ("Plaka" 34 ORN 100, the outputs module's
+ * object card), what `more` adds, the document's meter reading beside it (on a roll two stand in a
+ * row), and its make and model in one box.
+ */
+const objectBoxes = (more = ""): string => `<div class="hd-boxes">
+<div class="hd-field hd-field--accent"><div class="hd-field__label">{{object.codeLabel | default:"Kimlik no"}}</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>${more}
 {{#if object.meterLabel}}<div class="hd-field"><div class="hd-field__label">{{object.meterLabel}}</div><div class="hd-field__value">{{#if object.meter}}{{object.meter.value | number}} {{object.meter.unit}}{{else}}–{{/if}}</div></div>{{/if}}
+<div class="hd-field hd-field--2"><div class="hd-field__label">Marka ve model</div><div class="hd-field__value">{{object.name | default:"–"}}</div></div>
 </div>`;
+const OBJECT_BOXES = objectBoxes();
+
+/** A device's kind ("Telefon"), on the slips given; a vehicle has none. */
+const KIND_BOX = `
+{{#if object.kind}}<div class="hd-field"><div class="hd-field__label">Cins</div><div class="hd-field__value">{{object.kind}}</div></div>{{/if}}`;
+
+/**
+ * The phone's box on a slip: the whole row when neither the slip's day nor an address follows it; on a
+ * roll, where the address has a row of its own, whenever the day does not.
+ */
+const ALONE = `hd-field{{#if issuedOn}}{{else}} hd-slip-phone{{#if customer.address}}{{else}} hd-field--4{{/if}}{{/if}}`;
+
+const SLIP_OBJECT = objectBoxes(KIND_BOX);
 
 /**
  * The customer's account at the end of a printout given to them (ORTAK §17: the invoice, the
@@ -203,6 +237,15 @@ const ACCOUNT_LINE = `{{#if account}}
 {{/if}}`;
 
 /**
+ * The totals of a printout stand whole and never alone on a page: the last line of the table above
+ * goes over with them. On a roll a slip's phone fills the row it is alone in.
+ */
+const TOTALS_CSS = `.hd-total-block { break-inside: avoid; break-before: avoid; }
+.hd-table:has(+ .hd-total-block) { break-after: avoid; }
+.hd-table:has(+ .hd-total-block) tr:last-child { break-before: avoid; break-after: avoid; }
+.hd-doc--receipt .hd-slip-phone { grid-column: span 2; }`;
+
+/**
  * İş emri (`work-order`, A4): the engine's own template in `@handijitcom/document-theme`'s look
  * (its letterhead, section bars, field boxes, line table and totals; no signature, ux/oto-servis.md
  * 1.5; only the company's identity is printed, ORTAK §15). Its data is the `workorder` module's.
@@ -212,6 +255,7 @@ const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
   name: "İş emri",
   kind: "work_order",
   paper: "A4",
+  css: TOTALS_CSS,
   source: `{{> letterhead}}
 <div class="hd-section">01 · MÜŞTERİ</div>
 <div class="hd-boxes">
@@ -233,32 +277,49 @@ ${OBJECT_BOXES}
 </div>
 <div class="hd-section">04 · KALEMLER</div>
 <table class="hd-table">
-<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Birim fiyat</th><th class="num">İskonto</th><th class="num">KDV</th><th class="num">Tutar</th></tr></thead>
+<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Birim fiyat</th><th class="num">İskonto</th><th class="num hd-vat">KDV</th><th class="num">Tutar</th></tr></thead>
 <tbody>
 {{#each lines as line}}
-<tr><td>{{@number}}</td><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num">{{line.discountRate | pct}}</td><td class="num">{{line.vatRate | pct}}</td><td class="num">{{line.net | money}}</td></tr>
+<tr><td>{{@number}}</td><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num">{{line.discountRate | pct}}</td><td class="num hd-vat">{{line.vatRate | pct}}</td><td class="num">{{line.net | money}}</td></tr>
 {{else}}
 <tr><td colspan="6" class="hd-muted">Kalem yok.</td></tr>
 {{/each}}
 </tbody>
 </table>
+<div class="hd-total-block">
 <table class="hd-totals">
 <tr><td>Ara toplam</td><td class="num">{{totals.net | money}}</td></tr>
 <tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
 <tr><td>Genel toplam</td><td class="num">{{totals.gross | money}}</td></tr>
 </table>
 ${ACCOUNT_LINE}
+</div>
 {{> footer}}`,
 });
 
-/** The customer's block of a work order's printouts, with its object's (`OBJECT_BOXES`). */
-const CUSTOMER_BOXES = `<div class="hd-boxes">
+/** The day a slip is given, when it is not the day of the intake. */
+const ISSUED_BOX = `
+{{#if issuedOn}}<div class="hd-field"><div class="hd-field__label">Fiş tarihi</div><div class="hd-field__value">{{issuedOn | day}}</div></div>{{/if}}`;
+
+/** The customer's address, on a slip that needs it, when one is on record. */
+const ADDRESS_BOX = `
+{{#if customer.address}}<div class="hd-field hd-field--3"><div class="hd-field__label">Adres</div><div class="hd-field__value hd-text">{{customer.address}}</div></div>{{/if}}`;
+
+/** The customer's block of a work order's printouts, with its object's. */
+const customerBoxes = (
+  more = "",
+  object = OBJECT_BOXES,
+  dayLabel = "Tarih",
+  phone = "hd-field"
+): string =>
+  `<div class="hd-boxes">
 <div class="hd-field hd-field--key"><div class="hd-field__label">{{workOrder.term}} no</div><div class="hd-field__value">{{workOrder.code}}</div></div>
-<div class="hd-field"><div class="hd-field__label">Tarih</div><div class="hd-field__value">{{workOrder.openedOn | day}}</div></div>
+<div class="hd-field"><div class="hd-field__label">${dayLabel}</div><div class="hd-field__value">{{workOrder.openedOn | day}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{customer.name}}</div></div>
-<div class="hd-field"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{customer.phone | phone | default:"–"}}</div></div>
+<div class="${phone}"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{customer.phone | phone | default:"–"}}</div></div>${more}
 </div>
-{{#if object}}${OBJECT_BOXES}{{/if}}`;
+{{#if object}}${object}{{/if}}`;
+const CUSTOMER_BOXES = customerBoxes();
 
 /**
  * The photos of a printout, two by two, each whole in its own ratio with its angle under it
@@ -289,6 +350,7 @@ const onPapers = (
           name,
           kind,
           paper: paper as TemplateDefinition["paper"],
+          css: TOTALS_CSS,
           source,
         }),
       ])
@@ -307,7 +369,7 @@ const INTAKE_RECEIPT_TEMPLATES = onPapers(
   "receipt",
   ["A4", "A5", "receipt-80"],
   `{{> letterhead}}
-${CUSTOMER_BOXES}
+${customerBoxes(ISSUED_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-section">ŞİKÂYET VE KABUL</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">İş türü</div><div class="hd-field__value">{{workOrder.type | default:"–"}}</div></div>
@@ -321,7 +383,8 @@ ${PHOTOS}
 );
 
 /**
- * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the order's work (its own words and its labour
+ * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the customer with the address, the complaint and
+ * the finding (each only when written), the order's work (its own words and its labour
  * lines), the parts changed with their support days, the totals in a block of their
  * own (not read as the parts' sum) and who took the object; no signature (ux/oto-servis.md 1.5).
  */
@@ -331,9 +394,14 @@ const DELIVERY_RECEIPT_TEMPLATES = onPapers(
   "receipt",
   ["A4", "A5", "receipt-80"],
   `{{> letterhead}}
-${CUSTOMER_BOXES}
+${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
+{{#if hasReport}}<div class="hd-section">ŞİKÂYET VE TESPİT</div>
+<div class="hd-boxes">
+{{#if workOrder.complaint}}<div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint}}</div></div>{{/if}}
+{{#if workOrder.finding}}<div class="hd-field hd-field--4"><div class="hd-field__label">Tespit</div><div class="hd-field__value hd-text">{{workOrder.finding}}</div></div>{{/if}}
+</div>{{/if}}
 <div class="hd-section">YAPILAN İŞLEM</div>
-{{#if workOrder.workDone}}<p class="hd-text">{{workOrder.workDone}}</p>{{/if}}
+{{#if workOrder.workDone}}<div class="hd-boxes"><div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işlem</div><div class="hd-field__value hd-text">{{workOrder.workDone}}</div></div></div>{{/if}}
 <table class="hd-table">
 <thead><tr><th>İşçilik</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th><th class="num">Destek (gün)</th>{{/if}}</tr></thead>
 <tbody>
@@ -355,6 +423,7 @@ ${CUSTOMER_BOXES}
 {{/each}}
 </tbody>
 </table>
+<div class="hd-total-block">
 <div class="hd-section">TUTAR</div>
 <table class="hd-totals">
 <tr><td>Ara toplam</td><td class="num">{{totals.net | money}}</td></tr>
@@ -366,6 +435,7 @@ ${CUSTOMER_BOXES}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Teslim alan</div><div class="hd-field__value">{{handedTo | default:"–"}}</div></div>
 </div>
 ${ACCOUNT_LINE}
+</div>
 {{> footer}}`
 );
 
@@ -422,8 +492,9 @@ const SERVICE_REPORT_TEMPLATE: TemplateDefinition = Object.freeze({
   name: "Servis raporu",
   kind: "report",
   paper: "A4",
+  css: TOTALS_CSS,
   source: `{{> letterhead}}
-${CUSTOMER_BOXES}
+${customerBoxes(ADDRESS_BOX)}
 <div class="hd-section">TESPİT VE YAPILAN İŞLEM</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
@@ -432,7 +503,7 @@ ${CUSTOMER_BOXES}
 </div>
 <div class="hd-section">PARÇA VE İŞÇİLİK</div>
 <table class="hd-table">
-<thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Tutar</th></tr></thead>
+<thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Tutar (KDV hariç)</th></tr></thead>
 <tbody>
 {{#each lines as line}}
 <tr><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.net | money}}</td></tr>
@@ -440,6 +511,11 @@ ${CUSTOMER_BOXES}
 <tr><td colspan="3" class="hd-muted">Kalem yok.</td></tr>
 {{/each}}
 </tbody>
+</table>
+<table class="hd-totals hd-total-block">
+<tr><td>Ara toplam</td><td class="num">{{totals.net | money}}</td></tr>
+<tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
+<tr><td>Genel toplam (KDV dahil)</td><td class="num">{{totals.gross | money}}</td></tr>
 </table>
 <div class="hd-section">ÖLÇÜMLER</div>
 <div class="hd-boxes">
@@ -603,10 +679,10 @@ ${OBJECT_BOXES}
 {{/if}}
 <div class="hd-section">03 · KALEMLER</div>
 <table class="hd-table">
-<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Birim fiyat</th><th class="num">KDV</th><th class="num">Tutar</th></tr></thead>
+<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Birim fiyat</th><th class="num hd-vat">KDV</th><th class="num">Tutar</th></tr></thead>
 <tbody>
 {{#each lines as line}}
-<tr><td>{{line.number}}</td><td>{{line.name}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num">{{line.vatRate | pct}}</td><td class="num">{{line.amount | money}}</td></tr>
+<tr><td>{{line.number}}</td><td>{{line.name}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num hd-vat">{{line.vatRate | pct}}</td><td class="num">{{line.amount | money}}</td></tr>
 {{/each}}
 </tbody>
 </table>
@@ -621,6 +697,7 @@ ${OBJECT_BOXES}
 
 export type { ServiceOutputCode };
 export {
+  DOCUMENT_RULES,
   ACCOUNT_LINE,
   ACCOUNT_STATEMENT_TEMPLATE,
   APPROVAL_LIST_TEMPLATES,

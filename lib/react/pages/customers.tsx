@@ -50,6 +50,7 @@ import {
   useService,
 } from "../kit";
 import type { Page } from "../kit";
+import { RemovalDialog } from "./removal";
 import { MessageDialog, objectValues, PhoneWithMessage } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
 import { panelOf, panelTabs } from "../panels";
@@ -814,7 +815,7 @@ const CustomerPage = ({
   const land = useLanding<ServiceRoute>();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [dialog, setDialog] = useState<
-    "edit" | "invoice" | "collect" | "object" | null
+    "edit" | "invoice" | "collect" | "object" | "remove" | null
   >(null);
   const [round, setRound] = useState(0);
   const [range, setRange] = useState<StatementRange>(statementRange);
@@ -967,6 +968,13 @@ const CustomerPage = ({
                 record: id,
                 params: monthOf(),
               }),
+          },
+          {
+            id: "remove",
+            label: "Müşteriyi sil",
+            isDanger: true,
+            isWrite: true,
+            onSelect: () => setDialog("remove"),
           },
         ]}
         activeTabId={tab}
@@ -1149,6 +1157,9 @@ const CustomerPage = ({
           onSaved={reload}
         />
       ) : null}
+      {dialog === "remove" ? (
+        <RemovalDialog type="account" id={id} onClose={() => setDialog(null)} />
+      ) : null}
       {dialog === "invoice" && account !== null ? (
         <ServiceRecordDialog
           record="account"
@@ -1241,6 +1252,7 @@ const ObjectPage = ({
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [releasing, setReleasing] = useState<KeptItem | null>(null);
   const [isEditing, setEditing] = useState(false);
+  const [isRemoving, setRemoving] = useState(false);
   const [card, setCard] = useState<"card" | "days" | null>(null);
   const [round, setRound] = useState(0);
   const orderColumns = useOrderColumns("object");
@@ -1364,6 +1376,17 @@ const ObjectPage = ({
                       },
                     ]
                   : []),
+              ]),
+          ...(object === null
+            ? []
+            : [
+                {
+                  id: "remove",
+                  label: `${term("object")} kaydını sil`,
+                  isDanger: true,
+                  isWrite: true,
+                  onSelect: () => setRemoving(true),
+                },
               ]),
         ]}
         activeTabId={tab}
@@ -1599,6 +1622,13 @@ const ObjectPage = ({
           }}
         />
       )}
+      {isRemoving ? (
+        <RemovalDialog
+          type="object"
+          id={id}
+          onClose={() => setRemoving(false)}
+        />
+      ) : null}
       {isEditing && device.data !== null ? (
         <DeviceDialog
           device={device.data}

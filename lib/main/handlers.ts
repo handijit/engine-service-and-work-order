@@ -77,6 +77,11 @@ const createServiceExtensionHandlers = <Window>({
     ...outputs,
     // Main's own writes pass the same guard; a refusal is their typed answer's message.
     "attachments:files": ({ method, args }) => files(method, args),
+    // Asked right after a deletion: nothing is on its way to a record, so no file is spared.
+    "attachments:cleanup": async () => {
+      const { removedFiles } = await attachments.cleanup({ graceMs: 0 });
+      return { removedFiles };
+    },
     "attachments:photos": async (input, event) => {
       const refused = guard.check("attachments:photos");
       if (refused === null) return outputs["attachments:photos"](input, event);

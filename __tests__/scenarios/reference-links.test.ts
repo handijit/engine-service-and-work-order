@@ -103,12 +103,9 @@ describe("every reference is a link", () => {
     expect(screen("pages/deferred-work.tsx")).toMatch(
       /open\("work-order", row\.workOrderId\)/u
     );
-    // The work order: its customer's side card (8.0, UX.md item 8: the customer and the
-    // vehicle), and the vehicle in Özet.
+    // The work order: its customer in the head, and the vehicle in Bilgiler.
     const order = screen("pages/work-order.tsx");
-    expect(order).toMatch(
-      /<CustomerSideCard[\s\S]*view: "customer",\s*id: head\.customer\.id[\s\S]*view: "object"/u
-    );
+    expect(order).toMatch(/open\("customer", head\.customer\.id\)/u);
     expect(order).toMatch(/open\("object", head\.object\?\.id\)/u);
     // Invoices and collections, the invoice's Özet (Müşteri, İş emri).
     const billing = screen("pages/billing.tsx");

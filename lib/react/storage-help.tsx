@@ -19,15 +19,17 @@ const storageHelp = (
     {
       id: "intake",
       title: `${intake.title}: takımı rafa koymak`,
-      summary: "Plaka, takım bilgisi, fotoğraf, göz ve etiket: dört adım.",
+      summary:
+        "Plaka, takım bilgisi ve fotoğraf tek ekranda; sonra göz ve etiket.",
       body: (
         <p>
           Bugün sayfasındaki {intake.title} düğmesine basın. Plakayı yazın;
           kayıtlı değilse sahibinin adı ve telefonuyla orada kaydedilir. Ebadı
           lastiğin yanağındaki gibi (205/55 R16 91V), markayı, sezonu, adedi,
           DOT üretim haftasını ve en düşük diş derinliğini yazın. İsterseniz
-          fotoğraf ekleyin. Son adımda program ilk uygun boş gözü önerir; Takımı
-          rafa koy ile takım göze konur ve etiketi yazdırılır.
+          fotoğraf ekleyin. Takım daha önce geldiyse Kabul tarihini değiştirin.
+          Son adımda program ilk uygun boş gözü önerir; Takımı rafa koy ile
+          takım göze konur ve etiketi yazdırılır.
         </p>
       ),
       keywords: ["takım", "kabul", "lastik", "raf", "etiket"],

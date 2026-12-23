@@ -28,6 +28,13 @@ describe("plate → vehicle → account", () => {
           plate: "34 ABC 123",
           plateKey: "34ABC123",
         });
+        // A foreign plate is kept as it is written; none is a card without its plate.
+        expect(
+          valueOf(world.call("vehicle.validate", { plate: "B AB 1234" }))
+        ).toMatchObject({ ok: true, plate: "B AB 1234" });
+        expect(
+          valueOf(world.call("vehicle.validate", { plate: null }))
+        ).toBeDefined();
         expect(
           valueOf(world.call("vehicle.validate", { vin: "WVWZZZ1JZ3W38675O" }))
         ).toMatchObject({

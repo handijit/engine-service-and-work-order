@@ -50,7 +50,7 @@ describe("outputs: printouts and their templates", () => {
           refusalOf(
             world.call("outputs.render", { output: "teklif", record: order.id })
           )
-        ).toMatchObject({ code: "NOT_FOUND", reason: "outputUnknown" });
+        ).toMatchObject({ code: "NOT_FOUND", reason: "OUTPUT_UNKNOWN" });
         expect(
           refusalOf(
             world.call("outputs.render", {
@@ -59,7 +59,7 @@ describe("outputs: printouts and their templates", () => {
               layout: "A4",
             })
           )
-        ).toMatchObject({ code: "INVALID", reason: "layoutUnknown" });
+        ).toMatchObject({ code: "INVALID", reason: "LAYOUT_UNKNOWN" });
         expect(
           refusalOf(
             world.call("outputs.render", {
@@ -153,7 +153,7 @@ describe("outputs: printouts and their templates", () => {
               record: "01a26e49-0000-7000-8000-000000000000",
             })
           ).reason
-        ).toBe("outputUnknown");
+        ).toBe("OUTPUT_UNKNOWN");
       } finally {
         world.close();
       }

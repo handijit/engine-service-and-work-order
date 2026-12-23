@@ -78,6 +78,8 @@ type Session = {
   readonly expected: number;
   readonly totalIn: number;
   readonly totalOut: number;
+  /** What deleted records took out of the money the day began with. */
+  readonly removedBefore?: number;
   /** In and out per movement kind: `expense` is the staff's money (Personel). */
   readonly byKind?: readonly { kind: string; in: number; out: number }[];
 };
@@ -93,6 +95,8 @@ type Money = {
   readonly party: string;
   readonly description: string;
   readonly isReversal: boolean;
+  /** What a deleted customer or vehicle took out of it since, signed like the amount. */
+  readonly removed: number;
 };
 
 /** A closed day of a till (`billing.cashSession.closed`). */
@@ -102,6 +106,8 @@ type ClosedDay = {
   readonly account: string;
   readonly counted: number;
   readonly difference: number;
+  /** What deleted customers and vehicles took out of the day after it closed. */
+  readonly removed: number;
 };
 
 /** A movement's kind in words; the engine's `expense` is the staff's money (Personel). */
@@ -323,7 +329,15 @@ const BillingPage = ({
               {
                 key: "description",
                 label: "Açıklama",
-                render: (row) => row.description || row.party || "–",
+                render: (row) =>
+                  [
+                    row.description || row.party || "–",
+                    ...(row.removed === 0
+                      ? []
+                      : [
+                          `${formatMoney(Math.abs(row.removed))} silinen kayda aitti`,
+                        ]),
+                  ].join(" · "),
               },
               {
                 key: "amount",
@@ -495,6 +509,17 @@ const ClosedDaysDialog = ({
             isAlwaysVisible: true,
             render: (row) => formatCashDifference(row.difference),
           },
+          // Only when a deleted customer or vehicle had money in one of the days.
+          ...((load.data ?? []).some(({ removed }) => removed !== 0)
+            ? [
+                {
+                  key: "removed",
+                  label: "Sonradan silinen kayıtlar",
+                  isMoney: true,
+                  render: (row: ClosedDay) => formatMoney(row.removed),
+                },
+              ]
+            : []),
         ]}
       />
     </Modal>
@@ -770,6 +795,14 @@ const CashCloseWizard = ({
                         term: "Çıkan",
                         description: formatMoney(session.totalOut),
                       },
+                      ...(session.removedBefore === undefined
+                        ? []
+                        : [
+                            {
+                              term: "Sonradan silinen kayıtlar",
+                              description: formatMoney(-session.removedBefore),
+                            },
+                          ]),
                       // The staff's money out of the till (Personel's payments and the
                       // business's staff costs), part of what went out.
                       {

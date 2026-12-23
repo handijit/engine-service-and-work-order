@@ -75,6 +75,20 @@ const monthDays = (month: string): { startsOn: string; endsOn: string } => {
 /** A work order line's source type, as a fact names it. */
 const LINE_TYPE = "workorder.line";
 
+/**
+ * The day a labour line's prim belongs to: the day its work was done; for a job entered after its
+ * day whose period was approved without it, the day it was entered (an approved period never
+ * changes).
+ */
+const COMMISSION_DAY_SQL = `CASE WHEN EXISTS (
+    SELECT 1 FROM service_past_job j WHERE j.work_order_id = w.id AND j.deleted_at IS NULL)
+  AND EXISTS (SELECT 1 FROM commission_period p
+    WHERE p.deleted_at IS NULL AND p.status IN ('approved', 'paid')
+      AND w.completed_on BETWEEN p.starts_on AND p.ends_on
+      AND NOT EXISTS (SELECT 1 FROM commission_line c
+        WHERE c.period_id = p.id AND c.source_id = l.id AND c.deleted_at IS NULL))
+  THEN service_day(l.created_at) ELSE w.completed_on END`;
+
 /** A labour line of a completed work order, as the period's facts read it. */
 type LabourRow = {
   id: string;
@@ -250,7 +264,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       .prepare(
         `SELECT l.id AS id, l.work_order_id AS work_order_id, l.employee_id AS employee_id,
            l.quantity AS quantity, l.unit_price AS unit_price, l.discount_rate AS discount_rate,
-           w.currency AS currency, w.completed_on AS completed_on, w.type_id AS type_id,
+           w.currency AS currency, ${COMMISSION_DAY_SQL} AS completed_on, w.type_id AS type_id,
            v.product_id AS product_id, w.return_job AS return_job
          FROM workorder_line l
          JOIN workorder_work_order w ON w.id = l.work_order_id
@@ -258,8 +272,8 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
          WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.kind = 'labour'
            AND l.approval_status IN ('not_required', 'approved')
            AND w.status IN ('completed', 'delivered', 'closed')
-           AND w.completed_on BETWEEN ? AND ?
-         ORDER BY w.completed_on, l.work_order_id, l.sort_order, l.id`
+           AND ${COMMISSION_DAY_SQL} BETWEEN ? AND ?
+         ORDER BY ${COMMISSION_DAY_SQL}, l.work_order_id, l.sort_order, l.id`
       )
       .all(startsOn, endsOn) as LabourRow[];
     const rules = commission.rules.list({ active: true });
@@ -561,6 +575,10 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
           })),
         };
       },
+      // An approved period's statement, of everyone or of one.
+      frozen: (periodId, params) =>
+        ["approved", "paid"].includes(requiredPeriod(periodId).status) &&
+        (typeof params.employee === "string" ? params.employee : true),
     });
   }
 

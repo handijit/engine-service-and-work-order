@@ -560,6 +560,7 @@ const SERVICE_EXTENSION_CHANNELS = [
   "outputs:excel",
   "outputs:e-invoice",
   "attachments:files",
+  "attachments:cleanup",
   "attachments:photos",
 ] as const;
 

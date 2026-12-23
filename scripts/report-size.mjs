@@ -9,16 +9,17 @@ const BUDGETS = {
   // The records, texts, catalog and outputs with Personel's operations, words and statement
   // template, the call's statuses, grades and triage, the contract's words, the field, external
   // service, brand claims and quote printouts, the quality classes, model prices and the work
-  // order's case forms, and the profile's tiles, tabs and intake helpers (measured 51.4 kB).
-  "build/index.mjs": 54_000,
+  // order's case forms, and the profile's tiles, tabs and intake helpers and the document choices (measured 54.2 kB).
+  "build/index.mjs": 55_000,
   // Every module's operations and views, the reports' SQL, the sample (a device program's too),
   // Personel, the customer account, the part page, the maintenance card, the labels, the calls,
   // the contracts, the tyre hotel's storage, rack layout and season, the field day and return,
   // the external service, the warranty and its brand claims, the quotes, the support periods, the
   // intake's own fields and the model prices, the e-invoice file and the e-Fatura series, the
   // devices, measurements, fault codes, montaj paketleri, priority rules and sector reports, and
-  // the migration steps, and what a cleared sample leaves to the company (measured 208.2 kB).
-  "build/sqlite.mjs": 210_000,
+  // the migration steps, what a cleared sample leaves to the company, the jobs of a past day, the slips kept as
+  // printed and the removal of a customer or an object (measured 215.7 kB).
+  "build/sqlite.mjs": 217_000,
   // The screens on app-kit's templates: work orders, approval, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
   // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar, the contracts' list
@@ -28,8 +29,8 @@ const BUDGETS = {
   // order board, the support period, the deferred work, the invoice's e-Belge part and the
   // customer's Fatura bilgileri, the devices, the measurement forms, the fault codes, the montaj
   // paketleri, Öncelik kuralları, the message dialog with Mesaj metinleri and the e-Arşiv portal
-  // sheet (measured 157.3 kB).
-  "build/react.mjs": 163_000,
+  // sheet, the past days, the line row, the slips given and the removal dialog (measured 172.8 kB).
+  "build/react.mjs": 174_000,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,
