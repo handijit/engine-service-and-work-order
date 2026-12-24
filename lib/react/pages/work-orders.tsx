@@ -102,17 +102,17 @@ const WorkOrdersPage = ({
       key: "code",
       label: "No",
       isAlwaysVisible: true,
-      render: (row) => row.code,
+      render: (row) => (
+        <Reference text={row.code} onOpen={open("work-order", row.id)} />
+      ),
     },
     {
       key: "object",
       label: term("object"),
       isAlwaysVisible: true,
+      // The record of this list is the job: its plate opens it too, not the vehicle.
       render: (row) => (
-        <Reference
-          text={objectText(row)}
-          onOpen={open("object", row.objectId)}
-        />
+        <Reference text={objectText(row)} onOpen={open("work-order", row.id)} />
       ),
     },
     {

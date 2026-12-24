@@ -424,10 +424,10 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Destek (gün)</div><div class="hd-field__value">{{repair.supportDays | default:"–"}}</div></div>{{/if}}</div>{{/if}}
 <div class="hd-section">DEĞİŞEN PARÇALAR</div>
 <table class="hd-table">
-<thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}<th class="num">Destek (gün)</th></tr></thead>
+<thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}{{#if showSupport}}<th class="num">Destek (gün)</th>{{/if}}</tr></thead>
 <tbody>
 {{#each parts as part}}
-<tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{part.className | default:"–"}}</td>{{/if}}<td class="num">{{part.supportDays | default:"–"}}</td></tr>
+<tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{part.className | default:"–"}}</td>{{/if}}{{#if showSupport}}<td class="num">{{part.supportDays | default:"–"}}</td>{{/if}}</tr>
 {{else}}
 <tr><td colspan="3" class="hd-muted">Değişen parça yok.</td></tr>
 {{/each}}

@@ -239,6 +239,7 @@ const intakeOperations = (
           // The parts changed, each with its quality class and support period.
           parts,
           showQuality: parts.some((line) => line.qualityClass !== null),
+          showSupport: parts.some((line) => line.supportDays !== null),
           handedTo: delivered?.reason ?? null,
           deliveredAt: delivered?.occurredAt ?? null,
           // Önceki borcunuz + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.

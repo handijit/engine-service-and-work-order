@@ -690,7 +690,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     "workorder.line.list": operation({
       input: z.object({ workOrder: id }),
       run: ({ workOrder }) => {
-        requiredOrder(workOrder);
+        const order = requiredOrder(workOrder);
         // A part line names its card too: its name opens the part page (TASARIM §6, engine 8.1).
         const productOf = db.prepare(
           `SELECT p.id AS id, p.tracking AS tracking
@@ -726,6 +726,12 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             .map((row) => ({ id: row.id as string, name: row.name })),
           // The one Toplam under the job: its prices as they are typed.
           total: listed.reduce((sum, line) => sum + line.net, 0),
+          // The VAT that came on top of them at Teslim et; 0 while it is in them.
+          vatOnTop: amounts.isVatIncluded(workOrder)
+            ? 0
+            : amounts.of(workOrder).vat,
+          // What the customer still owes of this job.
+          due: world.registry.debts.port?.orderDebt(order).open ?? 0,
         };
       },
     }),

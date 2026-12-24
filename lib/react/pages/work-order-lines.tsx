@@ -13,6 +13,7 @@ import {
   formatMoney,
   Modal,
   MoneyInput,
+  ReadOnlyValue,
   Select,
   Textarea,
   toast,
@@ -75,6 +76,10 @@ type JobLines = {
   readonly lines: readonly Line[];
   /** Kuruş. */
   readonly total: number;
+  /** The VAT that came on top of the total at Teslim et (kuruş); 0 while it is in it. */
+  readonly vatOnTop: number;
+  /** What the customer still owes of the job (kuruş). */
+  readonly due: number;
   readonly warehouses: readonly {
     readonly id: string;
     readonly name: string;
@@ -428,20 +433,12 @@ const usePartRows = ({
         })
       ),
     },
-    {
-      key: "stock",
-      label: "Stoktan düş",
-      ...(isLocked
-        ? {
-            readOnly: "final" as const,
-            render: (row: PartRow) =>
-              row.warehouseId === null
-                ? "–"
-                : row.deductStock
-                  ? "Evet"
-                  : "Hayır",
-          }
-        : {
+    ...(isLocked
+      ? []
+      : [
+          {
+            key: "stock",
+            label: "Stoktan düş",
             // A written part and a card that keeps no stock have nothing to take from it.
             render: () => "–",
             edit: checkCell<PartRow>({
@@ -450,8 +447,8 @@ const usePartRows = ({
               onSave: (row, deductStock) => change(row, { deductStock }),
               set: (row, deductStock) => ({ ...row, deductStock }),
             }),
-          }),
-    },
+          },
+        ]),
     {
       key: "amount",
       label: "Tutar",
@@ -687,13 +684,26 @@ const LabourFields = ({
     save({ employee: id })
   );
   const done = useTyped<string>(workDone, (text) => save({ workDone: text }));
+  if (isLocked)
+    return (
+      <div className="hd-service-labour">
+        <ReadOnlyValue label="İşçilik" value={formatMoney(amount.value ?? 0)} />
+        <ReadOnlyValue
+          label={term("resource")}
+          value={
+            staff.find((each) => each.value === employee.value)?.label ?? "–"
+          }
+        />
+        <div className="hd-service-labour__done">
+          <ReadOnlyValue label="Yapılan işler" value={workDone || "–"} />
+        </div>
+      </div>
+    );
   return (
     <div className="hd-service-labour">
-      {isLocked ? null : (
-        <div className="hd-service-labour__service">
-          <ServicePicker workOrder={workOrder} device={device} work={work} />
-        </div>
-      )}
+      <div className="hd-service-labour__service">
+        <ServicePicker workOrder={workOrder} device={device} work={work} />
+      </div>
       <Field label="İşçilik" {...amount.field}>
         {(props) => (
           <MoneyInput
@@ -702,7 +712,6 @@ const LabourFields = ({
             currency="TL"
             min={0}
             placeholder="0,00"
-            readOnly={isLocked}
             value={amount.value}
             onChange={amount.change}
             onBlur={amount.leave}
@@ -715,7 +724,6 @@ const LabourFields = ({
           <Select<string>
             id={props.id}
             label={term("resource")}
-            isDisabled={isLocked}
             // "Seçilmedi" takes the choice back.
             options={[{ value: NOBODY, label: "Seçilmedi" }, ...staff]}
             value={employee.value ?? NOBODY}
@@ -729,7 +737,6 @@ const LabourFields = ({
             <Textarea
               {...props}
               rows={2}
-              readOnly={isLocked}
               value={done.value}
               onChange={(event) => done.change(event.target.value)}
               onBlur={done.leave}
@@ -771,6 +778,7 @@ const WorkOrderLines = ({
     onRemove: setRemoved,
   });
   const { parts, write } = work;
+  const { total = 0, vatOnTop = 0 } = work.data ?? {};
   const short = isLocked
     ? []
     : parts.filter((line) => line.stock?.toOrder === true);
@@ -803,12 +811,25 @@ const WorkOrderLines = ({
           })}
       totals={
         <TotalsList
-          items={[
-            {
-              term: "Toplam",
-              description: formatMoney(work.data?.total ?? 0),
-            },
-          ]}
+          items={
+            vatOnTop === 0
+              ? [
+                  {
+                    term: "Toplam",
+                    description: formatMoney(total),
+                    isTotal: true,
+                  },
+                ]
+              : [
+                  { term: "KDV hariç tutar", description: formatMoney(total) },
+                  { term: "KDV", description: formatMoney(vatOnTop) },
+                  {
+                    term: "Toplam",
+                    description: formatMoney(total + vatOnTop),
+                    isTotal: true,
+                  },
+                ]
+          }
         />
       }
     >

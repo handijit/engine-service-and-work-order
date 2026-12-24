@@ -4,7 +4,10 @@ import {
   TableCard,
   useNavigation,
 } from "@handijitcom/app-kit/react";
-import { createAttachmentClient } from "@handijitcom/domain-attachment";
+import {
+  createAttachmentClient,
+  pairByAngle,
+} from "@handijitcom/domain-attachment";
 import {
   AttachmentPanel,
   AttachmentTextsProvider,
@@ -32,7 +35,7 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { DataTableColumn, MenuItem, NextStep } from "@handijitcom/ui";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { useMemo, useState } from "react";
 
 import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
@@ -136,6 +139,13 @@ const FIELD_STAGES = [
 /** The coverages under which the customer pays nothing. */
 const FREE: readonly string[] = ["warranty", "contract", "free_revisit"];
 
+/** A photo angle's two sides, as `attachments.compare` pairs them. */
+type PhotoPair = { readonly before: unknown; readonly after: unknown };
+
+/** Whether "Öncesi ve sonrası" has something to show: an angle taken both before and after. */
+const isCompared = (pairs: readonly PhotoPair[]): boolean =>
+  pairs.some((pair) => pair.before !== null && pair.after !== null);
+
 /** The states of a job that is over. */
 const OVER = ["delivered", "closed"];
 
@@ -186,9 +196,11 @@ const WorkOrderPage = ({
     | null
   >(null);
   const [isBusy, setBusy] = useState(false);
+  // The photos as the panel last read them, until the page is read again.
+  const [hasPairs, setHasPairs] = useState<boolean | null>(null);
   const load = useLoad(async () => {
     const order = await call<Order>("workorder.work-order:get", id);
-    const [head, timeline, invoices, type, proformas, papers] =
+    const [head, timeline, invoices, type, proformas, papers, pairs] =
       await Promise.all([
         call<Head>("workorder.head", { id }),
         call<{ history: readonly Step[] }>("workorder.timeline", { id }),
@@ -208,6 +220,9 @@ const WorkOrderPage = ({
           "field.papers",
           { workOrder: id }
         ).catch(() => ({ fieldForm: false, installationReport: false })),
+        call<readonly PhotoPair[]>("attachments.compare", {
+          entity: { type: "workorder.work_order", id },
+        }).catch(() => [] as readonly PhotoPair[]),
       ]);
     // The program's own intake fields (a phone's screen lock), shown on Özet.
     const fields =
@@ -232,6 +247,7 @@ const WorkOrderPage = ({
       account,
       proformas,
       papers,
+      isCompared: isCompared(pairs),
       fields,
       // The moment the page was read: a planned start after it is still ahead.
       readAt: Date.now(),
@@ -312,7 +328,7 @@ const WorkOrderPage = ({
     reload();
   };
 
-  /** Proforma yazdır (ux/oto-servis.md 1.2): made of the lines now, printed, listed on its tab. */
+  /** Proforma hazırla (ux/oto-servis.md 1.2): made of the lines now, printed, listed on its tab. */
   const proforma = async (): Promise<void> => {
     if (order === null) return;
     try {
@@ -379,7 +395,8 @@ const WorkOrderPage = ({
         return step("Dış servisten döndü", () => void bringBack());
       case "delivered":
       case "closed":
-        return (data?.account?.balance ?? 0) > 0
+        // Of what this job left unpaid; another debt of the customer's is in Diğer işlemler.
+        return (work.data?.due ?? 0) > 0
           ? step("Tahsil et", () => setDialog({ kind: "collect" }))
           : undefined;
       default:
@@ -452,15 +469,17 @@ const WorkOrderPage = ({
     order === null
       ? []
       : [
+          // One printout stands beside the next step whatever the job's state, the work order's
+          // own; every other paper is shown from Diğer işlemler.
           // The papers of a field job: its form while it is to be done, an installation's
-          // report once it is done; first, so they stand visible beside the next step (TASARIM §6).
+          // report once it is done.
           ...(data?.papers.fieldForm === true &&
           !isOver &&
           order.status !== "cancelled"
             ? [
                 {
                   id: "field-form",
-                  label: "Saha formu yazdır",
+                  label: "Saha formunu göster",
                   onSelect: () =>
                     void print({ output: "field-form", record: order.id }),
                 },
@@ -470,7 +489,7 @@ const WorkOrderPage = ({
             ? [
                 {
                   id: "installation-report",
-                  label: "Kurulum tutanağı yazdır",
+                  label: "Kurulum tutanağını göster",
                   onSelect: () =>
                     void print({
                       output: "installation-report",
@@ -480,8 +499,7 @@ const WorkOrderPage = ({
               ]
             : []),
           // ux/oto-servis.md 1.10: after a vehicle's periodic maintenance job is handed over, its
-          // card is offered first, so it stands visible beside the next step (TASARIM §6); a
-          // device has no maintenance card.
+          // card is offered first; a device has no maintenance card.
           ...(isMaintenance &&
           objectIdentity(profile).isVehicle &&
           isOver &&
@@ -490,7 +508,7 @@ const WorkOrderPage = ({
             ? [
                 {
                   id: "maintenance-card",
-                  label: "Bakım kartı yazdır",
+                  label: "Bakım kartını göster",
                   onSelect: () =>
                     void printCard((data.head.object as { id: string }).id),
                 },
@@ -541,29 +559,32 @@ const WorkOrderPage = ({
             onSelect: () =>
               void print({ output: "work-order", record: order.id }),
           },
-          // Visible beside the work order's own printout (ux/oto-servis.md 1.2; TASARIM §6 keeps
-          // two prints in view, the first two of this list): while there is work to offer.
+          // While there is work to offer (ux/oto-servis.md 1.2).
           ...(hasWork && !isOver && order.status !== "cancelled"
             ? [
                 {
                   id: "proforma",
-                  label: "Proforma yazdır",
+                  label: "Proforma hazırla",
                   onSelect: () => void proforma(),
                 },
               ]
             : []),
-          {
-            id: "comparison",
-            label: "Öncesi ve sonrası yazdır",
-            onSelect: () =>
-              void print({ output: "comparison", record: order.id }),
-          },
+          ...((hasPairs ?? data?.isCompared) === true
+            ? [
+                {
+                  id: "comparison",
+                  label: "Öncesi ve sonrasını göster",
+                  onSelect: () =>
+                    void print({ output: "comparison", record: order.id }),
+                },
+              ]
+            : []),
           // The two slips are the intake module's: a program without it (kombi) has none.
           ...(profile.intake !== undefined
             ? [
                 {
                   id: "intake-receipt",
-                  label: "Kabul fişini yazdır",
+                  label: "Kabul fişini göster",
                   onSelect: () =>
                     void print({ output: "intake-receipt", record: order.id }),
                 },
@@ -573,7 +594,7 @@ const WorkOrderPage = ({
             ? [
                 {
                   id: "report",
-                  label: "Servis raporunu yazdır",
+                  label: "Servis raporunu göster",
                   onSelect: () =>
                     void print({ output: "service-report", record: order.id }),
                 },
@@ -583,7 +604,7 @@ const WorkOrderPage = ({
             ? [
                 {
                   id: "delivery-receipt",
-                  label: "Teslim fişini yazdır",
+                  label: "Teslim fişini göster",
                   onSelect: () =>
                     void print({
                       output: "delivery-receipt",
@@ -882,7 +903,7 @@ const WorkOrderPage = ({
                     {issued.length + proformas.length === 0 ? (
                       <ContentCard title="Fatura ve tahsilat">
                         <p className="hd-service-line__note">
-                          {`Henüz fatura yok. ${isField ? "İşi bitir" : "Teslim et"} penceresinde Fatura kes işaretlenince kesilir; öncesinde Proforma yazdır ile teklif verilir.`}
+                          {`Henüz fatura yok. ${isField ? "İşi bitir" : "Teslim et"} penceresinde Fatura kes işaretlenince kesilir; öncesinde Proforma hazırla ile teklif verilir.`}
                         </p>
                       </ContentCard>
                     ) : (
@@ -955,7 +976,13 @@ const WorkOrderPage = ({
                     )}
                   </div>
                   <div className="hd-service-info__column">
-                    <PhotosTab workOrder={order.id} bridge={bridge} />
+                    <PhotosTab
+                      workOrder={order.id}
+                      bridge={bridge}
+                      onChange={(documents) =>
+                        setHasPairs(isCompared(pairByAngle(documents)))
+                      }
+                    />
                     <ContentCard title="Geçmiş">
                       <Timeline
                         label="Geçmiş"
@@ -1110,12 +1137,14 @@ const PhotosTab = ({
   workOrder,
   bridge,
   entityType = "workorder.work_order",
+  onChange,
   emptyText = "Kabulde ya da işin sonunda çekilen fotoğrafları ve işin belgelerini ekleyin.",
 }: {
   /** The record the files are of: a work order, or another (a tyre set) with its type. */
   readonly workOrder: string;
   readonly entityType?: string;
   readonly emptyText?: string;
+  readonly onChange?: ComponentProps<typeof AttachmentPanel>["onChange"];
   readonly bridge: {
     readonly invoke: (channel: string, input?: unknown) => Promise<unknown>;
   };
@@ -1139,6 +1168,7 @@ const PhotosTab = ({
           title="Fotoğraf ve belgeler"
           hasOpenButton
           isAddPrimary={false}
+          {...(onChange === undefined ? {} : { onChange })}
         />
       </AttachmentTextsProvider>
     </ContentCard>

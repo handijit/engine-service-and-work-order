@@ -190,15 +190,15 @@ const TodayPage = (): ReactElement => {
               id: item.id,
               title: item.label,
               references: [
-                ...(item.objectId === null || item.objectCode === ""
+                ...(item.objectCode === ""
                   ? []
                   : [
                       {
                         label: item.objectCode,
                         onOpen: () =>
                           navigation.navigate({
-                            view: "object",
-                            id: item.objectId as string,
+                            view: "storage-item",
+                            id: item.id,
                           }),
                       },
                     ]),
@@ -221,17 +221,17 @@ const TodayPage = (): ReactElement => {
           : waiting.slice(0, 10).map((row) => ({
               id: row.id,
               title: row.code,
-              // TASARIM §6: the vehicle and the customer open their own pages; the title the work order.
+              // The row is the job: its number and its plate open it, the customer's name theirs.
               references: [
-                ...(row.objectId === null || objectText(row) === ""
+                ...(objectText(row) === ""
                   ? []
                   : [
                       {
                         label: objectText(row),
                         onOpen: () =>
                           navigation.navigate({
-                            view: "object",
-                            id: row.objectId as string,
+                            view: "work-order",
+                            id: row.id,
                           }),
                       },
                     ]),

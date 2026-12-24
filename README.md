@@ -116,7 +116,7 @@ with program-docs `ORTAK.md`; this README says what the package has.
   shelf is a `stock_location` of the main warehouse; the critical level and the supplier its item
   policy; a receipt goes onto the part's shelf) and the labels are `@handijitcom/barcode`'s
   documents (`partLabelDocument`, `shelfLabelDocument`), filled by `parts.label.render` and
-  printed through app-kit's document channel. A work order's "Proforma yazdır" makes
+  printed through app-kit's document channel. A work order's "Proforma hazırla" makes
   domain-commercial-document's `proforma` of its parts and labour (`billing.proforma.fromWorkOrder`,
   the `proforma` output); it posts no debt (`unpostedTypes`) and is listed under
   Fatura ve tahsilat in its Bilgiler.

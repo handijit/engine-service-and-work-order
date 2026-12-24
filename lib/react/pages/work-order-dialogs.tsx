@@ -193,7 +193,11 @@ const DeliveryDialog = ({
                           description: formatMoney(amount.gross - due),
                         },
                       ]),
-                  { term: "Ödenecek", description: formatMoney(due) },
+                  {
+                    term: "Ödenecek",
+                    description: formatMoney(due),
+                    isTotal: true,
+                  },
                 ]}
               />
             </FormGridItem>
