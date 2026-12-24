@@ -32,6 +32,14 @@ program opens clean and Bugün says where the earlier file is (`core.earlierFile
   handed over only once asked.
 - A warranty, a contract or a free return is of the whole job: its customer pays nothing.
 - Atölye is Takvim and Randevular; Bugün shows the jobs under way, those waiting for a part and what is owed.
+- What is paid at Teslim et, and a job's deposit, closes that job's own debt first and what is over the oldest one
+  (`billing.payment.collect` with `ownFirst`); Tahsil et still closes the oldest first.
+- A job handed over with the VAT on top says its amount, its VAT and its Toplam on its page and its slip
+  (`workorder.line.list` returns `total`, `vatOnTop` and `due`).
+- İş emri yazdır and Teslim et stand on every job, the other papers in Diğer işlemler; Tahsil et stands first only while
+  the job itself is unpaid. A plate or a number in İş emirleri and Bugün opens the work order.
+- The delivery slip prints "Destek (gün)" only when a line has one.
+- Needs app-kit ^8.20.0, print ^1.6.0 and ui ^4.24.1.
 - A part line's `product: null` makes it a written part; `workorder.line.list` names the warehouses and the
   serial-tracked parts.
 
@@ -42,6 +50,15 @@ program opens clean and Bugün says where the earlier file is (`core.earlierFile
   the outside repair's cost and price, `profile.workOrderTabs`, `workOrderBoard` and `approvalThreshold`, and the
   dependency on domain-customer-approval.
 - The reading of files of earlier versions.
+- **Breaking:** the channels no screen calls: `asset.labels.assign`, `asset.meter.void`, `asset.object.history`,
+  `asset.ownership.transfer`, `asset.plan.due`, `attachments.list`, `billing.dayEnd`, `billing.deposit.list`,
+  `billing.due.set`, `billing.invoice.periodic`, `contract.overdue.list`, `forms.response.previous`,
+  `forms.template.fields.get`, `forms.template.match`, `intake.compare`, `outputs.template.save`,
+  `parts.countVariance.usage`, `parts.line.stockOptions`, `parts.supplierReturn.list`, `parts.toOrder.retry`,
+  `party.contactPerson.replace`, `party.duplicates.find`, `party.duplicates.merge`, `party.interaction.log`,
+  `party.parentAccount.summary`, `personnel.pay.remove`, `recall.conversion`, `safekeeping.position.suggest`,
+  `staff.availability.save`, `warranty.brandClaim.paid`, `warranty.brandClaim.rejected`, `workorder.external.cancel`,
+  `workorder.repeat.find`; and the permissions `service.party.merge` and `service.outputs.design`.
 
 ## [14.5.3] - 2026-12-24
 
