@@ -419,7 +419,8 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     orderId: string,
     debts: readonly LiveDebt[]
   ): DraftPlan["payer"] => {
-    const { id } = debts.find(({ isBrought }) => isBrought === 1) ?? { id: "" };
+    // Two debts of one order on one account: one of them came with a merge.
+    const { id } = debts.find(({ isBrought }) => isBrought === 1) as LiveDebt;
     const marked = changesOf("party_movement", id, "part_id").findLast(
       ({ to }) => to !== null
     );

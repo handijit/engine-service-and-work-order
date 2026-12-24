@@ -296,7 +296,13 @@ describe("workorder: parts, labour and the flow", () => {
         quantity: 20_000,
         productId: card.id,
       });
-      valueOf(update(3, { product: null, description: "Kendi getirdiği" }));
+      // The same card with another price keeps the line's rate.
+      valueOf(update(3, { product: card.id, unitPrice: 4_000_000 }));
+      expect(linesOf(order.id)[1]).toMatchObject({
+        unitPrice: 4_000_000,
+        vatRate: 1000,
+      });
+      valueOf(update(4, { product: null, description: "Kendi getirdiği" }));
       expect(linesOf(order.id)[1]).toMatchObject({
         description: "Kendi getirdiği",
         itemType: null,

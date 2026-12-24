@@ -199,6 +199,7 @@ describe("two cards of one customer", () => {
       expect(find({ phone: "0532 111 22 33", exclude: veli.id })).toEqual([]);
       expect(find({ phone: "0533 111 22 33" })).toEqual([]);
       expect(find({ phone: "0555 000 00 00" })).toEqual([]);
+      expect(find({ name: "Veli Can" })).toMatchObject([{ id: veli.id }]);
     },
     SLOW
   );
@@ -680,6 +681,110 @@ describe("two cards of one customer", () => {
       const [made] = valueOf<{ id: string }[]>(issue(job.order));
       expect(open(job.own)).toBe(0);
       expect(open(String(made?.id))).toBe(90_000);
+    },
+    SLOW
+  );
+
+  const reopen = (order: string): void => {
+    valueOf(
+      world.call("workorder.transition", {
+        id: order,
+        version: rowOf(world.call("workorder.work-order:get", order)).version,
+        transition: "reopen",
+        reason: "Eksik iş",
+      })
+    );
+  };
+
+  it(
+    "tells the parts by their invoices once the shares changed after the merge, the older paid first",
+    () => {
+      const job = insuredJob();
+      cancel(job.own);
+      cancel(job.insurers);
+      merge(job.keep, job.gone);
+      reopen(job.order);
+      save(world, "workorder.work-order", {
+        id: job.order,
+        version: rowOf(world.call("workorder.work-order:get", job.order))
+          .version,
+        deductible: 50_000,
+      });
+      // The debts are still the 300,00 and the 700,00 of the merge; the parts are 500,00 each.
+      deliver(world, job.order);
+      const made = valueOf<{ id: string }[]>(issue(job.order));
+      const open = () =>
+        made.map(
+          ({ id }) =>
+            rowOf(world.call("billing.invoice:get", id))["open_amount"]
+        );
+      expect(open()).toEqual([50_000, 50_000]);
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: job.keep,
+          amount: 50_000,
+          method: "cash",
+        })
+      );
+      expect(open()).toEqual([0, 50_000]);
+    },
+    SLOW
+  );
+
+  it(
+    "puts only the part still owed on credit",
+    () => {
+      const job = insuredJob();
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: job.keep,
+          amount: 30_000,
+          method: "cash",
+        })
+      );
+      merge(job.keep, job.gone);
+      reopen(job.order);
+      deliver(world, job.order, { dueOn: "2099-01-31" });
+      expect(
+        world.read(
+          "SELECT m.amount AS amount FROM party_item_due d JOIN party_movement m ON m.id = d.movement_id WHERE d.due_on = '2099-01-31' AND d.deleted_at IS NULL"
+        )
+      ).toEqual([{ amount: 70_000 }]);
+    },
+    SLOW
+  );
+
+  it(
+    "invoices nothing more of a job invoiced whole before an insurer took a part and became the customer",
+    () => {
+      const keep = card("Veli Can").id;
+      const gone = card("Güven Sigorta", { kind: "corporate" }).id;
+      const { id: order } = save(world, "workorder.work-order", {
+        type: orderSetup(world).type.id,
+        account: keep,
+      });
+      setLabour(world, order, { unitPrice: 10_000_000, workDone: "Kaporta" });
+      const [whole] = deliver(world, order, { invoice: true }).invoices;
+      reopen(order);
+      save(world, "workorder.work-order", {
+        id: order,
+        version: rowOf(world.call("workorder.work-order:get", order)).version,
+        coverage_type: "insurance",
+        payer: gone,
+        // The insurer pays 700,00 at most: the customer's part is what is over it.
+        cap_amount: 70_000,
+      });
+      deliver(world, order);
+      merge(keep, gone);
+      expect(payersOf(order)).toEqual([]);
+      const open = (id: string) =>
+        rowOf(world.call("billing.invoice:get", id))["open_amount"];
+      expect(open(String(whole))).toBe(100_000);
+      cancel(String(whole));
+      const made = valueOf<{ id: string; payable: number }[]>(issue(order));
+      expect(made.map(({ id }) => open(id)).toSorted()).toEqual([
+        30_000, 70_000,
+      ]);
     },
     SLOW
   );

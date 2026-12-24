@@ -125,7 +125,9 @@ describe("the warranty module", () => {
       expect(
         valueOf(world.call("warranty.suggest", { workOrder: writtenOrder }))
       ).toMatchObject({ endsOn: "2029-01-31", isCovered: true });
-      endsOn(null, last);
+      // The same day again, and none where none is written, write nothing.
+      const cleared = endsOn(null, endsOn("2029-01-31", last));
+      endsOn(null, cleared);
       expect(
         valueOf(world.call("warranty.suggest", { workOrder: writtenOrder }))
       ).toMatchObject({ endsOn: "2027-06-01", isWritten: false });

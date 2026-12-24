@@ -445,20 +445,18 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
               : { excludeId: contactOf(exclude) as ContactId }),
           })
           .filter(({ contact }) => contact.kind !== "employee")
-          .flatMap(({ contact, reasons }) => {
-            const account = accountOf(contact.id);
-            const row = account === undefined ? null : getAccount(account);
-            return row === null
-              ? []
-              : [
-                  {
-                    id: row.id,
-                    version: row.version,
-                    name: row.name,
-                    phone: row.phone,
-                    reasons,
-                  },
-                ];
+          .map(({ contact, reasons }) => {
+            // A customer's card is made with its account.
+            const row = getAccount(
+              accountOf(contact.id) as string
+            ) as RecordServiceRow;
+            return {
+              id: row.id,
+              version: row.version,
+              name: row.name,
+              phone: row.phone,
+              reasons,
+            };
           }),
     }),
     "party.duplicates.merge": operation({

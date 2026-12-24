@@ -604,6 +604,45 @@ describe("billing: an invoice and a payment taken back", () => {
         rowOf(world.call("workorder.work-order:get", both.order.id)).status
       ).toBe("cancelled");
 
+      // An invoice dated ahead is taken back too, on its own day.
+      const ahead = completedOrder(10_000);
+      const later = draftOf(ahead.order.id);
+      const dated = save(world, "billing.invoice", {
+        id: later.id,
+        version: later.version,
+        date: "2026-11-20",
+      });
+      valueOf(
+        world.call("billing.invoice.issue", {
+          invoices: [{ id: dated.id, version: dated.version }],
+        })
+      );
+      valueOf(world.call("billing.invoice.cancel", { invoice: later.id }));
+      expect(rowOf(world.call("billing.invoice:get", later.id)).status).toBe(
+        "cancelled"
+      );
+
+      // A draft is no invoice yet.
+      const { order } = completedOrder(10_000);
+      const draft = draftOf(order.id);
+      const cancelJob = (): void => {
+        for (const transition of ["reopen", "cancel"])
+          valueOf(
+            world.call("workorder.transition", {
+              id: order.id,
+              version: rowOf(world.call("workorder.work-order:get", order.id))
+                .version,
+              transition,
+              reason: "Müşteri vazgeçti",
+              cancelInvoices: true,
+            })
+          );
+      };
+      cancelJob();
+      expect(rowOf(world.call("billing.invoice:get", draft.id)).status).toBe(
+        "draft"
+      );
+
       const left = reopened();
       valueOf(left.step("cancel"));
       expect(left.statusOf()).toBe(standing);

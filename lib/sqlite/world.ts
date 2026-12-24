@@ -817,7 +817,7 @@ const createServiceWorld = (
   };
 
   // Packages with tables in the chain and no screen here are asked too: their rows may name a card.
-  const caseFiles = createCaseFileService(data, { workflow: () => workflow });
+  const caseFiles = createCaseFileService(data, { workflow });
   linked.movers = {
     subjects: [
       asset,

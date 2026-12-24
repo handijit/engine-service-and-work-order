@@ -121,6 +121,12 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         active: false,
       });
       expect(left).toMatchObject({ title: "Çırak", active: false });
+      const idsOf = (active: boolean) =>
+        list("staff.employee", { filters: { active } }).rows.map(
+          (row) => row.id
+        );
+      expect(idsOf(false)).toContain(left.id);
+      expect(idsOf(true)).not.toContain(left.id);
       expect(
         refusalOf(
           world.call("staff.employee:save", { name: "X", skills: [MISSING] })

@@ -1035,7 +1035,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         treasury.takeBack(movement.id, {
           reason: world.texts.paymentCancelReason.replace(
             "{number}",
-            movement.number ?? ""
+            // Every collection and deposit has its receipt number.
+            movement.number as string
           ),
         });
         const order =

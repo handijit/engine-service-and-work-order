@@ -29,8 +29,9 @@ const BUDGETS = {
   // the support period, the invoice's e-Belge part and the
   // customer's Fatura bilgileri, the devices, the measurement forms, the fault codes, the montaj
   // paketleri, Öncelik kuralları, the message dialog with Mesaj metinleri and the e-Arşiv portal
-  // sheet, the past days, the parts typed in their cells, the slips given and the removal dialog (measured 172.8 kB).
-  "build/react.mjs": 174_000,
+  // sheet, the past days, the parts typed in their cells, the slips given, the removal dialog, the duplicate
+  // customers' merge and its way back, and who an invoice is made out to (measured 173.6 kB; GitHub's gzip is a little larger).
+  "build/react.mjs": 177_000,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

@@ -6,11 +6,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
-// The pure entry may load the pure entries of access, domain-product, domain-work-order,
+// The pure entry may load the pure entries of access, app-kit, domain-product, domain-work-order,
 // engine-kit and tr, never Node, React or a SQLite layer; the SQLite entry adds the SQLite layers
 // of the packages of the migration chain, the pure entries it needs and Zod, and reaches the pure
 // one by the package's published name, and Node's files, paths and SQLite by name, since it runs
-// in the data process only; the React entry only app-kit, ui and its table cells, engine-kit, report,
+// in the data process only; the React entry only app-kit, ui and its table cells, engine-kit,
+// domain-product's pure entry, report,
 // program-identity's pure and React entries (the logo), tr and React; the testing entry Node,
 // data and the engine's own entries.
 const SQLITE = [
@@ -48,6 +49,8 @@ const SQLITE = [
 const ALLOWED = {
   index: [
     "@handijitcom/access",
+    // 15.1: the company's VAT rate, its setting (app-kit's pure entry, without React or Electron).
+    "@handijitcom/app-kit",
     "@handijitcom/domain-product",
     "@handijitcom/domain-work-order",
     "@handijitcom/engine-kit",
@@ -64,6 +67,8 @@ const ALLOWED = {
     // Its tables, which say whether it is an earlier version's.
     "node:sqlite",
     "@handijitcom/access",
+    // 15.1: the company's VAT rate read for a line (app-kit's pure entry).
+    "@handijitcom/app-kit",
     // 8.1: the part and shelf labels (pure, no dependency of their own).
     "@handijitcom/barcode",
     "@handijitcom/data",
@@ -107,6 +112,8 @@ const ALLOWED = {
     // 13.8: a record's files are its panel, over its client (both without Node).
     "@handijitcom/domain-attachment",
     "@handijitcom/domain-attachment/react",
+    // 15.1: a card's VAT rate in words, its own or its group's (the pure entry).
+    "@handijitcom/domain-product",
     // 14.3: a till's difference in the words of its report (the pure entry, without React or Node).
     "@handijitcom/domain-treasury",
     "@handijitcom/ui",
