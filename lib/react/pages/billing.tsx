@@ -163,10 +163,7 @@ const BillingPage = ({
   const { print, has, lower, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(
-    initial === "cash" ? "invoices" : (initial ?? "invoices")
-  );
-  const [isClosing, setClosing] = useState(initial === "cash");
+  const [tab, setTab] = useState(initial ?? "invoices");
   const [isListingClosed, setListingClosed] = useState(false);
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
@@ -196,15 +193,6 @@ const BillingPage = ({
     money: money.data?.total,
     claims: claims.load.data?.rows.length,
   };
-  if (isClosing)
-    return (
-      <CashCloseWizard
-        onDone={() => {
-          setClosing(false);
-          setRound((value) => value + 1);
-        }}
-      />
-    );
   const { rows } = tab === "unpaid" ? unpaid : invoices;
   const current =
     tab === "claims"
@@ -222,7 +210,9 @@ const BillingPage = ({
         title="Kasa ve faturalar"
         primaryAction={{
           label: "Gün sonu kasa kapanışı",
-          onClick: () => setClosing(true),
+          // A route of its own: the menu's "Kasa ve faturalar" leads back to the list.
+          onClick: () =>
+            navigation.replace({ view: "billing", tab: "cash", from: tab }),
         }}
         tabs={{
           items: tabs.map((each) => ({
@@ -715,15 +705,22 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
 };
 
 /**
- * Gün sonu kasa kapanışı (Wizard): the till's day (opening, cash in and out, expected), the count
+ * Gün sonu kasa kapanışı (Wizard, a route of its own; it ends on the list tab it was opened
+ * from): the till's day (opening, cash in and out, expected), the count
  * and the difference with its reason, then the close and its report saved as a PDF. A till that
  * is not open is opened first with today's count.
  */
 const CashCloseWizard = ({
-  onDone,
+  from,
 }: {
-  readonly onDone: () => void;
+  readonly from?: string;
 }): ReactElement => {
+  const navigation = useNavigation<ServiceRoute>();
+  const onDone = (): void =>
+    navigation.replace({
+      view: "billing",
+      ...(from === undefined ? {} : { tab: from }),
+    });
   const { call, print } = useService();
   const [counted, setCounted] = useState("");
   const [note, setNote] = useState("");
@@ -878,4 +875,4 @@ const CashCloseWizard = ({
   );
 };
 
-export { BillingPage, InvoicePage };
+export { BillingPage, CashCloseWizard, InvoicePage };

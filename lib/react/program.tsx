@@ -44,7 +44,7 @@ import {
 } from "react-bootstrap-icons";
 
 import { ServiceProvider } from "./kit";
-import { BillingPage, InvoicePage } from "./pages/billing";
+import { BillingPage, CashCloseWizard, InvoicePage } from "./pages/billing";
 import { CallPage, CallsPage } from "./pages/calls";
 import { ContractPage } from "./pages/contracts";
 import { DayPlanPage } from "./pages/day-plan";
@@ -238,6 +238,12 @@ const screenOf = (
         />
       );
     case "billing":
+      if (route.tab === "cash")
+        return (
+          <CashCloseWizard
+            {...(route.from === undefined ? {} : { from: route.from })}
+          />
+        );
       return (
         <BillingPage
           key={route.tab ?? "invoices"}

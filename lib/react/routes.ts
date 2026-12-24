@@ -41,7 +41,12 @@ type ServiceRoute =
       readonly tab?: string;
     }
   | { readonly view: "shipments"; readonly tab?: string }
-  | { readonly view: "billing"; readonly tab?: string }
+  | {
+      readonly view: "billing";
+      readonly tab?: string;
+      /** With the "cash" tab (the day's close): the list tab it was opened from. */
+      readonly from?: string;
+    }
   | { readonly view: "staff"; readonly tab?: string }
   | { readonly view: "person"; readonly id: string; readonly tab?: string }
   | { readonly view: "commission-month" }

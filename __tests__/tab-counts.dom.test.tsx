@@ -6,7 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ServiceProvider, todayIso } from "../lib/react/kit";
-import { BillingPage } from "../lib/react/pages/billing";
+import { BillingPage, CashCloseWizard } from "../lib/react/pages/billing";
 import { DayPlanPage } from "../lib/react/pages/day-plan";
 import { WorkshopPage } from "../lib/react/pages/workshop";
 import { save, SLOW, valueOf } from "./support/world";
@@ -186,6 +186,31 @@ describe("the counts on a page's tabs", () => {
           "warranty.brandClaim.list"
         )
       );
+    },
+    SLOW
+  );
+});
+
+describe("the day's close", () => {
+  it(
+    "is a route of its own and ends on the list it was opened from",
+    async () => {
+      show("billing", (tab) =>
+        tab === "cash" ? (
+          <CashCloseWizard from="collections" />
+        ) : (
+          <BillingPage
+            key={tab ?? "invoices"}
+            {...(tab === undefined ? {} : { tab })}
+          />
+        )
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Gün sonu kasa kapanışı" })
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Vazgeç" }));
+      const tab = await screen.findByRole("tab", { name: /Tahsilatlar/ });
+      expect(tab.getAttribute("aria-selected")).toBe("true");
     },
     SLOW
   );

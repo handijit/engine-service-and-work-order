@@ -7,6 +7,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [15.0.1] - 2026-12-24
+
+### Fixed
+
+- "Gün sonu kasa kapanışı" is a route of its own: the menu's "Kasa ve faturalar" leads back to the list, where a press
+  did nothing before. The wizard ends on the list tab it was opened from.
+
 ## [15.0.0] - 2026-12-24
 
 The work order made simple. A file of an earlier version is not read: it is set aside, whole, beside the new one, the
