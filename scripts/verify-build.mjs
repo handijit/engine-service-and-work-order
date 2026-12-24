@@ -9,7 +9,8 @@ import { pathToFileURL } from "node:url";
 // The pure entry may load the pure entries of access, domain-product, domain-work-order,
 // engine-kit and tr, never Node, React or a SQLite layer; the SQLite entry adds the SQLite layers
 // of the packages of the migration chain, the pure entries it needs and Zod, and reaches the pure
-// one by the package's published name; the React entry only app-kit, ui, engine-kit, report,
+// one by the package's published name, and Node's files, paths and SQLite by name, since it runs
+// in the data process only; the React entry only app-kit, ui and its table cells, engine-kit, report,
 // program-identity's pure and React entries (the logo), tr and React; the testing entry Node,
 // data and the engine's own entries.
 const SQLITE = [
@@ -55,6 +56,13 @@ const ALLOWED = {
   ],
   sqlite: [
     ...SQLITE,
+    // 15.0: a file of an earlier version is set aside before it is opened (`earlier-file.ts`):
+    // whether it is there, its new name, the list of those set aside.
+    "node:fs",
+    // Its place in the data folder.
+    "node:path",
+    // Its tables, which say whether it is an earlier version's.
+    "node:sqlite",
     "@handijitcom/access",
     // 8.1: the part and shelf labels (pure, no dependency of their own).
     "@handijitcom/barcode",
@@ -102,6 +110,8 @@ const ALLOWED = {
     // 14.3: a till's difference in the words of its report (the pure entry, without React or Node).
     "@handijitcom/domain-treasury",
     "@handijitcom/ui",
+    // 15.0: a table's cells edited in place; ui gives them by this address only.
+    "@handijitcom/ui/table-cells",
     "@handijitcom/engine-kit",
     "@handijitcom/engine-service-and-work-order",
     "@handijitcom/program-identity",
