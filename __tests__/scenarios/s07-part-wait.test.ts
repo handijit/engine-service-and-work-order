@@ -1,15 +1,15 @@
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
-import { lineOf, orderSetup, partCard, partLine, step } from "../support/parts";
+import { lineOf, orderSetup, partCard, partLine } from "../support/parts";
 import { reportRows, rowOf, save, SLOW, valueOf } from "../support/world";
 
 type Group = { supplier: string | null; lines: { line: string }[] };
 
 // S07 (engine document section 9): a part not in stock → "Sipariş edilecek" → a purchase order
 // drafted per supplier → goods receipt: the waiting lines reserve in their order. A short part
-// never moves the work order by itself (ux/oto-servis.md 1.7): the user puts it into "Parça
-// bekliyor" and takes it out with "Parça geldi, devam".
+// never moves the work order by itself (ux/oto-servis.md 1.7): the user marks it "Parça
+// bekliyor" and takes the mark off with "Parça geldi".
 describe("S07: a part waits, is ordered and arrives", () => {
   it(
     "keeps no reservation while short, drafts per supplier, reserves in order; the state is the user's",
@@ -39,20 +39,20 @@ describe("S07: a part waits, is ordered and arrives", () => {
         const pumpFirst = partLine(world, first.id, pump.id, 20_000);
         const pumpSecond = partLine(world, second.id, pump.id, 10_000);
         const filterSecond = partLine(world, second.id, filter.id, 10_000);
-        // A started job short of a part only says so; the user puts it into waiting.
+        // A job short of a part stays under way; the user marks it as waiting.
+        const wait = (order: string, waiting: boolean) =>
+          valueOf(
+            world.call("workorder.partsWaiting.set", {
+              workOrder: order,
+              waiting,
+            })
+          );
+        const statusOf = (order: string) =>
+          rowOf(world.call("workorder.work-order:get", order)).status;
         for (const order of [first.id, second.id]) {
-          expect(
-            step(world, order, "start").warnings.map(
-              (warning) => warning.reason
-            )
-          ).toEqual(["awaitingParts"]);
-          expect(
-            rowOf(world.call("workorder.work-order:get", order)).status
-          ).toBe("in_progress");
-          step(world, order, "await_parts");
-          expect(
-            rowOf(world.call("workorder.work-order:get", order)).status
-          ).toBe("awaiting_parts");
+          expect(statusOf(order)).toBe("in_progress");
+          wait(order, true);
+          expect(statusOf(order)).toBe("awaiting_parts");
         }
         // Each short line's wait is open to order: the waits' list, the dashboard's figure and
         // "Sipariş edilecek" count the same three lines.
@@ -162,8 +162,8 @@ describe("S07: a part waits, is ordered and arrives", () => {
         expect(
           rowOf(world.call("workorder.work-order:get", first.id)).status
         ).toBe("awaiting_parts");
-        // "Parça geldi, devam": the user takes it back to work.
-        step(world, first.id, "resume");
+        // "Parça geldi": the user takes the mark off.
+        wait(first.id, false);
         expect(
           rowOf(world.call("workorder.work-order:get", first.id)).status
         ).toBe("in_progress");

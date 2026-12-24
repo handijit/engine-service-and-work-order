@@ -55,18 +55,15 @@ const setUp = () => {
     code: "SAHA",
     name: "Saha onarımı",
     flow: "field",
-    stage_set: "standart",
   });
   const installation = save(world, "workorder.type", {
     code: "KURULUM",
     name: "Kurulum",
     flow: "field",
-    stage_set: "standart",
   });
   const workshop = save(world, "workorder.type", {
     code: "ATOLYE",
     name: "Atölye onarımı",
-    stage_set: "standart",
   });
   const customer = save(world, "party.account", {
     name: "Ayşe Yılmaz",

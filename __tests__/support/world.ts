@@ -59,6 +59,43 @@ const refusalOf = (
 const save = (world: TestWorld, channel: string, input: object): Row =>
   rowOf(world.call(`${channel}:save`, input));
 
+/** A job's one labour amount (`Price4`), its staff member and what was done. */
+const setLabour = (
+  world: TestWorld,
+  workOrder: string,
+  change: {
+    unitPrice?: number;
+    employee?: string | null;
+    workDone?: string;
+  }
+): string =>
+  valueOf<{ labour: string }>(
+    world.call("workorder.labour.save", { workOrder, ...change })
+  ).labour;
+
+type Delivered = {
+  status: string;
+  kept: string[];
+  receipt: string | null;
+  invoices: string[];
+  warnings: string[];
+  prints: { output: string; record: string }[];
+};
+
+/** Teslim et on a job as it stands: nothing paid and no invoice unless said. */
+const deliver = (
+  world: TestWorld,
+  workOrder: string,
+  input: object = {}
+): Delivered => {
+  const { version } = valueOf<{ version: number }>(
+    world.call("workorder.delivery", { workOrder })
+  );
+  return valueOf<Delivered>(
+    world.call("workorder.deliver", { workOrder, version, ...input })
+  );
+};
+
 /** A writable connection to the world's file, for a test that sets up what no operation makes. */
 const writer = (world: TestWorld): DatabaseSync =>
   new DatabaseSync(join(world.directory, "data", "service.db"));
@@ -105,11 +142,13 @@ const reportRows = (
   reportPage(world, code, filters).rows.map((row) => row.values);
 
 export {
+  deliver,
   refusalOf,
   reportPage,
   reportRows,
   rowOf,
   save,
+  setLabour,
   SLOW,
   valueOf,
   writer,

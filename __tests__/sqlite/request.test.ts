@@ -270,7 +270,6 @@ describe("the request module", () => {
         code: "SAHA",
         name: "Saha onarımı",
         flow: "field",
-        stage_set: "standart",
       });
       const staff = save(world, "staff.employee", { name: "Cemal Usta" });
       const technician = save(world, "planning.resource", {
@@ -328,7 +327,6 @@ describe("the request module", () => {
       const workshop = save(world, "workorder.type", {
         code: "ATOLYE",
         name: "Atölye onarımı",
-        stage_set: "standart",
       });
       const device = save(world, "asset.object", {
         type: save(world, "asset.type", { code: "TV", name: "Televizyon" }).id,

@@ -87,7 +87,6 @@ describe("S16: the recall list", () => {
         const type = save(world, "workorder.type", {
           code: "BAKIM",
           name: "Periyodik bakım",
-          stage_set: "standart",
         });
         for (const [index, row] of invited.entries()) {
           valueOf(

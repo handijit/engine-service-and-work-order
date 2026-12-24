@@ -47,7 +47,6 @@ const issuedFor = (customer: object): { account: Row; invoice: Row } => {
   const type = save(world, "workorder.type", {
     code: `T${String(Math.random()).slice(2, 8)}`,
     name: "Bakım",
-    stage_set: "standart",
   });
   const order = save(world, "workorder.work-order", {
     type: type.id,
@@ -293,7 +292,6 @@ describe("e-invoice: the series, the file and the recorded e-document", () => {
     const type = save(world, "workorder.type", {
       code: "BKM",
       name: "Bakım",
-      stage_set: "standart",
     });
     const order = save(world, "workorder.work-order", {
       type: type.id,

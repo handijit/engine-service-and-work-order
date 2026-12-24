@@ -46,7 +46,6 @@ describe("the intake slip and the service report", () => {
         const type = save(world, "workorder.type", {
           code: "BAKIM",
           name: "Periyodik bakım",
-          stage_set: "standart",
         });
         const finish = (input: object) =>
           world.call("intake.finish", { object: car, type: type.id, ...input });

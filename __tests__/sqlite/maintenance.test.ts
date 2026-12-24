@@ -187,7 +187,6 @@ describe("Bakımı gelenler (ux/oto-servis.md 1.8)", () => {
       const type = save(world, "workorder.type", {
         code: "BAKIM",
         name: "Periyodik bakım",
-        stage_set: "standart",
       });
       const order = valueOf<{ workOrder: { id: string; code: string } }>(
         world.call("intake.finish", {
@@ -378,7 +377,6 @@ describe("Bakımı gelenler: the edges", () => {
         const type = save(plain, "workorder.type", {
           code: "ONR",
           name: "Onarım",
-          stage_set: "standart",
         });
         save(plain, "workorder.work-order", {
           type: type.id,
@@ -457,7 +455,6 @@ describe("Bakımı gelenler: the edges", () => {
       const type = save(world, "workorder.type", {
         code: "BAKIM",
         name: "Periyodik bakım",
-        stage_set: "standart",
       });
       const owner = rowOf(world.call("asset.object:get", car)).owner as string;
       const job = (lines: { description: string; kind: string }[]) => {

@@ -31,7 +31,6 @@ describe("staff and planning: people, resources, the day plan and the board", ()
     type = save(world, "workorder.type", {
       code: "ONR",
       name: "Onarım",
-      stage_set: "standart",
     });
   });
   afterAll(() => world.close());

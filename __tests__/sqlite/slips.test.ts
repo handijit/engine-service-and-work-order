@@ -21,7 +21,6 @@ beforeEach(() => {
   type = save(world, "workorder.type", {
     code: "BAKIM",
     name: "Bakım",
-    stage_set: "standart",
   }).id;
 });
 afterEach(() => {

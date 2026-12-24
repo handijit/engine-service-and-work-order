@@ -82,7 +82,6 @@ beforeEach(() => {
     code: "BAKIM",
     name: "Periyodik bakım",
     flow: "field",
-    stage_set: "standart",
   });
   valueOf(
     world.call("core.settings.save", {
@@ -659,7 +658,6 @@ describe("S08: the contract, its visits and its accrual", () => {
         code: "KONTROL",
         name: "Yıllık kontrol",
         flow: "field",
-        stage_set: "standart",
       });
       valueOf(
         world.call("core.settings.save", {

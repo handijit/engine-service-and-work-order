@@ -25,7 +25,6 @@ const orderSetup = (world: TestWorld): { type: Row; account: Row } => ({
   type: save(world, "workorder.type", {
     code: "ONR",
     name: "Onarım",
-    stage_set: "standart",
   }),
   account: save(world, "party.account", {
     name: "Ayşe Yılmaz",
@@ -33,8 +32,8 @@ const orderSetup = (world: TestWorld): { type: Row; account: Row } => ({
   }),
 });
 
-/** The flow's step on an order at its version now; the answer's value. */
-const step = <T = { warnings: { reason: string }[] }>(
+/** A step the user takes on an order at its version now; the answer's value. */
+const step = <T = { status: string }>(
   world: TestWorld,
   order: string,
   transition: string,
@@ -59,7 +58,6 @@ const partLine = (
   valueOf<string>(
     world.call("workorder.line.add", {
       workOrder: order,
-      kind: "part",
       product,
       quantity,
     })

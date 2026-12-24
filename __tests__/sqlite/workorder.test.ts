@@ -11,10 +11,11 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  deliver,
   refusalOf,
-  reportPage,
   rowOf,
   save,
+  setLabour,
   SLOW,
   valueOf,
   writer,
@@ -32,13 +33,11 @@ afterEach(() => {
 });
 
 type Page = { rows: Row[]; total: number };
-type Line = Row & {
-  approvalStatus: string;
-  deferredOutcome: string | null;
-  stock: { toOrder: boolean } | null;
-};
+type Line = Row & { stock: { toOrder: boolean } | null };
 
-/** An account, a type with the sample stage set and an open work order of them. */
+const GONE = "01a26e49-0000-7000-8000-000000000000";
+
+/** An account, a type and a work order under way, of them. */
 const openOrder = (): { account: Row; type: Row; order: Row } => {
   const account = save(world, "party.account", {
     name: "Ayşe Yılmaz",
@@ -47,7 +46,6 @@ const openOrder = (): { account: Row; type: Row; order: Row } => {
   const type = save(world, "workorder.type", {
     code: "ONARIM",
     name: "Onarım",
-    stage_set: "standart",
   });
   const order = save(world, "workorder.work-order", {
     type: type.id,
@@ -59,11 +57,9 @@ const addLine = (order: string, line: object = {}): string =>
   valueOf<string>(
     world.call("workorder.line.add", {
       workOrder: order,
-      kind: "labour",
-      description: "Teşhis",
+      description: "Fren balatası",
       quantity: 10_000,
       unitPrice: 1_000_000,
-      vatRate: 2000,
       ...line,
     })
   );
@@ -81,18 +77,12 @@ const move = (order: string, transition: string, reason?: string) =>
 
 describe("workorder: types and orders as records", () => {
   it(
-    "keeps a type's flow, stage set and form; lists, finds and removes types",
+    "keeps a type's flow and form; lists, finds and removes types",
     () => {
-      expect(
-        refusalOf(
-          world.call("workorder.type:save", { code: "X", name: "Stage'siz" })
-        ).fields
-      ).toEqual(["stage_set"]);
       const field = save(world, "workorder.type", {
         code: "SAHA",
         name: "Saha bakımı",
         flow: "field",
-        stage_set: "standart",
         default_duration_min: 90,
         coverage_required: true,
       });
@@ -105,7 +95,6 @@ describe("workorder: types and orders as records", () => {
       const workshop = save(world, "workorder.type", {
         code: "ATOLYE",
         name: "Atölye işi",
-        stage_set: "standart",
       });
       const renamed = save(world, "workorder.type", {
         id: workshop.id,
@@ -177,7 +166,6 @@ describe("workorder: types and orders as records", () => {
       const other = save(world, "workorder.type", {
         code: "DIGER",
         name: "Diğer",
-        stage_set: "standart",
       });
       expect(
         refusalOf(
@@ -212,7 +200,7 @@ describe("workorder: types and orders as records", () => {
           .call<Page>("workorder.work-order:list", {
             sort: { field: "status", direction: "desc" },
             search: "motor",
-            filters: { status: ["open"], account: [account.id] },
+            filters: { status: ["in_progress"], account: [account.id] },
           })
           .rows.map((row) => row.id)
       ).toEqual([order.id]);
@@ -231,15 +219,15 @@ describe("workorder: types and orders as records", () => {
   );
 });
 
-describe("workorder: lines and the flow", () => {
+describe("workorder: parts, labour and the flow", () => {
   it(
-    "takes a card's defaults, refuses a line without its description or price, changes and removes lines",
+    "takes a card's defaults, refuses a part without its name or price, changes and removes parts",
     () => {
       const { order } = openOrder();
       const card = save(world, "catalog.product", {
-        code: "ISC",
-        name: "İşçilik",
-        kind: "service",
+        code: "BLT",
+        name: "Fren balatası",
+        kind: "stock",
         unit: "adet",
         sale_price: 5_000_000,
         vat_rate: 1000,
@@ -247,142 +235,126 @@ describe("workorder: lines and the flow", () => {
       const free = save(world, "catalog.product", {
         code: "HED",
         name: "Hediye",
-        kind: "service",
+        kind: "stock",
         unit: "adet",
       });
-      const fromCard = addLine(order.id, {
-        description: undefined,
-        unitPrice: undefined,
-        vatRate: undefined,
-        product: card.id,
-      });
+      const add = (input: object) =>
+        world.call("workorder.line.add", {
+          workOrder: order.id,
+          quantity: 10_000,
+          ...input,
+        });
+      const fromCard = valueOf<string>(add({ product: card.id }));
       expect(linesOf(order.id)[0]).toMatchObject({
         id: fromCard,
-        description: "İşçilik",
+        kind: "part",
+        description: "Fren balatası",
         unitPrice: 5_000_000,
         vatRate: 1000,
         itemType: "product.variant",
-        // A labour line is counted in hours: GİB's HUR (engine document section 3.4).
-        unitCode: "HUR",
+        productId: card.id,
+        isSerial: false,
+        unitCode: "C62",
       });
-      expect(
-        refusalOf(
-          world.call("workorder.line.add", {
-            workOrder: order.id,
-            kind: "labour",
-            product: free.id,
-            quantity: 10_000,
-          })
-        )
-      ).toMatchObject({ code: "INVALID", fields: ["unitPrice"] });
-      expect(
-        refusalOf(
-          world.call("workorder.line.add", {
-            workOrder: order.id,
-            kind: "labour",
-            description: " ",
-            quantity: 10_000,
-          })
-        )
-      ).toMatchObject({ code: "INVALID", fields: ["description"] });
-      expect(
-        refusalOf(
-          world.call("workorder.line.add", {
-            workOrder: order.id,
-            kind: "labour",
-            description: "Teşhis",
-            quantity: 10_000,
-          })
-        )
-      ).toMatchObject({ fields: ["unitPrice", "vatRate"] });
-      expect(
-        refusalOf(
-          world.call("workorder.line.add", {
-            workOrder: order.id,
-            kind: "labour",
-            quantity: 10_000,
-          })
-        ).fields
-      ).toEqual(["description"]);
-      expect(
-        refusalOf(
-          world.call("workorder.line.add", {
-            workOrder: order.id,
-            kind: "labour",
-            product: "01a26e49-0000-7000-8000-000000000000",
-            quantity: 10_000,
-          })
-        )
-      ).toMatchObject({ code: "NOT_FOUND", reason: "productNotFound" });
+      expect(refusalOf(add({ product: free.id }))).toMatchObject({
+        code: "INVALID",
+        fields: ["unitPrice"],
+      });
+      expect(refusalOf(add({ description: " " }))).toMatchObject({
+        code: "INVALID",
+        fields: ["description"],
+      });
+      expect(refusalOf(add({ description: "Conta" })).fields).toEqual([
+        "unitPrice",
+      ]);
+      expect(refusalOf(add({})).fields).toEqual(["description"]);
+      expect(refusalOf(add({ product: GONE }))).toMatchObject({
+        code: "NOT_FOUND",
+        reason: "productNotFound",
+      });
       const line = addLine(order.id, {
-        employee: null,
+        description: "Conta",
         warehouse: null,
         note: "Hızlı",
       });
-      expect(
-        refusalOf(
-          world.call("workorder.line.update", {
-            id: line,
-            version: 1,
-            description: "",
-          })
-        ).fields
-      ).toEqual(["description"]);
-      expect(
-        valueOf(
-          world.call("workorder.line.update", {
-            id: line,
-            version: 1,
-            quantity: 20_000,
-          })
-        )
-      ).toBe(2);
-      valueOf(
-        world.call("workorder.line.update", {
-          id: line,
-          version: 2,
-          description: "Ayrıntılı teşhis",
-          product: card.id,
-        })
-      );
+      const update = (version: number, change: object) =>
+        world.call("workorder.line.update", { id: line, version, ...change });
+      expect(refusalOf(update(1, { description: "" })).fields).toEqual([
+        "description",
+      ]);
+      expect(valueOf(update(1, { quantity: 20_000 }))).toBe(2);
+      // A written part becomes a card's, with its price and its rate; and is written again.
+      valueOf(update(2, { product: card.id }));
       expect(linesOf(order.id)[1]).toMatchObject({
-        description: "Ayrıntılı teşhis",
+        description: "Fren balatası",
         unitPrice: 5_000_000,
+        vatRate: 1000,
         quantity: 20_000,
+        productId: card.id,
       });
-      expect(
-        valueOf(
-          world.call("workorder.line.remove", { id: fromCard, version: 1 })
-        )
-      ).toEqual({ along: 0 });
+      valueOf(update(3, { product: null, description: "Kendi getirdiği" }));
+      expect(linesOf(order.id)[1]).toMatchObject({
+        description: "Kendi getirdiği",
+        itemType: null,
+        productId: null,
+        vatRate: 2000,
+        stock: null,
+      });
+      valueOf(
+        world.call("workorder.line.remove", { id: fromCard, version: 1 })
+      );
       expect(linesOf(order.id)).toHaveLength(1);
       expect(
-        refusalOf(
-          world.call("workorder.line.list", {
-            workOrder: "01a26e49-0000-7000-8000-000000000000",
-          })
-        )
+        refusalOf(world.call("workorder.line.remove", { id: GONE, version: 1 }))
+      ).toMatchObject({ code: "NOT_FOUND", reason: "lineNotFound" });
+      expect(
+        refusalOf(world.call("workorder.line.list", { workOrder: GONE }))
       ).toMatchObject({ code: "NOT_FOUND", reason: "workOrderNotFound" });
     },
     SLOW
   );
 
   it(
-    "blocks a completion while a line waits or the form is empty; reopens with a reason",
+    "keeps one labour: its amount, its staff member and what was done; without them it has none",
     () => {
-      const { order, type } = openOrder();
-      const waiting = addLine(order.id, { approvalStatus: "pending" });
-      valueOf(move(order.id, "start"));
-      expect(refusalOf(move(order.id, "complete"))).toMatchObject({
-        code: "BLOCKED",
+      const { order } = openOrder();
+      const usta = save(world, "staff.employee", { name: "Hasan Usta" });
+      const first = setLabour(world, order.id, {
+        unitPrice: 5_000_000,
+        workDone: "Balata değişti",
       });
-      valueOf(
-        world.call("workorder.line.setApproval", {
-          lines: [{ id: waiting, version: 1 }],
-          status: "approved",
-        })
-      );
-      // The intake form of the order (forms): its required field holds the completion.
+      expect(setLabour(world, order.id, { employee: usta.id })).toBe(first);
+      expect(linesOf(order.id)).toEqual([
+        expect.objectContaining({
+          kind: "labour",
+          unitPrice: 5_000_000,
+          quantity: 10_000,
+          employeeId: usta.id,
+          vatRate: 2000,
+        }),
+      ]);
+      expect(
+        rowOf(world.call("workorder.work-order:get", order.id))
+      ).toMatchObject({ work_done: "Balata değişti", total: 50_000 });
+      expect(
+        setLabour(world, order.id, { unitPrice: 0, employee: null })
+      ).toBeNull();
+      expect(linesOf(order.id)).toEqual([]);
+      expect(
+        refusalOf(
+          world.call("workorder.labour.save", { workOrder: GONE, unitPrice: 1 })
+        ).code
+      ).toBe("NOT_FOUND");
+    },
+    SLOW
+  );
+
+  it(
+    "ends a job in one step; an empty required form holds it and leaves nothing written",
+    () => {
+      const { order } = openOrder();
+      expect(order.status).toBe("in_progress");
+      addLine(order.id);
       const db = writer(world);
       const forms = createDynamicFormService(createDataContext(db));
       const template = forms.templates.save({
@@ -407,138 +379,57 @@ describe("workorder: lines and the flow", () => {
           owner: { type: "workorder.work_order", id: order.id },
         })
       );
-      const blocked = refusalOf(move(order.id, "complete"));
-      expect(blocked.code).toBe("BLOCKED");
+      const { version } = rowOf(
+        world.call("workorder.work-order:get", order.id)
+      );
+      const asked = {
+        workOrder: order.id,
+        version,
+        payment: { amount: 1_000, method: "cash" },
+        vatIncluded: false,
+        invoice: true,
+      };
+      expect(refusalOf(world.call("workorder.deliver", asked)).code).toBe(
+        "BLOCKED"
+      );
+      expect(
+        rowOf(world.call("workorder.work-order:get", order.id))
+      ).toMatchObject({ status: "in_progress", version, total: 10_000 });
+      expect(world.call<Page>("billing.invoice:list", {}).total).toBe(0);
+      expect(world.read("SELECT id FROM treasury_movement")).toEqual([]);
+      // A window left open while the job changed is told so.
+      expect(
+        refusalOf(
+          world.call("workorder.deliver", { ...asked, version: version + 1 })
+        )
+      ).toMatchObject({ code: "CONFLICT", reason: "workOrderChanged" });
       expect(JSON.stringify(world.reply("workorder.transition", {}))).toContain(
         "INVALID"
       );
-      expect(type.form_template).toBeNull();
     },
     SLOW
   );
 
   it(
-    "defers, moves and gives up lines; finds a repeat; confirms a return job; opens a free revisit",
+    "plans a job, finds a repeat, confirms a return job, opens a free revisit and keeps a coverage",
     () => {
       const { order, account, type } = openOrder();
-      const deferred = addLine(order.id, { description: "Fren diski" });
-      valueOf(
-        world.call("workorder.line.defer", {
-          id: deferred,
-          version: 1,
-          urgency: "soon",
-          until: "2026-12-01",
-        })
-      );
-      const later = addLine(order.id, { description: "Silecek" });
-      valueOf(
-        world.call("workorder.line.setApproval", {
-          lines: [{ id: later, version: 1 }],
-          status: "deferred",
-          deferUrgency: "watch",
-          deferUntil: "2027-01-01",
-        })
-      );
-      const open = valueOf<{ rows: Line[]; total: number }>(
-        world.call("workorder.deferred.list", { account: account.id })
-      );
-      expect(open.total).toBe(2);
-      expect(
-        valueOf<{ total: number }>(
-          world.call("workorder.deferred.list", {
-            account: account.id,
-            urgency: ["watch"],
-          })
-        ).total
-      ).toBe(1);
       // The plan's start and end on the company's wall clock (engine-kit's `wall-time`).
       const planned = rowOf(world.call("workorder.work-order:get", order.id));
       expect(
-        rowOf(
-          world.call("workorder.work-order:save", {
-            id: order.id,
-            version: planned.version,
-            planned_start: "2026-12-14T09:00",
-            planned_end: "2026-12-14T11:30",
-          })
-        )
+        save(world, "workorder.work-order", {
+          id: order.id,
+          version: planned.version,
+          planned_start: "2026-12-14T09:00",
+          planned_end: "2026-12-14T11:30",
+        })
       ).toMatchObject({
         planned_start: "2026-12-14T09:00",
         planned_end: "2026-12-14T11:30",
       });
-      expect(
-        valueOf<{ total: number }>(
-          world.call("workorder.deferred.list", {
-            object: "01a26e49-0000-7000-8000-000000000000",
-            dueBy: "2026-12-31",
-            outcome: "all",
-          })
-        ).total
-      ).toBe(0);
-      valueOf(
-        world.call("workorder.deferred.abandon", {
-          id: later,
-          version: 2,
-          abandon: true,
-        })
-      );
-      valueOf(
-        world.call("workorder.deferred.abandon", {
-          id: later,
-          version: 3,
-          abandon: false,
-        })
-      );
       const next = save(world, "workorder.work-order", {
         type: type.id,
         account: account.id,
-      });
-      const moved = valueOf<string[]>(
-        world.call("workorder.deferred.move", {
-          lines: [{ id: deferred, version: 2 }],
-          to: next.id,
-        })
-      );
-      expect(linesOf(next.id).map((line) => line.id)).toEqual(moved);
-      // A line that is not there is said so, before anything moves or goes.
-      const gone = "01a26e49-0000-7000-8000-000000000000";
-      for (const answer of [
-        world.call("workorder.deferred.move", {
-          lines: [{ id: gone, version: 1 }],
-          to: next.id,
-        }),
-        world.call("workorder.line.remove", { id: gone, version: 1 }),
-      ])
-        expect(refusalOf(answer)).toMatchObject({
-          code: "NOT_FOUND",
-          reason: "lineNotFound",
-        });
-      // R09: the disc moved to the next order is recovered; the wiper still waits.
-      const deferredReport = reportPage(world, "R09");
-      expect(
-        deferredReport.rows
-          .map((row) => [
-            row.values.description,
-            row.values.outcome_label,
-            row.values.urgency,
-            row.values.moved_to,
-            row.values.net,
-            row.values.recovered,
-          ])
-          .sort()
-      ).toEqual([
-        [
-          "Fren diski",
-          "İş emrine taşındı",
-          "Yakında",
-          next.code,
-          10_000,
-          10_000,
-        ],
-        ["Silecek", "Bekliyor", "İzlenecek", "", 10_000, 0],
-      ]);
-      expect(deferredReport.totals).toMatchObject({
-        recovered: { value: 10_000 },
       });
       expect(
         valueOf<unknown[]>(world.call("workorder.repeat.find", { id: next.id }))
@@ -546,21 +437,20 @@ describe("workorder: lines and the flow", () => {
       const linked = valueOf<number>(
         world.call("workorder.repeat.link", {
           id: next.id,
-          version: rowOf(world.call("workorder.work-order:get", next.id))
-            .version,
+          version: next.version,
           repeatOf: null,
         })
       );
-      const confirmed = valueOf<number>(
-        world.call("workorder.returnJob.confirm", {
-          id: next.id,
-          version: linked,
-          returnJob: false,
-        })
-      );
-      expect(confirmed).toBe(linked);
-      valueOf(move(order.id, "start"));
-      valueOf(move(order.id, "complete"));
+      expect(
+        valueOf<number>(
+          world.call("workorder.returnJob.confirm", {
+            id: next.id,
+            version: linked,
+            returnJob: false,
+          })
+        )
+      ).toBe(linked);
+      deliver(world, order.id);
       const revisit = valueOf<string>(
         world.call("workorder.freeRevisit.create", {
           source: order.id,
@@ -569,7 +459,7 @@ describe("workorder: lines and the flow", () => {
       );
       expect(
         rowOf(world.call("workorder.work-order:get", revisit))
-      ).toMatchObject({ coverage_type: "free_revisit" });
+      ).toMatchObject({ coverage_type: "free_revisit", status: "in_progress" });
       const coverage = valueOf<string>(
         world.call("workorder.coverage.save", {
           workOrder: next.id,
@@ -596,7 +486,7 @@ describe("workorder: lines and the flow", () => {
   );
 
   it(
-    "keeps the timeline and the profitability; a part from stock leaves it below zero",
+    "marks a job that waits for a part; hands it over below zero and says so; tells its history",
     () => {
       const { order } = openOrder();
       const part = save(world, "catalog.product", {
@@ -614,35 +504,35 @@ describe("workorder: lines and the flow", () => {
       ).warehouses.save({ id: null, code: "MRK", name: "Merkez" });
       db.close();
       addLine(order.id, {
-        kind: "part",
         description: undefined,
         unitPrice: undefined,
-        vatRate: undefined,
         product: part.id,
         warehouse,
       });
       // Reservation rule R2: nothing to reserve, so the line is to be ordered.
       expect(linesOf(order.id)[0]?.stock).toMatchObject({ toOrder: true });
-      // Started short of the part, the order stays at work and only says so (ux/oto-servis.md
-      // 1.7); the user puts it into "Parça bekliyor" and takes it out by hand; it
-      // completes below zero and says so (engine document section 3.4).
-      const started = valueOf<{
-        status: string;
-        warnings: { reason: string }[];
-      }>(move(order.id, "start"));
-      expect(started.status).toBe("in_progress");
-      expect(started.warnings.map((warning) => warning.reason)).toEqual([
-        "awaitingParts",
-      ]);
-      expect(
-        valueOf<{ status: string }>(move(order.id, "await_parts")).status
-      ).toBe("awaiting_parts");
-      valueOf(move(order.id, "resume"));
-      expect(
-        valueOf<{ warnings: { reason: string }[] }>(
-          move(order.id, "complete")
-        ).warnings.map((warning) => warning.reason)
-      ).toEqual(["negativeStock"]);
+      const wait = (waiting: boolean) =>
+        valueOf(
+          world.call("workorder.partsWaiting.set", {
+            workOrder: order.id,
+            waiting,
+          })
+        );
+      const isWaiting = () =>
+        valueOf<{ isWaitingForParts: boolean }>(
+          world.call("workorder.delivery", { workOrder: order.id })
+        ).isWaitingForParts;
+      wait(true);
+      wait(true);
+      expect(isWaiting()).toBe(true);
+      wait(false);
+      wait(false);
+      expect(isWaiting()).toBe(false);
+      wait(true);
+      expect(deliver(world, order.id)).toMatchObject({
+        status: "closed",
+        warnings: [expect.stringContaining("Yağ filtresi")],
+      });
       expect(
         world.read(
           "SELECT direction, quantity FROM stock_movement WHERE source_id = ?",
@@ -653,8 +543,6 @@ describe("workorder: lines and the flow", () => {
         { quantity: -10_000 },
       ]);
       const timeline = valueOf<{
-        openedAt: string;
-        startedAt: string | null;
         completedAt: string | null;
         setOutAt: string | null;
         history: { transition: string | null }[];
@@ -662,11 +550,12 @@ describe("workorder: lines and the flow", () => {
       expect(timeline.setOutAt).toBeNull();
       expect(timeline.completedAt).not.toBeNull();
       expect(timeline.history.map((row) => row.transition)).toEqual([
-        null,
         "start",
         "await_parts",
         "resume",
-        "complete",
+        "await_parts",
+        "resume",
+        "deliver",
       ]);
       // Reopening needs a reason; with users off anyone may.
       expect(refusalOf(move(order.id, "reopen")).code).toBe("INVALID");
@@ -675,24 +564,19 @@ describe("workorder: lines and the flow", () => {
         valueOf<{ workOrderId: string; net: number }[]>(
           world.call("workorder.profitability", { workOrders: [order.id] })
         )
-      ).toMatchObject([{ workOrderId: order.id, net: 4_500 }]);
+      ).toMatchObject([{ workOrderId: order.id }]);
       expect(
-        refusalOf(
-          world.call("workorder.timeline", {
-            id: "01a26e49-0000-7000-8000-000000000000",
-          })
-        ).code
+        refusalOf(world.call("workorder.timeline", { id: GONE })).code
       ).toBe("NOT_FOUND");
     },
     SLOW
   );
 
   it(
-    "lets only a user with `workorder.reopen` open a completed order again",
+    "lets only a user with `workorder.reopen` open a finished order again",
     () => {
       const { order } = openOrder();
-      valueOf(move(order.id, "start"));
-      valueOf(move(order.id, "complete"));
+      deliver(world, order.id);
       const db = writer(world);
       const access = createAccessStore(createDataContext(db), {
         permissions: mergePermissions(
@@ -744,7 +628,7 @@ describe("workorder: lines and the flow", () => {
       expect(refusalOf(reopen(null)).code).toBe("BLOCKED");
       for (const actor of [manager, admin]) {
         valueOf(reopen(actor));
-        valueOf(move(order.id, "complete"));
+        deliver(world, order.id);
       }
     },
     SLOW
@@ -756,7 +640,6 @@ describe("workorder: lines and the flow", () => {
       const type = own.call<{ row: { id: string } }>("workorder.type:save", {
         code: "ATOLYE",
         name: "Atölye onarımı",
-        stage_set: "standart",
       }).row;
       const account = own.call<{ row: { id: string } }>("party.account:save", {
         name: "Ayşe Yılmaz",

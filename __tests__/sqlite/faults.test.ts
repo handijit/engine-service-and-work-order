@@ -63,7 +63,6 @@ describe("fault codes", () => {
       const type = save(world, "workorder.type", {
         code: "ARIZA",
         name: "Arıza",
-        stage_set: "standart",
       });
       const account = save(world, "party.account", {
         name: "Ayşe Yılmaz",

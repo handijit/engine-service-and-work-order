@@ -96,7 +96,6 @@ beforeEach(() => {
     code: "BAKIM",
     name: "Bakım",
     flow: "field",
-    stage_set: "standart",
   });
   customer = save(world, "party.account", {
     name: "Ayşe Yılmaz",

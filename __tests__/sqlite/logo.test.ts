@@ -196,7 +196,6 @@ describe("the company's logo", () => {
         const type = save(world, "workorder.type", {
           code: "B",
           name: "Bakım",
-          stage_set: "standart",
         });
         for (const logo of Object.values(LOGOS)) {
           world.call(COMPANY_CHANNELS.saveLogo, { logo });

@@ -64,7 +64,6 @@ describe("an object as people read it", () => {
         const type = save(world, "workorder.type", {
           code: "B",
           name: "Bakım",
-          stage_set: "standart",
         });
         const finished = valueOf<{ workOrder: { id: string } }>(
           world.call("intake.finish", {
@@ -194,7 +193,6 @@ describe("an object as people read it", () => {
         const type = save(world, "workorder.type", {
           code: "B",
           name: "Bakım",
-          stage_set: "standart",
         });
         const withDevice = save(world, "workorder.work-order", {
           type: type.id,

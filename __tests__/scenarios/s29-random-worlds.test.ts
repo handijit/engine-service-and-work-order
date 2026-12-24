@@ -17,12 +17,7 @@ import { save, SLOW, valueOf } from "../support/world";
 type Line = {
   readonly id: string;
   readonly order: string;
-  readonly kind: "labour" | "stocked" | "cardless";
-};
-type Request = {
-  readonly id: string;
-  readonly code: string | null;
-  readonly lines: readonly string[];
+  readonly kind: "stocked" | "cardless";
 };
 type Item = {
   readonly id: string;
@@ -40,16 +35,12 @@ type World = {
   readonly accounts: readonly string[];
   readonly car: string;
   readonly type: string;
-  readonly labour: string;
   readonly parts: readonly string[];
   readonly bins: readonly string[];
   readonly orders: string[];
   readonly lines: Line[];
-  readonly requests: Request[];
   readonly invoices: string[];
   readonly items: Item[];
-  /** Answered approvals as first seen (invariant 4). */
-  readonly answered: Map<string, string>;
 };
 
 type Answer = {
@@ -62,36 +53,15 @@ type Answer = {
 
 const START = Date.parse("2026-11-12T09:00:00.000Z");
 const HOUR = 3_600_000;
-const COUNTED = new Set(["not_required", "approved"]);
 const DONE = ["completed", "delivered", "closed"];
 const OPEN = ["open", "in_progress", "awaiting_parts"];
 const WRONG_LABEL = "YANLIS-ETIKET";
-/** The flow's next step from a status (the `standart` stage set's workshop flow). */
-const FORWARD: Readonly<Record<string, readonly string[]>> = {
-  open: ["start"],
-  in_progress: ["complete", "complete", "await_parts"],
-  awaiting_parts: ["resume"],
-  completed: ["deliver", "deliver", "reopen"],
-  delivered: ["close", "close", "reopen"],
-};
-const TRANSITIONS = [
-  "start",
-  "complete",
-  "reopen",
-  "deliver",
-  "close",
-  "await_parts",
-  "resume",
-  "cancel",
-];
+/** The user's steps (Teslim et, the parts' mark and the invoice are operations of their own). */
+const TRANSITIONS = ["start", "resume", "reopen", "cancel"];
 
 /** One of `list` by a draw (`undefined` for an empty list). */
 const pick = <T>(draw: number | undefined, list: readonly T[]): T =>
   list[Math.floor((draw ?? 0) * list.length)] as T;
-
-/** Another six digits than the code. */
-const wrongOf = (code: string): string =>
-  String((Number(code) + 1) % 1_000_000).padStart(6, "0");
 
 /** An operation's answer; a refusal is an answer too, a fault is thrown. */
 const call = (state: World, channel: string, input?: unknown): Answer => {
@@ -155,15 +125,6 @@ const setup = (): World => {
     const type = save(world, "workorder.type", {
       code: "ONR",
       name: "Onarım",
-      stage_set: "standart",
-    }).id;
-    const labour = save(world, "catalog.product", {
-      code: "ISC",
-      name: "İşçilik",
-      kind: "service",
-      unit: "adet",
-      sale_price: 5_000_000,
-      vat_rate: 2000,
     }).id;
     const parts = ["BALATA", "DISK", "FILTRE"].map(
       (code) => partCard(world, code).id
@@ -204,15 +165,12 @@ const setup = (): World => {
       accounts,
       car,
       type,
-      labour,
       parts,
       bins,
       orders: [order],
       lines: [],
-      requests: [],
       invoices: [],
       items: [],
-      answered: new Map(),
     };
   } catch (error) {
     world.close();
@@ -244,19 +202,12 @@ const STEPS: Readonly<
       a,
       (e ?? 0) < 0.85 ? ordersIn(state, OPEN) : state.orders
     );
-    const kind = pick(b, ["labour", "stocked", "cardless"] as const);
+    const kind = pick(b, ["stocked", "cardless"] as const);
     const quantity = pick(c, [10_000, 20_000, 30_000]);
     const input =
-      kind === "labour"
-        ? { kind: "labour", product: state.labour }
-        : kind === "stocked"
-          ? { kind: "part", product: pick(d, state.parts) }
-          : {
-              kind: "part",
-              description: "Serbest parça",
-              unitPrice: 1_250_000,
-              vatRate: 2000,
-            };
+      kind === "stocked"
+        ? { product: pick(d, state.parts) }
+        : { description: "Serbest parça", unitPrice: 1_250_333 };
     const answer = call(state, "workorder.line.add", {
       workOrder: order,
       quantity,
@@ -277,103 +228,16 @@ const STEPS: Readonly<
       })
     );
   },
-  setApproval: (state, [a, b]) => {
-    if (state.lines.length === 0) return nothing;
-    const line = pick(a, state.lines);
-    const status = pick(b, [
-      "approved",
-      "rejected",
-      "deferred",
-      "not_required",
-      "pending",
-    ]);
-    const ref = {
-      id: line.id,
-      version: versionOf(state, "workorder_line", line.id),
-    };
-    return told(
-      status === "deferred"
-        ? call(state, "workorder.line.defer", {
-            ...ref,
-            urgency: "soon",
-            until: "2027-01-15",
-          })
-        : call(state, "workorder.line.setApproval", { lines: [ref], status })
-    );
-  },
-  ask: (state, [a, b, c, d]) => {
-    if (state.orders.length === 0) return nothing;
-    const order = pick(a, ordersIn(state, OPEN));
-    const own = state.lines.filter((line) => line.order === order);
-    if (own.length === 0) return nothing;
-    const first = pick(b, own);
-    const second = pick(c, own);
-    const lines = [...new Set([first.id, second.id])];
-    const coded = (d ?? 0) < 0.6;
-    const answer = call(state, "approval.request", {
-      workOrder: order,
-      lines,
-      ...(coded
-        ? { mode: "code", channel: "sms", recipient: "0532 123 45 60" }
-        : { mode: "codeless", channel: "phone" }),
-    });
-    if (answer.ok) {
-      const { request, code } = answer.value as {
-        request: string;
-        code: string | null;
-      };
-      state.requests.push({ id: request, code, lines });
-    }
-    return told(answer);
-  },
-  answer: (state, [a, b, ...outcomes]) => {
-    if (state.requests.length === 0) return nothing;
-    const request = pick(a, state.requests);
-    const wrong = request.code !== null && (b ?? 0) < 0.35;
-    const answer = call(state, "approval.answer", {
-      request: request.id,
-      replyChannel: request.code === null ? "phone" : "sms",
-      ...(request.code === null
-        ? { responder: "Ayşe Yılmaz" }
-        : { code: wrong ? wrongOf(request.code) : request.code }),
-      lines: request.lines.map((line, index) => {
-        const outcome = pick(outcomes[index], [
-          "approved",
-          "approved",
-          "rejected",
-          "deferred",
-        ]);
-        return {
-          line,
-          outcome,
-          ...(outcome === "deferred"
-            ? { urgency: "watch", until: "2027-02-01" }
-            : {}),
-        };
-      }),
-    });
-    // Section 3.4.4: a wrong code never records an answer.
-    if (
-      wrong &&
-      answer.ok &&
-      (answer.value as { status: string }).status === "recorded"
-    )
-      throw new Error(`approval ${request.id} recorded on a wrong code`);
-    return told(answer);
-  },
-  transition: (state, [a, b, c]) => {
-    if (state.orders.length === 0) return nothing;
+  labour: (state, [a, b]) =>
+    told(
+      call(state, "workorder.labour.save", {
+        workOrder: pick(a, ordersIn(state, OPEN)),
+        unitPrice: pick(b, [0, 4_500_000, 12_345_600]),
+      })
+    ),
+  transition: (state, [a, b]) => {
     const order = pick(a, state.orders);
-    const status = state.read<{ status: string }>(
-      "SELECT status FROM workorder_work_order WHERE id = ?",
-      order
-    )[0]?.status as string;
-    // Mostly the flow's next step from where the order is, now and then any other.
-    const next = FORWARD[status];
-    const transition =
-      (b ?? 0) < 0.75 && next !== undefined
-        ? pick(c, next)
-        : pick(c, TRANSITIONS);
+    const transition = pick(b, TRANSITIONS);
     return `${transition}: ${told(
       call(state, "workorder.transition", {
         id: order,
@@ -385,17 +249,41 @@ const STEPS: Readonly<
       })
     )}`;
   },
-  invoice: (state, [a, b]) => {
+  partsWaiting: (state, [a, b]) =>
+    told(
+      call(state, "workorder.partsWaiting.set", {
+        workOrder: pick(a, ordersIn(state, OPEN)),
+        waiting: (b ?? 0) < 0.6,
+      })
+    ),
+  // Teslim et with what its window shows: paid whole, in part or not at all, the VAT in the prices
+  // or on top, with or without its invoice.
+  deliver: (state, [a, b, c, d]) => {
+    const order = pick(a, ordersIn(state, OPEN));
+    const vatIncluded = (b ?? 0) < 0.5;
+    const read = call(state, "workorder.delivery", { workOrder: order });
+    const asked = read.value as {
+      version: number;
+      vatIncluded: { due: number };
+      vatOnTop: { due: number };
+    };
+    const { due } = vatIncluded ? asked.vatIncluded : asked.vatOnTop;
+    const amount = pick(c, [0, Math.floor(due / 3), due]);
+    const answer = call(state, "workorder.deliver", {
+      workOrder: order,
+      version: asked.version,
+      vatIncluded,
+      invoice: (d ?? 0) < 0.5,
+      ...(amount === 0 ? {} : { payment: { amount, method: "cash" } }),
+      ...(amount < due ? { dueOn: "2027-06-01" } : {}),
+    });
+    if (answer.ok)
+      state.invoices.push(...(answer.value as { invoices: string[] }).invoices);
+    return told(answer);
+  },
+  invoice: (state, [a]) => {
     if (state.orders.length === 0) return nothing;
     const order = pick(a, ordersIn(state, DONE));
-    // Now and then the order is first driven to its completion (refusals are fine).
-    if ((b ?? 0) < 0.5)
-      for (const transition of ["start", "complete"])
-        call(state, "workorder.transition", {
-          id: order,
-          version: versionOf(state, "workorder_work_order", order),
-          transition,
-        });
     const drafted = call(state, "billing.invoice.fromWorkOrder", {
       workOrder: order,
     });
@@ -488,25 +376,8 @@ const STEPS: Readonly<
       throw new Error(`item released or written on a wrong label (${label})`);
     return told(answer);
   },
-  closeKept: (state, [a]) => {
-    // An order with a set still kept, driven to `closed`: the close must be refused.
-    const kept = state.items.filter((item) => item.order !== null);
-    if (kept.length === 0) return nothing;
-    const order = pick(a, kept).order as string;
-    const results = ["start", "complete", "deliver", "close"].map(
-      (transition) =>
-        `${transition}=${told(
-          call(state, "workorder.transition", {
-            id: order,
-            version: versionOf(state, "workorder_work_order", order),
-            transition,
-          })
-        )}`
-    );
-    return results.join(" ");
-  },
   wait: (state) => {
-    // Past an approval code's 72 hours now and then.
+    // Past midnight now and then.
     state.clock.now += 30 * HOUR;
     return "+30h";
   },
@@ -517,7 +388,7 @@ const STEPS: Readonly<
 /** Section 3.4's promises, checked after every step. */
 const INVARIANTS: readonly Invariant<World>[] = [
   {
-    // 1. The total is the not_required and approved lines' sum.
+    // 1. The job's total is its lines' sum; its amount, its debt and its invoices are one figure.
     name: "total",
     check: (state) =>
       state.orders.flatMap((order) => {
@@ -525,17 +396,37 @@ const INVARIANTS: readonly Invariant<World>[] = [
           workOrder: order,
         });
         const { lines, total } = listed.value as {
-          lines: { approvalStatus: string; net: number }[];
-          total: { net: number };
+          lines: { net: number }[];
+          total: number;
         };
-        const counted = lines
-          .filter((line) => COUNTED.has(line.approvalStatus))
-          .reduce((sum, line) => sum + line.net, 0);
-        return counted === total.net
-          ? []
-          : [
-              `order ${order}: total ${String(total.net)} ≠ lines ${String(counted)}`,
-            ];
+        const sum = lines.reduce((all, line) => all + line.net, 0);
+        const [money] = state.read<{
+          gross: number;
+          debt: number;
+          invoiced: number | null;
+        }>(
+          `SELECT COALESCE((SELECT gross FROM service_work_order_amount
+                WHERE work_order_id = w.id), 0) AS gross,
+             COALESCE((SELECT SUM(amount) FROM party_movement
+                WHERE source_id = w.id AND side = 'debit' AND reversal_of IS NULL
+                  AND reversed_by IS NULL), 0) AS debt,
+             (SELECT SUM(payable) FROM commercialdocument_document
+                WHERE origin_id = w.id AND type = 'sales_invoice'
+                  AND status NOT IN ('draft', 'cancelled') AND deleted_at IS NULL) AS invoiced
+           FROM workorder_work_order w
+          WHERE w.id = ? AND w.status IN ('delivered', 'closed')`,
+          order
+        );
+        return [
+          ...(sum === total
+            ? []
+            : [`order ${order}: total ${String(total)} ≠ ${String(sum)}`]),
+          ...(money === undefined ||
+          (money.gross === money.debt &&
+            (money.invoiced === null || money.invoiced === money.debt))
+            ? []
+            : [`order ${order}: ${JSON.stringify(money)}`]),
+        ];
       }),
   },
   {
@@ -549,14 +440,13 @@ const INVARIANTS: readonly Invariant<World>[] = [
             GROUP BY source_type, source_id HAVING COUNT(*) > 1`
         )
         .map((row) => `${row.source}: ${String(row.n)} open reservations`);
-      // A done order's counted stocked part left the stock once, by its quantity; any other
+      // A done order's stocked part left the stock once, by its quantity; any other
       // part line of it took nothing (S14: only the difference moves).
       const done = state
         .read<{
           id: string;
           status: string;
           quantity: number;
-          counted: number;
           net: number;
           issues: number;
         }>(
@@ -566,7 +456,6 @@ const INVARIANTS: readonly Invariant<World>[] = [
              FROM stock_movement WHERE source_line_id IS NOT NULL AND deleted_at IS NULL
              GROUP BY source_line_id)
            SELECT l.id, w.status, l.quantity,
-             l.approval_status IN ('not_required', 'approved') AS counted,
              COALESCE(m.net, 0) AS net, COALESCE(m.issues, 0) AS issues
            FROM workorder_line l JOIN workorder_work_order w ON w.id = l.work_order_id
              LEFT JOIN moved m ON m.line = l.id
@@ -576,8 +465,8 @@ const INVARIANTS: readonly Invariant<World>[] = [
           ...DONE
         )
         .flatMap((row) => {
-          const expected = row.counted === 1 ? row.quantity : 0;
-          return (row.counted === 1 && row.issues === 0) || row.net !== expected
+          const expected = row.quantity;
+          return row.issues === 0 || row.net !== expected
             ? [
                 `line ${row.id} of a ${row.status} order: ${String(row.issues)} issues, ${String(row.net)} out for ${String(expected)}`,
               ]
@@ -655,28 +544,7 @@ const INVARIANTS: readonly Invariant<World>[] = [
     },
   },
   {
-    // 4. An answered approval never changes.
-    name: "approval",
-    check: (state) => {
-      const rows = state.read<{ id: string; body: string }>(
-        `SELECT r.id, json_object('result', json_array(r.version, r.mode, r.code_verified,
-            r.responded_at, r.approved_amount, r.deleted_at),
-            'lines', (SELECT json_group_array(json_array(l.id, l.version, l.outcome,
-              l.approved_amount, l.deleted_at)) FROM (SELECT * FROM customerapproval_result_line
-              WHERE result_id = r.id ORDER BY id) l)) AS body
-           FROM customerapproval_result r`
-      );
-      const now = new Map(rows.map((row) => [row.id, row.body]));
-      const changed = [...state.answered].flatMap(([id, body]) =>
-        now.get(id) === body ? [] : [`answer ${id} changed`]
-      );
-      for (const [id, body] of now)
-        if (!state.answered.has(id)) state.answered.set(id, body);
-      return changed;
-    },
-  },
-  {
-    // 5. No closed order with a set still kept.
+    // 4. No closed order with a set still kept.
     name: "safekeeping",
     check: (state) =>
       state
@@ -699,15 +567,12 @@ const OPS: readonly string[] = [
   "line",
   "line",
   "quantity",
-  "setApproval",
-  "setApproval",
-  "ask",
-  "ask",
-  "answer",
-  "answer",
-  "transition",
-  "transition",
-  "transition",
+  "labour",
+  "labour",
+  "partsWaiting",
+  "deliver",
+  "deliver",
+  "deliver",
   "transition",
   "invoice",
   "invoice",
@@ -716,7 +581,6 @@ const OPS: readonly string[] = [
   "receive",
   "place",
   "release",
-  "closeKept",
   "wait",
   "sample",
 ];
@@ -736,7 +600,7 @@ const run = (steps: readonly WorldStep[], log?: (line: string) => void) =>
   });
 
 // S29 (engine document section 9, section 3.4; ORTAK section 18): 200 random worlds over the
-// counter, the workshop, the approval, the till and the tyre hotel, section 3.4's promises
+// counter, the workshop, the till and the tyre hotel, section 3.4's promises
 // checked after every step.
 describe("S29: random worlds keep section 3.4's promises", () => {
   it(

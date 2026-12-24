@@ -26,7 +26,6 @@ describe("the contract reports", () => {
       code: "BAKIM",
       name: "Periyodik bakım",
       flow: "field",
-      stage_set: "standart",
     });
     valueOf(
       world.call("core.settings.save", {

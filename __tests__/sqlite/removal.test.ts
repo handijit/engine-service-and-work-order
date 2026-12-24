@@ -91,7 +91,6 @@ describe("deleting a customer or a vehicle", () => {
     type = save(world, "workorder.type", {
       code: "ONRX",
       name: "Onarım",
-      stage_set: "standart",
     }).id;
     kind = save(world, "asset.type", { code: "ARACX", name: "Araç" }).id;
     ayse = account("Ayşe Yılmaz");
@@ -351,7 +350,6 @@ describe("the names the window says", () => {
       const type = save(world, "workorder.type", {
         code: "ONRX",
         name: "Onarım",
-        stage_set: "standart",
       }).id;
       expect(read("object", object).name).toBe("34 AYS 01");
       expect(read("account", owner as string)).toMatchObject({

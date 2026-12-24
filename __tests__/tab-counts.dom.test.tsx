@@ -109,7 +109,6 @@ const plannedJob = (): void => {
       code: "SAHA",
       name: "Saha onarımı",
       flow: "field",
-      stage_set: "standart",
     }).id,
     account: save(world, "party.account", {
       name: "Ayşe Yılmaz",

@@ -68,7 +68,6 @@ describe("messaging: templates as ready texts", () => {
       const type = save(world, "workorder.type", {
         code: "B",
         name: "Bakım",
-        stage_set: "standart",
       });
       const order = save(world, "workorder.work-order", {
         type: type.id,

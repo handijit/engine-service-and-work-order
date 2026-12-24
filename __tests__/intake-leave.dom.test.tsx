@@ -201,7 +201,6 @@ describe("leaving an intake", () => {
       save(world, "workorder.type", {
         code: "B",
         name: "Bakım",
-        stage_set: "standart",
       });
       await show("work-order");
       await register();
@@ -226,7 +225,6 @@ describe("leaving an intake", () => {
       save(world, "workorder.type", {
         code: "B",
         name: "Bakım",
-        stage_set: "standart",
       });
       photosFail = true;
       await show("work-order");
@@ -250,7 +248,6 @@ describe("leaving an intake", () => {
       save(world, "workorder.type", {
         code: "B",
         name: "Bakım",
-        stage_set: "standart",
       });
       await show("work-order");
       await type(/^Plaka/, "34 KYP 103");
@@ -298,7 +295,6 @@ describe("leaving an intake", () => {
       save(world, "workorder.type", {
         code: "B",
         name: "Bakım",
-        stage_set: "standart",
       });
       await show("work-order");
       expect(screen.queryByTestId("past-over")).toBeNull();

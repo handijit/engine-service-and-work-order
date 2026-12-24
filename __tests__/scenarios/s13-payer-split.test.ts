@@ -2,10 +2,12 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import { describe, expect, it } from "vitest";
 
 import {
+  deliver,
   reportPage,
   reportRows,
   rowOf,
   save,
+  setLabour,
   SLOW,
   valueOf,
 } from "../support/world";
@@ -18,12 +20,11 @@ type Coverage = {
   deductible?: number;
 };
 
-// S13 (engine document section 9; without the brand claim's line, which needs a `warranty` module
-// the engine does not have): five work orders with the same lines, K = 10.000,00 TL inside the
-// coverage and D = 1.500,00 TL outside it, VAT 20 %, each drafted by its coverage type.
+// S13 (engine document section 9): five jobs of 11.500,00 TL and its VAT on top, 20 %, each handed
+// over with its invoices by its coverage type, which covers the whole job.
 describe("S13: the payer split", () => {
   it(
-    "drafts each coverage type as section 5.2 splits it and keeps invariant 6",
+    "invoices each coverage type as section 5.2 splits it and keeps invariant 6",
     () => {
       const world = createTestWorld({
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),
@@ -37,41 +38,26 @@ describe("S13: the payer split", () => {
         const type = save(world, "workorder.type", {
           code: "ONR",
           name: "Onarım",
-          stage_set: "standart",
         });
-        const drafts = (coverage: Coverage): Row[] => {
+        const invoicesOf = (coverage: Coverage): Row[] => {
           const order = save(world, "workorder.work-order", {
             type: type.id,
             account: owner.id,
             ...coverage,
           });
-          for (const [description, unitPrice, coverageIncluded] of [
-            ["Kaporta onarımı", 100_000_000, true],
-            ["Müşteri isteği: cila", 15_000_000, false],
-          ] as const)
-            valueOf(
-              world.call("workorder.line.add", {
-                workOrder: order.id,
-                kind: "labour",
-                description,
-                quantity: 10_000,
-                unitPrice,
-                vatRate: 2000,
-                coverageIncluded,
-              })
-            );
-          for (const transition of ["start", "complete"])
-            valueOf(
-              world.call("workorder.transition", {
-                id: order.id,
-                version: rowOf(world.call("workorder.work-order:get", order.id))
-                  .version,
-                transition,
-              })
-            );
-          return valueOf<string[]>(
-            world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
-          ).map((id) => rowOf(world.call("billing.invoice:get", id)));
+          setLabour(world, order.id, { unitPrice: 100_000_000 });
+          valueOf(
+            world.call("workorder.line.add", {
+              workOrder: order.id,
+              description: "Kapı",
+              quantity: 10_000,
+              unitPrice: 15_000_000,
+            })
+          );
+          return deliver(world, order.id, {
+            vatIncluded: false,
+            invoice: true,
+          }).invoices.map((id) => rowOf(world.call("billing.invoice:get", id)));
         };
         const amounts = (rows: Row[]) =>
           rows.map((row) => ({
@@ -80,42 +66,35 @@ describe("S13: the payer split", () => {
             vat: row.vat_total,
           }));
 
-        expect(amounts(drafts({ coverage_type: "paid" }))).toEqual([
+        expect(amounts(invoicesOf({ coverage_type: "paid" }))).toEqual([
           { account: owner.id, subtotal: 1_150_000, vat: 230_000 },
         ]);
-        const insured = drafts({
+        const insured = invoicesOf({
           coverage_type: "insurance",
           payer: insurer.id,
           deductible: 100_000,
         });
         expect(amounts(insured)).toEqual([
-          { account: insurer.id, subtotal: 900_000, vat: 180_000 },
-          { account: owner.id, subtotal: 250_000, vat: 50_000 },
+          { account: insurer.id, subtotal: 1_050_000, vat: 210_000 },
+          { account: owner.id, subtotal: 100_000, vat: 20_000 },
         ]);
-        const fleetDrafts = drafts({
+        const fleetInvoices = invoicesOf({
           coverage_type: "fleet",
           payer: fleet.id,
           cap_amount: 500_000,
         });
-        expect(amounts(fleetDrafts)).toEqual([
+        expect(amounts(fleetInvoices)).toEqual([
           { account: fleet.id, subtotal: 500_000, vat: 100_000 },
           { account: owner.id, subtotal: 650_000, vat: 130_000 },
         ]);
-        expect(amounts(drafts({ coverage_type: "warranty" }))).toEqual([
-          { account: owner.id, subtotal: 150_000, vat: 30_000 },
-        ]);
-        expect(amounts(drafts({ coverage_type: "contract" }))).toEqual([
-          { account: owner.id, subtotal: 150_000, vat: 30_000 },
-        ]);
-        // Section 3.4, invariant 6: K + D on paid, insurance and fleet orders.
-        for (const split of [insured, fleetDrafts])
+        // A free coverage frees the whole job: the customer gets no invoice and owes nothing.
+        for (const coverage_type of ["warranty", "contract"])
+          expect(invoicesOf({ coverage_type })).toEqual([]);
+        // Section 3.4, invariant 6: the whole job on insurance and fleet orders.
+        for (const split of [insured, fleetInvoices])
           expect(
             split.reduce((total, row) => total + (row.subtotal as number), 0)
           ).toBe(1_150_000);
-        // No brand claim row yet (no `warranty` module in the engine).
-        expect(
-          world.read("SELECT COUNT(*) AS n FROM service_brand_claim")
-        ).toEqual([{ n: 0 }]);
         // R20 opens grouped by coverage: one order of each type, each 11.500,00 + VAT.
         expect(
           reportRows(world, "R20")

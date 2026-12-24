@@ -2,10 +2,11 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import { describe, expect, it } from "vitest";
 
 import {
+  deliver,
   refusalOf,
   reportRows,
-  rowOf,
   save,
+  setLabour,
   SLOW,
   valueOf,
 } from "../support/world";
@@ -37,7 +38,7 @@ const price = (lira: number): number => lira * 10_000;
 // across November and December 2026 (and January for the carried deduction).
 describe("S15: a prim period from the work orders", () => {
   it(
-    "pays the labour after discount, takes a return back, splits a job, rounds once, carries and locks",
+    "pays the job's labour to its one usta, takes a return back, rounds once, carries and locks",
     () => {
       let now = Date.parse("2026-11-05T09:00:00.000Z");
       const world = createTestWorld({ now: () => now });
@@ -60,7 +61,6 @@ describe("S15: a prim period from the work orders", () => {
           save(world, "workorder.type", {
             code,
             name: code,
-            stage_set: "standart",
           });
         const mechanic = type("MEKANIK");
         const tyres = type("LASTIK");
@@ -85,45 +85,19 @@ describe("S15: a prim period from the work orders", () => {
           repair_types: [electric.id],
         });
 
-        const move = (orderId: string, transition: string): void => {
-          const { version } = rowOf(
-            world.call("workorder.work-order:get", orderId)
-          );
-          valueOf(
-            world.call("workorder.transition", {
-              id: orderId,
-              version,
-              transition,
-            })
-          );
-        };
-        /** A work order of labour lines (staff, lira, discount), done and delivered today. */
+        /** A job of one labour (staff, lira) handed over today, its VAT on top. */
         const job = (
           typeId: string,
-          lines: readonly [string, number, number?][],
-          { deliver = true } = {}
+          employee: string,
+          lira: number
         ): string => {
           const order = save(world, "workorder.work-order", {
             type: typeId,
             account: customer.id,
             object: car.object,
           });
-          for (const [employee, lira, discount = 0] of lines)
-            valueOf(
-              world.call("workorder.line.add", {
-                workOrder: order.id,
-                kind: "labour",
-                description: "İşçilik",
-                quantity: 10_000,
-                unitPrice: price(lira),
-                discountRate: discount,
-                vatRate: 2000,
-                employee,
-              })
-            );
-          move(order.id, "start");
-          move(order.id, "complete");
-          if (deliver) move(order.id, "deliver");
+          setLabour(world, order.id, { unitPrice: price(lira), employee });
+          deliver(world, order.id, { vatIncluded: false });
           return order.id;
         };
         /** A return job of an earlier one, opened and confirmed today, its labour done. */
@@ -147,39 +121,24 @@ describe("S15: a prim period from the work orders", () => {
               returnJob: true,
             })
           );
-          valueOf(
-            world.call("workorder.line.add", {
-              workOrder: order.id,
-              kind: "labour",
-              description: "Geri dönüş işçiliği",
-              quantity: 10_000,
-              unitPrice: price(1_000),
-              vatRate: 2000,
-              employee,
-            })
-          );
-          move(order.id, "start");
-          move(order.id, "complete");
+          setLabour(world, order.id, { unitPrice: price(1_000), employee });
+          deliver(world, order.id, { vatIncluded: false });
           return order.id;
         };
 
         // November.
         on("2026-11-05");
-        const j1 = job(mechanic.id, [[a.id, 2_000]]);
+        const j1 = job(mechanic.id, a.id, 2_000);
         on("2026-11-12");
-        // P1: 50.000 less 20 % is a base of 40.000 (VAT left out): 4.000.
-        const j3 = job(mechanic.id, [[b.id, 50_000, 2000]]);
-        // P3's job: 47.500 less 20 %, 3.800.
-        job(mechanic.id, [[a.id, 47_500, 2000]]);
-        // P7: a tyre job's 100 split by equal labour, the kuruş left to the first.
-        const tyreJob = job(tyres.id, [
-          [a.id, 500],
-          [b.id, 500],
-          [c.id, 500],
-        ]);
-        // P6's earlier job (completed, never delivered: its completion day counts).
+        // P1: 40.000 of labour (VAT left out): 4.000.
+        const j3 = job(mechanic.id, b.id, 40_000);
+        // P3's job: 38.000, 3.800.
+        job(mechanic.id, a.id, 38_000);
+        // P7: a tyre job's 100, whatever its labour.
+        const tyreJob = job(tyres.id, a.id, 1_500);
+        // P6's earlier job.
         on("2026-11-20");
-        const j0 = job(mechanic.id, [[c.id, 2_000]], { deliver: false });
+        const j0 = job(mechanic.id, c.id, 2_000);
         // P2, P3: j1 comes back; the return's own labour is neither a base nor a job.
         on("2026-11-21");
         returnOf(j1, a.id);
@@ -206,13 +165,13 @@ describe("S15: a prim period from the work orders", () => {
             .filter((line) => line.jobId === jobId)
             .map((line) => line.amount);
         expect(forJob(november.lines, j3)).toEqual([400_000]);
-        expect(forJob(november.lines, tyreJob)).toEqual([3_334, 3_333, 3_333]);
+        expect(forJob(november.lines, tyreJob)).toEqual([10_000]);
         expect(
           november.lines.find((line) => line.kind === "deduction")
         ).toMatchObject({ staffId: a.id, amount: -20_000, jobId: j1 });
-        // A: 200 + 3.800 − 200 (P3) and the tyre job's 33,34.
-        expect(sum(november.lines, a.id) - 3_334).toBe(380_000);
-        expect(sum(november.lines, c.id)).toBe(20_000 + 3_333);
+        // A: 200 + 3.800 − 200 (P3) and the tyre job's 100.
+        expect(sum(november.lines, a.id) - 10_000).toBe(380_000);
+        expect(sum(november.lines, c.id)).toBe(20_000);
         // Computing again changes nothing; the approval locks the month.
         const again = valueOf<Computed>(
           world.call("commission.period.compute", {
@@ -233,9 +192,9 @@ describe("S15: a prim period from the work orders", () => {
         on("2026-12-02");
         returnOf(j0, c.id);
         on("2026-12-10");
-        job(mechanic.id, [[c.id, 1_500]]);
+        job(mechanic.id, c.id, 1_500);
         // P8: 12,5 % of 1.234,60 is 154,325, rounded once to 154,33.
-        const wire = job(electric.id, [[b.id, 1_234.6]]);
+        const wire = job(electric.id, b.id, 1_234.6);
         on("2027-01-02");
         const december = valueOf<Computed>(
           world.call("commission.period.compute", {
@@ -384,25 +343,25 @@ describe("S15: a prim period from the work orders", () => {
         expect(of("Usta A")).toMatchObject({
           jobs: 4,
           hours: 40_000,
-          // 2.000 + 47.500 less 20 % + 500 + the return's 1.000.
-          labour_net: 4_150_000,
+          // 2.000 + 38.000 + 1.500 + the return's 1.000.
+          labour_net: 4_250_000,
           returns: 1,
         });
         expect(of("Usta A")).not.toHaveProperty("prim");
         expect(of("Usta B")).toMatchObject({
-          jobs: 2,
-          labour_net: 4_050_000,
+          jobs: 1,
+          labour_net: 4_000_000,
           returns: 0,
         });
-        expect(of("Usta C")).toMatchObject({ jobs: 2 });
+        expect(of("Usta C")).toMatchObject({ jobs: 1 });
         const cost = reportRows(world, "R40", {
           period: { from: "2026-11-01", to: "2026-11-30" },
         });
         const primOfRow = (name: string) =>
           cost.find((row) => row.name === name)?.prim;
-        expect(primOfRow("Usta A")).toBe(383_334);
-        expect(primOfRow("Usta B")).toBe(403_333);
-        expect(primOfRow("Usta C")).toBe(23_333);
+        expect(primOfRow("Usta A")).toBe(390_000);
+        expect(primOfRow("Usta B")).toBe(400_000);
+        expect(primOfRow("Usta C")).toBe(20_000);
         // R08: both return jobs, each with its earlier job and the days between.
         const repeats = reportRows(world, "R08", {});
         expect(

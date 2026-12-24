@@ -28,7 +28,6 @@ describe("S37: external service", () => {
         const type = save(world, "workorder.type", {
           code: "ATOLYE",
           name: "Atölye onarımı",
-          stage_set: "standart",
         });
         const customer = save(world, "party.account", {
           name: "Ayşe Yılmaz",

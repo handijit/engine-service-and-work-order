@@ -40,7 +40,6 @@ const setup = (world: TestWorld) => {
   const type = save(world, "workorder.type", {
     code: "MEK",
     name: "Mekanik",
-    stage_set: "standart",
   });
   const open = (): Row =>
     save(world, "workorder.work-order", {

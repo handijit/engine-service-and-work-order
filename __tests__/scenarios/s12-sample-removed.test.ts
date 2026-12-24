@@ -21,7 +21,6 @@ const open = (world: TestWorld): string => {
   const type = save(world, "workorder.type", {
     code: `GERCEK-${String(types)}`,
     name: "Gerçek iş",
-    stage_set: "standart",
   });
   return save(world, "workorder.work-order", {
     type: type.id,

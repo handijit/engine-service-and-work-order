@@ -391,13 +391,11 @@ describe("devices", () => {
           code: "KOMBI-BAKIM",
           name: "Kombi bakımı",
           flow: "field",
-          stage_set: "standart",
         });
         const repair = save(kept, "workorder.type", {
           code: "KOMBI-ARIZA",
           name: "Kombi arızası",
           flow: "field",
-          stage_set: "standart",
         });
         // A fault job done on the device completes no maintenance.
         const fault = save(kept, "workorder.work-order", {

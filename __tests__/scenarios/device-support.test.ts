@@ -88,7 +88,6 @@ const phone = (code = "35 209900 176148 1") => {
   const work = save(world, "workorder.type", {
     code: "EKRAN",
     name: "Ekran",
-    stage_set: "standart",
   });
   return { type: type.id, owner: owner.id, device: device.id, work: work.id };
 };

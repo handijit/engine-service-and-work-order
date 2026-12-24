@@ -32,7 +32,6 @@ beforeEach(() => {
   type = save(world, "workorder.type", {
     code: "BAKIM",
     name: "Bakım",
-    stage_set: "standart",
   }).id;
   part = partCard(world, "FLT").id;
 });
@@ -412,7 +411,6 @@ describe("a job entered after its day", () => {
       type = save(world, "workorder.type", {
         code: "BAKIM",
         name: "Bakım",
-        stage_set: "standart",
       }).id;
       valueOf(world.call("maintenance.plans.ensure", {}));
       const lastDone = (): string | null =>

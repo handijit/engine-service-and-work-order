@@ -5,16 +5,21 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import { describe, expect, it } from "vitest";
 
 import { backupOf } from "../support/backup";
-import { rowOf, save, SLOW, valueOf, writer } from "../support/world";
+import {
+  deliver,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+  writer,
+} from "../support/world";
 
-type Lines = {
-  lines: { net: number; approvalStatus: string; kind: string }[];
-  total: { net: number; vat: number; gross: number };
-};
+type Lines = { lines: { net: number; kind: string }[]; total: number };
 type Printed = { html: string; paper: string; missing: string[] };
 
 // S01-kısa (engine document section 9) up to printing: a plate typed at the counter → a work order
-// on the vehicle → labour from the catalog and a part with no card → complete → invoice → collect →
+// on the vehicle → its labour and a part with no card → Teslim et, collected and invoiced at once →
 // print the work order and the receipt → take a backup and restore it into another folder.
 describe("S01-kısa: plate → work order → invoice → collection → printouts → backup", () => {
   it(
@@ -43,15 +48,6 @@ describe("S01-kısa: plate → work order → invoice → collection → printou
         const type = save(world, "workorder.type", {
           code: "BAKIM",
           name: "Periyodik bakım",
-          stage_set: "standart",
-        });
-        const labour = save(world, "catalog.product", {
-          code: "ISC",
-          name: "İşçilik",
-          kind: "service",
-          unit: "adet",
-          sale_price: 5_000_000,
-          vat_rate: 2000,
         });
         const order = save(world, "workorder.work-order", {
           type: type.id,
@@ -61,110 +57,56 @@ describe("S01-kısa: plate → work order → invoice → collection → printou
         });
         expect(order).toMatchObject({
           code: "IE000001",
-          status: "open",
+          status: "in_progress",
           coverage_type: "paid",
           object: car.object,
           total: 0,
         });
+        setLabour(world, order.id, {
+          unitPrice: 7_500_000,
+          workDone: "Balatalar değişti",
+        });
         valueOf(
           world.call("workorder.line.add", {
             workOrder: order.id,
-            kind: "labour",
-            product: labour.id,
-            quantity: 15_000,
-          })
-        );
-        valueOf(
-          world.call("workorder.line.add", {
-            workOrder: order.id,
-            kind: "part",
-            description: "Fren balatası (müşterinin getirdiği değil, kartsız)",
+            description: "Fren balatası (kartsız)",
             quantity: 10_000,
             unitPrice: 1_200_000,
-            vatRate: 2000,
-            unitCost: 800_000,
-          })
-        );
-        // §3.4.1: the total is the counted lines'; a rejected line stays out of it.
-        valueOf(
-          world.call("workorder.line.add", {
-            workOrder: order.id,
-            kind: "service",
-            description: "Klima gazı",
-            quantity: 10_000,
-            unitPrice: 900_000,
-            vatRate: 2000,
-            approvalStatus: "rejected",
           })
         );
         const lines = valueOf<Lines>(
           world.call("workorder.line.list", { workOrder: order.id })
         );
-        expect(
-          lines.lines
-            .filter((line) =>
-              ["not_required", "approved"].includes(line.approvalStatus)
-            )
-            .reduce((sum, line) => sum + line.net, 0)
-        ).toBe(lines.total.net);
-        expect(lines.total).toMatchObject({
-          net: 87_000,
-          vat: 17_400,
-          gross: 104_400,
-        });
+        expect(lines.lines.reduce((sum, line) => sum + line.net, 0)).toBe(
+          lines.total
+        );
+        expect(lines.total).toBe(87_000);
 
-        for (const transition of ["start", "complete"]) {
-          const { version } = rowOf(
-            world.call("workorder.work-order:get", order.id)
-          );
-          valueOf(
-            world.call("workorder.transition", {
-              id: order.id,
-              version,
-              transition,
-            })
-          );
-        }
-        // §3.4.2: a part with no card is a free cost line: nothing leaves the stock.
+        // Teslim et with the VAT on top: the parts, the collection, the invoice and the end of the
+        // job in one step; §3.4.2: a part with no card moves no stock.
+        const delivered = deliver(world, order.id, {
+          vatIncluded: false,
+          invoice: true,
+          payment: { amount: 104_400, method: "cash" },
+        });
+        expect(delivered).toMatchObject({ status: "closed", warnings: [] });
         expect(world.read("SELECT COUNT(*) AS n FROM stock_movement")).toEqual([
           { n: 0 },
         ]);
-
-        // The invoice: one draft to the customer (paid coverage), issued, collected in cash.
-        const [draft] = valueOf<string[]>(
-          world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
-        );
         const invoice = rowOf(
-          world.call("billing.invoice:get", draft as string)
+          world.call("billing.invoice:get", delivered.invoices[0] as string)
         );
         expect(invoice).toMatchObject({
-          status: "draft",
-          work_order: order.id,
-          payable: lines.total.gross,
-        });
-        const [issued] = valueOf<{ number: string; payable: number }[]>(
-          world.call("billing.invoice.issue", {
-            invoices: [{ id: invoice.id, version: invoice.version }],
-          })
-        );
-        expect(issued).toMatchObject({
+          status: "issued",
           number: "SFT2026000000001",
+          work_order: order.id,
           payable: 104_400,
+          open_amount: 0,
         });
-        expect(rowOf(world.call("party.account:get", owner.id)).balance).toBe(
-          104_400
-        );
-        const receipt = valueOf<{ id: string; number: string }>(
-          world.call("billing.payment.collect", {
-            invoice: invoice.id,
-            amount: 104_400,
-            method: "cash",
-          })
+        const receipt = rowOf(
+          world.call("billing.collection:get", delivered.receipt as string)
         );
         expect(receipt.number).toBe("TH-2026-000001");
-        expect(
-          rowOf(world.call("billing.invoice:get", invoice.id))
-        ).toMatchObject({ open_amount: 0 });
         expect(rowOf(world.call("party.account:get", owner.id)).balance).toBe(
           0
         );
@@ -196,7 +138,7 @@ describe("S01-kısa: plate → work order → invoice → collection → printou
         expect(sheet.paper).toBe("A4");
         expect(sheet.html).toContain("IE000001");
         expect(sheet.html).toContain("Ahmet Demir");
-        expect(sheet.html).not.toContain("Klima gazı");
+        expect(sheet.html).toContain("Fren balatası (kartsız)");
         const slip = valueOf<Printed>(
           world.call("outputs.render", {
             output: "receipt",

@@ -39,7 +39,6 @@ describe("the data process over the same file again", () => {
         const type = op("workorder.type:save", {
           code: "B",
           name: "Bakım",
-          stage_set: "standart",
         });
         const account = op("party.account:save", {
           name: "Ali",

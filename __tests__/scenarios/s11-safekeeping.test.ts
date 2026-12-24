@@ -46,7 +46,6 @@ describe("S11: safekeeping, the bin and the label check", () => {
         const type = save(world, "workorder.type", {
           code: "LASTIK",
           name: "Lastik değişimi",
-          stage_set: "standart",
         });
         const order = save(world, "workorder.work-order", {
           type: type.id,

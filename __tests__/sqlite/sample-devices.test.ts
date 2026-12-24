@@ -137,7 +137,6 @@ describe("sample: a device program's devices and calls", () => {
           code: "SAHA",
           name: "Saha onarımı",
           flow: "field",
-          stage_set: "standart",
         });
         valueOf(world.call("sample.load"));
         const count = (sql: string): number =>

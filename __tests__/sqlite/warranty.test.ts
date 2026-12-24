@@ -85,7 +85,6 @@ describe("the warranty module", () => {
       const workType = save(world, "workorder.type", {
         code: "ATOLYE",
         name: "Atölye onarımı",
-        stage_set: "standart",
       });
       const order = (object: string) =>
         save(world, "workorder.work-order", {

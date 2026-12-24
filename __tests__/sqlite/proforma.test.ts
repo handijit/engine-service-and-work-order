@@ -40,7 +40,6 @@ const openOrder = (): { owner: Row; order: Row; line: string } => {
   const type = save(world, "workorder.type", {
     code: "BAKIM",
     name: "Bakım",
-    stage_set: "standart",
   });
   const order = save(world, "workorder.work-order", {
     type: type.id,
@@ -134,7 +133,6 @@ describe("billing: the proforma (ux/oto-servis.md 1.2)", () => {
       const type = save(world, "workorder.type", {
         code: "ONR",
         name: "Onarım",
-        stage_set: "standart",
       });
       const empty = save(world, "workorder.work-order", {
         type: type.id,

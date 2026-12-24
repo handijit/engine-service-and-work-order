@@ -38,7 +38,6 @@ const completedOrder = (
   const type = save(world, "workorder.type", {
     code: `T${String(Math.random()).slice(2, 8)}`,
     name: "Onarım",
-    stage_set: "standart",
   });
   const order = save(world, "workorder.work-order", {
     type: type.id,
@@ -93,7 +92,6 @@ describe("billing: the invoice names its work order, its object and its cards", 
       const type = save(world, "workorder.type", {
         code: "ONR",
         name: "Onarım",
-        stage_set: "standart",
       });
       const order = save(world, "workorder.work-order", {
         type: type.id,
@@ -186,7 +184,6 @@ describe("billing: invoice drafts and their issue", () => {
       const type = save(world, "workorder.type", {
         code: "ACIK",
         name: "Açık",
-        stage_set: "standart",
       });
       const open = save(world, "workorder.work-order", {
         type: type.id,

@@ -323,7 +323,6 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
         const type = save(world, "workorder.type", {
           code: "T",
           name: "T",
-          stage_set: "standart",
         });
         const order = save(world, "workorder.work-order", {
           type: type.id,

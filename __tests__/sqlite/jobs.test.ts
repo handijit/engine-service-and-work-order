@@ -33,7 +33,6 @@ describe("the nightly scans: uncollected goods, no satisfaction call", () => {
         const type = save(world, "workorder.type", {
           code: "LASTIK",
           name: "Lastik değişimi",
-          stage_set: "standart",
         });
         const order = () =>
           save(world, "workorder.work-order", {

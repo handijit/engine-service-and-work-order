@@ -242,7 +242,7 @@ describe("sample: the frame of a program's sample data", () => {
           ["ORN-BAKIM", "Bakım"],
           ["ARIZA", "Arıza"],
         ] as const)
-          save(world, "workorder.type", { code, name, stage_set: "standart" });
+          save(world, "workorder.type", { code, name });
         valueOf(world.call("sample.load"));
         expect(
           world.read(
@@ -342,7 +342,6 @@ describe("shell: the global search and the company's identity", () => {
         const type = save(world, "workorder.type", {
           code: "B",
           name: "Bakım",
-          stage_set: "standart",
         });
         const order = save(world, "workorder.work-order", {
           type: type.id,

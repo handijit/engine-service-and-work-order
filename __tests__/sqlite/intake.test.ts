@@ -61,7 +61,6 @@ const setup = (world: TestWorld) => {
   const type = save(world, "workorder.type", {
     code: "BAKIM",
     name: "Bakım",
-    stage_set: "standart",
   });
   return { owner, car, type, object: car.object as string };
 };
