@@ -45,7 +45,7 @@ const BRAND_CLAIMS_TEMPLATE: TemplateDefinition = Object.freeze({
   paper: "A4-landscape",
   source: `{{> letterhead}}
 <table class="hd-table">
-<thead><tr><th>#</th><th>{{workOrderLabel}}</th><th>Tamamlanma</th><th>Müşteri</th><th>{{objectLabel}}</th><th>Seri no</th><th>Şikâyet</th><th>Yapılan işlem</th><th class="num">Tutar</th></tr></thead>
+<thead><tr><th>#</th><th>{{workOrderLabel}}</th><th>Tamamlanma</th><th>Müşteri</th><th>{{objectLabel}}</th><th>Seri no</th><th>Şikâyet</th><th>Yapılan işler</th><th class="num">Tutar</th></tr></thead>
 <tbody>
 {{#each rows as row}}
 <tr><td>{{row.position}}</td><td class="hd-mono">{{row.workOrder.code}}</td><td>{{row.completedOn | day | default:"–"}}</td><td>{{row.customer.name}}</td><td>{{row.device | default:"–"}}</td><td class="hd-mono">{{row.serial | default:"–"}}</td><td>{{row.complaint | default:"–"}}</td><td>{{row.workDone | default:"–"}}</td><td class="num">{{row.amount | money}}</td></tr>

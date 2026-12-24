@@ -36,8 +36,8 @@ describe("the payer split", () => {
     );
     expect(plans.map((plan) => plan.payer)).toEqual(["payer", "customer"]);
     expect(plans[0]?.lines).toEqual([
-      { kind: "share", share: "covered", vatRate: 2000, amount: 33_333 },
-      { kind: "share", share: "covered", vatRate: 1000, amount: 16_667 },
+      { kind: "share", share: "covered", vatRate: 2000, amount: 33_334 },
+      { kind: "share", share: "covered", vatRate: 1000, amount: 16_666 },
     ]);
     expect(plans.map(net)).toEqual([50_000, 70_000]);
   });

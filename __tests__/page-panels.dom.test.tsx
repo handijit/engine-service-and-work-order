@@ -133,8 +133,8 @@ const tabNames = (): string[] =>
 const PAGES = [
   {
     view: "work-orders",
-    after: ["İş türleri", "Kurallar"],
-    open: ["Yeni iş türü", "Onay eşiği (KDV dahil)"],
+    after: ["İş türleri"],
+    open: ["Yeni iş türü"],
     draw: (tab?: string) => <WorkOrdersPage key={tab} tab={tab as never} />,
   },
   {

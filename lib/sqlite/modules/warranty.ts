@@ -248,7 +248,7 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             { header: world.term("object"), width: 24 },
             { header: "Seri no" },
             { header: "Şikâyet", width: 32 },
-            { header: "Yapılan işlem", width: 32 },
+            { header: "Yapılan işler", width: 32 },
             { header: "Tutar (KDV hariç)", kind: "money" },
           ],
           rows: ofMonth(month, brand.id).map((row) => [

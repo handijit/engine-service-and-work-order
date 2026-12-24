@@ -317,6 +317,7 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
           "asset",
           "forms",
           "workorder",
+          "billing",
         ],
       });
       try {

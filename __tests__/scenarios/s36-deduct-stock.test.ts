@@ -109,6 +109,7 @@ describe("S36: a part line with Stoktan düş off", () => {
         expect(lineOf(world, order, missing).stock).toMatchObject({
           toOrder: true,
         });
+        expect(deliver(world, order).status).toBe("closed");
         // The profit report reads the issue (one disc) and what the off line would have cost
         // when it is done (three discs at their average, ux/oto-servis.md 1.4).
         expect(reportRows(world, "R16")).toMatchObject([{ cost: 160_000 }]);

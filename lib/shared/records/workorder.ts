@@ -189,7 +189,7 @@ const WORK_ORDER = defineRecord({
     },
     complaint_category: { kind: "text", label: "Şikâyet kategorisi" },
     finding: { kind: "text", label: "Tespit", multiline: true },
-    work_done: { kind: "text", label: "Yapılan işlem", multiline: true },
+    work_done: { kind: "text", label: "Yapılan işler", multiline: true },
     planned_start: { kind: "wall-time", label: "Plan başlangıcı" },
     planned_end: { kind: "wall-time", label: "Plan bitişi" },
     coverage_type: {

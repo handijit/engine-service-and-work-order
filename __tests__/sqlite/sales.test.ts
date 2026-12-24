@@ -540,7 +540,6 @@ describe("the sales module", () => {
       line(id, { option: "s2", kind: "part", product: pipe.id });
       expect(quote(id).options[1]?.lines[0]).toMatchObject({
         unitPrice: 24_000_000,
-        vatRate: 2000,
       });
       // The accepted draft is given first; the option's lines become the work order's.
       const accepted = valueOf<{
@@ -577,9 +576,8 @@ describe("the sales module", () => {
       expect(
         lines.map((each) => [each.kind, each.description, each.quantity])
       ).toEqual([
-        ["labour", "Klima montajı", 10_000],
+        ["labour", "İşçilik", 10_000],
         ["part", "Parça BORU", 30_000],
-        ["labour", "Klima montajı", 10_000],
         ["part", "Parça BORU", 30_000],
         ["part", "Parça BORU", 10_000],
       ]);

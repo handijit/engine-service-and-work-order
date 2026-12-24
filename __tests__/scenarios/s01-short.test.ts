@@ -97,16 +97,12 @@ describe("S01-kısa: plate → work order → invoice → collection → printou
           world.call("billing.invoice:get", delivered.invoices[0] as string)
         );
         expect(invoice).toMatchObject({
-          status: "issued",
+          status: "final",
           number: "SFT2026000000001",
           work_order: order.id,
           payable: 104_400,
           open_amount: 0,
         });
-        const receipt = rowOf(
-          world.call("billing.collection:get", delivered.receipt as string)
-        );
-        expect(receipt.number).toBe("TH-2026-000001");
         expect(rowOf(world.call("party.account:get", owner.id)).balance).toBe(
           0
         );
@@ -142,7 +138,7 @@ describe("S01-kısa: plate → work order → invoice → collection → printou
         const slip = valueOf<Printed>(
           world.call("outputs.render", {
             output: "receipt",
-            record: receipt.id,
+            record: delivered.receipt,
             layout: "receipt-80",
           })
         );

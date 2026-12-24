@@ -438,11 +438,11 @@ const DayPlanPage = ({
                 },
                 {
                   key: "work",
-                  label: "Yapılan işlem",
+                  label: "Yapılan işler",
                   render: (row) =>
                     OPEN.includes(row.workOrder.status) ? (
                       <Input
-                        aria-label={`${row.workOrder.code} yapılan işlem`}
+                        aria-label={`${row.workOrder.code} yapılan işler`}
                         value={entryOf(row).workDone}
                         onChange={(event) =>
                           change(row, { workDone: event.target.value })

@@ -151,7 +151,9 @@ const deliveryOperations = (
           });
         for (const label of labels)
           port?.releaseByScan(order.id, label, handedTo);
-        amounts.setVatIncluded(order.id, vatIncluded);
+        // A job opened again after its invoice keeps the way it was invoiced.
+        if (world.registry.invoices.has?.(order.id) !== true)
+          amounts.setVatIncluded(order.id, vatIncluded);
         world.registry.settle.order?.(order.id);
         flow.finish(order.id);
         const invoices = invoice
@@ -178,7 +180,9 @@ const deliveryOperations = (
           invoices,
           warnings: belowZero(order.id),
           prints: [
-            ...(world.isModuleOn("intake")
+            ...(world.isModuleOn("intake") &&
+            // At the customer's nothing is handed over.
+            workOrders.getType({ id: order.typeId })?.workshop === true
               ? [{ output: "delivery-receipt", record: order.id }]
               : []),
             ...(receipt === null

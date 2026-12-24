@@ -9,7 +9,7 @@ import { ServiceProvider } from "../lib/react/kit";
 import { PartPage } from "../lib/react/pages/part";
 import { PartsPage } from "../lib/react/pages/parts";
 import { partCard } from "./support/parts";
-import { save, SLOW, valueOf } from "./support/world";
+import { rowOf, save, SLOW, valueOf } from "./support/world";
 
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
@@ -101,20 +101,31 @@ const click = async (element: HTMLElement): Promise<void> => {
 
 describe("the stock screens", () => {
   it(
-    'filter the list to "Alış fiyatı eksik" and open the price from it',
+    'filter the list to "Alış fiyatı eksik" and take the price in its cell',
     async () => {
       partCard(world, "DOLU");
-      save(world, "catalog.product", { code: "BOS", name: "Fiyatsız parça" });
+      const bare = save(world, "catalog.product", {
+        code: "BOS",
+        name: "Fiyatsız parça",
+      });
       show(<PartsPage />);
       await click(
         await screen.findByRole("button", { name: "Alış fiyatı eksik (1)" })
       );
       await vi.waitFor(() => expect(screen.queryByText("DOLU")).toBeNull());
       expect(screen.getByText("Fiyatsız parça")).toBeTruthy();
-      await click(screen.getByRole("button", { name: "Fiyatı gir" }));
-      expect(
-        (await screen.findByTestId("record-dialog-product")).textContent
-      ).toContain("Alış fiyatı (KDV hariç)");
+      await click(screen.getByRole("button", { name: /^Alış fiyatı/u }));
+      const field = screen.getByRole("textbox", { name: "Alış fiyatı" });
+      fireEvent.change(field, { target: { value: "125,50" } });
+      await act(async () => {
+        fireEvent.keyDown(field, { key: "Enter" });
+        await Promise.resolve();
+      });
+      await vi.waitFor(() =>
+        expect(
+          rowOf(world.call("catalog.product:get", bare.id)).purchase_price
+        ).toBe(1_255_000)
+      );
     },
     SLOW
   );

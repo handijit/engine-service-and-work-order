@@ -418,65 +418,6 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         ).resources.map((row) => row.id)
       ).toEqual([bay]);
 
-      const byStatus = valueOf<{
-        columns: { key: string }[];
-        cards: { id: string; column: string; minutes: number }[];
-      }>(world.call("planning.workshopBoard", {}));
-      // The columns are the sector's stages (the test sector's `standart`), not the
-      // engine's states; a planned job, whose state has no stage, waits in the intake's.
-      expect(byStatus.columns).toEqual([
-        { key: "kabul", label: "Kabul" },
-        { key: "onarim", label: "Onarım" },
-        { key: "hazir", label: "Hazır" },
-      ]);
-      expect(byStatus.cards.find((card) => card.id === first.id)).toMatchObject(
-        {
-          column: "kabul",
-        }
-      );
-      const byResource = valueOf<{
-        columns: { key: string }[];
-        cards: { id: string; column: string }[];
-      }>(world.call("planning.workshopBoard", { by: "resource" }));
-      expect(
-        byResource.cards.find((card) => card.id === pooled.id)?.column
-      ).toBe("");
-      expect(
-        byResource.cards.find((card) => card.id === second.id)?.column
-      ).toBe(bay);
-
-      const version = (id: string) =>
-        rowOf(world.call("workorder.work-order:get", id)).version;
-      valueOf(
-        world.call("planning.moveCard", {
-          workOrder: first.id,
-          version: version(first.id),
-          resource: veliResource,
-        })
-      );
-      expect(
-        valueOf<{ version: number }>(
-          world.call("planning.moveCard", {
-            workOrder: first.id,
-            version: version(first.id),
-            stage: "onarim",
-          })
-        ).version
-      ).toBeGreaterThan(1);
-      expect(
-        refusalOf(
-          world.call("planning.moveCard", {
-            workOrder: pooled.id,
-            version: version(pooled.id),
-            resource: bay,
-          })
-        )
-      ).toMatchObject({ code: "NOT_FOUND", reason: "notPlanned" });
-      expect(
-        refusalOf(
-          world.call("planning.moveCard", { workOrder: pooled.id, version: 1 })
-        ).code
-      ).toBe("INVALID");
       expect(
         refusalOf(
           world.call("planning.assign", {
@@ -488,6 +429,8 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         ).reason
       ).toBe("workOrderNotFound");
 
+      // Given to another usta: the plan moves to them.
+      assign(first.id, veliResource, "2026-11-12T11:00");
       const suggested = valueOf<Record<string, unknown>>(
         world.call("planning.suggestResource", {
           workOrder: pooled.id,

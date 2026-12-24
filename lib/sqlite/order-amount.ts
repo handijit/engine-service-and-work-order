@@ -50,7 +50,11 @@ const orderAmounts = (world: ServiceWorld): OrderAmounts => {
     orderId,
     pricesIncludeVat = isVatIncluded(orderId)
   ) => {
-    const lines = workOrders.listLines({ workOrderId: orderId });
+    // A removed job comes to nothing: its lines went with it.
+    const lines =
+      workOrders.getWorkOrder({ id: orderId }) === null
+        ? []
+        : workOrders.listLines({ workOrderId: orderId });
     if (lines.length === 0) return NOTHING;
     const { result, totals } = calculateCommercialDocument({
       date: world.today(),

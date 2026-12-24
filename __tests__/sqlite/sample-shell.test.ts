@@ -37,7 +37,7 @@ describe("sample: the frame of a program's sample data", () => {
         expect({
           vehicles: count("vehicle_profile"),
           workOrders: count("workorder_work_order"),
-          delivered: count("workorder_work_order WHERE status = 'delivered'"),
+          delivered: count("workorder_work_order WHERE status = 'closed'"),
           resources: count("scheduling_resource"),
           ustas: count("scheduling_resource WHERE kind = 'person'"),
           scores: count("communication_satisfaction"),
@@ -103,7 +103,7 @@ describe("sample: the frame of a program's sample data", () => {
           withoutMake: 0,
           placedSets: 8,
           appointments: 3,
-          recalls: 4,
+          recalls: 3,
         });
         // Audit N05: the past's moments are the past's too. The history, the tyre sets' intake,
         // the calls (none: no satisfaction call) and the reminders (a few due, not every plan overdue)

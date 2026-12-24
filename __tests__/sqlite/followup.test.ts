@@ -216,7 +216,7 @@ describe("messaging: the triggers (E14)", () => {
         );
         expect(
           tasks(world).filter((task) => task.kind === "messaging.inform")
-        ).toHaveLength(3);
+        ).toHaveLength(4);
       } finally {
         world.close();
       }

@@ -30,7 +30,7 @@ const FIELD_FORM_TEMPLATE: TemplateDefinition = Object.freeze({
 <div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{job.complaint | default:"–"}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Önceki müdahale</div><div class="hd-field__value hd-text">{{job.previous | default:"Kayıtlı müdahale yok"}}</div></div>
 </div>
-<div class="hd-section">YERİNDE YAPILAN İŞLEM</div>
+<div class="hd-section">YERİNDE YAPILAN İŞLER</div>
 <div class="hd-lines"></div>
 <div class="hd-section">DEĞİŞEN PARÇALAR, BAŞLANGIÇ VE BİTİŞ SAATİ, TAHSİL EDİLEN</div>
 <div class="hd-lines"></div>
@@ -88,7 +88,7 @@ const INSTALLATION_REPORT_TEMPLATE: TemplateDefinition = Object.freeze({
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">{{objectLabel}}</div><div class="hd-field__value">{{job.device | default:"–"}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Seri no</div><div class="hd-field__value">{{job.serial | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işlem</div><div class="hd-field__value hd-text">{{job.workDone | default:"–"}}</div></div>
+<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işler</div><div class="hd-field__value hd-text">{{job.workDone | default:"–"}}</div></div>
 </div>
 <div class="hd-section">KONTROLLER</div>
 <ul class="hd-checks hd-checks--boxed">

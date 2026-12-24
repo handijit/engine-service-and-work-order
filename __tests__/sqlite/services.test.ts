@@ -100,6 +100,33 @@ describe("Hizmetler", () => {
           { product: filter.id, quantity: 10_000, unit: "adet", isGone: false },
         ],
       });
+      // One cell of the list written: the rest of the card stays.
+      valueOf(
+        world.call("catalog.service.save", {
+          id,
+          version: service.version,
+          price: 19_000_000,
+        })
+      );
+      expect(
+        valueOf<Service>(world.call("catalog.service.get", { id }))
+      ).toMatchObject({
+        name: "Periyodik bakım 10.000",
+        price: 19_000_000,
+        vatRate: 2000,
+        workHours: 2,
+      });
+      valueOf(
+        world.call("catalog.service.save", {
+          id,
+          version: service.version + 1,
+          price: 18_000_000,
+        })
+      );
+      // A new one needs its name, its price and its rate.
+      expect(
+        refusalOf(world.call("catalog.service.save", { name: "Eksik" }))
+      ).toMatchObject({ code: "INVALID", reason: "serviceIncomplete" });
       // A service of no kind of work, no parts, an unknown kind's code shown as it is.
       const plain = valueOf<string>(
         world.call("catalog.service.save", {

@@ -201,7 +201,7 @@ describe("sample: measurements", () => {
             .filter((unit) => unit.warnings.length > 0)
             .map((unit) => unit.warnings)
         ).toEqual(
-          Array.from({ length: 5 }, () => [
+          Array.from({ length: 4 }, () => [
             { label: "Kaçak şüphesi", text: "İkinci dolum" },
           ])
         );

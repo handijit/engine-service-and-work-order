@@ -193,7 +193,7 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
         amount: 100_000,
         overdue: { count: 1, amount: 100_000 },
       });
-      // The statement: the devir, the work order, its invoice of no amount, the collection.
+      // The statement: the devir, the work order, the collection, the invoice of no amount.
       const statement = statementOf(customer.id);
       expect(
         statement.rows.map((row) => [
@@ -207,17 +207,17 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
         ["opening", "Devir", 50_000, 0, 50_000],
         ["workOrder", `İş emri ${String(order.code)}`, 90_000, 0, 140_000],
         [
-          "invoice",
-          `Fatura ${String(rowOf(world.call("billing.invoice:get", invoice.id)).number)}`,
-          0,
-          0,
-          140_000,
-        ],
-        [
           "collection",
           expect.stringMatching(/^Tahsilat /u),
           0,
           40_000,
+          100_000,
+        ],
+        [
+          "invoice",
+          `Fatura ${String(rowOf(world.call("billing.invoice:get", invoice.id)).number)}`,
+          0,
+          0,
           100_000,
         ],
       ]);

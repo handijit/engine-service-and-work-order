@@ -231,7 +231,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       label: "Parça bekliyor",
       tone: "warning",
     });
-    expect(workOrderStatus("closed").tone).toBe("neutral");
+    expect(workOrderStatus("closed").tone).toBe("success");
     expect(workOrderStatus(null)).toEqual({ label: "–", tone: "neutral" });
     // The work under way in the sector's word (a tyre hotel's "Montajda"), the engine's without.
     expect(workOrderStatus("in_progress")).toEqual({

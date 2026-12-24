@@ -148,9 +148,8 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
         );
         expect(opened.options.type).toHaveLength(5);
         expect(opened.options.employee?.length).toBeGreaterThan(0);
-        // The sample's open and in-work orders (two each), waiting since they were opened; the
-        // two done and waiting to be delivered are not open work.
-        expect(pages.get("R02")?.total).toBe(4);
+        // The sample's six orders still in the shop, waiting since they were opened.
+        expect(pages.get("R02")?.total).toBe(6);
         expect(
           (pages.get("R02")?.rows ?? []).every(
             (row) => typeof row.values.stage_label === "string"

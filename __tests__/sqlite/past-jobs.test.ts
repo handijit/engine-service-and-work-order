@@ -148,7 +148,6 @@ describe("a job entered after its day", () => {
         deliveredAt: string;
       }>(world.call("workorder.timeline", { id }));
       expect(history.map((row) => row.transition)).toEqual([
-        null,
         "start",
         "deliver",
       ]);

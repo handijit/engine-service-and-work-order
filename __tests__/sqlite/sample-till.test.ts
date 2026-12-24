@@ -103,7 +103,7 @@ describe("the sample beside the company's own money", () => {
           complaint: "Deneme",
         });
         partLine(world, order.id, part.id, 10_000);
-        deliver(world, order.id, { vatIncluded: false });
+        deliver(world, order.id);
         valueOf(
           world.call("billing.payment.collect", {
             account: owner,

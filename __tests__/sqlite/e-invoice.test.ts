@@ -362,12 +362,12 @@ describe("e-invoice: the series, the file and the recorded e-document", () => {
       "Ülke: Türkiye",
       "Adres: Atatürk Mah. 5. Sok. No: 7 Çankaya/Ankara",
     ]);
-    // 1,5 hours of 800,00: 1.200,00 at %20.
+    // The labour in one amount: 1.200,00 at %20.
     expect(sheet.lines[0]?.fields.map((field) => field.value)).toEqual([
-      "Periyodik bakım işçiliği",
-      "1,5",
+      "İşçilik",
+      "1",
       expect.any(String),
-      "800,00",
+      "1.200,00",
       "1.200,00",
       "20",
       "240,00",

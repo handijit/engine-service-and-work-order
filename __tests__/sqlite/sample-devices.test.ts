@@ -153,7 +153,7 @@ describe("sample: a device program's devices and calls", () => {
           fieldJobs: count("service_request WHERE status = 'converted'"),
           brands: count("service_brand"),
           warrantyJobs: count(
-            "workorder_coverage c JOIN workorder_work_order w ON w.id = c.work_order_id WHERE c.coverage_type = 'warranty' AND w.status = 'in_progress'"
+            "workorder_coverage c JOIN workorder_work_order w ON w.id = c.work_order_id WHERE c.coverage_type = 'warranty' AND w.status = 'open'"
           ),
           types: count("asset_type WHERE code IN ('TV', 'BUZDOLABI')"),
           technicians: count("employee_staff WHERE title = 'Teknisyen'"),

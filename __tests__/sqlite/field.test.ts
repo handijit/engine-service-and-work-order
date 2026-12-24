@@ -370,7 +370,7 @@ describe("the field module", () => {
         work_done: "Termostat değişti",
       });
       expect(status(parts).status).toBe("awaiting_parts");
-      expect(status(skipped).status).toBe("planned");
+      expect(status(skipped).status).toBe("open");
       // The refused job is as it was: its words undone with it.
       expect(status(blocked).status).toBe("cancelled");
       expect(status(blocked).work_done ?? "").toBe("");

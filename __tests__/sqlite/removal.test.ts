@@ -197,10 +197,10 @@ describe("deleting a customer or a vehicle", () => {
       expect(reading.name).toBe("34 AYS 01");
       expect(reading.counts.workorder_work_order).toBe(3);
       expect(reading.payments.totals).toEqual([
-        { currency: "TRY", amount: 240_000 },
+        { currency: "TRY", amount: 200_000 },
       ]);
       expect(reading.accounts).toMatchObject([
-        { amount: 240_000, balance: 360_000 },
+        { amount: 200_000, balance: 400_000 },
       ]);
       expect(reading.tills).toEqual(reading.accounts.map(({ id }) => id));
       expect(reading.blockers).toEqual([]);

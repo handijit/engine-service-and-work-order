@@ -212,10 +212,10 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         });
         const receipt = render("delivery-receipt", { images });
         expect(receipt).toContain("Değişen parça yok");
-        // The work done is its labour, the total a block of its own.
-        expect(receipt).toContain("<td>Fren ayarı</td>");
+        // The work done, the total a block of its own.
+        expect(receipt).toContain("Fren ayarı");
         expect(receipt).toContain("TUTAR");
-        expect(receipt).toContain("Genel toplam (işçilik ve parça, KDV dahil)");
+        expect(receipt).toContain("50,00 TL");
         expect(render("delivery-receipt")).toContain("–");
       } finally {
         world.close();

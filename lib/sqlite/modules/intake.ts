@@ -111,7 +111,7 @@ const intakeOperations = (
   /** The customer account: `intake` requires `billing`, which registers it. */
   const debts = (): Debts => world.registry.debts.port as Debts;
   /**
-   * A done line as a delivery slip prints it: its words, its quantity, its quality class (its
+   * A line as a delivery slip prints it: its words, its quantity, its quality class (its
    * own, else its card's) and its support period (section 4.2 "destek süresi gün": the card's own
    * days, else its class's in `catalog.qualityClasses`; none for a line with neither).
    */
@@ -219,14 +219,7 @@ const intakeOperations = (
       layouts: DELIVERY_RECEIPT_TEMPLATES,
       data: (orderId, company) => {
         const order = requiredOrder(orderId);
-        // A labour kept for its staff member alone has nothing to say on paper.
-        const lines = workOrders
-          .listLines({ workOrderId: order.id })
-          .filter((line) => line.kind !== "labour" || line.net !== 0);
-        // Whatever is no part is the work: an outside job or a surcharge is in the total too.
-        const labour = lines
-          .filter((line) => line.kind !== "part")
-          .map(supported);
+        const lines = workOrders.listLines({ workOrderId: order.id });
         const parts = lines
           .filter((line) => line.kind === "part")
           .map(supported);
@@ -237,13 +230,15 @@ const intakeOperations = (
           document: { title: "TESLİM FİŞİ", subtitle: order.code },
           issuedOn: issuedOn(requiredOrder(orderId)),
           hasReport: order.complaint !== "" || order.finding !== "",
-          // The work done: the order's own words, and its lines; each line's quality class and
-          // support period, a repair of a model price's among them.
-          labour,
+          // A model price's repair: the quality class and the support period of the work itself.
+          repair:
+            lines
+              .filter((line) => line.partClass !== null && line.kind !== "part")
+              .map(supported)
+              .find((line) => line.className !== null) ?? null,
+          // The parts changed, each with its quality class and support period.
           parts,
-          showQuality: [...labour, ...parts].some(
-            (line) => line.qualityClass !== null
-          ),
+          showQuality: parts.some((line) => line.qualityClass !== null),
           handedTo: delivered?.reason ?? null,
           deliveredAt: delivered?.occurredAt ?? null,
           // Önceki borcunuz + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.

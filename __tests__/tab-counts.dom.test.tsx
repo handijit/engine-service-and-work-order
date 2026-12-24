@@ -157,7 +157,7 @@ describe("the counts on a page's tabs", () => {
   );
 
   it(
-    "are true of Atölye's calendar while its board is open",
+    "say how many jobs Atölye's calendar has",
     async () => {
       plannedJob();
       show("workshop", (tab) => (

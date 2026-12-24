@@ -238,7 +238,7 @@ const PERIOD_REPORT = defineReport({
     { key: "code", label: WORK_ORDER, kind: "code", sort: true },
     { key: "completed_on", label: "Tamamlanma", kind: "date", sort: true },
     { key: "type_name", label: "Tür", kind: "text" },
-    { key: "work_done", label: "Yapılan işlem", kind: "text", width: 40 },
+    { key: "work_done", label: "Yapılan işler", kind: "text", width: 40 },
     { key: "labour_net", label: "İşçilik", kind: "money", total: "sum" },
     { key: "part_net", label: "Parça", kind: "money", total: "sum" },
     { key: "net", label: "Matrah", kind: "money", total: "sum" },

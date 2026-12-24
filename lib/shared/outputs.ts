@@ -287,11 +287,11 @@ const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
 <div class="hd-section">02 · {{terms.object | upper}}</div>
 ${OBJECT_BOXES}
 {{/if}}
-<div class="hd-section">03 · ŞİKÂYET VE YAPILAN İŞLEM</div>
+<div class="hd-section">03 · ŞİKÂYET VE YAPILAN İŞLER</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Tespit</div><div class="hd-field__value hd-text">{{workOrder.finding | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işlem</div><div class="hd-field__value hd-text">{{workOrder.workDone | default:"–"}}</div></div>
+<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işler</div><div class="hd-field__value hd-text">{{workOrder.workDone | default:"–"}}</div></div>
 </div>
 <div class="hd-section">04 · KALEMLER</div>
 <table class="hd-table">
@@ -403,8 +403,7 @@ ${SIGNATURE_BOXES}
 
 /**
  * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the customer with the address, the complaint and
- * the finding (each only when written), the order's work (its own words and its labour
- * lines), the parts changed with their support days, the totals in a block of their
+ * the finding and the work done (each only when written), the parts changed with their support days, the totals in a block of their
  * own (not read as the parts' sum), who took the object and the signature boxes.
  */
 const DELIVERY_RECEIPT_TEMPLATES = onPapers(
@@ -419,18 +418,10 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 {{#if workOrder.complaint}}<div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint}}</div></div>{{/if}}
 {{#if workOrder.finding}}<div class="hd-field hd-field--4"><div class="hd-field__label">Tespit</div><div class="hd-field__value hd-text">{{workOrder.finding}}</div></div>{{/if}}
 </div>{{/if}}
-<div class="hd-section">YAPILAN İŞLEM</div>
-{{#if workOrder.workDone}}<div class="hd-boxes"><div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işlem</div><div class="hd-field__value hd-text">{{workOrder.workDone}}</div></div></div>{{/if}}
-<table class="hd-table">
-<thead><tr><th>İşçilik</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th><th class="num">Destek (gün)</th>{{/if}}</tr></thead>
-<tbody>
-{{#each labour as line}}
-<tr><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{line.className | default:"–"}}</td><td class="num">{{line.supportDays | default:"–"}}</td>{{/if}}</tr>
-{{else}}
-<tr><td colspan="2" class="hd-muted">İşçilik yok.</td></tr>
-{{/each}}
-</tbody>
-</table>
+{{#if workOrder.workDone}}<div class="hd-section">YAPILAN İŞLER</div>
+<div class="hd-boxes"><div class="hd-field hd-field--4"><div class="hd-field__value hd-text">{{workOrder.workDone}}</div></div>{{#if repair}}
+<div class="hd-field hd-field--2"><div class="hd-field__label">Kalite</div><div class="hd-field__value">{{repair.className}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Destek (gün)</div><div class="hd-field__value">{{repair.supportDays | default:"–"}}</div></div>{{/if}}</div>{{/if}}
 <div class="hd-section">DEĞİŞEN PARÇALAR</div>
 <table class="hd-table">
 <thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}<th class="num">Destek (gün)</th></tr></thead>
@@ -486,11 +477,11 @@ const SERVICE_REPORT_TEMPLATE: TemplateDefinition = Object.freeze({
   css: TOTALS_CSS,
   source: `{{> letterhead}}
 ${customerBoxes(ADDRESS_BOX)}
-<div class="hd-section">TESPİT VE YAPILAN İŞLEM</div>
+<div class="hd-section">TESPİT VE YAPILAN İŞLER</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Tespit</div><div class="hd-field__value hd-text">{{workOrder.finding | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işlem</div><div class="hd-field__value hd-text">{{workOrder.workDone | default:"–"}}</div></div>
+<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işler</div><div class="hd-field__value hd-text">{{workOrder.workDone | default:"–"}}</div></div>
 </div>
 <div class="hd-section">PARÇA VE İŞÇİLİK</div>
 <table class="hd-table">
