@@ -3,6 +3,7 @@ import {
   findPartyReferences,
 } from "@handijitcom/domain-party/testing";
 import { serviceTexts } from "@handijitcom/engine-service-and-work-order";
+import { SERVICE_SAMPLE_SCRIPT } from "@handijitcom/engine-service-and-work-order/sqlite";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -24,6 +25,7 @@ let engine: ServiceWorld;
 beforeEach(() => {
   world = createTestWorld({
     sector: {
+      sample: SERVICE_SAMPLE_SCRIPT,
       operations: (opened) => {
         // The same services over the open file, as the host makes them.
         engine = createServiceWorld(opened, {
@@ -69,6 +71,35 @@ const EXEMPT = {
   "workflow_transition.subject_id": "a work order",
 };
 
+/**
+ * Every row of the file but the journal's and the ledger's own (it is only added to), without the
+ * row's version and its last change. `reminder_item`, a computer's own inbox that is made anew from
+ * the reminders and is not journaled, is never written by this engine.
+ */
+const rowsOfFile = (): Record<string, unknown[]> => {
+  const { db } = engine.engine.context;
+  const names = db
+    .prepare(
+      `SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table'
+         AND name NOT LIKE 'sqlite~_%' ESCAPE '~' AND name NOT LIKE 'data~_%' ESCAPE '~'
+         AND name NOT IN ('party_movement', 'party_allocation', 'party_item_due', 'reminder_item') ORDER BY name`
+    )
+    .all() as { name: string }[];
+  return Object.fromEntries(
+    names.map(({ name }) => [
+      name,
+      (db.prepare(`SELECT * FROM "${name}"`).all() as object[])
+        .map((row) =>
+          JSON.stringify({ ...row, version: undefined, updated_at: undefined })
+        )
+        .sort(),
+    ])
+  );
+};
+
+/** Undoes a trial. */
+class Undo extends Error {}
+
 describe("two cards of one customer", () => {
   // Every table of the chain: a package missing in `world.ts`, or a new column that names a
   // card, fails here. A column that never names one is exempt, with the reason (ORTAK §17).
@@ -82,6 +113,49 @@ describe("two cards of one customer", () => {
       });
       expect(problems).toEqual([]);
       expect(checked.length).toBeGreaterThan(20);
+    },
+    SLOW
+  );
+
+  // The same columns, each with a row of its own: taking the merge back leaves the file as it was.
+  // A mover that does not write what it moved to the journal fails here.
+  it(
+    "gives every row back to its card when the merge is taken back",
+    () => {
+      const { data } = engine.engine.context;
+      const { party } = engine.services;
+      const lost: string[] = [];
+      let tried = 0;
+      auditPartyMerge({
+        data,
+        exempt: EXEMPT,
+        party: {
+          accounts: party.accounts,
+          contacts: {
+            ...party.contacts,
+            merge: (input) => {
+              const before = rowsOfFile();
+              const answer = party.contacts.merge(input);
+              try {
+                data.transaction(() => {
+                  party.contacts.unmerge({ mergeId: input.mergeId });
+                  const after = rowsOfFile();
+                  tried += 1;
+                  for (const table of Object.keys(before))
+                    if (String(before[table]) !== String(after[table]))
+                      lost.push(table);
+                  throw new Undo();
+                });
+              } catch (error) {
+                if (!(error instanceof Undo)) lost.push(String(error));
+              }
+              return answer;
+            },
+          },
+        },
+      });
+      expect(lost).toEqual([]);
+      expect(tried).toBeGreaterThan(20);
     },
     SLOW
   );
@@ -189,6 +263,113 @@ describe("two cards of one customer", () => {
           world.call("transfer.integrity", {})
         ).journal.ok
       ).toBe(true);
+    },
+    SLOW
+  );
+
+  const merge = (keep: string, gone: string) =>
+    valueOf(
+      world.call("party.duplicates.merge", {
+        keep,
+        merge: gone,
+        version: rowOf(world.call("party.account:get", gone)).version,
+      })
+    );
+  const merged = (account: string) =>
+    valueOf<{ id: string; name: string } | null>(
+      world.call("party.duplicates.merged", { account })
+    );
+
+  it(
+    "opens the card that went again, both with their own jobs, papers, debt and payments",
+    () => {
+      valueOf(world.call("sample.load"));
+      // The two customers of the sample with the most work.
+      const [keep, gone] = world
+        .read<{ id: string }>(
+          `SELECT customer_account_id AS id FROM workorder_work_order WHERE deleted_at IS NULL
+            GROUP BY customer_account_id ORDER BY COUNT(*) DESC, customer_account_id LIMIT 2`
+        )
+        .map(({ id }) => id) as [string, string];
+      const { name } = rowOf(world.call("party.account:get", gone));
+      const pages = () =>
+        [keep, gone].map((account) => [
+          valueOf(world.call("billing.account.state", { account })),
+          valueOf<{ rows: { date: string; balance: number }[] }>(
+            world.call("billing.statement", {
+              account,
+              from: "2000-01-01",
+              to: "2100-01-01",
+            })
+          ).rows.map(({ date, balance }) => [date, balance]),
+        ]);
+      const before = { file: rowsOfFile(), pages: pages() };
+      merge(keep, gone);
+      expect(rowsOfFile()).not.toEqual(before.file);
+      const went = merged(keep) as { id: string; name: string };
+      expect(went.name).toBe(name);
+      expect(
+        valueOf(world.call("party.duplicates.unmerge", { merge: went.id }))
+      ).toMatchObject({ id: gone, name });
+      expect(merged(keep)).toBeNull();
+      expect(rowsOfFile()).toEqual(before.file);
+      expect(pages()).toEqual(before.pages);
+      expect(
+        valueOf<{ journal: { ok: boolean } }>(
+          world.call("transfer.integrity", {})
+        ).journal.ok
+      ).toBe(true);
+    },
+    SLOW
+  );
+
+  it(
+    "does not take a merge back once the card that stayed has a new record, and says why",
+    () => {
+      const [keep, gone] = [card("Veli Can"), card("Veli C.")];
+      merge(keep.id, gone.id);
+      const went = merged(keep.id) as { id: string };
+      save(world, "workorder.work-order", {
+        type: orderSetup(world).type.id,
+        account: keep.id,
+      });
+      const answer = world.call("party.duplicates.unmerge", { merge: went.id });
+      expect(refusalOf(answer).code).toBe("BLOCKED");
+      expect((answer as { message: string }).message).toContain(
+        "Birleştirmeden sonra yeni kayıt yazıldı"
+      );
+    },
+    SLOW
+  );
+
+  it(
+    "offers nothing for a merge the journal does not tell of, nor once the customer was deleted",
+    () => {
+      const [keep, gone] = [card("Veli Can"), card("Veli C.")];
+      expect(merged(keep.id)).toBeNull();
+      merge(keep.id, gone.id);
+      const went = merged(keep.id) as { id: string };
+      const { journal } = engine.engine.context.data;
+      // An earlier version's merge: the map names it, the journal has no event of it.
+      const { read } = journal;
+      journal.read = (query) => read(query).filter(({ op }) => op !== "event");
+      expect(merged(keep.id)).toBeNull();
+      journal.read = read;
+
+      const asked = { type: "account", id: keep.id };
+      const { token } = valueOf<{ token: string }>(
+        world.call("records.removal.read", asked)
+      );
+      valueOf(world.call("records.removal.run", { ...asked, token }));
+      expect(
+        world.call("party.duplicates.merged", { account: keep.id })
+      ).toMatchObject({ ok: false });
+      expect(
+        world.call("party.duplicates.unmerge", { merge: went.id })
+      ).toMatchObject({ ok: false });
+      expect(world.call("party.account:get", gone.id)).toMatchObject({
+        ok: false,
+      });
     },
     SLOW
   );

@@ -53,7 +53,7 @@ import {
   useService,
 } from "../kit";
 import type { Page } from "../kit";
-import { MergeDialog, useDuplicateWarning } from "./duplicates";
+import { MergeDialog, useMergeBack, useDuplicateWarning } from "./duplicates";
 import { RemovalDialog } from "./removal";
 import { MessageButton, MessageDialog, objectValues } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
@@ -893,6 +893,9 @@ const CustomerPage = ({
     "edit" | "invoice" | "collect" | "object" | "merge" | "remove" | null
   >(null);
   const [round, setRound] = useState(0);
+  const mergeBack = useMergeBack(id, round, () =>
+    setRound((value) => value + 1)
+  );
   const [range, setRange] = useState<StatementRange>(statementRange);
   const orderColumns = useOrderColumns("customer");
   const identity = objectIdentity(profile);
@@ -1051,6 +1054,7 @@ const CustomerPage = ({
             isWrite: true,
             onSelect: () => setDialog("merge"),
           },
+          ...mergeBack.actions,
           {
             id: "remove",
             label: "Müşteriyi sil",
@@ -1243,6 +1247,7 @@ const CustomerPage = ({
           onSaved={reload}
         />
       ) : null}
+      {mergeBack.dialog}
       {dialog === "merge" && account !== null ? (
         <MergeDialog
           keep={account}

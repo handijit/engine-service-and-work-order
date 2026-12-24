@@ -489,6 +489,36 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
         return getAccount(keep) as RecordServiceRow;
       },
     }),
+    "party.duplicates.merged": operation({
+      input: z.object({ account: z.string().min(1) }),
+      run: ({ account }) => {
+        const merged = party.contacts.lastMerged(
+          contactOf(account) as ContactId
+        );
+        // A merge the journal does not tell of (an earlier version's) cannot be taken back.
+        const isTold =
+          merged !== null &&
+          world.engine.context.data.journal
+            .read({
+              table: "party_contact",
+              rowId: merged.id,
+              limit: Number.MAX_SAFE_INTEGER,
+            })
+            .some(({ changes }) => changes["event"] === "party.contact.merged");
+        return isTold ? merged : null;
+      },
+    }),
+    "party.duplicates.unmerge": operation({
+      /** The card that went, as `party.duplicates.merged` names it. */
+      input: z.object({ merge: z.string().min(1) }),
+      write: true,
+      run: ({ merge }) => {
+        const { contact } = party.contacts.unmerge({
+          mergeId: merge as ContactId,
+        });
+        return getAccount(accountOf(contact.id) as string) as RecordServiceRow;
+      },
+    }),
     "party.caller.lookup": operation({
       input: z.object({ phone: z.string().min(1) }),
       run: ({ phone }) => {

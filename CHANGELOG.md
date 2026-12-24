@@ -27,6 +27,9 @@ All notable changes to this package are documented here. The format follows
 - Two cards of one customer: a new customer that looks like a kept one (phone, tax number, name) is said, at the intake
   while the owner is typed as well ("Bunu kullan"); "Başka bir müşteriyle birleştir" on the customer's page moves every
   record of the other card to this one in one transaction (`party.duplicates.find`, `party.duplicates.merge`).
+  "Birleştirmeyi geri al" there, and "Geri al" in the merge's toast, open the card that went again with its own
+  vehicles, jobs, invoices, payments and debt; refused with its reason once this customer has a new record
+  (`party.duplicates.merged`, `party.duplicates.unmerge`).
 
 ### Changed
 
@@ -41,7 +44,7 @@ All notable changes to this package are documented here. The format follows
   (`workorder.type.usual`), the sector's `intake.workType` / `request.workType` until it has a job; a periodic
   maintenance never (`maintenance.workTypes`, `workorder.neverUsualTypes`).
 - A staff member who left is no longer offered; the name stays on the records that have it.
-- Needs app-kit 8.21, domain-product 4, domain-party 1.19 and domain-attachment 2; a job's files are added as files, a
+- Needs app-kit 8.21, domain-product 4, domain-party 1.20 and domain-attachment 2; a job's files are added as files, a
   paper without one is not offered.
 
 ### Fixed

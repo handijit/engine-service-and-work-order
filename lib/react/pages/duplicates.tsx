@@ -4,7 +4,14 @@ import {
   useNavigation,
   WriteFormDialog,
 } from "@handijitcom/app-kit/react";
-import { formatPhone, FormGrid, FormGridItem, toast } from "@handijitcom/ui";
+import { useTakenBack } from "@handijitcom/app-kit/program-react";
+import {
+  ConfirmDialog,
+  formatPhone,
+  FormGrid,
+  FormGridItem,
+  toast,
+} from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
@@ -111,7 +118,77 @@ const useDuplicateWarning = () => {
   };
 };
 
-/** Birleştir: the other card's vehicles, jobs, debt and payments come to this one; it cannot be undone. */
+/** Takes a merge back: the card that went opens again with everything that was its own. */
+const useUnmerge = (onDone: () => void): ((merge: string) => Promise<void>) => {
+  const { call } = useService();
+  const takenBack = useTakenBack();
+  return async (merge) => {
+    try {
+      const { name } = await call<{ name: string }>(
+        "party.duplicates.unmerge",
+        { merge }
+      );
+      toast.success(`Birleştirme geri alındı, ${name} yeniden açıldı.`);
+      onDone();
+      takenBack();
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+  };
+};
+
+/** "Birleştirmeyi geri al" of a customer's Diğer işlemler, there while another card is merged into it. */
+const useMergeBack = (
+  account: string,
+  round: number,
+  onDone: () => void
+): {
+  readonly actions: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly isWrite: boolean;
+    readonly onSelect: () => void;
+  }[];
+  readonly dialog: ReactElement | null;
+} => {
+  const { call, lower } = useService();
+  const unmerge = useUnmerge(onDone);
+  const [isAsked, setAsked] = useState(false);
+  const { data: merged } = useLoad(
+    () =>
+      call<{ readonly id: string; readonly name: string } | null>(
+        "party.duplicates.merged",
+        { account }
+      ),
+    [account, round]
+  );
+  if (merged === null) return { actions: [], dialog: null };
+  return {
+    actions: [
+      {
+        id: "unmerge",
+        label: "Birleştirmeyi geri al",
+        isWrite: true,
+        onSelect: () => setAsked(true),
+      },
+    ],
+    dialog: (
+      <ConfirmDialog
+        isOpen={isAsked}
+        title="Birleştirme geri alınsın mı?"
+        description={`${merged.name} yeniden açılır; kendi ${lower("object")} kayıtları, işleri, faturaları, ödemeleri ve borcu ona döner.`}
+        confirmLabel="Birleştirmeyi geri al"
+        onClose={() => setAsked(false)}
+        onConfirm={async () => {
+          await unmerge(merged.id);
+          setAsked(false);
+        }}
+      />
+    ),
+  };
+};
+
+/** Birleştir: the other card's vehicles, jobs, debt and payments come to this one. */
 const MergeDialog = ({
   keep,
   onClose,
@@ -128,6 +205,7 @@ const MergeDialog = ({
 }): ReactElement => {
   const { call } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const unmerge = useUnmerge(onMerged);
   const [other, setOther] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -148,16 +226,21 @@ const MergeDialog = ({
     if (other === null) return;
     setSaving(true);
     try {
-      const { version } = await call<{ version: number }>(
+      const gone = await call<{ version: number; contact_id: string }>(
         "party.account:get",
         other
       );
       await call("party.duplicates.merge", {
         keep: keep.id,
         merge: other,
-        version,
+        version: gone.version,
       });
-      toast.success("İki müşteri birleştirildi.");
+      toast.success("İki müşteri birleştirildi.", {
+        action: {
+          label: "Geri al",
+          onClick: () => void unmerge(gone.contact_id),
+        },
+      });
       onMerged();
     } catch (cause) {
       setError(sayError(cause));
@@ -169,7 +252,7 @@ const MergeDialog = ({
       isOpen
       onClose={onClose}
       title={`${keep.name} ile birleştir`}
-      description="Seçilen müşterinin kayıtları, işleri, borcu ve ödemeleri bu müşteriye geçer; o kayıt kalkar. Bu işlem geri alınamaz."
+      description="Seçilen müşterinin kayıtları, işleri, borcu ve ödemeleri bu müşteriye geçer; o kayıt kalkar. Yanlış müşteriyi seçtiyseniz, bu müşteriye yeni bir işlem yazılana kadar “Birleştirmeyi geri al” ile dönersiniz."
       submitLabel="Birleştir"
       onSubmit={submit}
       isSubmitting={isSaving}
@@ -204,4 +287,10 @@ const MergeDialog = ({
   );
 };
 
-export { candidatesOf, MergeDialog, useDuplicates, useDuplicateWarning };
+export {
+  candidatesOf,
+  MergeDialog,
+  useDuplicates,
+  useDuplicateWarning,
+  useMergeBack,
+};
