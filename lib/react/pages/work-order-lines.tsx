@@ -812,7 +812,6 @@ const WorkOrderLines = ({
                   <WriteButton
                     type="button"
                     variant={UIVariant.SECONDARY}
-                    aria-pressed={isWaiting}
                     onClick={() => onWaiting(!isWaiting)}
                   >
                     {isWaiting ? "Parça geldi" : "Parça bekliyor"}

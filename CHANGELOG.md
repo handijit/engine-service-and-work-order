@@ -11,6 +11,8 @@ All notable changes to this package are documented here. The format follows
 
 - `tourTargets.firstRow` opens the record of a list whose first cell is typed in its place (Parça ve stok): it opened
   that cell.
+- "Parça bekliyor" and "Parça geldi" are read as what they do: the button said it was pressed too, under a name that
+  changed.
 
 ## [15.1.0] - 2026-12-25
 
