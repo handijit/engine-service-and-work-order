@@ -309,19 +309,17 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     ledger.settle(order.customerAccountId as AccountId);
   };
 
-  /** Sets the payment day (vade) of the customer's open debt of an order ("Veresiye bırak"). */
+  /** Sets the payment day (vade) of an order's debt that is open ("Veresiye bırak"). */
   const setDue = (order: WorkOrder, dueOn: string): void => {
     if (dueOn < world.today())
       throw serviceError("INVALID", world.texts.dueBeforeToday, {
         fields: [{ field: "dueOn", message: world.texts.dueBeforeToday }],
         details: { reason: "dueBeforeToday" },
       });
-    const debt = orderDebt(order);
-    if (debt.movement === null || debt.open === 0)
-      throw serviceError("WRONG_STATUS", world.texts.nothingDue, {
-        details: { reason: "nothingDue" },
-      });
-    ledger.setDue({ movementId: debt.movement as MovementId, dueOn });
+    ledger.setDue({
+      movementId: orderDebt(order).movement as MovementId,
+      dueOn,
+    });
   };
 
   /**

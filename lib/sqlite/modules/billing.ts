@@ -727,10 +727,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           quantity: line.line.quantity as never,
           unitCode: line.line.unitCode,
           unitPrice: line.line.unitPrice as never,
-          discountRates:
-            line.line.discountRate === 0
-              ? []
-              : [line.line.discountRate as never],
+          discountRates: [],
           vatRate: line.line.vatRate as never,
           origin: { type: LINE_TYPE, id: line.line.id },
         }

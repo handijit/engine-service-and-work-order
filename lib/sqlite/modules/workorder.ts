@@ -23,6 +23,7 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import type { Debts } from "../debt";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import {
@@ -389,7 +390,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     accounts,
     object,
     openOnly = false,
-    since,
   }: WorkOrderSummaryQuery): readonly WorkOrderSummary[] => {
     const where = allOf([
       { sql: "w.deleted_at IS NULL", params: [] },
@@ -406,12 +406,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             params: [],
           }
         : { sql: "", params: [] },
-      since === undefined
-        ? { sql: "", params: [] }
-        : {
-            sql: "COALESCE(w.completed_on, w.opened_on) >= ?",
-            params: [since],
-          },
     ]);
     return db
       .prepare(
@@ -731,7 +725,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             ? 0
             : amounts.of(workOrder).vat,
           // What the customer still owes of this job.
-          due: world.registry.debts.port?.orderDebt(order).open ?? 0,
+          due: (world.registry.debts.port as Debts).orderDebt(order).open,
         };
       },
     }),

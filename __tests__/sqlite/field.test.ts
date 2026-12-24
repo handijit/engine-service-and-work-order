@@ -347,7 +347,12 @@ describe("the field module", () => {
               collected: 150_000,
               method: "cash",
             },
-            { workOrder: parts, outcome: "parts" },
+            {
+              workOrder: parts,
+              outcome: "parts",
+              collected: 20_000,
+              method: "cash",
+            },
             { workOrder: skipped, outcome: "skip" },
             { workOrder: blocked, outcome: "done", workDone: "Yapıldı" },
           ],
@@ -371,15 +376,20 @@ describe("the field module", () => {
       });
       expect(status(parts).status).toBe("awaiting_parts");
       expect(status(skipped).status).toBe("open");
+      // A field job is told from its opening to its end, its start left out.
+      const { history } = valueOf<{ history: { transition: string | null }[] }>(
+        world.call("workorder.timeline", { id: done })
+      );
+      expect(history.map((row) => row.transition)).not.toContain("start");
       // The refused job is as it was: its words undone with it.
       expect(status(blocked).status).toBe("cancelled");
       expect(status(blocked).work_done ?? "").toBe("");
       // The cash went in for the customer.
       expect(
         world.read<{ n: number }>(
-          "SELECT COUNT(*) AS n FROM treasury_movement WHERE amount = 150000"
+          "SELECT COUNT(*) AS n FROM treasury_movement WHERE amount IN (150000, 20000)"
         )[0]
-      ).toEqual({ n: 1 });
+      ).toEqual({ n: 2 });
       // An installation job prints its report; another does not count as one.
       const installation = job(
         {

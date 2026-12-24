@@ -76,13 +76,10 @@ type Item = {
   params?: Record<string, unknown> | undefined;
 };
 
-/** The work order a printout's photos belong to: `params.workOrder`, else its record. */
+/** The work order a printout's photos belong to: its record. */
 const photosOf = (item: Item): Entity => ({
   type: "workorder.work_order",
-  id:
-    typeof item.params?.workOrder === "string"
-      ? item.params.workOrder
-      : item.record,
+  id: item.record,
 });
 
 /** A refusal's sentence; none for a fault the data process did not word. */

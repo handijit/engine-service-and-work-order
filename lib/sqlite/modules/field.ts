@@ -87,7 +87,7 @@ const INSTALLATION_TYPES = "workorder.installationTypes";
 const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const db = world.engine.context.db;
 
-  /** Another module's operation: its row or value, its refusal thrown. */
+  /** Another module's operation: its value, its refusal thrown. */
   const call = <T>(channel: string, input?: unknown): T => {
     const answer = (
       ops[channel] as (input?: unknown) => Record<string, unknown>
@@ -101,7 +101,7 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           details: answer.details as never,
         }
       );
-    return ("row" in answer ? answer.row : answer.value) as T;
+    return answer.value as T;
   };
 
   const SELECT = `SELECT w.id AS id, w.version AS version, w.code AS code, w.status AS status,

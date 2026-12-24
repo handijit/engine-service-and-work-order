@@ -5,7 +5,7 @@ import {
   WORK_ORDER_STATUS_OPTIONS,
 } from "@handijitcom/engine-service-and-work-order";
 
-import { notFound, SYSTEM_ACTOR } from "./world";
+import { SYSTEM_ACTOR } from "./world";
 import type { ServiceWorld } from "./world";
 
 const quoted = (text: string): string => `'${text.replace(/'/g, "''")}'`;
@@ -40,8 +40,8 @@ type OrderFlow = {
 const orderFlow = (world: ServiceWorld): OrderFlow => {
   const { workOrders, workflow } = world.services;
   const order = (orderId: string): WorkOrder =>
-    workOrders.getWorkOrder({ id: orderId }) ??
-    notFound(world, "workOrder", "workOrderNotFound");
+    // Its caller read the order already.
+    workOrders.getWorkOrder({ id: orderId }) as WorkOrder;
   const step: OrderFlow["step"] = (orderId, transition, reason) => {
     workflow.transition(world.actor() ?? SYSTEM_ACTOR, {
       subjectType: WORK_ORDER_TYPE,
@@ -66,9 +66,8 @@ const orderFlow = (world: ServiceWorld): OrderFlow => {
     finish: (orderId, reason) => {
       const { status } = order(orderId);
       if (status === "open") step(orderId, "start", reason);
-      else if (status !== "in_progress" && status !== "completed")
-        step(orderId, "resume", reason);
-      if (status !== "completed") step(orderId, "complete", reason);
+      else if (status !== "in_progress") step(orderId, "resume", reason);
+      step(orderId, "complete", reason);
     },
   };
 };

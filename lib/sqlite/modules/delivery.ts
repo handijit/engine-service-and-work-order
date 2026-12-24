@@ -177,7 +177,11 @@ const deliveryOperations = (
         world.registry.settle.order?.(order.id);
         flow.finish(order.id);
         const invoices = invoice
-          ? (world.registry.invoices.issue?.(order.id) ?? [])
+          ? (
+              world.registry.invoices.issue as NonNullable<
+                typeof world.registry.invoices.issue
+              >
+            )(order.id)
           : [];
         const receipt =
           payment === undefined

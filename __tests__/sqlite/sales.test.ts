@@ -618,6 +618,8 @@ describe("the sales module", () => {
         quantity: 15_000,
         vatRate: 2000,
       });
+      // Half a service brings no parts: it is a line of its own words.
+      line(plain, { product: service, kind: "part", quantity: 5_000 });
       valueOf(
         world.call("sales.quote.give", {
           id: plain,
@@ -684,6 +686,7 @@ describe("the sales module", () => {
         ).lines
         // One labour amount: 1,5 × 150,00.
       ).toMatchObject([
+        { kind: "part", quantity: 5_000, itemId: null },
         { kind: "labour", quantity: 10_000, unitPrice: 2_250_000 },
       ]);
     },

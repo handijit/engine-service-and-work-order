@@ -100,7 +100,6 @@ type ReturnRow = {
   repeat_of_id: string;
   opened_on: string;
   return_confirmed_at: string;
-  earlier_completed_on: string | null;
 };
 
 /** A rule's scope key: the work order's type. */
@@ -231,8 +230,8 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       db
         .prepare(
           `SELECT w.id AS id, w.repeat_of_id AS repeat_of_id, w.opened_on AS opened_on,
-             w.return_confirmed_at AS return_confirmed_at, e.completed_on AS earlier_completed_on
-           FROM workorder_work_order w JOIN workorder_work_order e ON e.id = w.repeat_of_id
+             w.return_confirmed_at AS return_confirmed_at
+           FROM workorder_work_order w
            WHERE w.deleted_at IS NULL AND w.return_job = 1
            ORDER BY w.return_confirmed_at, w.id`
         )
@@ -249,16 +248,15 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
               WHERE subject_id = ? AND transition_key = 'deliver' AND deleted_at IS NULL
               ORDER BY seq DESC LIMIT 1`
           )
-          .get(row.repeat_of_id) as { occurred_at: string } | undefined;
+          .get(row.repeat_of_id) as { occurred_at: string };
         return {
           jobType: WORK_ORDER_TYPE,
           jobId: row.repeat_of_id,
           returnType: WORK_ORDER_TYPE,
           returnId: row.id,
           previousDeliveredOn:
-            delivered === undefined
-              ? (row.earlier_completed_on as string)
-              : dayOf(delivered.occurred_at),
+            // A job ends only by its handing over.
+            dayOf(delivered.occurred_at),
           returnOpenedOn: row.opened_on,
           date: dayOf(row.return_confirmed_at),
         };

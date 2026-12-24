@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { orderSetup, step } from "../support/parts";
 import {
   deliver,
+  refusalOf,
   rowOf,
   save,
   setLabour,
@@ -127,6 +128,25 @@ describe("the payment at Teslim et", () => {
     },
     SLOW
   );
+
+  it("writes nothing when the payment or its day is refused", () => {
+    const job = jobOf(100_000);
+    const { version } = valueOf<{ version: number }>(
+      world.call("workorder.delivery", { workOrder: job })
+    );
+    const refused = (input: object) =>
+      refusalOf(
+        world.call("workorder.deliver", { workOrder: job, version, ...input })
+      );
+    expect(
+      refused({ payment: { amount: 100_000, method: "cheque" } }).code
+    ).toBe("INVALID");
+    expect(refused({ dueOn: "2026-12-23" }).reason).toBe("dueBeforeToday");
+    expect(rowOf(world.call("workorder.work-order:get", job)).status).toBe(
+      "in_progress"
+    );
+    expect(dueOf(job)).toBe(100_000);
+  });
 
   it(
     "counts the job's own deposit first",

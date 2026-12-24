@@ -62,7 +62,8 @@ const orderAmounts = (world: ServiceWorld): OrderAmounts => {
       lines: lines.map((line) => ({
         quantity: line.quantity,
         unitPrice: line.unitPrice,
-        discountRates: line.discountRate === 0 ? [] : [line.discountRate],
+        // A line has no discount of its own: its price is typed as it is.
+        discountRates: [],
         vatRate: line.vatRate,
       })) as unknown as LineInput[],
     });

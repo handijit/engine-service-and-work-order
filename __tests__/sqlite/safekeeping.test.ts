@@ -230,6 +230,16 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
         expect(
           valueOf<{ html: string }>(render("receipt-80:release", box.id)).html
         ).toContain("Zeynep");
+        // Another object has the same code: the slip names the vehicle as the goods do.
+        save(world, "asset.object", {
+          type: save(world, "asset.type", { code: "RMK", name: "Römork" }).id,
+          code: "06 ABC 06",
+          name: "Römork",
+          owner: owner.id,
+        });
+        expect(
+          valueOf<{ html: string }>(render("A5", set.id)).html
+        ).not.toContain("Römork");
         expect(refusalOf(render("A5:release", set.id)).reason).toBe(
           "notReleased"
         );

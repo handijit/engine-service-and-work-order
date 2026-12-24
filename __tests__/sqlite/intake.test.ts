@@ -249,10 +249,16 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             description: "Jant kapakları",
           })
         );
-        const kept = deliver(world, order, {
-          labels: [extra.label],
-          handedTo: "Ahmet Demir",
-        });
+        const kept = deliver(world, order, { labels: [extra.label] });
+        // No job, no slip.
+        expect(
+          refusalOf(
+            world.call("outputs.render", {
+              output: "delivery-receipt",
+              record: "01a26e49-0000-7000-8000-000000000000",
+            })
+          ).reason
+        ).toBe("workOrderNotFound");
         expect(kept.status).toBe("delivered");
         expect(kept.kept).toHaveLength(1);
         expect(

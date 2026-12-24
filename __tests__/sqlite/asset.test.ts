@@ -105,6 +105,29 @@ describe("asset: types, objects and plans", () => {
         owner: null,
       });
       expect(ended.owner).toBeNull();
+      // An owner of an earlier day: their row stays, ended the day before.
+      const long = save(world, "asset.object", {
+        type: boiler.id,
+        code: "SN-003",
+        owner: owner.id,
+      });
+      const db = writer(world);
+      db.prepare(
+        "UPDATE asset_ownership SET from_date = '2020-01-01' WHERE object_id = ?"
+      ).run(long.id);
+      db.close();
+      const left = save(world, "asset.object", {
+        id: long.id,
+        version: long.version,
+        owner: null,
+      });
+      expect(left.owner).toBeNull();
+      expect(
+        world.read(
+          "SELECT id FROM asset_ownership WHERE object_id = ? AND deleted_at IS NULL AND to_date IS NOT NULL",
+          long.id
+        )
+      ).toHaveLength(1);
       save(world, "asset.object", {
         id: child.id,
         version: child.version,

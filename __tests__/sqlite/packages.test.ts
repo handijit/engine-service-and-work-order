@@ -163,6 +163,10 @@ describe("Montaj paketleri", () => {
     setLabour(world, order, { unitPrice: 1_000_000 });
     setQuantity(order, bracketLine, 10_000);
     expect(labour()).toBe(0);
+    // With the labour taken off, what goes over is the labour.
+    setLabour(world, order, { unitPrice: 0 });
+    setQuantity(order, bracketLine, 20_000);
+    expect(labour()).toBe(6_000_000);
   });
 
   it("brings a service's parts at their own price, kept with no package", () => {

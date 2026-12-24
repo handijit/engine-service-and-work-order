@@ -49,7 +49,6 @@ type CandidateRow = {
   readonly type_name: string;
   readonly object_id: string;
   /** The day the work was done (the day it was opened for an older order that has none). */
-  readonly done_on: string;
   readonly description: string;
   readonly part_class: string | null;
   readonly card_class: string | null;
@@ -61,10 +60,9 @@ const OBJECT_ENTITY = "asset.object";
 /**
  * The support period of repairs (`warranty`, engine document section 5.2 "destek süresi
  * denetimi"; a phone repair's parts are supported by their quality class, `ux/service-and-work-
- * order.md` section 1.3): a line of a completed, delivered
- * or closed work order is supported for its part's own days, else its quality class's
- * (`catalog.qualityClasses`), from the day the work order was handed over (else the day it was
- * done). `warranty.supportPeriod.check` answers one object's longest-running period;
+ * order.md` section 1.3): a line of a delivered or closed
+ * work order is supported for its part's own days, else its quality class's
+ * (`catalog.qualityClasses`), from the day the work order was handed over. `warranty.supportPeriod.check` answers one object's longest-running period;
  * `warranty.supportPeriod.list` answers each object's last day for a list.
  */
 const warrantySupportOperations = (world: ServiceWorld): ModuleOps => {
@@ -75,7 +73,7 @@ const warrantySupportOperations = (world: ServiceWorld): ModuleOps => {
     db
       .prepare(
         `SELECT w.id AS order_id, w.code, w.type_id, t.name AS type_name, w.object_id,
-                COALESCE(w.completed_on, w.opened_on) AS done_on, l.description, l.part_class,
+                l.description, l.part_class,
                 p.quality_class AS card_class, p.support_days AS card_days
            FROM workorder_line l
            JOIN workorder_work_order w ON w.id = l.work_order_id AND w.deleted_at IS NULL
@@ -83,7 +81,7 @@ const warrantySupportOperations = (world: ServiceWorld): ModuleOps => {
            LEFT JOIN product_variant v ON v.id = l.item_id
            LEFT JOIN product_product p ON p.id = v.product_id
           WHERE l.deleted_at IS NULL
-            AND w.status IN ('completed', 'delivered', 'closed')
+            AND w.status IN ('delivered', 'closed')
             AND w.object_type = ? AND w.object_id IN (SELECT value FROM json_each(?))
             AND (l.part_class IS NOT NULL OR p.quality_class IS NOT NULL
                  OR p.support_days IS NOT NULL)
@@ -139,7 +137,7 @@ const warrantySupportOperations = (world: ServiceWorld): ModuleOps => {
       const known = classes.find((each) => each.code === qualityClass);
       const days = row.card_days ?? known?.supportDays ?? null;
       if (days === null) continue;
-      const start = delivered.get(row.order_id) ?? row.done_on;
+      const start = delivered.get(row.order_id) as string;
       const order = byOrder.get(row.order_id) ?? {
         object: row.object_id,
         code: row.code,

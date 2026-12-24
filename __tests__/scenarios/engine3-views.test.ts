@@ -232,6 +232,14 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       tone: "warning",
     });
     expect(workOrderStatus("closed").tone).toBe("success");
+    // A field job is open, then done; what it waits for is said as in the workshop.
+    const word = (key: string) => key;
+    expect(workOrderStatus("in_progress", word, "field").label).toBe("Açık");
+    expect(workOrderStatus("closed", word, "field").label).toBe("Bitti");
+    expect(workOrderStatus("awaiting_parts", word, "field").label).toBe(
+      "Parça bekliyor"
+    );
+    expect(workOrderStatus(null, word, "field").label).toBe("–");
     expect(workOrderStatus(null)).toEqual({ label: "–", tone: "neutral" });
     // The work under way in the sector's word (a tyre hotel's "Montajda"), the engine's without.
     expect(workOrderStatus("in_progress")).toEqual({

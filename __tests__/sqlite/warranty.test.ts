@@ -246,6 +246,13 @@ describe("the warranty module", () => {
           world.call("warranty.brandClaim.reported", { ids: [claim.id] })
         ).reason
       ).toBe("claimStatus");
+      expect(
+        refusalOf(
+          world.call("warranty.brandClaim.reported", {
+            ids: ["01a26e49-0000-7000-8000-000000000000"],
+          })
+        ).reason
+      ).toBe("claimNotFound");
       // A reopened job of a reported claim leaves the claim as it was reported.
       step(covered, "reopen", "Kontrol");
       deliver(world, covered, { vatIncluded: false });

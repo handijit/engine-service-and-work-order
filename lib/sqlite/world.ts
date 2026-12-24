@@ -149,8 +149,6 @@ type WorkOrderSummaryQuery = {
   readonly accounts?: readonly string[];
   readonly object?: string;
   readonly openOnly?: boolean;
-  /** Completed on or after this day (an object's last 24 months). */
-  readonly since?: string;
 };
 
 /**

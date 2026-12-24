@@ -58,7 +58,6 @@ const SERVICE_TEXTS = Object.freeze({
   collectAccount:
     "Tahsilat için bir müşteri, {lower:workOrder} ya da fatura seçin.",
   dueBeforeToday: "Ödeme tarihi bugünden önce olamaz.",
-  nothingDue: "Bu işin ödenmemiş tutarı yok.",
   statementOpening: "Devir",
   statementCarried: "Devreden",
   statementAll: "Başlangıçtan bugüne",

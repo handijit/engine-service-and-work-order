@@ -137,10 +137,18 @@ describe("S37: external service", () => {
           ).code
         ).toBe("NOT_FOUND");
 
-        // The second comes back by hand.
+        // The second comes back by hand, at the version its list shows.
         const second_ = valueOf<List>(
           world.call("workorder.external.list", { tab: "sent" })
         ).rows[0] as External;
+        expect(
+          refusalOf(
+            world.call("workorder.external.return", {
+              id: second_.id,
+              version: second_.version + 1,
+            })
+          ).reason
+        ).toBe("externalJobChanged");
         valueOf(
           world.call("workorder.external.return", {
             id: second_.id,
@@ -160,7 +168,7 @@ describe("S37: external service", () => {
           "DS-000002",
           "DS-000001",
         ]);
-        // A returned job changes no more; a stale version is refused.
+        // A returned job changes no more.
         expect(
           refusalOf(
             world.call("workorder.external.return", {
