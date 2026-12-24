@@ -20,16 +20,16 @@ const BUDGETS = {
   // the migration steps, what a cleared sample leaves to the company, the jobs of a past day, the slips kept as
   // printed and the removal of a customer or an object (measured 215.7 kB).
   "build/sqlite.mjs": 217_000,
-  // The screens on app-kit's templates: work orders, approval, parts and purchase orders, the
+  // The screens on app-kit's templates: work orders, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
   // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar, the contracts' list
   // and page, Bugün's tiles, the tyre hotel's Takım kabul, Lastik deposu, set page and
   // settings, Gün planı, Gönderimler and the external service's dialogs, Marka hakedişi,
-  // Teklifler with the quote page, Model fiyatları, the quality and threshold sections, the work
-  // order board, the support period, the deferred work, the invoice's e-Belge part and the
+  // Teklifler with the quote page, Model fiyatları, the quality section,
+  // the support period, the invoice's e-Belge part and the
   // customer's Fatura bilgileri, the devices, the measurement forms, the fault codes, the montaj
   // paketleri, Öncelik kuralları, the message dialog with Mesaj metinleri and the e-Arşiv portal
-  // sheet, the past days, the line row, the slips given and the removal dialog (measured 172.8 kB).
+  // sheet, the past days, the parts typed in their cells, the slips given and the removal dialog (measured 172.8 kB).
   "build/react.mjs": 174_000,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).

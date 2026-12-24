@@ -128,7 +128,7 @@ const createOutputHandlers = <Window>({
     data.request<Answer<T>>({ type: "op", channel, input, actorId: null });
   /**
    * An output's item with its record's photos (section 6.4: the intake and
-   * delivery slips, the approval list, the comparison), read here where the files are.
+   * delivery slips, the comparison), read here where the files are.
    */
   const withImages = async (item: Item): Promise<Item> => {
     const spec = SERVICE_OUTPUTS[

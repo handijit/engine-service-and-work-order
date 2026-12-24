@@ -16,11 +16,11 @@ with program-docs `ORTAK.md`; this README says what the package has.
   `request` (Çağrılar: the call, its priority, its service slip or quote),
   `workorder` (with the external service: Dış servise gönder, its return, Gönderimler), `parts`,
   `billing`, `messaging` (ready texts, tasks, triggers), `staff`,
-  `planning`, `approval`, `safekeeping`, `recall`, `contract` (Sözleşmeler: the maintenance
+  `planning`, `safekeeping`, `recall`, `contract` (Sözleşmeler: the maintenance
   contract, its scope and visits, its fee's monthly accrual), `sales` (Teklifler: a quote's
   options, revisions and decision; an accepted option's work order and deposit), `field` (Gün
   planı: the technicians' days, the field form, the installation report, Saha dönüşü),
-  `warranty` (Garantili, Marka hakedişi), `commission` (with the stage share),
+  `warranty` (Garantili, Marka hakedişi), `commission` (a rate of a job's labour or an amount a job),
   `personnel`, `dashboard` (with the Reports screen: section 6.5's reports), `intake`, `outputs`,
   `transfer` (backup and restore, Excel export, the records' imports), `sample` (the frame and the
   workshop's set) and the tour, `shell` (the company, the first start, the search), the
@@ -33,13 +33,27 @@ with program-docs `ORTAK.md`; this README says what the package has.
   in its preload.
 - **Scope.** No feature switches, no menu limit, no lift, no satisfaction call, no complaints
   (ORTAK §8, §14). A profile names its `modules` at build time (`"safekeeping"`, `"commission"`,
-  `"personnel"`, `"approval"`, `"warranty"`, `"faults"`, `"measurements"`; the screens ask
+  `"personnel"`, `"warranty"`, `"faults"`, `"measurements"`; the screens ask
   `has(module)`; the prim needs Personel); a profile without an intake starts its jobs with a call
   (kombi servis: Yeni çağrı, devices added on their own); the plan
   and the workshop calendar book staff (ustas) only; the work order's "Şikâyet", the customer's
   stated problem, stays. A profile draws its Bugün (`home`: its tiles and its list) and, when
   its intake keeps a tyre set (`intake.receives: "tyre-set"`), its work orders' own intake
   (`workOrderIntake`).
+- **A job** (ux/oto-servis.md 1.6). A workshop job is in work from its intake ("Onarımda") and has
+  one more step, Teslim et (`workorder.deliver`): in one transaction its parts leave the stock,
+  what is paid is collected, the rest goes on credit with its day (`dueOn`), its invoice is
+  issued when asked, and it is handed over and closed; one whose kept goods stay closes with the
+  last of them handed back. A field job waits for its day ("Açık") and ends the same way ("İşi
+  bitir"). "Parça bekliyor" is a mark on the job (`workorder.partsWaiting.set`). Its table holds
+  parts alone, each typed in its cells; under it one labour amount, one staff member and what was
+  done (`workorder.labour.save`). A picked service adds its price to the labour, its words to
+  what was done and its parts to the table (`workorder.line.addService`). Prices are kept as they
+  are typed; whether the VAT is in them or comes on top is asked once, in Teslim et
+  (`vatIncluded`), and the job, its debt and its invoice come to the same kuruş
+  (`service_work_order_amount`).
+- **An earlier version's file** is not read: it is set aside as it is, the program opens an empty
+  one and says where the old one lies (`core.earlierFile`).
 - **The tyre hotel** (`safekeeping`, lastik oteli): Takım kabul (a set into a bin, its label
   printed), Lastik deposu (the sets kept, the ones going out today, the racks' occupancy, the
   season's invitations, the uncollected), a set's page with its hand-back by its scanned label,
@@ -54,7 +68,7 @@ with program-docs `ORTAK.md`; this README says what the package has.
   (`commission-month`), the statement (`staff-statement`) and the report R40 (Personel
   maliyeti).
 - **The customer account** (cari, ORTAK §17). Every customer is a cari, its page the cari kart. A
-  work order's counted lines (not rejected, not deferred) are its payers' debt on domain-party's
+  work order's parts and labour are its payers' debt on domain-party's
   ledger from the moment they are added, one movement per payer set again with every change
   (`ledger.setSourceDebt`); an invoice is a document of that work and posts nothing
   (domain-commercial-document's `unpostedTypes`). A collection (`billing.payment.collect` from
@@ -67,32 +81,27 @@ with program-docs `ORTAK.md`; this README says what the package has.
   (Borçlular), `billing.receivables` (Bugün); the invoice, the delivery slip and the work order
   end with "Önceki bakiye + Bu belge = Toplam borcunuz". The screens: Müşteriler > Borçlular, the
   customer's state, Tahsil et and Hesap tab, the work order's customer side card, the delivery's
-  check and Bugün's "Ödenmemiş alacaklar". A file whose work orders' debts were never posted
-  posts them once at its first start (`billing.debtsPosted`).
+  check and Bugün's "Ödenmemiş alacaklar".
 - **A device program** (telefon tamiri; teknik servis uses the same parts). The profile names the
   intake's own fields (`intake.fields`: a phone's screen lock, kept with the work order in
-  `service_work_order_field`, `workorder.fields.get`/`.save`, shown and edited on its Özet), the
-  work order list's tabs (`workOrderTabs`, "Dış serviste" among them) and its Pano view
-  (`workOrderBoard`), Parça ve stok's tabs (`partsTabs`, "Model fiyatları" among them), the quality
-  classes (`qualityClasses`) and "Onay eşiği" on the list's Kurallar tab (`approvalThreshold`). A device asks no
+  `service_work_order_field`, `workorder.fields.get`/`.save`, shown and edited on its Bilgiler),
+  Parça ve stok's tabs (`partsTabs`, "Model fiyatları" among them) and the quality classes
+  (`qualityClasses`). A device asks no
   meter; its intake label is `@handijitcom/barcode`'s `deviceIntakeLabelDocument`. An object type
   in `asset.imeiTypes` takes an all-digit code only as a valid IMEI (`@handijitcom/tr`'s `isImei`),
   kept as its bare digits. A model price is a Hizmet card with the device model (product code kind
-  `model`) and its part's quality class; Kalem ekle offers the work order's model first and the
-  labour line keeps the class. The classes and their support days are the setting
+  `model`) and its part's quality class; the work order's Hizmet list offers its model first and its
+  labour keeps the class. The classes and their support days are the setting
   `catalog.qualityClasses`; a done line is supported for its part's days, else its class's, from
   the day the work order was handed over (`warranty.supportPeriod.check`, `.list`): the device's
   page and list say so, the delivery slip prints each line's class and days, and a device back
   within its period comes in as the repair's free return ("Garantili dönüş", `intake.finish`'s
-  `supportReturn`: domain-work-order's free revisit, a confirmed return job). An object's deferred
-  work shows on its page ("Ertelenen işler") and at its intake, where the ticked lines move into
-  the new work order; `intake.workType` is the work type an intake starts with.
+  `supportReturn`: domain-work-order's free revisit, a confirmed return job); `intake.workType` is the work type an intake starts with.
 - **Words.** A sector that renames the work order gives its cases and its printout's title too
   (`workOrder.gen`, `.dat`, `.abl`, `.document`); the screens, reports, tiles, printouts and texts
   (`{term:key}`, `{lower:key}`) say the sector's words for the work order and the technician. Its
-  work under way has its own words: the status (`workOrder.inProgress`, default "Onarımda") and
-  the stage bar's step (`workOrder.workStage`, default "Onarım"; a tyre hotel's "Montajda",
-  "Montaj"), the bar's first step (`workOrder.intakeStage`, default "Kabul"); a kept item's undo
+  work under way has its own words: the status (`workOrder.inProgress`, default "Onarımda"; a tyre
+  hotel's "Montajda"); a kept item's undo
   steps and sentences say `custody`.
 - **The account line** (ORTAK §17) at the end of an invoice, a delivery slip and a work order:
   "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz", from the account's rows around the
@@ -108,9 +117,9 @@ with program-docs `ORTAK.md`; this README says what the package has.
   policy; a receipt goes onto the part's shelf) and the labels are `@handijitcom/barcode`'s
   documents (`partLabelDocument`, `shelfLabelDocument`), filled by `parts.label.render` and
   printed through app-kit's document channel. A work order's "Proforma yazdır" makes
-  domain-commercial-document's `proforma` of its counted lines (`billing.proforma.fromWorkOrder`,
-  the `proforma` output); it posts no debt (`unpostedTypes`) and is listed on its Fatura ve
-  tahsilat tab.
+  domain-commercial-document's `proforma` of its parts and labour (`billing.proforma.fromWorkOrder`,
+  the `proforma` output); it posts no debt (`unpostedTypes`) and is listed under
+  Fatura ve tahsilat in its Bilgiler.
 - **The e-invoice file** (ORTAK §13). An issued invoice is numbered the way its customer is: a
   customer marked "e-Fatura mükellefi" from the e-Fatura series (`EFT`, made once beside the
   presets), anyone else from the default series as an e-Arşiv invoice (GİB has the two use
@@ -129,11 +138,9 @@ with program-docs `ORTAK.md`; this README says what the package has.
   connects to GİB or to an integrator.
 - **WhatsApp'ı metinle aç** (ORTAK §13: the program sends nothing). Ayarlar > Mesaj metinleri holds
   the ready texts of every program (`MESSAGE_TEXTS`, settings `messaging.text.*`): an
-  appointment's confirmation and reminder, a job that is ready, the lines awaiting approval (with
-  the approval module) and a maintenance that is due (with Bakımı gelenler or Hatırlatmalar),
+  appointment's confirmation and reminder and a maintenance that is due (with Bakımı gelenler or Hatırlatmalar),
   besides a tyre hotel's season invitation and notice; the engine's words are a device's, a
-  vehicle program gives its own. A work order's "Müşteriye mesaj yaz" offers the texts that fit
-  it as it stands; Bakımı gelenler and Hatırlatmalar (a maintenance) carry a message button beside
+  vehicle program gives its own. Bakımı gelenler and Hatırlatmalar (a maintenance) carry a message button beside
   the phone, Atölye > Randevular one per appointment, and Sezon daveti's "Davet metni" is the same
   dialog. The marks (`{müşteri}`, `{plaka}` or `{cihaz}`, `{tarih}` …) are filled by
   `fillMessage`; app-kit's `WhatsAppDialog` opens WhatsApp at the customer's mobile phone, or
@@ -205,8 +212,7 @@ work order domain-work-order's) is served over its owner's service by engine-kit
 `serviceRecordOps`; every write is one undo step and raises `service.<record>.saved` (`removed`,
 `restored`) in its transaction, where a sector's hook may refuse it.
 
-A program's sector gives the work order's flow layers (`sector.workOrderFlows`: its stage sets,
-which a work order type names); the printouts are HTML documents in
+The printouts are HTML documents in
 `@handijitcom/document-theme`'s look, which main prints or turns into a PDF.
 
 The license (ORTAK §11) is main's: app-kit's program guard stands in front of every page call
@@ -214,7 +220,7 @@ and refuses each channel that writes (`serviceProgramOptions`' `writeChannels`) 
 license's `READ_ONLY` while no license is in force (before the activation, expired, revoked or
 released); reading, reports, backups and exports stay open. The scheduler runs `recall.scan`,
 `safekeeping.uncollected.scan`, `contract.visits.generate`, `contract.renewal.scan` (nightly and
-at start), `approval.remind`, `request.refresh` (hourly) and `transfer.backup.auto`, outside the
+at start), `request.refresh` (hourly) and `transfer.backup.auto`, outside the
 license's guard.
 
 Every screen speaks the sector's words: the profile's `terms` over the engine's (a record's

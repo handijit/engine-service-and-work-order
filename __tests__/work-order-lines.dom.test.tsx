@@ -4,19 +4,19 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
-  within,
 } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ServiceProvider } from "../lib/react/kit";
 import { WorkOrderPage } from "../lib/react/pages/work-order";
-import { orderSetup, partCard, partLine, step } from "./support/parts";
-import { save, SLOW, valueOf } from "./support/world";
+import { orderSetup, partCard, partLine } from "./support/parts";
+import { deliver, save, SLOW, valueOf } from "./support/world";
 
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
@@ -40,7 +40,7 @@ const PROFILE = defineServiceProgram({
   menu: ["today", "work-orders", "customers", "staff", "reports"],
 
   customerTabs: ["customers"],
-  modules: ["approval"],
+  modules: [],
 });
 
 let world: TestWorld;
@@ -109,96 +109,110 @@ const settle = async (work: () => void): Promise<void> => {
     await Promise.resolve();
   });
 };
-const row = (): HTMLElement => screen.getByTestId("line-row");
-const field = (name: RegExp): HTMLInputElement =>
-  within(row()).getByLabelText<HTMLInputElement>(name);
-const type = (name: RegExp, value: string): Promise<void> =>
-  settle(() => fireEvent.change(field(name), { target: { value } }));
-/** Types in the row's list and takes its row of that name. */
-const choose = async (list: RegExp, text: string, name: RegExp) => {
-  await settle(() =>
-    fireEvent.click(within(row()).getByRole("combobox", { name: list }))
-  );
-  const box = await screen
-    .findByRole("textbox", { hidden: true, name: /arayın/ })
-    .catch(() => screen.getByPlaceholderText(/arayın/));
+/** An editable cell, by its column and what it shows. */
+const cell = (name: RegExp): Promise<HTMLElement> =>
+  screen.findByRole("button", { name });
+/** Opens a cell, types in it and takes it with Enter. */
+const fill = async (
+  name: RegExp,
+  label: string,
+  value: string
+): Promise<void> => {
+  const at = await cell(name);
+  await settle(() => fireEvent.click(at));
+  const field = await screen.findByRole("textbox", { name: label });
+  await settle(() => fireEvent.change(field, { target: { value } }));
+  await settle(() => fireEvent.keyDown(field, { key: "Enter" }));
+};
+/** Leaves what has the focus, as a press beside it does. */
+const leave = (): Promise<void> =>
+  settle(() => {
+    const at = document.activeElement as HTMLElement;
+    fireEvent.pointerDown(document.body);
+    at.blur();
+    fireEvent.click(document.body);
+  });
+/** Types in the open part cell's list and takes the row of that name. */
+const choose = async (text: string, name: RegExp): Promise<void> => {
+  const box = await screen.findByPlaceholderText("Ad ya da kodla arayın");
   await settle(() => fireEvent.change(box, { target: { value: text } }));
   const option = await screen.findByRole("option", { name, hidden: true });
   await settle(() => fireEvent.click(option));
 };
-const enter = (): Promise<void> => settle(() => fireEvent.submit(row()));
-const lines = (): readonly {
+type Saved = {
   kind: string;
   description: string;
   quantity: number;
-}[] =>
-  valueOf<{ lines: { kind: string; description: string; quantity: number }[] }>(
+  unitPrice: number;
+};
+const lines = (): readonly Saved[] =>
+  valueOf<{ lines: Saved[] }>(
     world.call("workorder.line.list", { workOrder: order })
   ).lines;
+const add = async (): Promise<void> => {
+  const button = await screen.findByTestId("add-part");
+  await settle(() => fireEvent.click(button));
+};
 
-describe("a work order's lines", () => {
+describe("a work order's parts and labour", () => {
   it(
-    "are added one after another in the row under the list, as typed or from the list",
+    "takes a part in an empty row of the table, saved once the row is left",
     async () => {
       show(<WorkOrderPage id={order} />);
-      await screen.findByTestId("line-row");
-      // Nothing written: said under the fields, nothing added.
-      await enter();
-      screen.getByText("Listeden seçin ya da yapılan işi yazın.");
+      // An empty row left is nothing; each press gives one.
+      await add();
+      await add();
+      await leave();
       expect(lines()).toHaveLength(0);
-
-      await choose(/yapılan iş/, "Balata değişimi", /Balata değişimi/);
-      expect(document.activeElement).toBe(field(/^İşçilik ücreti/));
-      await type(/^İşçilik ücreti/, "750");
-      // Enter twice in a hurry adds one line.
-      await settle(() => {
-        fireEvent.submit(row());
-        fireEvent.submit(row());
-      });
-      await screen.findByText("Balata değişimi");
-      expect(lines()).toHaveLength(1);
-      await waitFor(() => expect(field(/^İşçilik ücreti/).value).toBe(""));
-      expect(document.activeElement).toBe(
-        within(row()).getByRole("combobox", { name: /yapılan iş/ })
+      expect(
+        screen.getAllByRole("button", { name: "Satırı kaldır" })
+      ).toHaveLength(2);
+      await settle(() =>
+        fireEvent.click(
+          screen.getAllByRole("button", {
+            name: "Satırı kaldır",
+          })[0] as HTMLElement
+        )
       );
 
       await settle(() =>
-        fireEvent.click(within(row()).getByRole("radio", { name: "Parça" }))
+        fireEvent.click(
+          screen.getByRole("button", { name: /^Parça Parça seçin/ })
+        )
       );
-      await choose(/ya da açıklama/, "BALATA", /Parça BALATA/);
-      expect(document.activeElement).toBe(field(/^Miktar/));
-      within(row()).getByLabelText("Stoktan düş");
-      await type(/^Miktar/, "2");
-      await enter();
-      await waitFor(() => expect(lines()).toHaveLength(2));
-      expect(lines()[1]).toMatchObject({ kind: "part", quantity: 20_000 });
+      await choose("BALATA", /Parça BALATA/);
+      expect(lines()).toHaveLength(0);
+      // The card's price and "Stoktan düş" come with it.
+      expect(
+        screen.getByRole<HTMLInputElement>("checkbox", { name: /Stoktan düş/ })
+          .checked
+      ).toBe(true);
+      await leave();
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      expect(lines()[0]).toMatchObject({
+        description: "Parça BALATA",
+        quantity: 10_000,
+        unitPrice: 6_000_000,
+      });
     },
     SLOW
   );
 
   it(
-    "are changed in the same row and removed after a question",
+    "changes a part in its cell and removes it after a question",
     async () => {
       partLine(world, order, part, 10_000);
       show(<WorkOrderPage id={order} />);
-      await settle(() => undefined);
-      const cell = await screen.findByRole("cell", { name: "Parça" });
-      await settle(() => fireEvent.click(cell));
-      await waitFor(() =>
-        expect(row().getAttribute("aria-label")).toBe("Kalemi düzenle")
-      );
-      await type(/^Miktar/, "3");
-      await enter();
+      await fill(/^Miktar 1/, "Miktar", "3");
       await waitFor(() => expect(lines()[0]?.quantity).toBe(30_000));
-      await waitFor(() =>
-        expect(row().getAttribute("aria-label")).toBe("Yeni kalem")
-      );
+      await fill(/^Fiyat 600/, "Fiyat", "750");
+      await waitFor(() => expect(lines()[0]?.unitPrice).toBe(7_500_000));
       await settle(() =>
         fireEvent.click(screen.getByRole("button", { name: /^Sil:/ }))
       );
       await settle(() =>
         fireEvent.click(
-          screen.getByRole("button", { name: "Kalemi sil", hidden: true })
+          screen.getByRole("button", { name: "Parçayı sil", hidden: true })
         )
       );
       await waitFor(() => expect(lines()).toHaveLength(0));
@@ -207,13 +221,41 @@ describe("a work order's lines", () => {
   );
 
   it(
-    "are only read once the job is done; the rest is told in Bilgiler",
+    "keeps one labour, saved as its field is left",
+    async () => {
+      show(<WorkOrderPage id={order} />);
+      const amount =
+        await screen.findByTestId<HTMLInputElement>("labour-amount");
+      await settle(() => amount.focus());
+      await settle(() =>
+        fireEvent.change(amount, { target: { value: "4500" } })
+      );
+      await leave();
+      await waitFor(() =>
+        expect(lines()).toMatchObject([
+          { kind: "labour", unitPrice: 45_000_000 },
+        ])
+      );
+    },
+    SLOW
+  );
+
+  it(
+    "marks the wait for a part, and is only read once the job is over",
     async () => {
       partLine(world, order, part, 10_000);
-      step(world, order, "start");
       show(<WorkOrderPage id={order} />);
-      await screen.findByRole("button", { name: "Parça bekliyor" });
-      step(world, order, "complete");
+      const wait = await screen.findByRole("button", {
+        name: "Parça bekliyor",
+      });
+      await settle(() => fireEvent.click(wait));
+      await screen.findByRole("button", { name: "Parça geldi" });
+      cleanup();
+      deliver(world, order);
+      show(<WorkOrderPage id={order} />);
+      await screen.findByRole("cell", { name: /Parça BALATA/ });
+      expect(screen.queryByTestId("add-part")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Miktar/ })).toBeNull();
       await settle(() =>
         fireEvent.click(screen.getByRole("tab", { name: "Bilgiler" }))
       );

@@ -59,7 +59,6 @@ const PROFILE = defineServiceProgram({
   customerTabs: ["customers", "objects", "quotes", "contracts", "recalls"],
   modules: ["safekeeping", "personnel", "commission", "warranty"],
   qualityClasses: true,
-  approvalThreshold: true,
 });
 
 let world: TestWorld;

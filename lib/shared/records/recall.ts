@@ -20,8 +20,8 @@ const RECALL_STATUS_OPTIONS = Object.freeze([
 
 /**
  * Hatırlatma satırı (`recall.recall`, screen `recalls`, section 4.2): a row the scan made from a
- * maintenance plan coming due (domain-asset's forecast, V02/V07) or a deferred line whose day is
- * near (`recall.scan`, section 3.1 `service_recall`). The scan alone opens a row; the screen
+ * maintenance plan coming due (domain-asset's forecast, V02/V07) or a kept tyre set's season
+ * (`recall.scan`, section 3.1 `service_recall`). The scan alone opens a row; the screen
  * dismisses one, the invitation and the booking move it (`recall.markInvited`, `.markBooked`), a
  * work order of the object opened after the booking converts it.
  */

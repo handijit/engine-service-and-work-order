@@ -27,7 +27,7 @@ const text = (value: string | null): string | null =>
 /**
  * The outputs module (`outputs`): the printed outputs the modules registered with `core` (section
  * 6.4: `work-order`, `receipt`, `invoice`, `purchase-order`, `period-report`, the cash close's
- * `cash-close`, and M3's `intake-receipt`, `delivery-receipt`, `approval-list`,
+ * `cash-close`, and M3's `intake-receipt`, `delivery-receipt`,
  * `safekeeping-receipt`, `service-report`, `comparison`) and its own `label` of the kinds the
  * modules registered, their Excel files (`outputs.excel`), several records of one output merged
  * (`outputs.merge`), their templates installed in `@handijitcom/doc-template`'s store at every

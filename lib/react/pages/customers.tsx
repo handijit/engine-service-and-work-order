@@ -1282,7 +1282,7 @@ const ObjectPage = ({
         : call<VehicleCard>(
             isVehicle ? "vehicle.profile:get" : "asset.object:get",
             id
-            // An object without its card (an older file's) still opens; it is only not edited here.
+            // An object without its card still opens; it is only not edited here.
           ).catch(() => null),
     ]);
     return {

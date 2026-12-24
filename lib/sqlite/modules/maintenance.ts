@@ -20,7 +20,7 @@ import type { ServiceWorld } from "../world";
 
 /** The kind of a vehicle's maintenance plan (domain-asset's plan rule `kind`). */
 const MAINTENANCE_KIND = "periyodik_bakim";
-/** The plan's name on a card, and the name a plan of an older file was given. */
+/** The plan's name on a card. */
 const MAINTENANCE_NAME = "Periyodik bakım";
 /** The plan kinds the engine writes, as a report shows them (never the code itself). */
 const PLAN_KIND_OPTIONS = [
@@ -96,7 +96,7 @@ const maintenanceOperations = (
     SERVICE_TABLE.service_recall
   );
 
-  /** The vehicle's maintenance plan: its rule of the kind, or an older file's by its name. */
+  /** The vehicle's maintenance plan: its rule of the kind, or one written by its name. */
   const planOf = (objectId: string): string | null =>
     (
       db
@@ -258,7 +258,7 @@ const maintenanceOperations = (
 
   /**
    * The vehicle's last maintenance as the card prints it: the job that completed its plan, else
-   * (a plan made after the job, an older file) its last delivered job of a maintenance type;
+   * (a plan made after the job) its last delivered job of a maintenance type;
    * what was done, the oil (if any), the day and the kilometres.
    */
   const lastWorkOf = (
@@ -310,7 +310,11 @@ const maintenanceOperations = (
     return {
       on: completion?.doneOn ?? order.day,
       km: completion?.meter ?? reading?.value ?? null,
-      done: lines.map((line) => line.description).join(", ") || null,
+      done:
+        lines
+          .filter((line) => line.kind === "part")
+          .map((line) => line.description)
+          .join(", ") || null,
       oil: oil === undefined ? null : oilOf(oil.description),
     };
   };

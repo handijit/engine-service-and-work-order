@@ -24,7 +24,7 @@ const DAY = 86_400_000;
 const TRY_INDEXES = [
   // R16's cost summed in SQL over the order's lines without reading the table rows.
   `CREATE INDEX IF NOT EXISTS perf_line_cost_idx ON workorder_line
-     (work_order_id, approval_status, kind, quantity, unit_cost, item_id, warehouse_id)
+     (work_order_id, kind, quantity, unit_cost, item_id, warehouse_id)
      WHERE deleted_at IS NULL`,
 ];
 
@@ -101,29 +101,19 @@ const PARTS = [
   ["Polen filtresi", 300_000, 180_000],
   ["Triger seti", 6_800_000, 5_000_000],
 ];
-const OTHER = [
-  ["service", "Klima gazı dolumu", 900_000],
-  ["surcharge", "Atık bertaraf bedeli", 150_000],
-  ["external_service", "Rot balans (dış servis)", 1_100_000],
-];
 /** A status by the order's age: the recent are still in the workshop, the old mostly closed. */
 const statusOf = (age) =>
   age <= 14
     ? weighted([
-        ["open", 25],
-        ["in_progress", 25],
-        ["awaiting_parts", 10],
-        ["awaiting_approval", 8],
-        ["completed", 14],
-        ["delivered", 15],
+        ["in_progress", 55],
+        ["awaiting_parts", 12],
+        ["closed", 30],
         ["cancelled", 3],
       ])
     : weighted([
-        ["closed", 72],
-        ["delivered", 15],
-        ["completed", 3],
+        ["closed", 87],
+        ["delivered", 5],
         ["cancelled", 5],
-        ["open", 2],
         ["in_progress", 2],
         ["awaiting_parts", 1],
       ]);
@@ -137,48 +127,22 @@ const plateOf = () => {
   ][letters - 1];
   return `${pick(CITIES)} ${Array.from({ length: letters }, () => pick(LETTERS)).join("")} ${low + Math.floor(random() * (high - low))}`;
 };
-const FINISHED = new Set(["completed", "delivered", "closed"]);
-/** The workflow steps to a status: [transition, from, to, from stage, to stage]. */
+const FINISHED = new Set(["delivered", "closed"]);
+/** The workflow steps to a status: [transition, from, to]. */
 const STEPS = {
-  start: ["start", "open", "in_progress", "kabul", "onarim"],
-  await_parts: [
-    "await_parts",
-    "in_progress",
-    "awaiting_parts",
-    "onarim",
-    "onarim",
-  ],
-  await_approval: [
-    "await_approval",
-    "in_progress",
-    "awaiting_approval",
-    "onarim",
-    "onarim",
-  ],
-  complete: ["complete", "in_progress", "completed", "onarim", "hazir"],
-  deliver: ["deliver", "completed", "delivered", "hazir", "hazir"],
-  close: ["close", "delivered", "closed", "hazir", "hazir"],
-  cancel: ["cancel", "open", "cancelled", "kabul", "kabul"],
+  start: ["start", "open", "in_progress"],
+  await_parts: ["await_parts", "in_progress", "awaiting_parts"],
+  complete: ["complete", "in_progress", "completed"],
+  deliver: ["deliver", "completed", "delivered"],
+  close: ["close", "delivered", "closed"],
+  cancel: ["cancel", "in_progress", "cancelled"],
 };
 const PATH = {
-  open: [],
   in_progress: ["start"],
   awaiting_parts: ["start", "await_parts"],
-  awaiting_approval: ["start", "await_approval"],
-  completed: ["start", "complete"],
   delivered: ["start", "complete", "deliver"],
   closed: ["start", "complete", "deliver", "close"],
-  cancelled: ["cancel"],
-};
-const STAGE = {
-  open: "kabul",
-  cancelled: "kabul",
-  in_progress: "onarim",
-  awaiting_parts: "onarim",
-  awaiting_approval: "onarim",
-  completed: "hazir",
-  delivered: "hazir",
-  closed: "hazir",
+  cancelled: ["start", "cancel"],
 };
 
 // --- The base, through the operations ------------------------------------------------------------
@@ -196,26 +160,9 @@ const types = [
   ["BAKIM", "Periyodik bakım"],
   ["ONARIM", "Mekanik onarım"],
   ["KAPORTA", "Kaporta ve boya"],
-].map(([code, name]) =>
-  save("workorder.type", { code, name, stage_set: "standart" })
-);
-const labours = [
-  ["ISC", "İşçilik", 5_000_000],
-  ["ISC-ELK", "Elektrik işçiliği", 6_000_000],
-  ["ISC-KAP", "Kaporta işçiliği", 5_500_000],
-  ["DIAG", "Arıza tespiti", 1_500_000],
-].map(([code, name, price]) => ({
-  name,
-  price,
-  product: save("catalog.product", {
-    code,
-    name,
-    kind: "service",
-    unit: "adet",
-    sale_price: price,
-    vat_rate: 2000,
-  }).id,
-}));
+].map(([code, name]) => save("workorder.type", { code, name }));
+/** A job's one labour amount (`Price4`). */
+const LABOURS = [5_000_000, 6_000_000, 12_500_000, 1_500_000];
 const plates = new Set();
 const parties = [];
 for (let n = 0; n < PARTIES; n++) {
@@ -234,11 +181,6 @@ for (let n = 0; n < PARTIES; n++) {
   parties.push({ account: account.id, name, object: vehicle.object, plate });
 }
 const based = performance.now();
-for (const id of labours)
-  id.variant = world.read(
-    "SELECT id FROM product_variant WHERE product_id = ?",
-    id.product
-  )[0].id;
 const series = world.read(
   "SELECT id FROM commercialdocument_series WHERE document_type = 'sales_invoice' AND deleted_at IS NULL"
 )[0].id;
@@ -261,7 +203,6 @@ const orderInsert = insert("workorder_work_order", [
   "object_type",
   "object_id",
   "status",
-  "stage",
   "currency",
   "complaint",
   "finding",
@@ -301,7 +242,6 @@ const lineInsert = insert("workorder_line", [
   "vat_rate",
   "unit_cost",
   "coverage_included",
-  "approval_status",
   "note",
   "search",
 ]);
@@ -324,6 +264,14 @@ const totalInsert = insert("workorder_total", [
   "deferred_net",
   "rejected_net",
 ]);
+const amountInsert = insert("service_work_order_amount", [
+  "work_order_id",
+  "labour_net",
+  "part_net",
+  "net",
+  "vat",
+  "gross",
+]);
 const stepInsert = insert("workflow_transition", [
   "id",
   "version",
@@ -337,9 +285,6 @@ const stepInsert = insert("workflow_transition", [
   "transition_key",
   "from_state",
   "to_state",
-  "from_stage",
-  "to_stage",
-  "stage_set",
   "actor_user_id",
   "source",
   "reason",
@@ -450,7 +395,6 @@ for (let n = 0; n < ORDERS; n++) {
   const openedAt = start + Math.floor((n * DAYS * DAY) / ORDERS);
   const age = Math.floor((NOW - openedAt) / DAY);
   const status = statusOf(age);
-  const open = !FINISHED.has(status) && status !== "cancelled";
   const at = iso(openedAt);
   const id = uuid(openedAt);
   const code = `IE${String(n + 2).padStart(6, "0")}`;
@@ -470,7 +414,6 @@ for (let n = 0; n < ORDERS; n++) {
     "asset.object",
     party.object,
     status,
-    STAGE[status],
     "TRY",
     complaint,
     "",
@@ -483,61 +426,20 @@ for (let n = 0; n < ORDERS; n++) {
   );
   coverageInsert.run(uuid(openedAt), 1, at, at, id, "paid", "TRY", "", "");
 
-  // The lines and the total they make.
-  const sums = {
-    labour: 0,
-    part: 0,
-    service: 0,
-    surcharge: 0,
-    external_service: 0,
-  };
-  const total = {
-    count: 0,
-    net: 0,
-    vat: 0,
-    pendingCount: 0,
-    pending: 0,
-    rejected: 0,
-  };
+  // The one labour, the parts and the total they make (the VAT on top).
+  const sums = { labour: 0, part: 0 };
+  const total = { count: 0, net: 0, vat: 0 };
   const counted = [];
   const lineCount = linesOf(n);
   for (let sort = 0; sort < lineCount; sort++) {
-    const kind = weighted([
-      ["labour", 30],
-      ["part", 50],
-      ["other", 20],
-    ]);
-    const quantity = 10_000 * (1 + Math.floor(random() * 3));
+    const quantity =
+      sort === 0 ? 10_000 : 10_000 * (1 + Math.floor(random() * 3));
     let line;
-    if (kind === "labour") {
-      const labour = pick(labours);
-      line = [
-        "labour",
-        labour.name,
-        "product.variant",
-        labour.variant,
-        labour.price,
-        null,
-      ];
-    } else if (kind === "part") {
+    if (sort === 0) line = ["labour", "İşçilik", pick(LABOURS), null];
+    else {
       const [name, price, cost] = pick(PARTS);
-      line = ["part", name, null, null, price, cost];
-    } else {
-      const [other, name, price] = pick(OTHER);
-      line = [other, name, null, null, price, null];
+      line = ["part", name, price, cost];
     }
-    const approval = open
-      ? weighted([
-          ["not_required", 85],
-          ["approved", 7],
-          ["pending", 5],
-          ["rejected", 3],
-        ])
-      : weighted([
-          ["not_required", 92],
-          ["approved", 6],
-          ["rejected", 2],
-        ]);
     const lineAt = iso(openedAt + 60_000 * (sort + 1));
     const lineId = uuid(openedAt + 60_000 * (sort + 1));
     lineInsert.run(
@@ -549,36 +451,29 @@ for (let n = 0; n < ORDERS; n++) {
       sort,
       line[0],
       line[1],
-      line[2],
-      line[3],
+      null,
+      null,
       quantity,
       "C62",
-      line[4],
+      line[2],
       0,
       2000,
-      line[5],
+      line[3],
       1,
-      approval,
       "",
       fold(line[1])
     );
-    const net = Math.round((quantity * line[4]) / 1_000_000);
-    if (approval === "pending") {
-      total.pendingCount += 1;
-      total.pending += net;
-    } else if (approval === "rejected") total.rejected += net;
-    else {
-      sums[line[0]] += net;
-      total.net += net;
-      total.vat += Math.round((net * 2000) / 10_000);
-      counted.push({
-        id: lineId,
-        line,
-        quantity,
-        net,
-        position: counted.length + 1,
-      });
-    }
+    const net = Math.round((quantity * line[2]) / 1_000_000);
+    sums[line[0]] += net;
+    total.net += net;
+    total.vat += Math.round((net * 2000) / 10_000);
+    counted.push({
+      id: lineId,
+      line,
+      quantity,
+      net,
+      position: counted.length + 1,
+    });
     total.count += 1;
   }
   written.lines += lineCount;
@@ -588,18 +483,26 @@ for (let n = 0; n < ORDERS; n++) {
     total.count,
     sums.labour,
     sums.part,
-    sums.service,
-    sums.surcharge,
-    sums.external_service,
+    0,
+    0,
+    0,
     total.net,
     total.vat,
     total.net + total.vat,
     total.net,
     0,
-    total.pendingCount,
-    total.pending,
     0,
-    total.rejected
+    0,
+    0,
+    0
+  );
+  amountInsert.run(
+    id,
+    sums.labour,
+    sums.part,
+    total.net,
+    total.vat,
+    total.net + total.vat
   );
 
   // The workflow history the timeline reads.
@@ -618,16 +521,13 @@ for (let n = 0; n < ORDERS; n++) {
     null,
     "open",
     null,
-    "kabul",
-    "standart",
-    null,
     "system",
     "",
     iso(stepAt),
     "{}"
   );
   PATH[status].forEach((key, index) => {
-    const [transition, from, to, fromStage, toStage] = STEPS[key];
+    const [transition, from, to] = STEPS[key];
     stepAt =
       transition === "complete" && completedAt !== null
         ? completedAt
@@ -645,9 +545,6 @@ for (let n = 0; n < ORDERS; n++) {
       transition,
       from,
       to,
-      fromStage,
-      toStage,
-      "standart",
       "system",
       "user",
       "",
@@ -723,7 +620,7 @@ for (let n = 0; n < ORDERS; n++) {
         line[1],
         quantity,
         "C62",
-        line[4],
+        line[2],
         0,
         2000,
         "[]",
