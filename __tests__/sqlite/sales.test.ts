@@ -679,10 +679,13 @@ describe("the sales module", () => {
         object: device.id,
       });
       expect(
-        valueOf<{ lines: { kind: string; quantity: number }[] }>(
+        valueOf<{ lines: object[] }>(
           world.call("workorder.line.list", { workOrder: later.workOrder.id })
         ).lines
-      ).toMatchObject([{ kind: "labour", quantity: 15_000 }]);
+        // One labour amount: 1,5 × 150,00.
+      ).toMatchObject([
+        { kind: "labour", quantity: 10_000, unitPrice: 2_250_000 },
+      ]);
     },
     SLOW
   );

@@ -183,7 +183,7 @@ describe("Hizmetler", () => {
       valueOf(
         world.call("catalog.service.save", {
           id,
-          version: service.version,
+          version: service.version + 2,
           name: "Periyodik bakım",
           workType: null,
           price: 20_000_000,

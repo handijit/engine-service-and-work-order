@@ -460,7 +460,9 @@ describe("the tyre hotel's storage reads, rack layout and seasons", () => {
           plate: "34 ABC 123",
           owner: ayse.id,
         });
-        const freeBins = ["A-01", "A-02", "A-03", "A-04", "A-05", "A-06"];
+        const freeBins = [1, 2, 3, 4, 5, 6].map(
+          (bin) => `A-01-0${String(bin)}`
+        );
         const store = (season: string, size = "205/55 R16") => {
           const set = receive(world, {
             account: ayse.id,

@@ -95,9 +95,9 @@ describe("every reference is a link", () => {
   );
 
   it("draws each named record as a link on the screens", () => {
-    // Lists: the work orders' vehicle and customer.
+    // Lists: a work order's number and vehicle open the job, its customer the customer.
     expect(screen("pages/work-orders.tsx")).toMatch(
-      /open\("object", row\.objectId\)[\s\S]*open\("customer", row\.customerId\)/u
+      /open\("work-order", row\.id\)[\s\S]*open\("customer", row\.customerId\)/u
     );
     // The work order: its customer in the head, and the vehicle in Bilgiler.
     const order = screen("pages/work-order.tsx");
@@ -117,9 +117,9 @@ describe("every reference is a link", () => {
     expect(parts).toMatch(/open\("work-order", row\.workOrderId\)/u);
     expect(parts).toMatch(/open\("work-order", row\.workOrder\)/u);
     expect(parts).toMatch(/open\("customer", row\.account\)/u);
-    // Bugün's rows (app-kit 4.3.1's `references`): the vehicle and the customer.
+    // Bugün's rows (app-kit 4.3.1's `references`): the vehicle, which opens the job, and the customer.
     expect(screen("pages/today.tsx")).toMatch(
-      /references: \[[\s\S]*view: "object"[\s\S]*view: "customer"/u
+      /references: \[[\s\S]*view: "work-order"[\s\S]*view: "customer"/u
     );
     // Personel: the prim's work orders, the month's ustas.
     const personnel = screen("pages/personnel.tsx");

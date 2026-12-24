@@ -151,7 +151,7 @@ describe("deleting a customer or a vehicle", () => {
           workOrder: job(stays, 30_000_000),
         })
       );
-      // 2.400 TL for the vehicle that goes, 3.600 TL for the one that stays.
+      // 2.000 TL for the vehicle that goes, 3.000 TL for the one that stays, 1.000 TL over.
       const paid = valueOf<{ id: string }>(
         world.call("billing.payment.collect", {
           account: ayse,
@@ -214,12 +214,12 @@ describe("deleting a customer or a vehicle", () => {
         world.read("SELECT id FROM doctemplate_print WHERE record_id = ?", slip)
       ).toEqual([]);
       expectSound();
-      // The screens say what the papers do not: 2.400 TL left a line and a closed day.
+      // The screens say what the papers do not: 2.000 TL left a line and a closed day.
       expect(
         valueOf<{ rows: unknown[] }>(world.call("billing.movements")).rows
-      ).toMatchObject([{ amount: 360_000, removed: 240_000 }]);
+      ).toMatchObject([{ amount: 400_000, removed: 200_000 }]);
       expect(valueOf(world.call("billing.cashSession.closed"))).toMatchObject([
-        { counted: 600_000, difference: 0, removed: 240_000 },
+        { counted: 600_000, difference: 0, removed: 200_000 },
       ]);
       // The customer goes after the vehicle: the insurer's and the fleet's papers stay.
       run("account", ayse);

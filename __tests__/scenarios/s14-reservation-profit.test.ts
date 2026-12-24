@@ -19,7 +19,7 @@ import {
 } from "../support/world";
 
 // S14 (engine document section 9): 3 units in stock, two orders of 2 units each; the second waits;
-// the first drops to 1 and the second is tried again; the first is handed over, reopens, takes 3 and
+// the first drops to 1 and the second, saved again, holds its 2; the first is handed over, reopens, takes 3 and
 // is handed over again; the second too.
 describe("S14: reservation and profitability", () => {
   it(
@@ -64,6 +64,16 @@ describe("S14: reservation and profitability", () => {
             id: line.id,
             version: line.version,
             quantity: 10_000,
+          })
+        );
+        // The second waits still; saved again, it holds what the first let go.
+        const waiting = lineOf(world, second, secondLine);
+        expect(waiting.stock?.reserved).toBe(0);
+        valueOf(
+          world.call("workorder.line.update", {
+            id: waiting.id,
+            version: waiting.version,
+            quantity: 20_000,
           })
         );
         expect(lineOf(world, second, secondLine).stock?.reserved).toBe(20_000);

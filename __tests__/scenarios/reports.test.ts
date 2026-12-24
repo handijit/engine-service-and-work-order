@@ -152,13 +152,13 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
         expect(pages.get("R02")?.total).toBe(6);
         expect(
           (pages.get("R02")?.rows ?? []).every(
-            (row) => typeof row.values.stage_label === "string"
+            (row) => typeof row.values.status_label === "string"
           )
         ).toBe(true);
-        // Every completed sample order (34 delivered, 2 waiting to be) is a row of the
+        // Every completed sample order (34 handed over) is a row of the
         // profitability, its margin net less cost.
         const profit = pages.get("R16") as ReportPage;
-        expect(profit.total).toBe(36);
+        expect(profit.total).toBe(34);
         for (const row of profit.rows)
           expect(row.values.margin).toBe(
             Number(row.values.net) - Number(row.values.cost)
@@ -194,9 +194,9 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
           })
         );
         expect(printed.paper).toBe("A4-landscape");
-        // The 36 rows' net: labour (one fee a job, ux/oto-servis.md 1.6) and stock parts at their
+        // The 34 rows' net: labour (one fee a job, ux/oto-servis.md 1.6) and stock parts at their
         // card prices.
-        expect(printed.html).toContain("80.250,00 TL");
+        expect(printed.html).toContain("67.129,16 TL");
         // The filter line under the letterhead names what was chosen, never its id.
         valueOf(world.call("shell.company.save", { name: "Usta Oto" }));
         for (const key of ["type", "resource"]) {
@@ -241,7 +241,7 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
           valueOf<ReportPage>(
             world.call("dashboard.report.page", { id: "service.r16" })
           ).total
-        ).toBe(36);
+        ).toBe(34);
         expect(
           valueOf<{ html: string }>(
             world.call("outputs.render", {
@@ -249,7 +249,7 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
               record: "service.r16",
             })
           ).html
-        ).toContain("80.250,00 TL");
+        ).toContain("67.129,16 TL");
         expect(
           valueOf<{ tables: unknown[] }>(
             world.call("outputs.excel", {

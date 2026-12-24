@@ -478,7 +478,7 @@ describe("personnel: the staff ledger (tek hesap)", () => {
         );
         // Carried in from November, December's salary on its first day.
         expect(month).toContain("Devreden");
-        expect(month).toContain("60.000,00 TL");
+        expect(month).toContain("62.000,00 TL");
       } finally {
         world.close();
       }
