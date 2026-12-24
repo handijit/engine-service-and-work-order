@@ -193,4 +193,54 @@ describe("billing: the proforma (ux/oto-servis.md 1.2)", () => {
     },
     SLOW
   );
+
+  it(
+    "comes to the job's total and its debt to the kuruş, its printed lines to its subtotal",
+    () => {
+      const { order } = openOrder();
+      // Prices with their VAT in them that no kuruş divides evenly.
+      for (const [quantity, unitPrice] of [
+        [15_000, 7_115_713],
+        [10_000, 7_936_129],
+        [25_000, 1_454_657],
+      ])
+        valueOf(
+          world.call("workorder.line.add", {
+            workOrder: order.id,
+            kind: "part",
+            description: "Parça",
+            quantity,
+            unitPrice,
+          })
+        );
+      const [id] = proformaOf(order.id);
+      const { total } = rowOf(world.call("workorder.work-order:get", order.id));
+      expect(listOf(order.id)[0]?.payable).toBe(total);
+      expect(
+        world.read(
+          `SELECT SUM(amount) AS debt FROM party_movement WHERE source_id = ? AND side = 'debit'
+             AND reversed_by IS NULL AND reversal_of IS NULL`,
+          order.id
+        )
+      ).toEqual([{ debt: total }]);
+      const { html } = valueOf<{ html: string }>(
+        world.call("outputs.render", { output: "proforma", record: id })
+      );
+      const kurus = (pattern: RegExp): number[] =>
+        [...html.matchAll(pattern)].map((found) =>
+          Number((found[1] as string).replace(/\D/g, ""))
+        );
+      const [subtotal, vat, gross] = kurus(
+        /<tr><td>(?:Ara toplam|KDV|Genel toplam[^<]*)<\/td><td class="num">([^<]*)</g
+      ) as [number, number, number];
+      const lines = kurus(
+        /<tr><td>\d+<\/td>.*?<td class="num">([^<]*)<\/td><\/tr>/g
+      );
+      expect(lines).toHaveLength(4);
+      expect(lines.reduce((sum, amount) => sum + amount, 0)).toBe(subtotal);
+      expect(subtotal + vat).toBe(gross);
+      expect(gross).toBe(total);
+    },
+    SLOW
+  );
 });
