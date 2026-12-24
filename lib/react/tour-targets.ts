@@ -38,9 +38,15 @@ const tourTargets = Object.freeze({
       [...document.querySelectorAll('[role="tab"]')].find((element) =>
         new RegExp(`^${name}\\d*$`, "u").test(textOf(element))
       ) ?? null,
-  /** A list's first row: its first cell, or the record's link in it, opens the record. */
+  /**
+   * A list's first row: its first cell, or the record's link in it, opens the record. A cell typed
+   * in its place (a part's code) opens itself, so the first one that is not is taken.
+   */
   firstRow: (): Element | null => {
-    const cell = document.querySelector('tbody tr[data-row-index="0"] td');
+    const cell =
+      [...document.querySelectorAll('tbody tr[data-row-index="0"] td')].find(
+        (each) => each.querySelector("[data-ui-cell-stop]") === null
+      ) ?? null;
     return cell?.querySelector("button, a") ?? cell;
   },
   /** A list's first row, whole: what a step asking for a click on the row points at. */

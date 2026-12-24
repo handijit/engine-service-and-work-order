@@ -7,6 +7,11 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `tourTargets.firstRow` opens the record of a list whose first cell is typed in its place (Parça ve stok): it opened
+  that cell.
+
 ## [15.1.0] - 2026-12-25
 
 ### Added
