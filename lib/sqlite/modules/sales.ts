@@ -21,6 +21,7 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
+import { netOf } from "../labour";
 
 /** domain-commercial-document's quote type: the engine keeps no quote table of its own. */
 const QUOTE = "quote";
@@ -37,6 +38,10 @@ const PIECE = "C62";
 
 /** One unit (`Qty4`). */
 const ONE = 10_000;
+
+/** A price without VAT with it (`Price4`). */
+const withVat = (net: number, vatRate: number): number =>
+  Math.round((net * (ONE + vatRate)) / ONE);
 
 const id = z.string().min(1);
 const version = z.number().int().nonnegative();
@@ -122,7 +127,7 @@ const optionsOf = (quote: CommercialDocument): QuoteOptionInput[] =>
  * quote too (`request.quote`, the call's page).
  */
 const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
-  const { documents, party, product } = world.services;
+  const { documents, party, product, workOrders } = world.services;
   const db = world.engine.context.db;
   if (world.isModuleOn("sales"))
     ensureSeries(world, { prefix: "TKL", name: "Teklif", type: QUOTE });
@@ -774,6 +779,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         db.prepare(
           "UPDATE workorder_work_order SET origin_type = ?, origin_id = ? WHERE id = ?"
         ).run(QUOTE_RECORD, accepted.id, order.id);
+        const labour: (typeof accepted.lines)[number][] = [];
         for (const line of accepted.lines) {
           // The engine's quote lines are each an option's, in its price.
           if (line.option !== chosen) continue;
@@ -788,15 +794,16 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
               call("workorder.line.addService", {
                 workOrder: order.id,
                 service: card.id,
-                description: line.description,
-                unitPrice: line.unitPrice,
-                vatRate: line.vatRate,
+                price: withVat(line.unitPrice, line.vatRate),
               });
+            continue;
+          }
+          if (line.unitCode === HOURS) {
+            labour.push(line);
             continue;
           }
           call("workorder.line.add", {
             workOrder: order.id,
-            kind: line.unitCode === HOURS ? "labour" : "part",
             ...(card === null || card === undefined || card.kind === "service"
               ? {}
               : { product: card.id }),
@@ -804,6 +811,37 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             quantity: line.quantity,
             unitPrice: line.unitPrice,
             vatRate: line.vatRate,
+          });
+        }
+        if (labour.length > 0) {
+          // The quoted labours are the job's one amount, at its one VAT rate; their words are what
+          // is to be done.
+          const current = workOrders
+            .listLines({ workOrderId: order.id as never })
+            .find((line) => line.kind === "labour");
+          const vatRate =
+            current?.vatRate ?? (labour[0] as { vatRate: number }).vatRate;
+          const { workDone } = workOrders.getWorkOrder({
+            id: order.id as never,
+          }) as { workDone: string };
+          call("workorder.labour.save", {
+            workOrder: order.id,
+            vatRate,
+            unitPrice: labour.reduce(
+              (sum, line) =>
+                sum +
+                netOf(
+                  withVat(
+                    Math.round((line.unitPrice * line.quantity) / ONE),
+                    line.vatRate
+                  ),
+                  vatRate
+                ),
+              current?.unitPrice ?? 0
+            ),
+            workDone: [workDone, ...labour.map((line) => line.description)]
+              .filter(Boolean)
+              .join("\n"),
           });
         }
         const taken =

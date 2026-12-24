@@ -16,7 +16,6 @@ import { BILLING_SCHEDULE_MOVEMENT_KINDS } from "@handijitcom/domain-billing-sch
 import { createBillingScheduleService } from "@handijitcom/domain-billing-schedule/sqlite";
 import type { BillingScheduleService } from "@handijitcom/domain-billing-schedule/sqlite";
 import { createCommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
-import { createCustomerApprovalService } from "@handijitcom/domain-customer-approval/sqlite";
 import type { CommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
 import type { RecipientInput } from "@handijitcom/domain-communication";
 import { createContractService } from "@handijitcom/domain-contract/sqlite";
@@ -52,10 +51,7 @@ import {
   WORK_ORDER_TYPE,
 } from "@handijitcom/domain-work-order";
 import type { WorkOrderRequirementCheck } from "@handijitcom/domain-work-order";
-import type {
-  WorkOrderEvent,
-  WorkOrderLayers,
-} from "@handijitcom/domain-work-order";
+import type { WorkOrderEvent } from "@handijitcom/domain-work-order";
 import { createWorkOrderService } from "@handijitcom/domain-work-order/sqlite";
 import type { WorkOrderService } from "@handijitcom/domain-work-order/sqlite";
 import { serviceRecordOps } from "@handijitcom/engine-kit";
@@ -103,7 +99,6 @@ type ServiceServices = {
   readonly employees: ReturnType<typeof createEmployeeService>;
   readonly scheduling: ReturnType<typeof createSchedulingService>;
   readonly safekeeping: SafekeepingService;
-  readonly approvals: ReturnType<typeof createCustomerApprovalService>;
   /** The contracts, their scope and their visits (`contract`, domain-contract). */
   readonly contracts: ContractService;
   /** A contract's periodic fee and its accrual lines on the customer's ledger (`contract`). */
@@ -183,7 +178,7 @@ type ServiceRegistry = {
    */
   readonly stock: { defaultWarehouse: (() => string) | null };
   /**
-   * A work order's part lines changed (a line written, its approval answered, the order moved):
+   * A work order's part lines changed (a line written, the order moved):
    * `parts` opens and closes their waits to follow them. Null while `parts` is off.
    */
   readonly parts: { sync: ((workOrder: string) => void) | null };
@@ -194,7 +189,11 @@ type ServiceRegistry = {
    */
   readonly debts: { port: Debts | null };
   /** Whether an order has an invoice not cancelled (`billing`). */
-  readonly invoices: { has: ((orderId: string) => boolean) | null };
+  readonly invoices: {
+    has: ((orderId: string) => boolean) | null;
+    /** Issues a finished work order's invoices (one a payer) and answers their ids. */
+    issue: ((orderId: string) => readonly string[]) | null;
+  };
   /**
    * The installation packages (`packages.ts`): a package picked on a work order, the lines that
    * go with a line removed, what a part line's package includes. Registered at every start.
@@ -390,19 +389,8 @@ type ServiceWorld = OperationWorld & {
   readonly setting: (key: string) => JsonValue;
   /** The document stylesheet (`@handijitcom/print/node`'s `readDocumentCss()`, given by main). */
   readonly stylesheet: string;
-  /**
-   * The flow and the stage set a new work type takes when none is named: the sector's first
-   * flow with a stage set and that set (kombi servis: the field flow), else the workshop flow.
-   */
-  readonly typeDefaults: {
-    readonly flow: "workshop" | "field";
-    readonly stageSet: string;
-    /** The sector's stages by their key and name, each key once (a prim rule's shares name them). */
-    readonly stages: readonly {
-      readonly key: string;
-      readonly label: string;
-    }[];
-  };
+  /** The flow a new work type takes when none is named (kombi servis: the field flow). */
+  readonly defaultFlow: "workshop" | "field";
   /** The sector's own reports (section 6.5), listed with the engine's. */
   readonly sectorReports: readonly SectorReport[];
   /** Raises an event in the open write's transaction, where a sector's hooks may refuse it. */
@@ -424,8 +412,8 @@ type ServiceWorldOptions = {
   readonly texts: ServiceTexts;
   readonly timeZone: string;
   readonly stylesheet: string;
-  /** The sector's layers over the work order's flows (its stage sets). */
-  readonly workOrderFlows: WorkOrderLayers;
+  /** The flow a new work type takes when none is named. */
+  readonly defaultFlow: "workshop" | "field";
   /** The sector's defaults of the settings. */
   readonly settings?: Readonly<Record<string, JsonValue>>;
   /** The sector's own reports (section 6.5). */
@@ -439,38 +427,6 @@ type ServiceWorldOptions = {
    * stamps and the journal stay the file's clock, which only goes forward.
    */
   readonly clockShift: () => number;
-};
-
-/** The stage sets of the sector's work order flows, in the order the sector gives them. */
-const stageSetsOf = (
-  flows: WorkOrderLayers
-): readonly {
-  readonly key: string;
-  readonly stages: readonly { readonly key: string; readonly label: string }[];
-}[] =>
-  (Object.values(flows) as NonNullable<WorkOrderLayers["workshop"]>[])
-    .flat()
-    .flatMap((layer) => layer.stageSets ?? []);
-
-/** A new work type's flow and stage set (the sector's first flow with a stage set), and every stage. */
-const typeDefaultsOf = (
-  flows: WorkOrderLayers
-): ServiceWorld["typeDefaults"] => {
-  const stages = [
-    ...new Map(
-      stageSetsOf(flows)
-        .flatMap((set) => set.stages)
-        .map(({ key, label }) => [key, { key, label }] as const)
-        .reverse()
-    ).values(),
-  ].reverse();
-  for (const flow of ["workshop", "field"] as const) {
-    const set = (flows[flow] ?? []).flatMap(
-      (layer) => layer.stageSets ?? []
-    )[0];
-    if (set !== undefined) return { flow, stageSet: set.key, stages };
-  }
-  return { flow: "workshop", stageSet: "", stages };
 };
 
 /** A text, or null for an empty one. */
@@ -494,7 +450,7 @@ const createServiceWorld = (
     texts,
     timeZone,
     stylesheet,
-    workOrderFlows,
+    defaultFlow,
     settings = {},
     reports = [],
     workOrderPrefix,
@@ -515,7 +471,7 @@ const createServiceWorld = (
     stock: { defaultWarehouse: null },
     parts: { sync: null },
     debts: { port: null },
-    invoices: { has: null },
+    invoices: { has: null, issue: null },
     packages: { port: null },
     statementSources: new Map(),
     tasks: { add: null },
@@ -693,7 +649,7 @@ const createServiceWorld = (
       isPeriodLocked: (day) => access.periods.isLocked("stock", day),
     },
     onEvent: (event: WorkOrderEvent) => {
-      // ORTAK §17: a line written, an approval answered, the order saved (its customer) or
+      // ORTAK §17: a line written, the order saved (its customer) or
       // cancelled (a final state) sets its debt again in the same transaction; the other steps
       // of the flow leave the lines, and so the debt, as they are.
       if (
@@ -701,7 +657,7 @@ const createServiceWorld = (
         event.to === "cancelled"
       )
         registry.debts.port?.sync(event.workOrderId);
-      // The whole event goes on (a transition's states and stages, which the triggers read), with the record's id as every event's.
+      // The whole event goes on (a transition's states, which the triggers read), with the record's id as every event's.
       emit({
         ...event,
         id:
@@ -712,7 +668,7 @@ const createServiceWorld = (
     },
   });
   const workflow = createWorkflowService(facts, {
-    workflows: compileWorkOrderWorkflows(workOrderFlows, { hostRequirements }),
+    workflows: compileWorkOrderWorkflows({}, { hostRequirements }),
     permissions: {
       // Main's guard checks a channel's key; a flow's own key (a reopening's `workorder.reopen`)
       // is checked here, against the signed-in user's role. With users off anyone may.
@@ -761,19 +717,12 @@ const createServiceWorld = (
     attachments: createAttachmentStore(data),
     communication: createCommunicationService(data, {
       timeZone,
-      // E14: the two events a trigger waits for, a work order's with the sector's stages.
+      // E14: the two events a trigger waits for, a work order's step and a part's wait.
       events: {
         "workorder.work_order.transitioned": {
-          label: "İş emri durumu ya da aşaması değişti",
+          label: "İş emri durumu değişti",
           subjectType: WORK_ORDER_TYPE,
           statuses: WORK_ORDER_STATES,
-          stages: [
-            ...new Set(
-              stageSetsOf(workOrderFlows).flatMap((set) =>
-                set.stages.map((stage) => stage.key)
-              )
-            ),
-          ],
         },
         "parts.wait.changed": {
           label: "Parça beklemesi değişti",
@@ -803,7 +752,6 @@ const createServiceWorld = (
     safekeeping: safekeeping(),
     // No message port: a code request answers its code once, for the screen and the printed
     // list.
-    approvals: createCustomerApprovalService(data),
     // A contract's day is the company's moment (a sample writes its past); its fee's accruals
     // post on the customer's ledger (ORTAK §17: the contract's fee is a debt like a work order's).
     contracts: createContractService(facts, { timeZone }),
@@ -822,7 +770,7 @@ const createServiceWorld = (
     texts,
     timeZone,
     stylesheet,
-    typeDefaults: typeDefaultsOf(workOrderFlows),
+    defaultFlow,
     sectorReports: reports,
     track,
     emit,
@@ -896,4 +844,4 @@ export type {
   ServiceWorld,
   ServiceWorldOptions,
 };
-export { createServiceWorld, notFound, stageSetsOf, SYSTEM_ACTOR };
+export { createServiceWorld, notFound, SYSTEM_ACTOR };

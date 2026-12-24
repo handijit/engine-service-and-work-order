@@ -31,14 +31,12 @@ type CustomerTabId =
 /**
  * A module a program has or does not have (7.0): fixed by its profile at build time, never
  * switched by the user. A module the profile leaves out has no screens, tabs, menu items or
- * reports. `approval` (12.0): the customer's approval of a work order's lines; a program without
- * it (kombi, lastik oteli) draws no Onaya gönder, Müşteri onayı or Onay bekleyen.
+ * reports.
  */
 type ServiceModuleId =
   | "safekeeping"
   | "commission"
   | "personnel"
-  | "approval"
   | "warranty"
   | "faults"
   | "measurements";
@@ -48,7 +46,6 @@ const SERVICE_PROFILE_MODULES: readonly ServiceModuleId[] = Object.freeze([
   "safekeeping",
   "commission",
   "personnel",
-  "approval",
   "warranty",
   // The fault code library on the job (kombi servis): Müşteriler › Markalar, a
   // work order's Arıza kodu.
@@ -109,14 +106,13 @@ type ServiceIntake = {
 };
 
 /**
- * A tile of Bugün (12.0, the home's figures), each its module's: the workshop's (inside, approval,
+ * A tile of Bugün (12.0, the home's figures), each its module's: the workshop's (inside,
  * parts: waiting for a part, arrived, ready, receivables) and the tyre hotel's (storage.out: the
  * sets going out today, storage.appointments: today's appointments, storage.uncollected,
  * storage.free: the free bins).
  */
 type HomeTileId =
   | "inside"
-  | "approval"
   | "parts"
   | "arrived"
   | "ready"
@@ -134,7 +130,6 @@ type HomeTileId =
 /** The tiles that need a module of the profile. */
 const TILE_MODULE: Readonly<Partial<Record<HomeTileId, ServiceModuleId>>> =
   Object.freeze({
-    approval: "approval",
     "storage.out": "safekeeping",
     "storage.appointments": "safekeeping",
     "storage.uncollected": "safekeeping",
@@ -154,8 +149,8 @@ const TILE_SCREEN: Readonly<
 
 /**
  * Bugün as the profile draws it (12.0): its figures in order and its "Bekleyenler" list (the work
- * orders waiting, or the tyre sets going out today). Left out, the workshop's: its five figures
- * (Onay bekleyen with `approval` only) and the work orders.
+ * orders waiting, or the tyre sets going out today). Left out, the workshop's figures and the work
+ * orders.
  */
 type ServiceHome = {
   readonly tiles: readonly HomeTileId[];
@@ -175,47 +170,6 @@ const inSentence = (label: string): string =>
 const searchHintOf = (
   intake: Pick<ServiceIntake, "codeLabel" | "searchHint">
 ): string => intake.searchHint ?? inSentence(intake.codeLabel);
-
-/**
- * A tab of the work order list (`ux/service-and-work-order.md` section 1): the open ones (inside
- * the shop), those waiting for the customer's approval, for parts, those whose part has arrived,
- * those at an outside service, the ready ones, the lines the customers deferred, all.
- */
-type WorkOrderTabId =
-  | "open"
-  | "approval"
-  | "parts"
-  | "arrived"
-  | "external"
-  | "ready"
-  | "deferred"
-  | "all";
-
-/** A work order tab by its id, or with the program's own name ("Açık" for the open ones). */
-type WorkOrderTab =
-  WorkOrderTabId | { readonly id: WorkOrderTabId; readonly label: string };
-
-const WORK_ORDER_TAB_IDS: readonly WorkOrderTabId[] = Object.freeze([
-  "open",
-  "approval",
-  "parts",
-  "arrived",
-  "external",
-  "ready",
-  "deferred",
-  "all",
-]);
-
-/** The oto servis tabs (`ux/oto-servis.md` section 1), every program's unless it names its own. */
-const DEFAULT_WORK_ORDER_TABS: readonly WorkOrderTab[] = Object.freeze([
-  "open",
-  "approval",
-  "parts",
-  "arrived",
-  "ready",
-  "deferred",
-  "all",
-]);
 
 /**
  * A tab of Parça ve stok: the parts, the model prices (a phone repair's prices of its repairs by
@@ -277,8 +231,6 @@ type ServiceProgramProfile = {
   readonly home?: ServiceHome;
   /** The modules the program has (`has(module)` in the screens); the others it does not have. */
   readonly modules: readonly ServiceModuleId[];
-  /** The work order list's tabs, in order, "all" last (default the oto servis tabs). */
-  readonly workOrderTabs?: readonly WorkOrderTab[];
   /** The work order list has a Pano view beside the list: the open ones by stage. */
   readonly workOrderBoard?: boolean;
   /** Parça ve stok's tabs, in order (default the oto servis tabs). */
@@ -290,31 +242,19 @@ type ServiceProgramProfile = {
    * repair is still in its support period.
    */
   readonly qualityClasses?: boolean;
-  /**
-   * İş emirleri › Kurallar has "Onay eşiği" (`approval.autoThreshold`): lines sent for approval below it are
-   * approved without asking.
-   */
-  readonly approvalThreshold?: boolean;
 };
 
-/** A work order tab's id. */
-const workOrderTabId = (tab: WorkOrderTab): WorkOrderTabId =>
-  typeof tab === "string" ? tab : tab.id;
-
-/** Checks a list of tabs: known ids, each once, and (for the work orders) "all" last. */
+/** Checks a list of tabs: known ids, each once. */
 const checkTabs = (
   kind: string,
   ids: readonly string[],
-  known: readonly string[],
-  last?: string
+  known: readonly string[]
 ): void => {
   for (const id of ids)
     if (!known.includes(id))
       throw new Error(`defineServiceProgram: no ${kind} tab "${id}"`);
   if (new Set(ids).size !== ids.length)
     throw new Error(`defineServiceProgram: a ${kind} tab twice`);
-  if (last !== undefined && ids.at(-1) !== last)
-    throw new Error(`defineServiceProgram: the last ${kind} tab is ${last}`);
 };
 
 /**
@@ -388,13 +328,6 @@ const defineServiceProgram = (
     throw new Error("defineServiceProgram: the menu has staff");
   if (new Set(menu).size !== menu.length)
     throw new Error("defineServiceProgram: a menu item twice");
-  if (profile.workOrderTabs !== undefined)
-    checkTabs(
-      "work order",
-      profile.workOrderTabs.map(workOrderTabId),
-      WORK_ORDER_TAB_IDS,
-      "all"
-    );
   if (profile.partsTabs !== undefined)
     checkTabs("parts", profile.partsTabs, PARTS_TAB_IDS);
   const keys = (profile.intake?.fields ?? []).map((field) => field.key);
@@ -452,12 +385,10 @@ const workOrderStatusOf = tone({
   planned: { label: "Planlandı", tone: "info" },
   en_route: { label: "Yolda", tone: "info" },
   in_progress: { label: "Onarımda", tone: "info" },
-  awaiting_approval: { label: "Onay bekliyor", tone: "warning" },
   awaiting_parts: { label: "Parça bekliyor", tone: "warning" },
   at_external_service: { label: "Dış serviste", tone: "warning" },
-  completed: { label: "Hazır", tone: "success" },
   delivered: { label: "Teslim edildi", tone: "success" },
-  closed: { label: "Kapandı", tone: "neutral" },
+  closed: { label: "Teslim edildi", tone: "success" },
   cancelled: { label: "İptal", tone: "neutral" },
 });
 
@@ -473,25 +404,6 @@ const workOrderStatus = (
   value === "in_progress" && words !== undefined
     ? { label: words("workOrder.inProgress"), tone: "info" }
     : workOrderStatusOf(value);
-
-/** A customer's approval request. */
-const approvalStatus = tone({
-  pending: { label: "Yanıt bekliyor", tone: "warning" },
-  answered: { label: "Yanıtlandı", tone: "success" },
-  locked: { label: "Kilitlendi", tone: "danger" },
-  expired: { label: "Süresi doldu", tone: "danger" },
-  withdrawn: { label: "Geri çekildi", tone: "neutral" },
-  superseded: { label: "Yenilendi", tone: "neutral" },
-});
-
-/** A work order line's approval. */
-const lineApprovalStatus = tone({
-  not_required: { label: "Onay gerekmez", tone: "neutral" },
-  pending: { label: "Onay bekliyor", tone: "warning" },
-  approved: { label: "Onaylandı", tone: "success" },
-  rejected: { label: "Reddedildi", tone: "neutral" },
-  deferred: { label: "Ertelendi", tone: "neutral" },
-});
 
 /** A part wait. */
 const partWaitStatus = tone({
@@ -587,20 +499,15 @@ export type {
   ServiceProgramProfile,
   Status,
   StatusTone,
-  WorkOrderTab,
-  WorkOrderTabId,
 };
 export {
   appointmentStatus,
-  approvalStatus,
   DEFAULT_PARTS_TABS,
-  DEFAULT_WORK_ORDER_TABS,
   defineServiceProgram,
   hasModule,
   inSentence,
   intakeOf,
   invoiceStatus,
-  lineApprovalStatus,
   objectIdentity,
   partWaitStatus,
   purchaseOrderStatus,
@@ -611,5 +518,4 @@ export {
   SERVICE_EXTENSION_CHANNELS,
   SERVICE_PROFILE_MODULES,
   workOrderStatus,
-  workOrderTabId,
 };

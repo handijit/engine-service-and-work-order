@@ -1,6 +1,5 @@
 import type { JsonValue } from "@handijitcom/data";
 import type { DataHost } from "@handijitcom/data/node";
-import type { WorkOrderLayers } from "@handijitcom/domain-work-order";
 import {
   createEngineDataHost,
   moduleTables,
@@ -17,7 +16,6 @@ import type { ServiceTexts } from "@handijitcom/engine-service-and-work-order";
 
 import { SERVICE_MIGRATION_CHAIN } from "./chain";
 import { assetOperations } from "./modules/asset";
-import { approvalOperations } from "./modules/approval";
 import { attachmentsOperations } from "./modules/attachments";
 import { billingOperations } from "./modules/billing";
 import { catalogOperations } from "./modules/catalog";
@@ -34,6 +32,7 @@ import type { SectorObjectType } from "./modules/devices";
 import type { SectorReport } from "./modules/reports";
 
 import { dashboardOperations } from "./modules/dashboard";
+import { deliveryOperations } from "./modules/delivery";
 import { externalOperations } from "./modules/external";
 import { warrantyOperations } from "./modules/warranty";
 import { fieldOperations } from "./modules/field";
@@ -62,7 +61,7 @@ import { workorderOperations } from "./modules/workorder";
 import { warrantySupportOperations } from "./modules/warranty-support";
 import { workOrderFieldOperations } from "./modules/work-order-fields";
 import { registerObjectCode } from "./object-card";
-import { createServiceWorld, stageSetsOf } from "./world";
+import { createServiceWorld } from "./world";
 import type { ServiceWorld } from "./world";
 
 /** A module's operations over one open file. */
@@ -81,11 +80,8 @@ type ServiceSector = {
   readonly operations?: (
     world: EngineWorld
   ) => Readonly<Record<string, (input?: unknown) => unknown>>;
-  /**
-   * The sector's layers over the work order's two flows (domain-work-order's `WorkOrderLayers`):
-   * its stage sets, which a work order type names, and its own rules.
-   */
-  readonly workOrderFlows?: WorkOrderLayers;
+  /** The flow a new work type takes when none is named: a field service's "field". */
+  readonly defaultFlow?: "workshop" | "field";
   /** The sector's words (`defineSector({ terms })`). */
   readonly terms?: Readonly<Record<string, string>>;
   /**
@@ -147,7 +143,6 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   messaging: messagingOperations,
   staff: staffOperations,
   planning: planningOperations,
-  approval: approvalOperations,
   safekeeping: safekeepingOperations,
   recall: recallOperations,
   contract: contractOperations,
@@ -200,7 +195,7 @@ const createServiceDataHost = ({
         texts: sentences,
         timeZone,
         stylesheet: documentStylesheet,
-        workOrderFlows: sector.workOrderFlows ?? {},
+        defaultFlow: sector.defaultFlow ?? "workshop",
         ...(sector.workOrderPrefix === undefined
           ? {}
           : { workOrderPrefix: sector.workOrderPrefix }),
@@ -225,11 +220,12 @@ const createServiceDataHost = ({
       return Object.assign(
         ops,
         intakeOperations(world, ops),
+        deliveryOperations(world, ops),
         deviceOperations(world, sector.objectTypes ?? []),
         faultOperations(world),
         requestOperations(world, ops),
         fieldOperations(world, ops),
-        externalOperations(world, ops),
+        externalOperations(world),
         warrantyOperations(world, ops),
         salesOperations(world, ops),
         requestRuleOperations(world, ops),
@@ -239,7 +235,6 @@ const createServiceDataHost = ({
         sampleOperations(world, ops, {
           script: sector.sample ?? SERVICE_SAMPLE_SCRIPT,
           clock: sampleClock,
-          stageSet: stageSetsOf(sector.workOrderFlows ?? {})[0]?.key ?? "",
           registry,
         }),
         removalOperations(world, registry),

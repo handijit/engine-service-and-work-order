@@ -1,6 +1,7 @@
 import { createStore } from "@handijitcom/data/sqlite";
 import type { WorkOrderEvent } from "@handijitcom/domain-work-order";
 
+import { labourOf, netOf } from "../labour";
 import { SERVICE_TABLE } from "../schema";
 import type { ServiceWorld } from "../world";
 
@@ -9,18 +10,16 @@ type UseRow = {
   version: number;
   work_order_id: string;
   package_id: string;
-  package_line_id: string;
   part_id: string;
   included: number;
   line_id: string;
-  surcharge_line_id: string | null;
+  charged: number;
 };
 
-/** A package picked on a work order: its line and each part's line with what it includes. */
+/** A package picked on a work order: each part's line with what the package includes of it. */
 type PackageUse = {
   readonly workOrder: string;
   readonly package: string;
-  readonly packageLine: string;
   readonly parts: readonly {
     readonly line: string;
     readonly part: string;
@@ -34,29 +33,24 @@ type PackagePort = {
   readonly isPackage: (service: string) => boolean;
   /** A package was picked on a work order: its parts' lines are kept with what it includes. */
   readonly added: (use: PackageUse) => void;
-  /**
-   * A line is being removed: the lines that go with it (a package's parts and their surcharges,
-   * a part's surcharge).
-   */
-  readonly removing: (line: string) => readonly string[];
+  /** A line is being removed: what it went over its package by leaves the labour. */
+  readonly removing: (line: string) => void;
   /** What the package of a part line includes of it (`Qty4`), by line; lines of none left out. */
   readonly included: (lines: readonly string[]) => ReadonlyMap<string, number>;
 };
 
 /**
- * Montaj paketleri (kombi servis, engine document section 1.1: "klima montaj paketleri ve dahil
- * miktarları", "montaj paketi aşımında ek ücret kalemi"). A package is a Hizmet card whose price
- * includes its parts up to their quantities (`service_package`, `catalog.service.save`
- * `isPackage`). Picked on a work order (`workorder.line.addService`), its parts come as lines at
- * no price, each kept with what the package includes (`service_package_use`). A part line used
- * beyond it (its quantity changed in Kalemi düzenle or in the field return) makes its surcharge
- * line, "Paket aşımı: <part>" (kind `surcharge`), the quantity over at the part's own price; set
- * again whenever the part line changes (its price as the user left it), removed when the quantity
- * falls back, and removed with the part line. The package's line takes its parts' lines with it.
+ * Montaj paketleri (kombi servis, engine document sections 1.1 and 5.2). A package is a Hizmet
+ * card whose price includes its parts up to their quantities (`service_package`,
+ * `catalog.service.save` `isPackage`). Picked on a work order (`workorder.line.addService`), its
+ * parts come as lines at no price, each kept with what the package includes
+ * (`service_package_use`). What a part line uses beyond it is charged in the job's labour at the
+ * part's own price: only the difference moves the labour, so an amount the user typed stays.
  */
 const registerPackages = (world: ServiceWorld): void => {
   const { workOrders } = world.services;
   const db = world.engine.context.db;
+  const labour = labourOf(world);
   const uses = createStore<UseRow>(
     world.engine.context.data,
     SERVICE_TABLE.service_package_use
@@ -67,50 +61,31 @@ const registerPackages = (world: ServiceWorld): void => {
       params: [...params],
     });
 
-  /** The part line's surcharge set again from its quantity (the line was just written). */
-  const settle = (use: UseRow): void => {
-    const line = workOrders.getLine({ id: use.line_id }) as NonNullable<
-      ReturnType<typeof workOrders.getLine>
-    >;
-    const over = line.quantity - use.included;
-    const surcharge =
-      use.surcharge_line_id === null
-        ? null
-        : workOrders.getLine({ id: use.surcharge_line_id });
-    if (over <= 0) {
-      if (surcharge !== null)
-        workOrders.removeLine({ id: surcharge.id, version: surcharge.version });
-      if (use.surcharge_line_id !== null)
-        uses.update(use.id, use.version, { surcharge_line_id: null });
-      return;
-    }
-    if (surcharge !== null) {
-      if (surcharge.quantity !== over)
-        workOrders.updateLine({
-          id: surcharge.id,
-          version: surcharge.version,
-          quantity: over,
-        } as never);
-      return;
-    }
-    // The part's own price, as a part line of its card takes it (a part's price is without VAT).
+  /** What `over` of a part costs, net at the labour's VAT: the customer pays the part's price. */
+  const priceOf = (partId: string, over: number, vatRate: number): number => {
     const part = db
       .prepare(
-        `SELECT p.name AS name, p.vat_rate AS vatRate, COALESCE(v.sale_price, 0) AS price
+        `SELECT p.vat_rate AS vatRate, COALESCE(v.sale_price, 0) AS price
            FROM product_product p JOIN product_variant v ON v.product_id = p.id
           WHERE p.id = ? ORDER BY v.sort LIMIT 1`
       )
-      .get(use.part_id) as { name: string; vatRate: number; price: number };
-    const added = workOrders.addLine({
-      workOrderId: use.work_order_id,
-      kind: "surcharge",
-      description: `${world.texts.packageSurcharge} ${part.name}`,
-      quantity: over,
-      unitCode: line.unitCode,
-      unitPrice: part.price,
-      vatRate: part.vatRate,
-    } as never);
-    uses.update(use.id, use.version, { surcharge_line_id: added.id });
+      .get(partId) as { vatRate: number; price: number };
+    return netOf(
+      Math.round(
+        part.price * (over / 10_000) * ((10_000 + part.vatRate) / 10_000)
+      ),
+      vatRate
+    );
+  };
+
+  /** The part line's excess in the labour, set again from its quantity. */
+  const settle = (use: UseRow, quantity: number): void => {
+    const over = Math.max(0, quantity - use.included);
+    const vatRate = labour.vatOf(use.work_order_id);
+    const charged = over === 0 ? 0 : priceOf(use.part_id, over, vatRate);
+    if (charged === use.charged) return;
+    uses.update(use.id, use.version, { charged });
+    labour.add(use.work_order_id, charged - use.charged, vatRate);
   };
 
   world.engine.context.events.on("workorder.line.saved", (raised) => {
@@ -118,7 +93,15 @@ const registerPackages = (world: ServiceWorld): void => {
       WorkOrderEvent,
       { type: "workorder.line.saved" }
     >;
-    for (const use of live("line_id = ?", [event.lineId])) settle(use);
+    for (const use of live("line_id = ?", [event.lineId]))
+      settle(
+        use,
+        (
+          workOrders.getLine({ id: use.line_id }) as NonNullable<
+            ReturnType<typeof workOrders.getLine>
+          >
+        ).quantity
+      );
   });
 
   const port: PackagePort = {
@@ -133,28 +116,19 @@ const registerPackages = (world: ServiceWorld): void => {
         uses.insert({
           work_order_id: use.workOrder,
           package_id: use.package,
-          package_line_id: use.packageLine,
           part_id: part.part,
           included: part.included,
           line_id: part.line,
-          surcharge_line_id: null,
+          charged: 0,
         });
       }
     },
     removing: (line) => {
-      const along: string[] = [];
-      for (const use of live("package_line_id = ? OR line_id = ?", [
-        line,
-        line,
-      ])) {
-        if (use.package_line_id === line) along.push(use.line_id);
-        if (use.surcharge_line_id !== null) along.push(use.surcharge_line_id);
-        uses.remove(use.id, use.version);
+      for (const use of live("line_id = ?", [line])) {
+        settle(use, 0);
+        const { version } = uses.get(use.id) as UseRow;
+        uses.remove(use.id, version);
       }
-      // A surcharge removed by hand: the part line's next change makes it again.
-      for (const use of live("surcharge_line_id = ?", [line]))
-        uses.update(use.id, use.version, { surcharge_line_id: null });
-      return along;
     },
     included: (lines) =>
       new Map(

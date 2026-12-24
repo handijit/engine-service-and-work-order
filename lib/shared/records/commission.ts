@@ -3,17 +3,12 @@ import { defineRecord } from "@handijitcom/engine-kit";
 import { modulePermissions } from "../permissions";
 
 /**
- * A rule's method (section 4.2 Prim kuralı): domain-commission's `percent` (the labour after
- * discount, VAT left out, times the rate), `per_job` (an amount a job, split by the staff's labour),
- * `hourly` (an amount an hour of labour; a labour line's quantity is its hours) and `stage_share`
- * (aşama payı: the rate of a labour line, or a fixed amount, split by the stages' shares, each
- * stage's part among the staff who worked that stage of the work order).
+ * A rule's method (section 4.2 Prim kuralı): domain-commission's `percent` (the job's labour, VAT
+ * left out, times the rate) and `per_job` (an amount a job).
  */
 const COMMISSION_METHOD_OPTIONS = Object.freeze([
   { value: "percent", label: "Yüzde" },
   { value: "per_job", label: "İş başı" },
-  { value: "hourly", label: "Saatlik" },
-  { value: "stage_share", label: "Aşama payı" },
 ] as const);
 
 /** A period's status (domain-commission's `PERIOD_STATUSES`) in the user's words. */
@@ -29,10 +24,7 @@ const COMMISSION_PERIOD_STATUS_OPTIONS = Object.freeze([
  * Prim kuralı (`commission.rule`, section 4.2): domain-commission's rule. The rate is a
  * percentage (`pct2`, 1000 is 10 %), the amount kuruş; the return window is the days from the
  * earlier job's delivery a return job takes its prim back within (empty: no deduction); the scope
- * is the repair types (work order types) and the services (catalog cards) it pays, and the staff
- * member it is for (empty: everyone). A stage share rule's shares are rows of a stage key of the
- * work order's stage set and its percentage with four decimals (`qty4`: 20 % is 200000, the
- * package's parts per million).
+ * is the repair types (work order types) it pays and the staff member it is for (empty: everyone).
  */
 const COMMISSION_RULE = defineRecord({
   id: "commission_rule",
@@ -51,24 +43,6 @@ const COMMISSION_RULE = defineRecord({
     },
     rate: { kind: "number", label: "Oran", scale: "pct2", min: 0 },
     amount: { kind: "number", label: "Tutar", scale: "kurus", min: 0 },
-    stage_shares: {
-      kind: "rows",
-      label: "Aşama payları",
-      help: "Payların toplamı %100 olmalıdır.",
-      visibleWhen: { field: "method", is: "stage_share" },
-      columns: {
-        stage: { kind: "text", label: "Aşama", required: true },
-        share: {
-          kind: "number",
-          label: "Pay (%)",
-          scale: "qty4",
-          min: 0,
-          max: 1_000_000,
-          required: true,
-        },
-      },
-      maxRows: 20,
-    },
     return_window_days: {
       kind: "integer",
       label: "Geri dönüş penceresi (gün)",
@@ -81,13 +55,6 @@ const COMMISSION_RULE = defineRecord({
       record: "work_order_type",
       display: "name",
       table: "workorder_type",
-    },
-    services: {
-      kind: "ref-list",
-      label: "Hizmetler",
-      record: "product",
-      display: "name",
-      table: "product_product",
     },
     employee: {
       kind: "ref",

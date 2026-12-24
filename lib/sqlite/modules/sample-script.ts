@@ -13,12 +13,10 @@ type SampleCall = <T = Record<string, unknown>>(
   input?: unknown
 ) => T;
 
-/** What a script is told and given: the company's day, the sector's stage set, its past. */
+/** What a script is told and given: the company's day, its past. */
 type SampleContext = {
   /** The company's day of the load; the sample's dates are counted back from it. */
   readonly today: string;
-  /** The first stage set of the sector's work order flows, which a work order type names. */
-  readonly stageSet: string;
   /**
    * Runs `work` at a moment of the company's past, `day` at `time` (local, "HH:MM", default
    * "09:00"): every date and instant a service takes from the clock (an opening, a transition in
@@ -130,7 +128,7 @@ type SampleRequest = {
 
 /**
  * What a workshop's sample is made of (section 10, oto servis: 25 vehicles, 40 past work orders,
- * 4 technicians, 60 part cards, 6 deferred jobs, 8 tyre sets). A sector gives its own
+ * 4 technicians, 60 part cards, 8 tyre sets). A sector gives its own
  * words and lists; the counts are the document's.
  */
 type WorkshopSampleData = WorkshopSampleBase & SampleObjects;
@@ -160,7 +158,7 @@ type WorkshopSampleBase = {
   /**
    * The five kinds of job. A job takes the file's work type of its code; when the file has work
    * types but not that code (a sector's list), the file's types in turn; only a file with none
-   * gets the jobs' own types, on the sector's stage set.
+   * gets the jobs' own types.
    */
   readonly jobs: readonly SampleJob[];
   /** 15 parts × 4 brands: the 60 part cards. */
@@ -207,8 +205,6 @@ type WorkshopSampleBase = {
    * when the program has `safekeeping`. Left out or empty, the sample keeps no tyre set.
    */
   readonly tyres?: readonly { readonly size: string; readonly brand: string }[];
-  /** The six jobs the customers deferred, one each (default: a general workshop's). */
-  readonly deferred?: readonly string[];
   /**
    * Whether each vehicle gets its periodic maintenance plan (default yes, the workshop's
    * Bakımı gelenler); a program without maintenance reminders (a tyre hotel) says no.
@@ -246,18 +242,14 @@ const jobOf = (
   return (own[index % own.length] as { at: number }).at;
 };
 
-/** A general workshop's deferred jobs (section 10: six, each its own). */
-const DEFERRED_JOBS: readonly string[] = Object.freeze([
-  "Ön fren balatası değişimi",
-  "Arka amortisör değişimi",
-  "Triger seti değişimi",
-  "Klima gazı dolumu",
-  "Ön rot ayarı",
-  "Silecek süpürgesi değişimi",
-]);
-
 type Saved = { row: { id: string; version: number; object?: string } };
-type Row = { id: string; version: number; code?: string; payable?: number };
+type Row = {
+  id: string;
+  version: number;
+  status?: string;
+  code?: string;
+  payable?: number;
+};
 
 /** Every name a sample row shows is marked as the sample's. */
 const MARK = " (örnek)";
@@ -284,14 +276,14 @@ const METHODS = ["card", "wire_transfer", "cash"] as const;
 /**
  * A workshop's sample script from its lists (section 10). Its dates lie in the past: the cards,
  * the stock and the customers 150 days back (one with a devir), the 40 work orders over the last
- * four months (34 delivered and invoiced the next day, paid but for one left on credit, now
+ * four months (34 delivered, invoiced and paid the next day but for one left on credit, now
  * overdue, and one paid in half; the last six still open, owed as their lines), the tyre sets on their
  * bins, an open purchase order and three appointments of the coming days. The
  * maintenance plans are scanned into the reminder list. Every row is the sample's (`data_sample`).
  */
 const workshopSampleScript =
   (data: WorkshopSampleData): SampleScript =>
-  (call, { today, stageSet, on, has, documentLines }) => {
+  (call, { today, on, has, documentLines }) => {
     const save = (channel: string, input: object) =>
       call<Saved>(`${channel}:save`, input).row;
     const get = (channel: string, id: string) =>
@@ -518,16 +510,13 @@ const workshopSampleScript =
           : save("workorder.type", {
               code: job.type,
               name: job.name,
-              stage_set: stageSet,
             }).id)
     );
 
     // 40 work orders, one every three days over the last four months, on the five kinds of job,
-    // each with its labour and a part from the stock; six keep a job the customer deferred, each
-    // its own. Each is opened in the morning, started before noon and done in the afternoon of
-    // its day (its history, its board times are those moments). The first 34 are
-    // invoiced, paid and delivered the next morning; of the last six two are open, two in work and two done, waiting to be delivered.
-    const deferredJobs = data.deferred ?? DEFERRED_JOBS;
+    // each with its labour and a part from the stock. Each is opened in the morning of its day; the
+    // first 34 are delivered, paid and invoiced the next morning in one step (Teslim et); of the
+    // last six, still in the shop, two wait for a part.
     const move = (orderId: string, transition: string): void => {
       const { version } = get("workorder.work-order", orderId);
       call("workorder.transition", { id: orderId, version, transition });
@@ -620,15 +609,12 @@ const workshopSampleScript =
               at: `${opened}T06:00:00.000Z`,
               source: { type: WORK_ORDER_TYPE, id: order },
             });
-          call("workorder.line.add", {
+          call("workorder.labour.save", {
             workOrder: order,
-            kind: "labour",
-            description: `${(data.jobs[job] as SampleJob).name} işçiliği`,
             // One job, its fee (ux/oto-servis.md 1.6): 1.500, 2.250 or 3.000 TL.
-            quantity: PIECE,
             unitPrice: 15_000_000 + (index % 3) * 7_500_000,
-            vatRate: 2000,
             employee: technicians[index % technicians.length],
+            workDone: (data.jobs[job] as SampleJob).name,
           });
           const part = partOf(
             index,
@@ -642,61 +628,51 @@ const workshopSampleScript =
               product: part,
               quantity: PIECE,
             });
-          if (index % 7 === 3)
-            call("workorder.line.add", {
-              workOrder: order,
-              kind: "part",
-              description: `${deferredJobs[Math.floor(index / 7) % deferredJobs.length] as string} (ertelendi, örnek)`,
-              quantity: PIECE,
-              unitPrice: 600_000 + (index % 5) * 300_000,
-              vatRate: 2000,
-              approvalStatus: "deferred",
-              deferUrgency: index % 2 === 0 ? "soon" : "watch",
-              deferUntil: addDays(today, 10 + index),
-            });
         },
         `${two(8 + (index % 2))}:${two((index * 7) % 60)}`
       );
-      if (index < 34 || index >= 36)
+      if (index >= 36 && get("workorder.work-order", order).status === "open")
         on(opened, () => move(order, "start"), "10:30");
-      // A done job's measurements, taken before it is completed.
-      if ((index < 34 || index >= 38) && measured.length > 0)
+      if (index >= 38)
+        on(
+          opened,
+          () =>
+            call("workorder.partsWaiting.set", {
+              workOrder: order,
+              waiting: true,
+            }),
+          "16:15"
+        );
+      // A done job's measurements, taken before it is delivered.
+      if (index < 34 && measured.length > 0)
         on(
           opened,
           () => measure(order, (data.jobs[job] as SampleJob).type),
           "16:00"
         );
-      if (index < 34 || index >= 38)
-        on(opened, () => move(order, "complete"), "16:15");
       if (index >= 34) continue;
       on(
         addDays(opened, 1),
         () => {
-          for (const draft of call<string[]>("billing.invoice.fromWorkOrder", {
+          const { version, due } = call<{ version: number; due: number }>(
+            "workorder.delivery",
+            { workOrder: order }
+          );
+          // ORTAK §17: one job left on credit (veresiye, its payment day long gone today), one
+          // paid in part.
+          call("workorder.deliver", {
             workOrder: order,
-          })) {
-            call("billing.invoice.issue", {
-              invoices: [
-                { id: draft, version: get("billing.invoice", draft).version },
-              ],
-            });
-            // ORTAK §17: one job left on credit (veresiye), one paid in part.
-            const payable = get("billing.invoice", draft).payable as number;
-            if (index !== ON_CREDIT)
-              call("billing.payment.collect", {
-                invoice: draft,
-                amount:
-                  index === PAID_IN_PART ? Math.round(payable / 2) : payable,
-                method: METHODS[index % METHODS.length],
-              });
-          }
-          move(order, "deliver");
-          // Its payment day ten days on, long gone today: an overdue debt.
-          if (index === ON_CREDIT)
-            call("billing.due.set", {
-              workOrder: order,
-              dueOn: addDays(opened, 10),
-            });
+            version,
+            invoice: true,
+            ...(index === ON_CREDIT
+              ? { dueOn: addDays(opened, 10) }
+              : {
+                  payment: {
+                    amount: index === PAID_IN_PART ? Math.round(due / 2) : due,
+                    method: METHODS[index % METHODS.length],
+                  },
+                }),
+          });
         },
         "10:00"
       );
@@ -851,15 +827,11 @@ const workshopSampleScript =
           version: order.version,
           brand: brands[0],
         });
-        call("workorder.line.add", {
+        call("workorder.labour.save", {
           workOrder: order.id,
-          kind: "labour",
-          description: "Garanti kapsamında onarım",
-          quantity: PIECE,
           unitPrice: 9_000_000,
-          vatRate: 2000,
+          workDone: "Garanti kapsamında onarım",
         });
-        move(order.id, "start");
       });
     // A job in work out at an outside service with its package, expected back in five days.
     if (data.external !== undefined) {
@@ -956,15 +928,10 @@ const workshopSampleScript =
                 },
               }
             );
-            // The fee was agreed on the phone when the call was taken: no approval to ask.
-            call("workorder.line.add", {
+            // The fee was agreed on the phone when the call was taken.
+            call("workorder.labour.save", {
               workOrder: workOrder.id,
-              kind: "labour",
-              description: `${each.description} (işçilik)`,
-              quantity: PIECE,
               unitPrice: 6_000_000,
-              vatRate: 2000,
-              approvalStatus: "approved",
             });
           },
           "07:30"
@@ -1242,9 +1209,4 @@ export type {
   SampleVehicle,
   WorkshopSampleData,
 };
-export {
-  DEFERRED_JOBS,
-  SERVICE_SAMPLE_DATA,
-  SERVICE_SAMPLE_SCRIPT,
-  workshopSampleScript,
-};
+export { SERVICE_SAMPLE_DATA, SERVICE_SAMPLE_SCRIPT, workshopSampleScript };

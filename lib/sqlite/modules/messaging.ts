@@ -300,7 +300,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
     name: trigger.name,
     event: trigger.event,
     status: trigger.status,
-    stage: trigger.stage,
     template: trigger.templateCode,
     channel: trigger.channels[0] as Channel,
     active: trigger.isActive,
@@ -346,7 +345,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
         name: textOf(value("name")),
         event: textOf(value("event")),
         status: text("status"),
-        stage: text("stage"),
         templateCode: textOf(value("template")),
         channels: [value("channel") as Channel],
         isActive: value("active") !== false,
@@ -357,13 +355,12 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
     },
   });
 
-  /** What an event concerns: its work order, status and stage. */
+  /** What an event concerns: its work order and status. */
   type Occurrence = {
     event: string;
     workOrder: string;
     code: string;
     status: string;
-    stage: string | null;
   };
   /** The occurrence's triggers: each matching one opens a task to tell the customer. */
   const onOccurrence = (occurrence: Occurrence): void => {
@@ -371,10 +368,7 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
       event: occurrence.event,
       active: true,
     }))
-      if (
-        (trigger.status === null || trigger.status === occurrence.status) &&
-        (trigger.stage === null || trigger.stage === occurrence.stage)
-      )
+      if (trigger.status === null || trigger.status === occurrence.status)
         addTask({
           title: world.texts.informCustomer
             .replace("{code}", occurrence.code)
@@ -401,7 +395,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
           workOrder: event.workOrderId,
           code: event.code,
           status: event.to,
-          stage: event.toStage,
         });
       }
     );
@@ -420,7 +413,6 @@ const messagingOperations = (world: ServiceWorld): ModuleOps => {
         workOrder: wait.work_order_id,
         code: wait.code,
         status: wait.status,
-        stage: null,
       });
     });
   }

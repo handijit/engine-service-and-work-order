@@ -44,8 +44,7 @@ const OWN_TABLES: Pick<
     ["service_brand_claim", "work_order_id"],
     ["service_recall", "object_id"],
     ["service_recall", "work_order_id"],
-    ["service_complaint", "work_order_id"],
-    ["service_stage_work", "work_order_id"],
+    ["service_work_order_service", "work_order_id"],
     ["service_work_order_fault", "work_order_id"],
     ["service_work_order_field", "work_order_id"],
     ["service_package_use", "work_order_id"],
@@ -57,7 +56,6 @@ const OWN_TABLES: Pick<
     ["service_request", "account_id"],
     ["service_request", "contact_id"],
     ["service_recall", "account_id"],
-    ["service_complaint", "account_id"],
   ],
   loose: ["service_recall.source_id"],
   roles: [

@@ -4,5 +4,4 @@ export {
   createHookProbe,
   createTestWorld,
   HOST_MODULES,
-  SAMPLE_WORK_ORDER_FLOWS,
 } from "./testing/world";

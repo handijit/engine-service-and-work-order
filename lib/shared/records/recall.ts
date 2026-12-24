@@ -5,7 +5,6 @@ import { modulePermissions } from "../permissions";
 /** Why a recall row was made (section 3.1 `service_recall.reason_code`). */
 const RECALL_REASON_OPTIONS = Object.freeze([
   { value: "maintenance", label: "Periyodik bakım" },
-  { value: "deferred", label: "Ertelenen iş" },
   { value: "renewal", label: "Sözleşme yenileme" },
   { value: "season", label: "Sezon" },
 ] as const);

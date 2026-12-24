@@ -8,7 +8,7 @@
  * awaiting the customer's approval, an object's maintenance that is due.
  */
 type MessageKind =
-  "appointment" | "appointmentReminder" | "ready" | "approval" | "maintenance";
+  "appointment" | "appointmentReminder" | "ready" | "maintenance";
 
 /** A ready text: its kind, its name in Ayarlar and in the message dialog, and its setting. */
 type MessageText = {
@@ -41,12 +41,6 @@ const MESSAGE_TEXTS: readonly MessageText[] = Object.freeze([
     label: "Hazır bildirimi",
     setting: "messaging.text.ready",
     marks: ["iş", "object"],
-  },
-  {
-    kind: "approval",
-    label: "Onay listesi",
-    setting: "messaging.text.approval",
-    marks: ["iş", "object", "kalemler", "toplam"],
   },
   {
     kind: "maintenance",

@@ -30,15 +30,14 @@ const COLLECT = "service.billing.collect";
  * `outputs:pdf` and `outputs:excel` of the `purchase-order` output, `outputs.label.print` is main's `outputs:print` of the
  * `label` output. The scan inbox (main's watched folder) is not built yet;
  * the vehicle stock and the external service come with wave 2. `safekeeping.ready` marks an item
- * ready to be taken (the uncollected list's start); `approval.get` reads one request for the approval queue's code panel and its printed list; `parts.purchaseOrder.lines` reads a purchase order's lines with what came of each for its goods receipt; `workorder.head` reads the work order editor's head (the customer, the object, its vehicle, its last meter reading).
+ * ready to be taken (the uncollected list's start); `parts.purchaseOrder.lines` reads a purchase order's lines with what came of each for its goods receipt; `workorder.head` reads the work order editor's head (the customer, the object, its vehicle, its last meter reading).
  *
  * `recall.list` is the record's list (`recall.recall:list`, its filters the reason and the status);
  * `recall.callList.print` is main's `outputs:print` of the `call-list` output (the rows to call);
  * `commission.statement.print` is main's `outputs:print` of `commission-statement`, whose data
  * `commission.statement` also gives the screen; `commission.period.list` lists the periods;
  * `commission.month` reads a month's period and each person's prim with its work orders (Personel's
- * "Ayın primini hesapla"). `commission.stageWork.get` and `.save` keep the staff who worked each
- * stage of a work order, a stage share rule's split. `messaging.trigger` is inner work: a work
+ * "Ayın primini hesapla"). `messaging.trigger` is inner work: a work
  * order's event runs it in its write.
  *
  * Personel (the staff ledger of domain-employee): `personnel.summary` is the list's month,
@@ -62,8 +61,7 @@ const COLLECT = "service.billing.collect";
  * `billing.proforma.fromWorkOrder` makes a work order's proforma (no debt) for the `proforma`
  * output, `billing.proforma.list` lists them on its Fatura ve tahsilat tab.
  *
- * The scheduler's jobs (section 5.3) call `recall.scan`, `approval.remind`
- * and `safekeeping.uncollected.scan` (main's `serviceJobs`).
+ * The scheduler's jobs (section 5.3) call `recall.scan` and `safekeeping.uncollected.scan` (main's `serviceJobs`).
  *
  * The Reports screen (section 6.5) reads `dashboard.report.list`, `.get` and `.page`; each
  * report also asks its own module's read key. A report's printout and its Excel or CSV file are
@@ -129,11 +127,10 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "workorder.line.add": op("workorder", "write"),
     "workorder.line.update": op("workorder", "write"),
     "workorder.line.remove": op("workorder", "write"),
-    "workorder.line.setApproval": op("workorder", "write"),
-    "workorder.line.defer": op("workorder", "write"),
-    "workorder.deferred.list": op("workorder", "read"),
-    "workorder.deferred.move": op("workorder", "write"),
-    "workorder.deferred.abandon": op("workorder", "write"),
+    "workorder.labour.save": op("workorder", "write"),
+    "workorder.partsWaiting.set": op("workorder", "write"),
+    "workorder.delivery": op("workorder", "read"),
+    "workorder.deliver": op("workorder", "write"),
     "workorder.repeat.find": op("workorder", "read"),
     "workorder.repeat.link": op("workorder", "write"),
     "workorder.returnJob.confirm": op("workorder", "write"),
@@ -215,14 +212,6 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "planning.moveCard": op("planning", "write"),
     "planning.suggestResource": op("planning", "read"),
     "planning.reschedule.suggest": op("planning", "read"),
-    "approval.request": op("approval", "write"),
-    "approval.answer": op("approval", "write"),
-    "approval.queue": op("approval", "read"),
-    "approval.get": op("approval", "read"),
-    "approval.remind": op("approval", "write"),
-    "approval.withdraw": op("approval", "write"),
-    "approval.reissue": op("approval", "write"),
-    "approval.evidence.attach": op("approval", "write"),
     "safekeeping.item.receive": op("safekeeping", "write"),
     "safekeeping.position.suggest": op("safekeeping", "read"),
     "safekeeping.place": op("safekeeping", "write"),
@@ -320,8 +309,6 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     ),
     "commission.statement": op("commission", "read"),
     "commission.month": op("commission", "read"),
-    "commission.stageWork.get": op("commission", "read"),
-    "commission.stageWork.save": op("commission", "write"),
     "personnel.summary": op("personnel", "read"),
     "personnel.person": op("personnel", "read"),
     "personnel.ledger": op("personnel", "read"),
@@ -358,9 +345,6 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "warranty.supportPeriod.list": op("warranty", "read"),
     "intake.start": op("intake", "read"),
     "intake.finish": op("intake", "write"),
-    "intake.delivery.find": op("intake", "read"),
-    "intake.delivery.verify": op("intake", "read"),
-    "intake.delivery.complete": op("intake", "write"),
     "intake.compare": op("intake", "read"),
     "outputs.render": op("outputs", "read"),
     "outputs.merge": op("outputs", "read"),

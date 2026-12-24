@@ -54,11 +54,8 @@ const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
   "workOrder.abl": "iş emrinden",
   // Its printout's title ("SERVİS İŞ EMRİ", a phone repair's "ONARIM FİŞİ").
   "workOrder.document": "SERVİS İŞ EMRİ",
-  // The work under way as its status says it (a tyre hotel's "Montajda") and its stage-bar step,
-  // and the bar's first step (a call-led program's "Açık").
+  // The work under way as its status says it (a tyre hotel's "Montajda") .
   "workOrder.inProgress": "Onarımda",
-  "workOrder.workStage": "Onarım",
-  "workOrder.intakeStage": "Kabul",
   workOrderType: "İş emri türü",
   "workOrderType.plural": "İş emri türleri",
   "workOrderType.acc": "iş emri türünü",

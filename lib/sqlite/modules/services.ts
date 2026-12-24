@@ -55,15 +55,11 @@ type ServiceView = {
 const id = z.string().min(1);
 const version = z.number().int().min(1);
 
-/** A price with VAT as the line's net price (`Price4`): the line adds its VAT. */
-const netOf = (gross: number, vatRate: number): number =>
-  Math.round((gross * 10_000) / (10_000 + vatRate));
-
 /**
  * Hizmetler (ux/oto-servis.md 1.11): the shop's services on domain-product's service card (kind
  * `service`, its price with VAT, its kind of work, hours and parts, domain-product 2.3), listed,
- * read, saved and removed; its code is the program's (`H-000001`). Picked in Kalem ekle's
- * İşçilik, a service fills the labour line and adds one part line per part
+ * read, saved and removed; its code is the program's (`H-000001`). Picked on a job,
+ * a service adds its price to the labour and one part line per part
  * (`workorder.line.addService`).
  */
 const serviceOperations = (
@@ -330,4 +326,4 @@ const serviceOperations = (
 };
 
 export type { ServiceView };
-export { netOf, serviceOperations };
+export { serviceOperations };

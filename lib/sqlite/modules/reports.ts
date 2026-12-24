@@ -1,10 +1,5 @@
 import { instantToZonedTime } from "@handijitcom/date";
-import {
-  FIELD_FLOW,
-  lineNet,
-  WORK_ORDER_TYPE,
-  WORKSHOP_FLOW,
-} from "@handijitcom/domain-work-order";
+import { lineNet, WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import {
   CONTRACT_KIND_OPTIONS,
   COVERAGE_TYPE_OPTIONS,
@@ -44,7 +39,7 @@ import { z } from "zod";
 import { operation } from "../operation";
 import { PLAN_KIND_OPTIONS } from "./maintenance";
 import type { OperationSpec } from "../operation";
-import { notFound, SYSTEM_ACTOR } from "../world";
+import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
 /** A list of choices as a `CASE` that writes each value's label (an unknown value as it is). */
@@ -70,17 +65,6 @@ const labelSql = (
     )
     .join(" ")} ELSE ${column} END`;
 
-/** A deferred line's urgency and outcome (domain-work-order's `DEFER_URGENCIES`, outcomes). */
-const URGENCY_OPTIONS = [
-  { value: "urgent", label: "Acil" },
-  { value: "soon", label: "Yakında" },
-  { value: "watch", label: "İzlenecek" },
-] as const;
-const OUTCOME_OPTIONS = [
-  { value: "open", label: "Bekliyor" },
-  { value: "moved", label: `${WORK_ORDER_DAT_HEAD} taşındı` },
-  { value: "abandoned", label: "Vazgeçildi" },
-] as const;
 /** A payment's method (domain-treasury) and the cash movements of the day end. */
 const METHOD_OPTIONS = [
   { value: "cash", label: "Nakit" },
@@ -95,13 +79,6 @@ const CASH_KIND_OPTIONS = [
   { value: "collection", label: "Tahsilat" },
   { value: "down_payment", label: "Kapora" },
   { value: "cheque_collection", label: "Çek tahsili" },
-] as const;
-const APPROVAL_CHANNEL_OPTIONS = [
-  { value: "sms", label: "SMS" },
-  { value: "whatsapp", label: "WhatsApp" },
-  { value: "email", label: "E-posta" },
-  { value: "phone", label: "Telefon" },
-  { value: "in_person", label: "Yüz yüze" },
 ] as const;
 /** The rows of R37: what each row is. */
 const STOCK_ROW_OPTIONS = [
@@ -144,7 +121,6 @@ const ACCRUAL_AGING_OPTIONS = [
 const DONE = `('completed', 'delivered', 'closed', 'cancelled')`;
 const COMPLETED = `('completed', 'delivered', 'closed')`;
 /** A line that counts in a work order's totals. */
-const COUNTED = `('not_required', 'approved')`;
 
 // --- Filters every report shares (section 6.5: tarih, usta, iş türü, hesap) ---------------------
 const period = (
@@ -418,13 +394,10 @@ const report = (
 
 const serviceReports = ({
   settlePlans,
-  stages,
   treadMin,
 }: {
   /** Works out the plans' days an undo took away, before a report's own SQL reads them. */
   readonly settlePlans: () => void;
-  /** The stage sets' stages as `<set>|<stage>` and their labels (the sector's flows). */
-  readonly stages: () => readonly { value: string; label: string }[];
   /** The tread a tyre set is worn at (`safekeeping.treadMin`, `Qty4` mm). */
   readonly treadMin: () => number;
 }): readonly (ReportDefinition & {
@@ -479,14 +452,13 @@ const serviceReports = ({
     }),
     report("workorder", "R02", {
       title: "Açık işler",
-      description: `Bitmemiş ${WORK_ORDERS_LOWER}; durum, aşama ve bekleme günü.`,
-      keywords: "durum aşama bekleme",
+      description: `Bitmemiş ${WORK_ORDERS_LOWER}; durum ve bekleme günü.`,
+      keywords: "durum bekleme",
       source: (values) => {
         const resource = resourceOf(values);
         return {
           sql: `SELECT w.id AS id, ${ORDER_COLUMNS}, w.opened_on AS opened_on, w.status AS status,
               ${labelSql("w.status", WORK_ORDER_STATUS_OPTIONS)} AS status_label,
-              COALESCE(${labelSql("t.stage_set || '|' || w.stage", stages())}, '') AS stage_label,
               CAST(julianday(?) - julianday(w.opened_on) AS INTEGER) AS waiting_days,
               COALESCE(tot.gross, 0) AS gross, w.currency AS currency, 1 AS count
             FROM workorder_work_order w ${ORDER_JOINS}
@@ -500,7 +472,6 @@ const serviceReports = ({
         ...ORDER_VIEW,
         day("opened_on", "Açılış"),
         text("status_label", "Durum"),
-        text("stage_label", "Aşama"),
         integer("waiting_days", "Bekleme (gün)", "max"),
         money("gross", "Tutar"),
         COUNT,
@@ -522,45 +493,7 @@ const serviceReports = ({
       ],
       groupings: [
         { key: "status", label: "Duruma göre", columns: ["status_label"] },
-        { key: "stage", label: "Aşamaya göre", columns: ["stage_label"] },
       ],
-      sort: { key: "waiting_days", direction: "desc" },
-    }),
-    report("approval", "R03", {
-      title: "Onay bekleyenler",
-      description: `Müşteri onayı bekleyen kalemleri olan ${WORK_ORDERS_LOWER}; onayın istendiği an ve bekleme.`,
-      keywords: "müşteri onayı",
-      source: (values) => {
-        const resource = resourceOf(values);
-        return {
-          sql: `SELECT q.*, CAST(julianday(?) - julianday(COALESCE(CASE WHEN q.asked_at IS NULL
-                THEN NULL ELSE service_day(q.asked_at) END,
-                q.opened_on)) AS INTEGER) AS waiting_days
-            FROM (SELECT w.id AS id, ${ORDER_COLUMNS}, w.opened_on AS opened_on,
-                tot.pending_count AS pending_count, tot.pending_net AS pending_net,
-                w.currency AS currency,
-                (SELECT MAX(r.created_at) FROM customerapproval_request r
-                   WHERE r.deleted_at IS NULL AND r.subject_id = w.id) AS asked_at,
-                COALESCE((SELECT ${labelSql("r.channel", APPROVAL_CHANNEL_OPTIONS)}
-                   FROM customerapproval_request r WHERE r.deleted_at IS NULL AND r.subject_id = w.id
-                   ORDER BY r.created_at DESC, r.id DESC LIMIT 1), '') AS channel
-              FROM workorder_work_order w ${ORDER_JOINS}
-              JOIN workorder_total tot ON tot.work_order_id = w.id
-              WHERE w.deleted_at IS NULL AND w.status NOT IN ${DONE} AND tot.pending_count > 0
-                AND ${resource.sql}) q`,
-          params: [asOf(values), ...resource.params],
-        };
-      },
-      rowKey: "id",
-      columns: [
-        ...ORDER_VIEW,
-        integer("pending_count", "Bekleyen kalem", "sum"),
-        money("pending_net", "Bekleyen tutar"),
-        { key: "asked_at", label: "Onay istendi", kind: "instant", sort: true },
-        text("channel", "Kanal"),
-        integer("waiting_days", "Bekleme (gün)", "max"),
-      ],
-      filters: [period("opened_on", "Açılış"), TYPE, RESOURCE, ACCOUNT, AS_OF],
       sort: { key: "waiting_days", direction: "desc" },
     }),
     report("parts", "R04", {
@@ -735,53 +668,6 @@ const serviceReports = ({
         { key: "object", label: "Plakaya göre", columns: ["object"] },
       ],
       sort: { key: "day", direction: "desc" },
-    }),
-    report("workorder", "R09", {
-      title: "Ertelenen işler ve geri kazanım",
-      description: `Müşterinin ertelediği kalemler; aciliyet, hatırlatma günü ve sonraki ${WORK_ORDER_DAT} taşınanların tutarı.`,
-      keywords: "ertelenen geri kazanım",
-      source: (values) => {
-        const resource = resourceOf(values);
-        return {
-          sql: `SELECT q.*, CASE WHEN q.outcome = 'moved' THEN q.net ELSE 0 END AS recovered
-            FROM (SELECT l.id AS id, ${ORDER_COLUMNS}, l.description AS description,
-                ${labelSql("l.defer_urgency", URGENCY_OPTIONS)} AS urgency, l.defer_until AS defer_until,
-                l.deferred_outcome AS outcome,
-                ${labelSql("l.deferred_outcome", OUTCOME_OPTIONS)} AS outcome_label,
-                service_line_net(l.quantity, l.unit_price, l.discount_rate, w.currency) AS net,
-                w.currency AS currency, COALESCE(mw.code, '') AS moved_to, 1 AS count
-              FROM workorder_line l JOIN workorder_work_order w ON w.id = l.work_order_id
-              ${ORDER_JOINS}
-              LEFT JOIN workorder_line ml ON ml.id = l.moved_to_line_id
-              LEFT JOIN workorder_work_order mw ON mw.id = ml.work_order_id
-              WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL
-                AND l.approval_status = 'deferred' AND ${resource.sql}) q`,
-          params: resource.params,
-        };
-      },
-      rowKey: "id",
-      columns: [
-        ...ORDER_VIEW,
-        text("description", "Kalem", 32),
-        text("urgency", "Aciliyet"),
-        day("defer_until", "Hatırlatma günü"),
-        text("outcome_label", "Sonuç"),
-        code("moved_to", `Taşındığı ${WORK_ORDER_LOWER}`),
-        money("net", "Tutar"),
-        money("recovered", "Geri kazanılan"),
-        COUNT,
-      ],
-      filters: [
-        period("defer_until", "Hatırlatma günü"),
-        choice("outcome", "Sonuç", "outcome", OUTCOME_OPTIONS),
-        TYPE,
-        RESOURCE,
-        ACCOUNT,
-      ],
-      groupings: [
-        { key: "outcome", label: "Sonuca göre", columns: ["outcome_label"] },
-      ],
-      sort: { key: "defer_until", direction: "asc" },
     }),
     // The plans' reminders (maintenance, inspection) are the programs' with reminders.
     report("recall", "R10", {
@@ -1097,7 +983,7 @@ const serviceReports = ({
                 COUNT(DISTINCT CASE WHEN w.return_job = 1 THEN w.id END) AS returns
               FROM workorder_line l JOIN workorder_work_order w ON w.id = l.work_order_id
               WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.kind = 'labour'
-                AND l.employee_id IS NOT NULL AND l.approval_status IN ${COUNTED}
+                AND l.employee_id IS NOT NULL
                 AND w.status IN ${COMPLETED} AND w.completed_on BETWEEN ? AND ?
                 AND (? IS NULL OR w.type_id = ?)
               GROUP BY l.employee_id, w.currency)
@@ -1654,7 +1540,7 @@ const request = z
  * `report` output) and the Excel or CSV file (`outputs:excel`) of the whole reading. The SQL
  * helpers `service_day` (an instant's day in the company's zone) and `service_line_net` (a
  * line's amount after discount, domain-work-order's `lineNet`) and `service_order_cost` (its
- * profitability's cost) are registered on the file; a stage's label comes from the sector's flows.
+ * profitability's cost) are registered on the file.
  */
 const reportOperations = (
   world: ServiceWorld,
@@ -1704,17 +1590,6 @@ const reportOperations = (
       settlePlans: () => {
         world.services.asset.plans.settle();
       },
-      stages: () =>
-        [WORKSHOP_FLOW, FIELD_FLOW].flatMap((flow) =>
-          world.services.workflow
-            .getWorkflow(SYSTEM_ACTOR, { workflow: flow })
-            .stageSets.flatMap((set) =>
-              set.stages.map((stage) => ({
-                value: `${set.key}|${stage.key}`,
-                label: stage.label,
-              }))
-            )
-        ),
       treadMin: () => Number(world.setting("safekeeping.treadMin")),
     }),
     // The sector's own reports, as the engine's (section 6.5).

@@ -83,12 +83,10 @@ const sampleOperations = (
   {
     script,
     registry,
-    stageSet,
     clock,
   }: {
     script: SampleScript;
     registry: TableRegistry;
-    stageSet: string;
     clock: SampleClock;
   }
 ): ModuleOps => {
@@ -141,7 +139,6 @@ const sampleOperations = (
         const today = world.today();
         script(call, {
           today,
-          stageSet,
           // The moment's local time in the company's time zone, from the file's clock.
           on: (on, work, time = "09:00") =>
             clock.shifted(

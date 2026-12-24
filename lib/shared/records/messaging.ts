@@ -52,7 +52,6 @@ const MESSAGE_TEMPLATE = defineRecord({
 const TASK_KIND_OPTIONS = Object.freeze([
   { value: "follow_up", label: "Takip" },
   { value: "contract.renewal", label: "Yenileme" },
-  { value: "approval.unanswered", label: "Onay yanıtsız" },
   { value: "messaging.inform", label: "Müşteriye bilgi ver" },
 ] as const);
 
@@ -122,7 +121,7 @@ const TASK = defineRecord({
 const TRIGGER_EVENT_OPTIONS = Object.freeze([
   {
     value: "workorder.work_order.transitioned",
-    label: "İş emri durumu ya da aşaması değişti",
+    label: "İş emri durumu değişti",
   },
   { value: "parts.wait.changed", label: "Parça beklemesi değişti" },
 ] as const);
@@ -137,7 +136,7 @@ const TRIGGER_STATUS_OPTIONS = Object.freeze(
 
 /**
  * Tetikleyici (`messaging.trigger`, Settings): domain-communication's trigger. When its event
- * comes with its status and stage (empty: any), a "Müşteriye bilgi ver" task opens for its
+ * comes with its status (empty: any), a "Müşteriye bilgi ver" task opens for its
  * template and the work order.
  */
 const MESSAGE_TRIGGER = defineRecord({
@@ -160,7 +159,6 @@ const MESSAGE_TRIGGER = defineRecord({
       label: "Durum",
       options: TRIGGER_STATUS_OPTIONS,
     },
-    stage: { kind: "code", label: "Aşama kodu" },
     template: {
       kind: "code",
       label: "Şablon kodu",
@@ -182,7 +180,6 @@ const MESSAGE_TRIGGER = defineRecord({
       { field: "name" },
       { field: "event" },
       { field: "status" },
-      { field: "stage" },
       { field: "template" },
       { field: "active" },
     ],

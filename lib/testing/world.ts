@@ -7,7 +7,6 @@ import { serviceErrorFrom } from "@handijitcom/data";
 import type { DataFailure, DataReply, DataRequest } from "@handijitcom/data";
 import type { DataHost } from "@handijitcom/data/node";
 import type { SqlValue } from "@handijitcom/data/sqlite";
-import type { WorkOrderLayers } from "@handijitcom/domain-work-order";
 import { EngineError } from "@handijitcom/engine-kit";
 import { SERVICE_MODULE_CODES } from "@handijitcom/engine-service-and-work-order";
 import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
@@ -63,34 +62,6 @@ const createHookProbe = (types: readonly string[]): HookProbe => {
   };
 };
 
-/**
- * A sample sector's work order flows (the host's, section 1): one stage set, `standart`, on both
- * flows, which a test's work order type names.
- */
-const SAMPLE_WORK_ORDER_FLOWS: WorkOrderLayers = Object.freeze({
-  ...Object.fromEntries(
-    (["field", "workshop"] as const).map((flow) => [
-      flow,
-      [
-        {
-          source: "sample",
-          stageSets: [
-            {
-              key: "standart",
-              label: "Standart",
-              stages: [
-                { key: "kabul", label: "Kabul", state: "open" },
-                { key: "onarim", label: "Onarım", state: "in_progress" },
-                { key: "hazir", label: "Hazır", state: "completed" },
-              ],
-            },
-          ],
-        },
-      ],
-    ])
-  ),
-});
-
 /** A failure of the data process as the error it was (a fault without a code is `FAULT`). */
 const errorOf = (failure: DataFailure): Error =>
   serviceErrorFrom({
@@ -142,7 +113,7 @@ type TestWorld = {
 type TestWorldOptions = {
   /** The program's module set; default every module (the host's). */
   readonly modules?: readonly string[];
-  readonly sector?: ServiceSector;
+  readonly sector?: ServiceSector | undefined;
   /** The user every operation is made by; default none (the system). */
   readonly actorId?: string | null;
   /** The clock in milliseconds; default `Date.now()`. */
@@ -166,7 +137,7 @@ const createTestWorld = ({
   const open = (): DataHost => {
     const opened = createServiceDataHost({
       modules,
-      sector: { workOrderFlows: SAMPLE_WORK_ORDER_FLOWS, ...sector },
+      sector,
       ...(now === undefined ? {} : { now }),
     });
     const init = opened.answer(++id, {
@@ -230,5 +201,4 @@ export {
   createHookProbe,
   createTestWorld,
   HOST_MODULES,
-  SAMPLE_WORK_ORDER_FLOWS,
 };

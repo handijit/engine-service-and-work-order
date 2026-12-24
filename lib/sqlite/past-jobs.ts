@@ -1,12 +1,11 @@
 import { instantToZonedTime } from "@handijitcom/date";
 import { createStore } from "@handijitcom/data/sqlite";
-import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { orderFlow } from "./order-flow";
 import { SERVICE_TABLE } from "./schema";
-import { SYSTEM_ACTOR } from "./world";
 import type { ServiceWorld } from "./world";
 
 /** A job, a call or a kept set entered after its day (`service_past_job`). */
@@ -71,7 +70,8 @@ type PastJobs = {
 
 /** The jobs entered after their day (ux/oto-servis.md 1.5, "Kabul tarihi"). */
 const pastJobs = (world: ServiceWorld): PastJobs => {
-  const { workOrders, workflow } = world.services;
+  const { workOrders } = world.services;
+  const flow = orderFlow(world);
   const store = createStore<PastJobRow>(
     world.engine.context.data,
     SERVICE_TABLE.service_past_job
@@ -86,26 +86,10 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
   const none = { work_order_id: null, request_id: null, item_id: null };
   const order = (orderId: string): WorkOrder =>
     workOrders.getWorkOrder({ id: orderId }) as WorkOrder;
-  const step = (orderId: string, transition: string): void => {
-    workflow.transition(world.actor() ?? SYSTEM_ACTOR, {
-      subjectType: WORK_ORDER_TYPE,
-      subjectId: orderId,
-      transition,
-      version: order(orderId).version,
-      reason: world.texts.pastJob,
-    });
-  };
-  /** Hands the order over: a past job's lines need no answer of the customer any more. */
+  /** Hands the order over on its day. */
   const deliver = (orderId: string): void => {
-    for (const line of workOrders.listLines({ workOrderId: orderId as never }))
-      if (line.approvalStatus === "pending")
-        workOrders.setLineApproval({
-          id: line.id,
-          version: line.version,
-          status: "approved",
-        });
-    step(orderId, "complete");
-    step(orderId, "deliver");
+    flow.finish(orderId, world.texts.pastJob);
+    flow.step(orderId, "deliver", world.texts.pastJob);
   };
   const refuseDay = (
     field: "receivedOn" | "deliveredOn",
@@ -150,11 +134,7 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
     },
     enter: ({ receivedOn, deliveredOn }, open) => {
       const past = { isDelivered: deliveredOn !== null };
-      const opened = world.onDay(receivedOn, RECEIVED_AT, past, () => {
-        const made = open();
-        if (deliveredOn !== null) step(made.id, "start");
-        return made;
-      });
+      const opened = world.onDay(receivedOn, RECEIVED_AT, past, open);
       store.insert({
         ...none,
         work_order_id: opened.id,
@@ -180,7 +160,7 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
         DELIVERED_AT,
         { isDelivered: true },
         () => {
-          step(orderId, "reopen");
+          flow.step(orderId, "reopen", world.texts.pastJob);
           const done = work();
           deliver(orderId);
           return done;

@@ -189,16 +189,6 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
     group: "Saha",
   },
   {
-    key: "service.approval.read",
-    label: "Onay kuyruğunu görme",
-    group: "Müşteri onayı",
-  },
-  {
-    key: "service.approval.write",
-    label: "Onay isteme ve yanıt kaydetme",
-    group: "Müşteri onayı",
-  },
-  {
     key: "service.safekeeping.read",
     label: "Emanetleri ve rafları görme",
     group: "Emanet ve raf",

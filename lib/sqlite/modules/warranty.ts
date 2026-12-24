@@ -113,23 +113,12 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     return row === undefined ? null : requiredBrand(row.id);
   };
 
-  /** The covered lines' net of a work order (K, net of VAT, kuruş). */
-  const coveredNet = (orderId: string): number =>
-    world.services.workOrders
-      .listLines({ workOrderId: orderId })
-      .filter(
-        (line) =>
-          line.coverageIncluded &&
-          (line.approvalStatus === "not_required" ||
-            line.approvalStatus === "approved")
-      )
-      .reduce((total, line) => total + Number(line.net), 0);
-
   /** Writes (or writes again) a completed warranty job's claim for its brand. */
   const claim = (orderId: string): void => {
     const brand = brandOfOrder(orderId);
     if (brand === null) return;
-    const amount = coveredNet(orderId);
+    const amount =
+      world.services.workOrders.getTotal({ workOrderId: orderId })?.net ?? 0;
     const month = world.today().slice(0, 7);
     const [stored] = claims.list({
       where: "work_order_id = ?",

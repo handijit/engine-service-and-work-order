@@ -80,8 +80,6 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  *   {firma}, {telefon}).
  */
 const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
-  "approval.autoThreshold": 0,
-  "approval.remindAfterHours": 24,
   "asset.planDefaults": [],
   // The 15-digit codes of these object types are IMEIs (a phone, a tablet): checked and kept bare.
   "asset.imeiTypes": [],
@@ -112,11 +110,8 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
     "Sayın {müşteri}, {tarih} günü saat {saat} randevunuzu hatırlatırız. Gelemeyecekseniz lütfen bize haber verin. {firma} {telefon}",
   "messaging.text.ready":
     "Sayın {müşteri}, {cihaz} cihazınız hazır; teslim alabilirsiniz. {firma} {telefon}",
-  "messaging.text.approval":
-    "Sayın {müşteri}, {cihaz} cihazınız için onayınızı bekleyen işler:\n{kalemler}\nToplam: {toplam} (KDV hariç)\nOnaylıyorsanız bu mesaja yanıt verebilir ya da bizi arayabilirsiniz. {firma} {telefon}",
   "messaging.text.maintenance":
     "Sayın {müşteri}, {cihaz} cihazınızın bakım zamanı geldi ({tarih}). Randevu için bizi arayabilirsiniz. {firma} {telefon}",
-  "recall.deferredLeadDays": 15,
   "request.priorityRules": DEFAULT_PRIORITY_RULES as unknown as JsonValue,
   "request.triage": DEFAULT_TRIAGE as unknown as JsonValue,
   "request.workType": "",

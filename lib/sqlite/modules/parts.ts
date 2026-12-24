@@ -379,7 +379,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
          JOIN workorder_work_order w ON w.id = l.work_order_id
          WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.kind = 'part'
            AND l.item_type = ? AND l.item_id IS NOT NULL AND l.warehouse_id IS NOT NULL
-           AND l.deduct_stock = 1 AND l.approval_status IN ('not_required', 'pending', 'approved')
+           AND l.deduct_stock = 1
            AND w.status NOT IN ('completed', 'delivered', 'closed', 'cancelled')
            AND (? IS NULL OR w.id = ?)
          ORDER BY l.created_at, l.id`
@@ -425,7 +425,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
    * A work order's waits follow its lines (section 5.2 `workorder.line.add`: a part without its
    * stock is "Sipariş edilecek"): a line waiting for stock without a wait opens one to order; a
    * wait still to order whose line holds its stock now arrived, one whose line no longer waits
-   * (removed, rejected, deferred, its order locked) is cancelled. The list, the dashboard's
+   * (removed, its order locked) is cancelled. The list, the dashboard's
    * figure and "Sipariş edilecek" count the same lines.
    */
   const syncWaits = (orderId: string): void => {
@@ -447,7 +447,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
     for (const { id: waitId } of open) {
       const wait = waits.get(waitId) as WaitRaw;
       if (waiting.has(wait.work_order_line_id)) continue;
-      // Its line holds its stock now: arrived; else (removed, rejected, issued short) no wait.
+      // Its line holds its stock now: arrived; else (removed, issued short) no wait.
       const stock = workOrders.lineStock({ id: wait.work_order_line_id });
       const held = stock?.toOrder === false && stock.reserved > 0;
       changed(

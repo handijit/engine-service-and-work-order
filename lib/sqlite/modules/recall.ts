@@ -49,7 +49,7 @@ type Found = {
   sourceId: string;
   account: string;
   object: string | null;
-  reason: "maintenance" | "deferred" | "season";
+  reason: "maintenance" | "season";
   dueOn: string;
 };
 
@@ -63,15 +63,13 @@ const filter = z.object({
 
 /** A plan rule of domain-asset, as a recall row's source. */
 const PLAN_SOURCE = "asset.plan_rule";
-/** A deferred work order line, as a recall row's source. */
-const LINE_SOURCE = "workorder.line";
 
 /**
  * The recall module (`recall`, section 5.2): the scan (`recall.scan`, at night and at start-up,
  * M5's scheduler; here an operation) lists each maintenance plan whose reminder day has come
  * (domain-asset's due list: the earlier of the calendar day and the meter's forecast, V02/V07)
- * and each deferred line near its day, once per source and due day (section 3.1's unique key),
- * for the object's owner or the work order's customer. The list is called by phone (`call-list`);
+ * once per source and due day (section 3.1's unique key),
+ * for the object's owner. The list is called by phone (`call-list`);
  * an invitation and a booking are marked on the row, and a work order opened for the object after
  * them converts it. With `safekeeping`, a tyre set still on the shelf is listed for its season's
  * invitation (`season`, `recall.seasons`); its booking plans the set out on the appointment's day,
@@ -93,7 +91,7 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       >
     )(account);
 
-  /** The row's subject in words: the plan's name and the plate, the deferred line, the set. */
+  /** The row's subject in words: the plan's name and the plate, the set. */
   const titleOf = (raw: RecallRaw): string => {
     if (raw.source_type === ITEM_SOURCE) {
       const set = (
@@ -110,12 +108,6 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
         )
         .replace("{size}", set.size)
         .replace("{label}", set.label);
-    }
-    if (raw.source_type === LINE_SOURCE) {
-      const line = db
-        .prepare("SELECT description FROM workorder_line WHERE id = ?")
-        .get(raw.source_id) as { description: string };
-      return world.texts.recallDeferred.replace("{line}", line.description);
     }
     const plan = db
       .prepare(
@@ -241,7 +233,7 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
     },
   });
 
-  /** What is due now: plans whose reminder day came, deferred lines within the lead days. */
+  /** What is due now: plans whose reminder day came. */
   const found = (today: string): Found[] => {
     const plans = asset.plans.due({ on: today }).flatMap((plan) => {
       const owner = asset.ownership.current(plan.objectId).owner;
@@ -259,36 +251,10 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
             },
           ];
     });
-    const lead = Number(world.setting("recall.deferredLeadDays"));
-    const lines = (
-      db
-        .prepare(
-          `SELECT l.id AS id, w.customer_account_id AS account, w.object_type AS object_type,
-             w.object_id AS object_id, l.defer_until AS due_on
-           FROM workorder_line l JOIN workorder_work_order w ON w.id = l.work_order_id
-           WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.deferred_outcome = 'open'
-             AND w.customer_account_id IS NOT NULL AND l.defer_until <= ?
-           ORDER BY l.defer_until, l.id`
-        )
-        .all(addDays(today, lead)) as {
-        id: string;
-        account: string;
-        object_type: string | null;
-        object_id: string | null;
-        due_on: string;
-      }[]
-    ).map((line) => ({
-      sourceType: LINE_SOURCE,
-      sourceId: line.id,
-      account: line.account,
-      object: line.object_type === OBJECT_ENTITY ? line.object_id : null,
-      reason: "deferred" as const,
-      dueOn: line.due_on,
-    }));
     // A tyre set's season, while the tyre hotel is in the program (its optional dependency).
     const sets =
       world.registry.safekeeping === null ? [] : seasonRows(world, today);
-    return [...plans, ...lines, ...sets];
+    return [...plans, ...sets];
   };
 
   /** A booked or invited row of the object converts when a work order is opened for it. */

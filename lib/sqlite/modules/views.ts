@@ -30,7 +30,6 @@ type WorkOrderView = {
   readonly version: number;
   readonly code: string;
   readonly status: string;
-  readonly stage: string | null;
   readonly openedOn: string;
   readonly plannedStart: string | null;
   readonly total: number;
@@ -128,7 +127,7 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
         const vehicle = vehicleJoin();
         return readPage<WorkOrderView>(db, {
           select: `w.id AS id, w.version AS version, w.code AS code, w.status AS status,
-            w.stage AS stage, w.opened_on AS openedOn, w.planned_start AS plannedStart,
+            w.opened_on AS openedOn, w.planned_start AS plannedStart,
             COALESCE(tt.gross, 0) AS total,
             w.customer_account_id AS customerId, COALESCE(a.name, '') AS customer,
             COALESCE(c.phone, '') AS phone, w.object_id AS objectId,

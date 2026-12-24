@@ -140,7 +140,6 @@ export {
 export type { WorkOrderTransitionButton } from "./shared/records/workorder";
 export {
   COVERAGE_TYPE_OPTIONS,
-  LINE_APPROVAL_OPTIONS,
   LINE_KIND_OPTIONS,
   WORK_ORDER,
   WORK_ORDER_FLOW_OPTIONS,
@@ -171,7 +170,6 @@ export {
   DOCUMENT_RULES,
   ACCOUNT_LINE,
   ACCOUNT_STATEMENT_TEMPLATE,
-  APPROVAL_LIST_TEMPLATES,
   CALL_LIST_TEMPLATE,
   COMPARISON_TEMPLATE,
   DELIVERY_RECEIPT_TEMPLATES,
@@ -207,20 +205,15 @@ export type {
   ServiceProgramProfile,
   Status as ServiceStatus,
   StatusTone as ServiceStatusTone,
-  WorkOrderTab,
-  WorkOrderTabId,
 } from "./shared/program";
 export {
   appointmentStatus,
-  approvalStatus,
   DEFAULT_PARTS_TABS,
-  DEFAULT_WORK_ORDER_TABS,
   defineServiceProgram,
   hasModule,
   inSentence,
   intakeOf,
   invoiceStatus,
-  lineApprovalStatus,
   objectIdentity,
   partWaitStatus,
   purchaseOrderStatus,
@@ -231,7 +224,6 @@ export {
   SERVICE_EXTENSION_CHANNELS,
   SERVICE_PROFILE_MODULES,
   workOrderStatus,
-  workOrderTabId,
 } from "./shared/program";
 export type { StaffEntryKind } from "./shared/personnel";
 export {

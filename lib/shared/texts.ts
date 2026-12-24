@@ -51,8 +51,6 @@ const SERVICE_TEXTS = Object.freeze({
   serialNotInStock: "Bu seri no depoda bulunamadı.",
   returnReason: "Tedarikçiye dönüş nedenini yazın.",
   negativeStock: "{product} stoğu eksiye düştü: {quantity}.",
-  awaitingParts:
-    "Stokta olmayan parça var ({parts}); sipariş edilecekler listesinde. İşi bekletmek için Parça bekliyor'a basın.",
   notInvoice: "Bu belge bir satış faturası değil.",
   collectAccount:
     "Tahsilat için bir müşteri, {lower:workOrder} ya da fatura seçin.",
@@ -76,11 +74,8 @@ const SERVICE_TEXTS = Object.freeze({
     "Bu personel planda {lower:resource} olarak yok; önce Personel sayfasında onu plana ekleyin.",
   appointmentRemoved: "Randevu silindi.",
   unassigned: "Atanmamış",
-  autoApproved: "Eşik altı otomatik onay",
   uncollectedItem:
     "{label} etiketli emanet {days} gündür teslim alınmadı: sahibine haber verin",
-  approvalUnanswered: "{code} {lower:workOrder.gen} onay isteği yanıtsız",
-  notAnswered: "Kanıt yalnız yanıtlanmış onaya eklenir.",
   itemRemoved: "{term:custody} kaydı silindi.",
   recallSeason: "{season} {size} ({label})",
   seasonWinter: "Kış lastikleri",
@@ -88,6 +83,11 @@ const SERVICE_TEXTS = Object.freeze({
   blockTaken: "Bu adla bir raf bloğu zaten var; başka bir ad yazın.",
   blockInUse:
     "Bu bloğun gözlerinde lastik takımı var; önce takımları başka gözlere taşıyın.",
+  /** The job's one labour line on a paper. */
+  labour: "İşçilik",
+  /** The page shows an older state of the job. */
+  workOrderChanged:
+    "{term:workOrder} bu arada değişti; sayfayı yenileyip yeniden deneyin.",
   labelMismatch:
     "Okutulan etiket bu {lower:workOrder.gen} değil; doğru etiketi okutun.",
   labelKindUnknown: "Bu etiket türü tanımlı değil.",
@@ -138,10 +138,8 @@ const SERVICE_TEXTS = Object.freeze({
     "Satırın durumu elle yalnız Listede ile Vazgeçildi arasında değişir; davet ve randevu kendi adımlarıyla işlenir.",
   recallWrongStatus: "Bu satır bu adım için uygun durumda değil.",
   recallMaintenance: "{plan} ({object})",
-  recallDeferred: "Ertelenen iş: {line}",
   workOrderEnded:
     "Kapanmış ya da iptal edilmiş {lower:workOrder.dat} {lower:custody} alınamaz. {term:custody} {lower:workOrder} olmadan ya da yeni bir {lower:workOrder} açarak alınır.",
-  stageUnknown: "Bu aşama {lower:workOrder.gen} aşama setinde yok: {stage}.",
   staffCommissionEntry:
     "Prim satırı onaylı aylık primden gelir; silinemez ve elle değiştirilmez.",
   staffPaymentNote: "{kind} · {name}",
@@ -172,8 +170,6 @@ const SERVICE_TEXTS = Object.freeze({
   pastWorkDay: "İşin tarihi {date}",
   supportOver:
     "Bu {term:object} için destek süresi sürmüyor; ücretli olarak kabul edin.",
-  supportReturnDeferred:
-    "Garantili dönüşe ertelenen iş eklenmez; ertelenen işler için ayrı kabul yapın.",
   imeiInvalid:
     "IMEI 15 haneli olmalı ve son hanesi tutmalı. IMEI'yi kutusundan ya da *#06# ile yeniden okuyun.",
   measurementObject:

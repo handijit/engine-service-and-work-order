@@ -4,10 +4,10 @@ import {
   EXTERNAL_DISPATCH_TEMPLATE,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
-import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
+import { orderFlow } from "../order-flow";
 import type { ModuleOps } from "../operation";
 import {
   allOf,
@@ -31,7 +31,6 @@ type JobRaw = {
   expected_on: string | null;
   returned_on: string | null;
   package_no: string;
-  cost: number | null;
   status: string;
 };
 
@@ -50,7 +49,6 @@ type ExternalRow = {
   readonly expectedOn: string | null;
   readonly returnedOn: string | null;
   readonly packageNo: string;
-  readonly cost: number | null;
   readonly status: string;
   /** Out past its expected day (the list's red). */
   readonly isLate: boolean;
@@ -73,13 +71,13 @@ const TABS: Readonly<Record<string, readonly string[]>> = Object.freeze({
 /**
  * External service (section 5.2 workorder, `service_external_job`; S37): a device of a work order
  * sent out for repair or to another branch ("Dış servise gönder": the place, the day it is
- * expected back, the package number; the dispatch slip `external-dispatch`), its return (the
- * day, the cost, optionally a line on the work order at the customer's price) and a package
- * received by scanning its devices' labels. While a job is out the work order waits in "Dış
+ * expected back, the package number; the dispatch slip `external-dispatch`), its return and a
+ * package received by scanning its devices' labels. No money is kept here: what the customer pays
+ * is in the job's labour, what the shop pays is an expense. While a job is out the work order waits in "Dış
  * serviste" and is neither resumed nor cancelled by hand (the engine's requirement
  * `service.open_external_job`); the return resumes it.
  */
-const externalOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
+const externalOperations = (world: ServiceWorld): ModuleOps => {
   const { context } = world.engine;
   const db = context.db;
   const rows = createStore<JobRaw & Record<string, unknown>>(
@@ -87,23 +85,7 @@ const externalOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     SERVICE_TABLE.service_external_job
   );
   const sequences = createSequences(context.data);
-
-  /** Another module's operation: its row or value, its refusal thrown. */
-  const call = <T>(channel: string, input?: unknown): T => {
-    const answer = (
-      ops[channel] as (input?: unknown) => Record<string, unknown>
-    )(input);
-    if (answer.ok !== true)
-      throw serviceError(
-        answer.code as ServiceRefusalCode,
-        answer.message as string,
-        {
-          fields: answer.fields as { field: string; message: string }[],
-          details: answer.details as never,
-        }
-      );
-    return ("row" in answer ? answer.row : answer.value) as T;
-  };
+  const flow = orderFlow(world);
 
   const requiredJob = (jobId: string): JobRaw =>
     rows.get(jobId) ?? notFound(world, "id", "externalJobNotFound");
@@ -166,7 +148,6 @@ const externalOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       expectedOn: job.expected_on,
       returnedOn: job.returned_on,
       packageNo: job.package_no,
-      cost: job.cost,
       status: job.status,
       isLate:
         job.status === "sent" &&
@@ -175,27 +156,13 @@ const externalOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     };
   };
 
-  /** Moves the job's work order by its flow, at its version now. */
-  const move = (orderId: string, transition: string): void => {
-    const { version: stored } = call<{ version: number }>(
-      "workorder.work-order:get",
-      orderId
-    );
-    call("workorder.transition", { id: orderId, version: stored, transition });
-  };
-
-  /** A job back: its day, its cost, the work order going on. */
-  const bringBack = (
-    job: JobRaw,
-    returnedOn: string,
-    cost: number | null
-  ): JobRaw => {
+  /** A job back: its day, the work order going on. */
+  const bringBack = (job: JobRaw, returnedOn: string): JobRaw => {
     const back = rows.update(job.id, job.version, {
       status: "returned",
       returned_on: returnedOn,
-      cost,
     });
-    move(job.work_order_id, "resume");
+    flow.step(job.work_order_id, "resume");
     return back;
   };
 
@@ -299,7 +266,7 @@ const externalOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             details: { reason: "externalWhere" },
           });
         // The work order goes to "Dış serviste" first: only work in hand is sent out.
-        move(input.workOrder, "send_external");
+        flow.hold(input.workOrder, "send_external");
         const number = sequences.next(EXTERNAL_SERIES.key, {
           prefix: EXTERNAL_SERIES.prefix,
           width: EXTERNAL_SERIES.width,
@@ -316,11 +283,6 @@ const externalOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           expected_on: input.expectedOn ?? null,
           returned_on: null,
           package_no: input.packageNo,
-          shipment_ref: null,
-          cost: null,
-          currency: "TRY",
-          rate: null,
-          rate_date: null,
           status: "sent",
         });
         return { id: job.id, dispatchNo: job.dispatch_no };
@@ -331,37 +293,14 @@ const externalOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         id,
         version,
         returnedOn: day.optional(),
-        cost: z.number().int().min(0).optional(),
-        // What the customer pays for it, as a line of the work order (none: not charged).
-        price: z.number().int().min(0).optional(),
-        vatRate: z.number().int().min(0).max(10_000).default(2000),
       }),
       undo: "Dış servisten döndü",
-      run: ({
-        id: jobId,
-        version: stored,
-        returnedOn,
-        cost,
-        price,
-        vatRate,
-      }) => {
-        const job = bringBack(
+      run: ({ id: jobId, version: stored, returnedOn }) => ({
+        version: bringBack(
           outJob(jobId, stored),
-          returnedOn ?? world.today(),
-          cost ?? null
-        );
-        if (price !== undefined && price > 0)
-          call("workorder.line.add", {
-            workOrder: job.work_order_id,
-            kind: "external_service",
-            description: `Dış servis (${job.dispatch_no})`,
-            quantity: 10_000,
-            unitPrice: price * 100,
-            vatRate,
-            ...(cost === undefined ? {} : { unitCost: cost * 100 }),
-          });
-        return { version: job.version };
-      },
+          returnedOn ?? world.today()
+        ).version,
+      }),
     }),
     "workorder.external.cancel": operation({
       input: z.object({ id, version }),
@@ -370,7 +309,7 @@ const externalOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         const job = rows.update(jobId, outJob(jobId, stored).version, {
           status: "cancelled",
         });
-        move(job.work_order_id, "resume");
+        flow.step(job.work_order_id, "resume");
         return { version: job.version };
       },
     }),
@@ -399,7 +338,7 @@ const externalOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
               .get(job.work_order_id) as { code_key: string }
           ).code_key;
           if (scanned.has(code) || scanned.has(uniqueKey(job.dispatch_no))) {
-            bringBack(job, world.today(), job.cost);
+            bringBack(job, world.today());
             received.push(job.dispatch_no);
           } else missing.push(job.dispatch_no);
         }

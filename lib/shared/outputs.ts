@@ -72,13 +72,6 @@ const SERVICE_OUTPUTS = Object.freeze({
     record: "params.kind",
     layouts: ["label-60x40", "label-40x30", "label-100x50"],
   },
-  "approval-list": {
-    name: "Onay listesi / onarım teklifi",
-    module: "approval",
-    record: "customerapproval.request",
-    layouts: ["A4", "A5"],
-    images: true,
-  },
   "safekeeping-receipt": {
     name: "Emanet fişi / saklama teslim fişi / hazırlık listesi",
     module: "safekeeping",
@@ -474,33 +467,6 @@ const LABEL_TEMPLATES = onPapers(
 );
 
 /**
- * Onay listesi (`approval-list`, A4, A5): the request's numbered lines and their amounts, the
- * photos of the work, and the code the customer answers with (printed only when it was just made).
- */
-const APPROVAL_LIST_TEMPLATES = onPapers(
-  "service.approval-list",
-  "Onay listesi",
-  "offer",
-  ["A4", "A5"],
-  `{{> letterhead}}
-${CUSTOMER_BOXES}
-<div class="hd-section">ONAYINIZA SUNULAN İŞLER</div>
-<table class="hd-table">
-<thead><tr><th>#</th><th>İş</th><th class="num">Tutar</th></tr></thead>
-<tbody>
-{{#each lines as line}}
-<tr><td>{{line.position}}</td><td>{{line.label}}</td><td class="num">{{line.amount | money}}</td></tr>
-{{/each}}
-</tbody>
-</table>
-<table class="hd-totals"><tr><td>Toplam (KDV dahil)</td><td class="num">{{request.amount | money}}</td></tr></table>
-${PHOTOS}
-{{#if code}}<div class="hd-boxes"><div class="hd-field hd-field--key"><div class="hd-field__label">Onay kodu</div><div class="hd-field__value hd-mono">{{code}}</div></div><div class="hd-field hd-field--2"><div class="hd-field__label">Son geçerlilik</div><div class="hd-field__value">{{request.expiresAt | datetime}}</div></div></div>{{/if}}
-<p class="hd-note">Onayladığınız işlerin numaralarını bildirin; onaylanmayan iş yapılmaz ve tutara girmez.</p>
-{{> footer}}`
-);
-
-/**
  * Servis raporu (`service-report`, A4): what was found and done, the parts and the labour, the
  * forms' measurements and the signature boxes.
  */
@@ -720,7 +686,6 @@ export {
   DOCUMENT_RULES,
   ACCOUNT_LINE,
   ACCOUNT_STATEMENT_TEMPLATE,
-  APPROVAL_LIST_TEMPLATES,
   CALL_LIST_TEMPLATE,
   COMPARISON_TEMPLATE,
   DELIVERY_RECEIPT_TEMPLATES,

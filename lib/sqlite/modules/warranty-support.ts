@@ -61,7 +61,7 @@ const OBJECT_ENTITY = "asset.object";
 /**
  * The support period of repairs (`warranty`, engine document section 5.2 "destek süresi
  * denetimi"; a phone repair's parts are supported by their quality class, `ux/service-and-work-
- * order.md` section 1.3): a done line (approved or needing no approval) of a completed, delivered
+ * order.md` section 1.3): a line of a completed, delivered
  * or closed work order is supported for its part's own days, else its quality class's
  * (`catalog.qualityClasses`), from the day the work order was handed over (else the day it was
  * done). `warranty.supportPeriod.check` answers one object's longest-running period;
@@ -82,7 +82,7 @@ const warrantySupportOperations = (world: ServiceWorld): ModuleOps => {
            JOIN workorder_type t ON t.id = w.type_id
            LEFT JOIN product_variant v ON v.id = l.item_id
            LEFT JOIN product_product p ON p.id = v.product_id
-          WHERE l.deleted_at IS NULL AND l.approval_status IN ('approved', 'not_required')
+          WHERE l.deleted_at IS NULL
             AND w.status IN ('completed', 'delivered', 'closed')
             AND w.object_type = ? AND w.object_id IN (SELECT value FROM json_each(?))
             AND (l.part_class IS NOT NULL OR p.quality_class IS NOT NULL

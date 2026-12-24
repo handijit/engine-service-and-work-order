@@ -60,18 +60,8 @@ const COVERAGE_TYPE_OPTIONS = Object.freeze(
 const LINE_KIND_OPTIONS = Object.freeze([
   { value: "labour", label: "İşçilik" },
   { value: "part", label: "Parça" },
-  { value: "service", label: "Hizmet" },
   { value: "surcharge", label: "Ek ücret" },
   { value: "external_service", label: "Dış servis" },
-] as const);
-
-/** A line's approval (domain-work-order's `APPROVAL_STATUSES`) in the user's words. */
-const LINE_APPROVAL_OPTIONS = Object.freeze([
-  { value: "not_required", label: "Onay gerekmez" },
-  { value: "pending", label: "Onay bekliyor" },
-  { value: "approved", label: "Onaylandı" },
-  { value: "rejected", label: "Reddedildi" },
-  { value: "deferred", label: "Ertelendi" },
 ] as const);
 
 /** A transition of a work order's flow as its editor offers it. */
@@ -117,8 +107,6 @@ const WORK_ORDER_TYPE_RECORD = defineRecord({
       default: "workshop",
       options: WORK_ORDER_FLOW_OPTIONS,
     },
-    // Required by the engine (domain-work-order's engine duty: the package takes it empty).
-    stage_set: { kind: "text", label: "Aşama seti", required: true },
     form_template: {
       kind: "ref",
       label: "Kabul / saha formu",
@@ -273,7 +261,6 @@ const WORK_ORDER = defineRecord({
 export type { WorkOrderTransitionButton };
 export {
   COVERAGE_TYPE_OPTIONS,
-  LINE_APPROVAL_OPTIONS,
   LINE_KIND_OPTIONS,
   WORK_ORDER,
   WORK_ORDER_FLOW_OPTIONS,

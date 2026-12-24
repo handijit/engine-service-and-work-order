@@ -295,8 +295,7 @@ const maintenanceOperations = (
       return { on: null, km: null, done: null, oil: null };
     const lines = db
       .prepare(
-        `SELECT description, kind FROM workorder_line WHERE work_order_id = ? AND deleted_at IS NULL
-           AND approval_status IN ('approved', 'not_required') ORDER BY created_at, id`
+        `SELECT description, kind FROM workorder_line WHERE work_order_id = ? AND deleted_at IS NULL ORDER BY created_at, id`
       )
       .all(order.id) as { description: string; kind: string }[];
     const oil = lines.find(

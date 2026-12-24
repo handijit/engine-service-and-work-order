@@ -73,9 +73,6 @@ type Outcome = "done" | "parts" | "skip";
 const id = z.string().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-/** The states of a field job before the work starts. */
-const BEFORE_WORK = ["open", "planned", "en_route"];
-
 /** The setting naming the work types whose job prints the installation report. */
 const INSTALLATION_TYPES = "workorder.installationTypes";
 
@@ -319,16 +316,7 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     });
   }
 
-  /** Moves a job by its flow's transition, at its version now. */
-  const move = (orderId: string, transition: string): void => {
-    const { version } = call<{ version: number }>(
-      "workorder.work-order:get",
-      orderId
-    );
-    call("workorder.transition", { id: orderId, version, transition });
-  };
-
-  /** Writes one job's return: its outcome, what was done, what was collected. */
+  /** Writes one job's return: what was done, then its end (with what was collected) or its wait. */
   const returnOne = (row: {
     workOrder: string;
     outcome: Outcome;
@@ -336,25 +324,24 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     collected: number;
     method: "cash" | "card" | "wire_transfer";
   }): void => {
-    const job = jobById(row.workOrder);
     if (row.outcome === "skip") return;
-    if (BEFORE_WORK.includes(job.workOrder.status))
-      move(job.workOrder.id, "start");
-    if (row.workDone !== "") {
-      const { version } = call<{ version: number }>(
-        "workorder.work-order:get",
-        job.workOrder.id
-      );
-      call("workorder.work-order:save", {
-        id: job.workOrder.id,
-        version,
-        work_done: row.workDone,
+    const { workOrder } = row;
+    if (row.workDone !== "")
+      call("workorder.labour.save", { workOrder, workDone: row.workDone });
+    if (row.outcome === "done") {
+      call("workorder.deliver", {
+        workOrder,
+        version: jobById(workOrder).workOrder.version,
+        ...(row.collected === 0
+          ? {}
+          : { payment: { amount: row.collected, method: row.method } }),
       });
+      return;
     }
-    move(job.workOrder.id, row.outcome === "done" ? "complete" : "await_parts");
+    call("workorder.partsWaiting.set", { workOrder, waiting: true });
     if (row.collected > 0)
       call("billing.payment.collect", {
-        workOrder: job.workOrder.id,
+        workOrder,
         amount: row.collected,
         method: row.method,
       });

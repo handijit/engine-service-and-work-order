@@ -1,11 +1,7 @@
 import { instantToZonedTime } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import {
-  APPROVAL_STATUSES,
   COVERAGE_TYPES,
-  DEFER_URGENCIES,
-  LINE_KINDS,
-  WORK_ORDER_TRANSITIONS,
   WORK_ORDER_TYPE,
 } from "@handijitcom/domain-work-order";
 import type {
@@ -39,11 +35,12 @@ import {
 import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
 import { jobAddress } from "../job-address";
+import { labourOf, netOf } from "../labour";
+import { orderFlow } from "../order-flow";
 import { pastJobs } from "../past-jobs";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import { formAnswers } from "./intake-data";
 import type { PackagePort } from "./packages";
-import { netOf } from "./services";
 import { viewsOperations } from "./views";
 import type {
   ServiceWorld,
@@ -53,9 +50,19 @@ import type {
 
 const id = z.string().min(1);
 const version = z.number().int().min(1);
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const kurus = z.number().int().min(0);
 const ref = z.object({ id, version });
+
+/**
+ * The transitions a user takes by their own name. The work starts at the intake, is over with
+ * `workorder.deliver` and waits for its parts by `workorder.partsWaiting.set`.
+ */
+const USER_TRANSITIONS = [
+  "start",
+  "resume",
+  "reopen",
+  "cancel",
+] as const;
 
 /** A line's fields as the operations take them (section 4.2, Kalem). */
 const LINE_FIELDS = {
@@ -69,8 +76,6 @@ const LINE_FIELDS = {
   warehouse: id.nullable().optional(),
   unitCost: z.number().int().min(0).nullable().optional(),
   serialNo: z.string().nullable().optional(),
-  employee: id.nullable().optional(),
-  coverageIncluded: z.boolean().optional(),
   /** "Stoktan düş" (ux/oto-servis.md 1.4): off, the stock never follows the line. */
   deductStock: z.boolean().optional(),
   partClass: z.string().nullable().optional(),
@@ -89,12 +94,14 @@ type LineView = WorkOrderLine & { readonly stock: unknown };
 
 /**
  * The work order module (`workorder`): domain-work-order's types and orders as records, the
- * flow's transitions (`@handijitcom/workflow`), the lines and their approval, the deferred work,
+ * flow's transitions (`@handijitcom/workflow`), the part lines, the job's one labour amount,
  * the repeat fault, the free revisit, the coverage, the timeline and the profitability (section
  * 5.2), and the `work-order` printout's data (section 6.4).
  */
 const workorderOperations = (world: ServiceWorld): ModuleOps => {
   const past = pastJobs(world);
+  const flow = orderFlow(world);
+  const labour = labourOf(world);
   const dayOf = (instant: string): string =>
     instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;
   const { workOrders, workflow, product } = world.services;
@@ -109,7 +116,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     code: type.code,
     name: type.name,
     flow: type.workshop ? "workshop" : "field",
-    stage_set: type.stageSet,
     form_template: type.formTemplateRef,
     default_duration_min: type.defaultDurationMin,
     coverage_required: type.coverageRequired,
@@ -150,7 +156,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         code: textOf(value("code")),
         name: textOf(value("name")),
         workshop: value("flow") === "workshop",
-        stageSet: textOf(value("stage_set")),
+        stageSet: "",
         formTemplateRef: value("form_template") as string | null,
         defaultDurationMin: value("default_duration_min") as number | null,
         coverageRequired: value("coverage_required") === true,
@@ -190,7 +196,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       cap_amount: coverage.capAmount,
       deductible: coverage.deductible,
       status: order.status,
-      stage: order.stage,
       opened_on: order.openedOn,
       completed_on: order.completedOn,
       total: totalOf(order.id).gross,
@@ -235,12 +240,15 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     previous: RecordServiceRow | null
   ): string => {
     const value = fieldOf(values, previous);
-    if (previous === null)
-      return workOrders.createWorkOrder({
+    if (previous === null) {
+      const opened = workOrders.createWorkOrder({
         typeId: value("type") as string,
         ...fieldsOf(value),
         coverage: coverageFields(value),
-      }).id;
+      });
+      flow.begin(opened.id);
+      return opened.id;
+    }
     if (value("type") !== previous.type)
       throw serviceError("INVALID", world.texts.typeFixed, {
         fields: [{ field: "type", message: world.texts.typeFixed }],
@@ -322,14 +330,13 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     unitPrice?: number | undefined;
     vatRate?: number | undefined;
     warehouse?: string | null | undefined;
-    employee?: string | null | undefined;
   } & Record<string, unknown>;
   /**
    * A line's fields for the package: a card's defaults under what was given. A new part line of
    * a stocked card naming no warehouse comes out of the main one (`parts`, when it is on).
    */
   const lineFieldsOf = (
-    { product: card, warehouse: givenWarehouse, employee, ...given }: LineInput,
+    { product: card, warehouse: givenWarehouse, ...given }: LineInput,
     isNewPart = false
   ) => {
     const fromCard = card === undefined ? null : cardOf(card);
@@ -353,7 +360,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             vatRate: given.vatRate ?? fromCard.vatRate,
           }),
       ...(warehouse === undefined ? {} : { warehouseId: warehouse }),
-      ...(employee === undefined ? {} : { employeeId: employee }),
     };
   };
   /** Section 4.2: a line needs its description (the package takes it empty). */
@@ -425,34 +431,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       .all(...where.params) as WorkOrderSummary[];
   };
 
-  /** The parts of an order whose stock went below zero (a warning, R37). */
-  const negativeStock = (orderId: string) =>
-    [
-      ...new Map(
-        workOrders
-          .listLines({ workOrderId: orderId })
-          .filter((line) => line.kind === "part" && line.stock !== null)
-          .map((line) => [line.itemId as string, line.description])
-      ).entries(),
-    ].flatMap(([variantId, description]) => {
-      const onHand = world.services.stock.onHand(variantId as never);
-      return onHand < 0
-        ? [
-            {
-              reason: "negativeStock",
-              message: world.texts.negativeStock
-                .replace("{product}", description)
-                .replace(
-                  "{quantity}",
-                  String(onHand / 10_000).replace(".", ",")
-                ),
-              product: variantId,
-              onHand,
-            },
-          ]
-        : [];
-    });
-
   /** The work order's data for its printout and its messages (without the company). */
   const orderData = (orderId: string): Readonly<Record<string, unknown>> => {
     const order = requiredOrder(orderId);
@@ -498,11 +476,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       object: object === null ? null : { code: object.code, name: object.name },
       lines: workOrders
         .listLines({ workOrderId: order.id })
-        .filter(
-          (line) =>
-            line.approvalStatus === "not_required" ||
-            line.approvalStatus === "approved"
-        )
+        // A labour kept for its staff member alone has nothing to say on paper.
+        .filter((line) => line.kind !== "labour" || line.net !== 0)
         .map((line) => ({
           description: line.description,
           quantity: line.quantity,
@@ -580,30 +555,26 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
   const orderOfLine = (lineId: string): string =>
     workOrders.getLine({ id: lineId })?.workOrderId ??
     notFound(world, "id", "lineNotFound");
-  /** The part lines of an order that wait for their stock ("Sipariş edilecek"). */
-  const shortParts = (orderId: string) =>
-    workOrders
-      .listLines({ workOrderId: orderId })
-      .filter(
-        (line) =>
-          line.kind === "part" &&
-          (line.approvalStatus === "not_required" ||
-            line.approvalStatus === "approved") &&
-          (line as LineView & { stock: { toOrder: boolean } | null }).stock
-            ?.toOrder === true
-      );
+  /** Writes what was done on the job, at its version now. */
+  const setWorkDone = (orderId: string, workDone: string): void => {
+    workOrders.updateWorkOrder({
+      id: orderId,
+      version: requiredOrder(orderId).version,
+      workDone,
+    });
+  };
 
   const handwritten = operationTable(world, "workorder", {
     "workorder.type.defaults": operation({
       input: z.object({}).optional(),
-      // A new work type's flow and stage set (İş emirleri › İş türleri): the sector's.
-      run: () => world.typeDefaults,
+      // A new work type's flow (İş emirleri › İş türleri): the sector's.
+      run: () => ({ flow: world.defaultFlow }),
     }),
     "workorder.transition": operation({
       input: z.object({
         id,
         version,
-        transition: z.enum(WORK_ORDER_TRANSITIONS),
+        transition: z.enum(USER_TRANSITIONS),
         reason: z.string().optional(),
       }),
       write: true,
@@ -615,30 +586,41 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           version: seen,
           ...(reason === undefined ? {} : { reason }),
         });
-        // ux/oto-servis.md 1.7: a part the shop does not hold never moves the order; the
-        // start only says so, and the user puts the order into "Parça bekliyor" with its button.
-        const short = transition === "start" ? shortParts(subjectId) : [];
         syncParts(subjectId);
         return {
           status: result.state,
-          stage: result.stage,
           version: result.version,
-          warnings: [
-            ...(short.length > 0
-              ? [
-                  {
-                    reason: "awaitingParts",
-                    message: world.texts.awaitingParts.replace(
-                      "{parts}",
-                      short.map((line) => line.description).join(", ")
-                    ),
-                  },
-                ]
-              : []),
-            ...(transition === "complete" ? negativeStock(subjectId) : []),
-          ],
         };
       },
+    }),
+    // Parça bekliyor: a mark on the job, never a stage of it (engine document section 5.2).
+    "workorder.partsWaiting.set": operation({
+      input: z.object({ workOrder: id, waiting: z.boolean() }),
+      write: true,
+      run: ({ workOrder, waiting }) => {
+        const { status } = requiredOrder(workOrder);
+        if (waiting !== (status === "awaiting_parts"))
+          if (waiting) flow.hold(workOrder, "await_parts");
+          else flow.step(workOrder, "resume");
+        return { waiting };
+      },
+    }),
+    // The job's labour as a whole: its amount, its one staff member, what was done.
+    "workorder.labour.save": operation({
+      input: z.object({
+        workOrder: id,
+        unitPrice: z.number().int().min(0).optional(),
+        vatRate: z.number().int().min(0).max(10_000).optional(),
+        employee: id.nullable().optional(),
+        workDone: z.string().optional(),
+      }),
+      undo: "İşçilik kaydedildi",
+      run: ({ workOrder, workDone, ...change }) =>
+        past.change(workOrder, () => {
+          requiredOrder(workOrder);
+          if (workDone !== undefined) setWorkDone(workOrder, workDone);
+          return { labour: labour.set(workOrder, change) };
+        }),
     }),
     "workorder.head": operation({
       input: z.object({ id }),
@@ -742,78 +724,63 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     "workorder.line.add": operation({
       input: z.object({
         workOrder: id,
-        kind: z.enum(LINE_KINDS),
         ...LINE_FIELDS,
         quantity: z.number().int().positive(),
-        approvalStatus: z.enum(APPROVAL_STATUSES).optional(),
-        deferUrgency: z.enum(DEFER_URGENCIES).optional(),
-        deferUntil: day.optional(),
       }),
-      undo: "Kalem eklendi",
-      run: ({ workOrder, kind, quantity, ...input }) =>
+      undo: "Parça eklendi",
+      run: ({ workOrder, quantity, ...input }) =>
         past.change(workOrder, () => {
-          const fields = lineFieldsOf(input, kind === "part");
+          const fields = lineFieldsOf(input, true);
           requireDescription(fields.description);
           requirePrice(fields);
           const added = workOrders.addLine({
             ...fields,
             workOrderId: workOrder,
-            kind,
+            kind: "part",
             quantity,
-            // Labour is counted in hours: GİB's code of "saat" is HUR (engine document section
-            // 3.4); everything else is a piece (C62) unless the line names its unit.
-            unitCode: input.unitCode ?? (kind === "labour" ? "HUR" : "C62"),
+            unitCode: input.unitCode ?? "C62",
           } as never).id;
           syncParts(workOrder);
           return added;
         }),
     }),
-    // ux/oto-servis.md 1.11: a service picked in Kalem ekle's İşçilik: its labour line (the values
-    // the user kept or changed) and one part line per part, as if added by hand (the part's sale
-    // price, the service's quantity, "Stoktan düş"); a part gone since is skipped and named, a part
-    // short of stock is named; neither changes the order's state (ux/oto-servis.md 1.7).
+    // ux/oto-servis.md 1.11: a service picked on a job: its price joins the labour amount, its work
+    // joins what was done, each of its parts comes as a line (its sale price, the service's
+    // quantity, "Stoktan düş"); a part gone since is skipped and named, one short of stock is named.
     "workorder.line.addService": operation({
       input: z.object({
         workOrder: id,
         service: id,
-        description: z.string().optional(),
-        unitPrice: z.number().int().min(0).optional(),
-        vatRate: z.number().int().min(0).max(10_000).optional(),
-        employee: id.nullable().optional(),
+        /** The service's price with VAT when the user changed it (`Price4`). */
+        price: z.number().int().min(0).optional(),
       }),
       undo: "Hizmet eklendi",
-      run: ({ workOrder, service: serviceId, employee, ...given }) =>
+      run: ({ workOrder, service: serviceId, price }) =>
         past.change(workOrder, () => {
           const card = product.products.get(serviceId as never);
           if (card === null || card.kind !== "service")
             notFound(world, "service", "serviceNotFound");
           const service = card as NonNullable<typeof card>;
-          const gross = (service.variants[0] as { salePrice: number })
-            .salePrice;
-          const vatRate = given.vatRate ?? service.vatRate;
-          const fields = lineFieldsOf({
-            product: serviceId,
-            description:
-              given.description ??
-              (service.description.trim() === ""
-                ? service.name
-                : service.description),
-            unitPrice: given.unitPrice ?? netOf(gross, service.vatRate),
+          const order = requiredOrder(workOrder);
+          const gross =
+            price ?? (service.variants[0] as { salePrice: number }).salePrice;
+          // The job's labour has one VAT rate: the customer pays the service's price either way.
+          const vatRate = labour.vatOf(workOrder, service.vatRate);
+          labour.set(workOrder, {
+            unitPrice:
+              (labour.of(workOrder)?.unitPrice ?? 0) + netOf(gross, vatRate),
             vatRate,
-            ...(employee === undefined ? {} : { employee }),
-          });
-          requireDescription(fields.description);
-          const labour = workOrders.addLine({
-            ...fields,
-            workOrderId: workOrder,
-            kind: "labour",
-            quantity: 10_000,
-            unitCode: "HUR",
-            // A model price's quality class stays on its line (the support period's class).
+            // A model price's quality class stays with the job (its support period's class).
             ...(service.qualityClass === null
               ? {}
               : { partClass: service.qualityClass }),
-          } as never).id;
+          });
+          labour.pick(workOrder, serviceId);
+          const words = service.description.trim() || service.name;
+          setWorkDone(
+            workOrder,
+            [order.workDone.trim(), words].filter(Boolean).join("\n")
+          );
           const parts: string[] = [];
           const skipped: string[] = [];
           // A montaj paketi's price includes its parts: they come at no price, kept with what it
@@ -865,7 +832,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             packages().added({
               workOrder,
               package: serviceId,
-              packageLine: labour,
               parts: included,
             });
           syncParts(workOrder);
@@ -877,21 +843,19 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
               ? [line.description]
               : [];
           });
-          return { labour, parts, skipped, short };
+          return { parts, skipped, short };
         }),
     }),
-    // İşi planla's hours (ux/oto-servis.md 1.11): the hours of the services its labour lines came
-    // from.
+    // İşi planla's hours (ux/oto-servis.md 1.11): the hours of the services picked on the job.
     "workorder.serviceHours": operation({
       input: z.object({ workOrder: id }),
       run: ({ workOrder }) =>
         (
           db
             .prepare(
-              `SELECT SUM(p.work_hours) AS hours FROM workorder_line l
-                 JOIN product_variant v ON v.id = l.item_id
-                 JOIN product_product p ON p.id = v.product_id
-                WHERE l.work_order_id = ? AND l.deleted_at IS NULL AND l.kind = 'labour'`
+              `SELECT SUM(p.work_hours) AS hours FROM service_work_order_service s
+                 JOIN product_product p ON p.id = s.service_id
+                WHERE s.work_order_id = ? AND s.deleted_at IS NULL`
             )
             .get(workOrder) as { hours: number | null }
         ).hours,
@@ -900,10 +864,9 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({
         id,
         version,
-        kind: z.enum(LINE_KINDS).optional(),
         ...LINE_FIELDS,
       }),
-      undo: "Kalem değiştirildi",
+      undo: "Parça değiştirildi",
       run: ({ id: lineId, version: seen, ...input }) =>
         past.change(orderOfLine(lineId), () => {
           const fields = lineFieldsOf(input);
@@ -920,110 +883,18 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     }),
     "workorder.line.remove": operation({
       input: ref,
-      undo: "Kalem silindi",
+      undo: "Parça silindi",
       run: (item) =>
         past.change(orderOfLine(item.id), () => {
           const orderId = orderOfLine(item.id);
-          // A package's line takes its parts' lines with it, a part line its surcharge.
-          const along = packages().removing(item.id);
+          // What it went over its package by leaves the labour with it.
+          packages().removing(item.id);
           workOrders.removeLine(item);
-          // Each is there: a line removed by hand leaves no package's row naming it.
-          for (const lineId of along) {
-            const { version: current } = workOrders.getLine({
-              id: lineId,
-            }) as NonNullable<ReturnType<typeof workOrders.getLine>>;
-            workOrders.removeLine({ id: lineId, version: current });
-          }
-
           syncParts(orderId);
           // domain-work-order tells no event of a removed line: the debt is set again here.
           world.registry.debts.port?.sync(orderId);
-          return { along: along.length };
-        }),
-    }),
-    "workorder.line.setApproval": operation({
-      input: z.object({
-        lines: z.array(ref).min(1),
-        status: z.enum(APPROVAL_STATUSES),
-        deferUrgency: z.enum(DEFER_URGENCIES).optional(),
-        deferUntil: day.optional(),
-      }),
-      undo: "Kalem onayı değişti",
-      run: ({ lines, ...approval }) =>
-        past.change(orderOfLine((lines[0] as { id: string }).id), () => {
-          const orders = new Set<string>();
-          for (const line of lines)
-            orders.add(
-              workOrders.setLineApproval({ ...line, ...approval }).workOrderId
-            );
-          for (const orderId of orders) syncParts(orderId);
           return {};
         }),
-    }),
-    "workorder.line.defer": operation({
-      input: z.object({
-        id,
-        version,
-        urgency: z.enum(DEFER_URGENCIES),
-        until: day,
-      }),
-      undo: "Kalem ertelendi",
-      run: ({ urgency, until, ...line }) =>
-        past.change(orderOfLine(line.id), () => {
-          syncParts(
-            workOrders.setLineApproval({
-              ...line,
-              status: "deferred",
-              deferUrgency: urgency,
-              deferUntil: until,
-            }).workOrderId
-          );
-          return {};
-        }),
-    }),
-    "workorder.deferred.list": operation({
-      input: z.object({
-        account: id.optional(),
-        object: id.optional(),
-        dueBy: day.optional(),
-        outcome: z.enum(["open", "moved", "abandoned", "all"]).optional(),
-        urgency: z
-          .union([z.enum(DEFER_URGENCIES), z.array(z.enum(DEFER_URGENCIES))])
-          .optional(),
-        offset: z.number().int().min(0).optional(),
-        limit: z.number().int().min(1).max(1000).optional(),
-      }),
-      run: ({ account, object, ...query }) =>
-        workOrders.listDeferred({
-          ...query,
-          ...(account === undefined ? {} : { customerAccountId: account }),
-          ...(object === undefined
-            ? {}
-            : { objectType: OBJECT_ENTITY, objectId: object }),
-        }),
-    }),
-    "workorder.deferred.move": operation({
-      input: z.object({ lines: z.array(ref).min(1), to: id }),
-      undo: "Ertelenen işler taşındı",
-      run: ({ lines, to }) => {
-        const from = new Set(lines.map((line) => orderOfLine(line.id)));
-        const moved = lines.map(
-          (line) => workOrders.moveLine({ ...line, toWorkOrderId: to }).id
-        );
-        for (const orderId of new Set([...from, to])) syncParts(orderId);
-        return moved;
-      },
-    }),
-    "workorder.deferred.abandon": operation({
-      input: z.object({ id, version, abandon: z.boolean() }),
-      undo: "Ertelenen iş değişti",
-      run: ({ abandon, ...line }) => {
-        workOrders.setDeferredOutcome({
-          ...line,
-          outcome: abandon ? "abandoned" : "open",
-        });
-        return {};
-      },
     }),
     "workorder.repeat.find": operation({
       input: z.object({ id }),
@@ -1047,8 +918,14 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         reason: z.string().optional(),
       }),
       undo: "Ücretsiz tekrar ziyaret açıldı",
-      run: ({ source, ...input }) =>
-        workOrders.createFreeRevisit({ sourceId: source, ...input }).id,
+      run: ({ source, ...input }) => {
+        const opened = workOrders.createFreeRevisit({
+          sourceId: source,
+          ...input,
+        }).id;
+        flow.begin(opened);
+        return opened;
+      },
     }),
     "workorder.coverage.save": operation({
       input: z.object({
@@ -1092,7 +969,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           null;
         return {
           openedAt: (history[0] as (typeof history)[number]).occurredAt,
-          setOutAt: first("set_out"),
           startedAt: first("start"),
           completedAt: first("complete"),
           deliveredAt: first("deliver"),

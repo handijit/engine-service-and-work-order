@@ -11,15 +11,14 @@ type SplitLine = {
   readonly discountRate: number;
   readonly vatRate: number;
   readonly net: number;
-  readonly coverageIncluded: boolean;
 };
 
-/** A draft's line: a work order line as it is, or a share of the covered lines at one VAT rate. */
+/** A draft's line: a work order line as it is, or a share of the job at one VAT rate. */
 type PlanLine =
   | { readonly kind: "line"; readonly line: SplitLine }
   | {
       readonly kind: "share";
-      /** Which share: the payer's of the covered lines, or the customer's rest of them. */
+      /** Which share: the payer's of the job, or the customer's rest of it. */
       readonly share: "covered" | "deductible" | "cap";
       readonly vatRate: number;
       /** Net of VAT, kuruş. */
@@ -39,7 +38,7 @@ type SplitCoverage = {
   readonly deductible: number | null;
 };
 
-/** The covered lines' nets by VAT rate, in the order the rates first appear. */
+/** The lines' nets by VAT rate, in the order the rates first appear. */
 const byRate = (lines: readonly SplitLine[]): [number, number][] => {
   const rates = new Map<number, number>();
   for (const line of lines)
@@ -68,75 +67,65 @@ const draft = (
     : [];
 
 /**
- * The payer split of a work order (engine document section 5.2): its counted lines into the
- * drafts of the customer and of the payer by the coverage type. K is the covered lines' net, D
- * the others', both net of VAT.
+ * The payer split of a work order (engine document section 5.2): its lines into the drafts of the
+ * customer and of the payer by the coverage type, which covers the whole job. N is the lines' net
+ * of VAT.
  *
- * - `paid`: one draft to the customer, K + D.
- * - `fleet`: the payer (the parent account) `min(K, cap)`; the customer D and what passes the cap.
- * - `insurance`: the insurer `max(0, min(K − deductible, cap))`; the customer D, the deductible
- *   and what passes the cap.
- * - `warranty`, `contract`: the customer D; K is not invoiced (the brand claim and the contract's
- *   accrual are not in this engine's chain yet).
- * - `free_revisit`: no draft.
+ * - `paid`: one draft to the customer, N.
+ * - `fleet`: the payer (the parent account) `min(N, cap)`; the customer what passes the cap.
+ * - `insurance`: the insurer `max(0, min(N − deductible, cap))`; the customer the deductible and
+ *   what passes the cap.
+ * - `warranty`, `contract`, `free_revisit`: no draft; the customer pays nothing (the brand's claim
+ *   and the contract's accrual are their own modules').
  *
- * The payer's part of K, and the customer's rest of it, are shared over the covered lines' VAT
- * rates with `largestShare`; when the payer takes all of K (or none of it) the covered lines go
- * as they are. So the drafts' nets add up to K + D (paid, fleet, insurance) or D (section 3.4,
- * invariant 6).
+ * The payer's part, and the customer's rest of it, are shared over the lines' VAT rates with
+ * `largestShare`; when the payer takes all of it (or none) the lines go as they are. So the
+ * drafts' nets add up to N (section 3.4, invariant 6).
  */
 const splitPayers = (
   coverage: SplitCoverage,
   lines: readonly SplitLine[]
 ): DraftPlan[] => {
-  if (coverage.type === "free_revisit") return [];
-  const asIs = (list: readonly SplitLine[]): PlanLine[] =>
-    list.map((line) => ({ kind: "line", line }));
-  const covered = lines.filter((line) => line.coverageIncluded);
-  const uncovered = lines.filter((line) => !line.coverageIncluded);
-  if (coverage.type === "paid") return draft("customer", asIs(lines));
-  if (coverage.type === "warranty" || coverage.type === "contract")
-    return draft("customer", asIs(uncovered));
-  const k = sum(covered.map((line) => line.net));
+  if (["warranty", "contract", "free_revisit"].includes(coverage.type))
+    return [];
+  const asIs = lines.map((line): PlanLine => ({ kind: "line", line }));
+  if (coverage.type === "paid") return draft("customer", asIs);
+  const net = sum(lines.map((line) => line.net));
   const afterDeductible =
     coverage.type === "insurance"
-      ? Math.max(0, k - (coverage.deductible ?? 0))
-      : k;
+      ? Math.max(0, net - (coverage.deductible ?? 0))
+      : net;
   const payerPart =
     coverage.capAmount === null
       ? afterDeductible
       : Math.min(afterDeductible, coverage.capAmount);
-  if (payerPart === k)
-    return [
-      ...draft("payer", asIs(covered)),
-      ...draft("customer", asIs(uncovered)),
-    ];
-  if (payerPart === 0) return draft("customer", asIs(lines));
+  if (payerPart === net) return draft("payer", asIs);
+  if (payerPart === 0) return draft("customer", asIs);
   // The payer's part over the rates by their nets (`largestShare`); the customer the rest of each.
-  const rates = byRate(covered);
+  const rates = byRate(lines);
   const parts = allocate(
     asKurus(payerPart),
-    rates.map(([, net]) => net),
+    rates.map(([, each]) => each),
     "largestShare"
   );
-  const payerShares = rates.map(
-    ([vatRate], index) => [vatRate, parts[index] as number] as const
-  );
   return [
-    ...draft("payer", shareLines("covered", payerShares)),
-    ...draft("customer", [
-      ...asIs(uncovered),
-      ...shareLines(
+    ...draft(
+      "payer",
+      shareLines(
+        "covered",
+        rates.map(([vatRate], index) => [vatRate, parts[index] as number])
+      )
+    ),
+    ...draft(
+      "customer",
+      shareLines(
         coverage.type === "insurance" ? "deductible" : "cap",
-        rates.map(
-          ([vatRate, net], index) =>
-            [
-              vatRate,
-              net - (payerShares[index] as readonly [number, number])[1],
-            ] as const
-        )
-      ),
-    ]),
+        rates.map(([vatRate, each], index) => [
+          vatRate,
+          each - (parts[index] as number),
+        ])
+      )
+    ),
   ];
 };
 

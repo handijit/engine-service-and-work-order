@@ -4,7 +4,6 @@ import {
 } from "@handijitcom/barcode";
 import { instantToZonedTime } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
-import { labelKey } from "@handijitcom/domain-safekeeping";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
 import {
@@ -29,7 +28,6 @@ import { objectCard, shownCode } from "../object-card";
 import type { SupportPeriod } from "./warranty-support";
 
 const id = z.string().min(1);
-const ref = z.object({ id, version: z.number().int().min(1) });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** "2026-11-12" as people read it. */
 const dayText = (value: string): string => value.split("-").reverse().join(".");
@@ -46,17 +44,14 @@ type Answer = {
   details?: Record<string, unknown>;
 };
 
-/** A scanned or typed label folded: its case, its spaces and its Turkish letters left out. */
-const fold = (text: string): string => labelKey(text.replace(/\s+/g, ""));
-
 /** The work order's polymorphic reference. */
 const orderRef = (orderId: string) => ({ type: WORK_ORDER_TYPE, id: orderId });
 
 /**
  * The intake module (`intake`, section 5.2): the wizard's steps at the counter, written through
- * the owners' operations (rule 3 of section 2): the identity found (the object, its deferred work,
- * its open work orders and kept goods), the finish (the work order with its complaint and its
- * category, the meter reading, the deferred lines moved in, the goods kept with their bin, the
+ * the owners' operations (rule 3 of section 2): the identity found (the object, its
+ * open work orders and kept goods), the finish (the work order with its complaint and its
+ * category, the meter reading, the goods kept with their bin, the
  * plan; no intake form, no fuel or pre-checks, ux/oto-servis.md 1.5; signed on the paper only), the
  * delivery (the scanned label checked first: a wrong one is `BLOCKED` `labelMismatch` and writes
  * nothing; the goods handed back, the payment collected, the order delivered and closed when
@@ -113,38 +108,8 @@ const intakeOperations = (
         subjectId: orderId,
       })
       .findLast((row) => row.transition === "deliver");
-  /** The labels a delivery accepts for a work order: its number, its object's, its goods'. */
-  const verify = (order: WorkOrder, scan: string) => {
-    const key = fold(scan);
-    if (key === fold(order.code)) return { match: true, kind: "workOrder" };
-    const object =
-      order.objectId === null ? null : asset.objects.get(order.objectId);
-    if (
-      object !== null &&
-      [object.code, object.labelCode ?? ""].some(
-        (code) => code !== "" && fold(code) === key
-      )
-    )
-      return { match: true, kind: "object" };
-    const item = (
-      world.registry.safekeeping?.openFor(orderRef(order.id)) ?? []
-    ).find((open) => fold(open.label) === key);
-    return item === undefined
-      ? { match: false, kind: null }
-      : { match: true, kind: "item", item: item.id };
-  };
-
   /** The customer account: `intake` requires `billing`, which registers it. */
   const debts = (): Debts => world.registry.debts.port as Debts;
-  /**
-   * What is still owed for a work order (ORTAK §17): its customer's debt of it that is unpaid,
-   * and its payment day.
-   */
-  const dueOf = (order: WorkOrder): { due: number; dueOn: string | null } => {
-    const debt = debts().orderDebt(order);
-    return { due: debt.open, dueOn: debt.dueOn };
-  };
-
   /**
    * A done line as a delivery slip prints it: its words, its quantity, its quality class (its
    * own, else its card's) and its support period (section 4.2 "destek süresi gün": the card's own
@@ -254,12 +219,10 @@ const intakeOperations = (
       layouts: DELIVERY_RECEIPT_TEMPLATES,
       data: (orderId, company) => {
         const order = requiredOrder(orderId);
-        /** The order's lines that were done: approved, or not needing approval. */
+        // A labour kept for its staff member alone has nothing to say on paper.
         const lines = workOrders
           .listLines({ workOrderId: order.id })
-          .filter((line) =>
-            ["approved", "not_required"].includes(line.approvalStatus)
-          );
+          .filter((line) => line.kind !== "labour" || line.net !== 0);
         // Whatever is no part is the work: an outside job or a surcharge is in the total too.
         const labour = lines
           .filter((line) => line.kind !== "part")
@@ -394,10 +357,6 @@ const intakeOperations = (
               .name,
             lastVisitOn: (lastVisit.get(object.id) as { day: string | null })
               .day,
-            deferred: call<{ rows: unknown[] }>("workorder.deferred.list", {
-              object: object.id,
-              outcome: "open",
-            }).rows,
             openWorkOrders: (
               world.registry.workOrders.summaries as NonNullable<
                 typeof world.registry.workOrders.summaries
@@ -425,7 +384,6 @@ const intakeOperations = (
         complaint: z.string().optional(),
         complaintCategory: z.string().optional(),
         meter: z.number().int().min(0).optional(),
-        deferred: z.array(ref).optional(),
         safekeeping: z
           .object({
             type: z.string().min(1),
@@ -469,11 +427,6 @@ const intakeOperations = (
             throw serviceError("WRONG_STATUS", world.texts.supportOver, {
               details: { reason: "supportOver" },
             });
-          // A free return is the repair's own job: paid work the customer put off is another intake.
-          if (support !== null && (input.deferred ?? []).length > 0)
-            throw serviceError("INVALID", world.texts.supportReturnDeferred, {
-              details: { reason: "supportReturnDeferred" },
-            });
           const fields = {
             type: input.type,
             account: input.account ?? object.owner,
@@ -506,11 +459,6 @@ const intakeOperations = (
               value: input.meter,
               at: world.moment(),
               source: orderRef(order.id),
-            });
-          if (input.deferred !== undefined && input.deferred.length > 0)
-            call("workorder.deferred.move", {
-              lines: input.deferred,
-              to: order.id,
             });
           // An optional step: with `safekeeping` off the wizard has no shelf step.
           const kept =
@@ -584,138 +532,6 @@ const intakeOperations = (
               : world.texts.pastMeter
                   .replace("{date}", dayText(clash.day))
                   .replace("{value}", clash.value.toLocaleString("tr-TR")),
-        };
-      },
-    }),
-    "intake.delivery.verify": operation({
-      input: z.object({ workOrder: id, scan: z.string() }),
-      run: ({ workOrder, scan }) => verify(requiredOrder(workOrder), scan),
-    }),
-    // The delivery's work order by its number, with what the counter checks before handing
-    // over: the customer, the object, the order's total and what is still owed for
-    // it (its issued invoices' open amounts; the total while none is issued). Null when no order
-    // has it.
-    "intake.delivery.find": operation({
-      input: z.object({ number: z.string().trim().min(1) }),
-      run: ({ number }) => {
-        const found = world.engine.context.db
-          .prepare(
-            `SELECT id FROM workorder_work_order
-              WHERE deleted_at IS NULL AND upper(code) = upper(?)`
-          )
-          .get(number) as { id: string } | undefined;
-        if (found === undefined) return null;
-        const order = requiredOrder(found.id);
-        const data = orderData(order.id) as {
-          customer: { name: string };
-          totals: { gross: number };
-        };
-        // The object as every screen names it (a vehicle's plate spaced, its make and model).
-        const card =
-          order.objectId === null ? null : objectCard(world, order.objectId);
-        return {
-          workOrder: {
-            id: order.id,
-            version: order.version,
-            code: order.code,
-            status: order.status,
-          },
-          customer: data.customer.name,
-          object: card === null ? null : { code: card.code, name: card.name },
-          total: data.totals.gross,
-          ...dueOf(order),
-        };
-      },
-    }),
-    "intake.delivery.complete": operation({
-      input: z.object({
-        workOrder: id,
-        version: z.number().int().min(1),
-        scan: z.string(),
-        labels: z.array(z.string().min(1)).optional(),
-        payment: z
-          .object({
-            amount: z.number().int().positive(),
-            method: z.string().min(1),
-          })
-          .optional(),
-        // "Veresiye bırak" (ORTAK §17): the unpaid part's payment day.
-        dueOn: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
-          .optional(),
-        handedTo: z.string().trim().min(1).optional(),
-      }),
-      write: true,
-      run: ({
-        workOrder,
-        version,
-        scan,
-        labels = [],
-        payment,
-        dueOn,
-        handedTo,
-      }) => {
-        const order = requiredOrder(workOrder);
-        const checked = verify(order, scan);
-        if (!checked.match)
-          throw serviceError("BLOCKED", world.texts.labelMismatch, {
-            fields: [{ field: "scan", message: world.texts.labelMismatch }],
-            details: { reason: "labelMismatch" },
-          });
-        const port = world.registry.safekeeping;
-        // Kept goods are `safekeeping`'s: a program without it has none to hand back.
-        if (port === null && labels.length > 0)
-          throw serviceError("INVALID", world.texts.labelMismatch, {
-            fields: [{ field: "labels", message: world.texts.labelMismatch }],
-            details: { reason: "labelMismatch" },
-          });
-        for (const label of [
-          ...(checked.kind === "item" ? [scan] : []),
-          ...labels,
-        ])
-          (port as NonNullable<typeof port>).releaseByScan(
-            order.id,
-            label,
-            handedTo
-          );
-        const receipt =
-          payment === undefined
-            ? null
-            : call<{ id: string }>("billing.payment.collect", {
-                workOrder: order.id,
-                amount: payment.amount,
-                method: payment.method,
-              }).id;
-        // What is left unpaid goes on credit until its day (veresiye).
-        if (dueOn !== undefined && dueOf(order).due > 0)
-          debts().setDue(order, dueOn);
-        const delivered = call<{ version: number }>("workorder.transition", {
-          id: order.id,
-          version,
-          transition: "deliver",
-          ...(handedTo === undefined ? {} : { reason: handedTo }),
-        });
-        // Closed when nothing of it is kept any more (§3.4.5); else it waits, delivered.
-        const kept = port?.openFor(orderRef(order.id)) ?? [];
-        const status =
-          kept.length > 0
-            ? "delivered"
-            : call<{ status: string }>("workorder.transition", {
-                id: order.id,
-                version: delivered.version,
-                transition: "close",
-              }).status;
-        return {
-          status,
-          kept: kept.map((item) => item.label),
-          receipt,
-          prints: [
-            { output: "delivery-receipt", record: order.id },
-            ...(receipt === null
-              ? []
-              : [{ output: "receipt", record: receipt }]),
-          ],
         };
       },
     }),

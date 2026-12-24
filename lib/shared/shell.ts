@@ -34,8 +34,6 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
       },
       { id: "workshop-board", label: "Atölye panosu", module: "planning" },
       { id: "day-plan", label: "Gün planı", module: "planning" },
-      { id: "approvals", label: "Onay kuyruğu", module: "approval" },
-      { id: "deferred", label: "Ertelenen işler", module: "workorder" },
       {
         id: "parts-waiting",
         label: "Parça bekleyenler",
@@ -155,7 +153,7 @@ const SERVICE_TOUR: readonly ServiceTourStop[] = Object.freeze([
     screen: "dashboard",
     module: "dashboard",
     title: "Pano",
-    text: "Günün özeti: açık işler, bugünkü tahsilat, onay ve parça bekleyenler; altında bugünün planı ve ilgilenilmesi gerekenler.",
+    text: "Günün özeti: açık işler, bugünkü tahsilat, parça bekleyenler; altında bugünün planı ve ilgilenilmesi gerekenler.",
   },
   {
     id: "intake",
@@ -172,18 +170,11 @@ const SERVICE_TOUR: readonly ServiceTourStop[] = Object.freeze([
     text: "İşler durumlarına ya da ustalara göre dizilir; kartı sürükleyerek ilerletin.",
   },
   {
-    id: "approvals",
-    screen: "approvals",
-    module: "approval",
-    title: "Onay kuyruğu (F8)",
-    text: "Müşteri onayı bekleyen işler en eskiden sıralanır; yanıtı kalem kalem girin.",
-  },
-  {
     id: "work-orders",
     screen: "work-orders",
     module: "workorder",
     title: "İş emirleri",
-    text: "Bütün iş emirleri, kalemleri ve geçmişi; tamamlanan iş buradan faturalanır.",
+    text: "Bütün iş emirleri, kalemleri ve geçmişi; iş buradan teslim edilir.",
   },
   {
     id: "cash-close",
@@ -197,7 +188,7 @@ const SERVICE_TOUR: readonly ServiceTourStop[] = Object.freeze([
     screen: "recalls",
     module: "recall",
     title: "Hatırlatma",
-    text: "Bakımı yaklaşan araçlar ve ertelenen işler burada listelenir; arama listesini basın ya da randevu verin.",
+    text: "Bakımı yaklaşan araçlar burada listelenir; arama listesini basın ya da randevu verin.",
   },
   {
     id: "settings",

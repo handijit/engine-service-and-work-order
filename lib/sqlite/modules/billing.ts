@@ -22,7 +22,7 @@ import type {
   Account as Till,
   TreasuryAccountId,
 } from "@handijitcom/domain-treasury";
-import { isCounted, WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
+import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type {
   WorkOrder,
   WorkOrderCoverage,
@@ -759,7 +759,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     }) as WorkOrderCoverage;
     const lines = workOrders
       .listLines({ workOrderId: order.id })
-      .filter((line) => isCounted(line.approvalStatus));
+      // A labour kept for its staff member alone is no work to charge.
+      .filter((line) => line.kind !== "labour" || line.net !== 0);
     return splitPayers(coverage, lines).map((plan) => ({
       account:
         plan.payer === "payer"
@@ -796,6 +797,45 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         ({ status }) => status !== "cancelled" && status !== "rejected"
       );
 
+  /** A finished work order's invoice drafts by its payers, those it has not been invoiced to. */
+  const draftInvoices = (orderId: string): string[] => {
+    const order = requiredOrder(orderId);
+    // Its lines no longer change; a deposit is taken before (`billing.deposit`).
+    if (!(INVOICED_STATES as readonly string[]).includes(order.status))
+      throw serviceError("WRONG_STATUS", world.texts.invoiceNotCompleted, {
+        details: { reason: "notCompleted" },
+      });
+    const plans = plansOf(order);
+    const open = plans.filter(({ account }) => !isInvoiced(order.id, account));
+    // A fleet's part already on its period invoice leaves the owner's draft only.
+    if (open.length === 0 && plans.length > 0)
+      throw serviceError("CONFLICT", world.texts.invoiceExists, {
+        details: { reason: "invoiceExists" },
+      });
+    return open.map(
+      ({ account, plan }) =>
+        documents.createDraft({
+          type: SALES_INVOICE,
+          date: world.today(),
+          accountId: account,
+          origin: { type: WORK_ORDER_TYPE, id: order.id },
+          note: orderNote(order),
+          lines: plan.lines.map((line) => invoiceLine(order, line)),
+        }).id
+    );
+  };
+  /** e-Fatura or e-Arşiv by the customer, each from its own series (ORTAK §13). */
+  const issueDraft = (draft: { id: string; version: number }) => {
+    requiredInvoice(draft.id);
+    return documents.finalize(draft.id, numberLikeItsCustomer(world, draft));
+  };
+  // Teslim et issues the job's invoice within its own transaction (`delivery.ts`).
+  world.registry.invoices.issue = (orderId) =>
+    draftInvoices(orderId).map(
+      (draft) =>
+        issueDraft({ id: draft, version: requiredInvoice(draft).version }).id
+    );
+
   // --- Deposits --------------------------------------------------------------------------------
   /** A deposit (`down_payment`) with what is left of it, not yet closing a debt. */
   const depositOf = (movementId: string) => {
@@ -812,35 +852,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     "billing.invoice.fromWorkOrder": operation({
       input: z.object({ workOrder: id }),
       undo: "Fatura taslağı hazırlandı",
-      run: ({ workOrder: orderId }) => {
-        const order = requiredOrder(orderId);
-        // Only a completed (delivered, closed) work order is invoiced, its lines no longer
-        // changing; a deposit is taken before (`billing.deposit`).
-        if (!(INVOICED_STATES as readonly string[]).includes(order.status))
-          throw serviceError("WRONG_STATUS", world.texts.invoiceNotCompleted, {
-            details: { reason: "notCompleted" },
-          });
-        const plans = plansOf(order);
-        const open = plans.filter(
-          ({ account }) => !isInvoiced(order.id, account)
-        );
-        // A fleet's part already on its period invoice leaves the owner's draft only.
-        if (open.length === 0 && plans.length > 0)
-          throw serviceError("CONFLICT", world.texts.invoiceExists, {
-            details: { reason: "invoiceExists" },
-          });
-        return open.map(
-          ({ account, plan }) =>
-            documents.createDraft({
-              type: SALES_INVOICE,
-              date: world.today(),
-              accountId: account,
-              origin: { type: WORK_ORDER_TYPE, id: order.id },
-              note: orderNote(order),
-              lines: plan.lines.map((line) => invoiceLine(order, line)),
-            }).id
-        );
-      },
+      run: ({ workOrder: orderId }) => draftInvoices(orderId),
     }),
     // Proforma yazdır (ux/oto-servis.md 1.2): the work order's counted lines as a proforma per
     // payer, final at once; the one made before is printed again while it still says the same
@@ -971,12 +983,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       write: true,
       run: ({ invoices }) =>
         invoices.map((draft) => {
-          requiredInvoice(draft.id);
-          // e-Fatura or e-Arşiv by the customer, each from its own series (ORTAK §13).
-          const invoice = documents.finalize(
-            draft.id,
-            numberLikeItsCustomer(world, draft)
-          );
+          const invoice = issueDraft(draft);
           return {
             id: invoice.id,
             number: invoice.number,
