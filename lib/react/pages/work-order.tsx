@@ -209,7 +209,7 @@ const WorkOrderPage = ({
   const [hasPairs, setHasPairs] = useState<boolean | null>(null);
   const load = useLoad(async () => {
     const order = await call<Order>("workorder.work-order:get", id);
-    const [head, timeline, invoices, type, proformas, papers, pairs] =
+    const [head, timeline, invoices, type, proformas, papers, pairs, payers] =
       await Promise.all([
         call<Head>("workorder.head", { id }),
         call<{ history: readonly Step[] }>("workorder.timeline", { id }),
@@ -232,6 +232,10 @@ const WorkOrderPage = ({
         call<readonly PhotoPair[]>("attachments.compare", {
           entity: { type: "workorder.work_order", id },
         }).catch(() => [] as readonly PhotoPair[]),
+        // Whose part of the job has no invoice yet.
+        call<readonly unknown[]>("billing.invoice.payers", {
+          workOrder: id,
+        }).catch(() => [] as readonly unknown[]),
       ]);
     // The program's own intake fields (a phone's screen lock), shown on Özet.
     const fields =
@@ -257,6 +261,7 @@ const WorkOrderPage = ({
       proformas,
       papers,
       isCompared: isCompared(pairs),
+      isUninvoiced: payers.length > 0,
       fields,
       // The moment the page was read: a planned start after it is still ahead.
       readAt: Date.now(),
@@ -280,16 +285,10 @@ const WorkOrderPage = ({
   const isFree = free !== null;
   const isOver = order !== null && OVER.includes(order.status);
   const issued = (data?.invoices ?? []).filter(isIssued);
-  // A cancelled invoice stays in the list; its customer can be invoiced again.
+  // A cancelled invoice stays in the list; its part can be invoiced again.
   const listed = (data?.invoices ?? []).filter(
     ({ status }) => status !== "draft"
   );
-  const isUninvoiced =
-    issued.length === 0 ||
-    listed.some(
-      (row) =>
-        !isIssued(row) && !issued.some(({ payer }) => payer === row.payer)
-    );
   const proformas = data?.proformas ?? [];
 
   /** A step of the flow; a refusal is said, the page is read again either way. */
@@ -548,7 +547,7 @@ const WorkOrderPage = ({
               ]
             : []),
           // A job handed over without its invoice can still have it.
-          ...(isOver && !isFree && isUninvoiced && hasWork
+          ...(isOver && !isFree && (data?.isUninvoiced ?? false) && hasWork
             ? [
                 {
                   id: "invoice",

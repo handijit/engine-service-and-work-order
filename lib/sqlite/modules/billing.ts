@@ -782,19 +782,24 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   if (world.isModuleOn("billing")) {
     world.registry.debts.port = debts;
   }
-  /** Whether the payer's part of the order has a live invoice already, whoever it is made out to. */
-  const isInvoiced = (orderId: string, payer: string): boolean =>
-    documents
-      .list({
-        types: [SALES_INVOICE],
-        origin: { type: WORK_ORDER_TYPE, id: orderId },
-      })
-      .rows.some(
-        (invoice) =>
-          invoice.status !== "cancelled" &&
-          invoice.status !== "rejected" &&
-          debts.payerOf(invoice) === payer
+  const { invoicesOf, partOf } = debts;
+  /**
+   * The parts of an order without a live invoice, whoever that is made out to. Two parts of one
+   * account (its payers were merged) are told apart, each invoiced once.
+   */
+  const uninvoiced = (order: WorkOrder): ReturnType<typeof plansOf> => {
+    const live = invoicesOf(order.id);
+    const plans = plansOf(order);
+    return plans.filter(({ account, plan }) => {
+      const own = live.filter((invoice) => debts.payerOf(invoice) === account);
+      const isShared =
+        plans.filter((other) => other.account === account).length > 1;
+      return !own.some(
+        ({ id: invoice }) =>
+          !isShared || (partOf(order, invoice) ?? plan.payer) === plan.payer
       );
+    });
+  };
   const payers = createStore<{
     id: string;
     version: number;
@@ -802,15 +807,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     account_id: string;
   }>(world.engine.context.data, SERVICE_TABLE.service_invoice_payer);
 
-  world.registry.invoices.has = (orderId) =>
-    documents
-      .list({
-        types: [SALES_INVOICE],
-        origin: { type: WORK_ORDER_TYPE, id: orderId },
-      })
-      .rows.some(
-        ({ status }) => status !== "cancelled" && status !== "rejected"
-      );
+  world.registry.invoices.has = (orderId) => invoicesOf(orderId).length > 0;
 
   /** A finished work order's invoice drafts by its payers, those it has not been invoiced to. */
   const draftInvoices = (
@@ -824,11 +821,22 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         details: { reason: "notCompleted" },
       });
     const plans = plansOf(order);
-    const open = plans.filter(({ account }) => !isInvoiced(order.id, account));
+    const open = uninvoiced(order);
     // A fleet's part already on its period invoice leaves the owner's draft only.
     if (open.length === 0 && plans.length > 0)
       throw serviceError("CONFLICT", world.texts.invoiceExists, {
         details: { reason: "invoiceExists" },
+      });
+    // The shares changed after one of them was invoiced: together they would pass the job.
+    const payable = (parts: typeof plans): number =>
+      parts.reduce((sum, { plan }) => sum + debts.payableOf(order, plan), 0);
+    const issued = invoicesOf(order.id).reduce(
+      (sum, { totals }) => sum + totals.payable,
+      0
+    );
+    if (issued > 0 && issued + payable(open) > payable(plans))
+      throw serviceError("CONFLICT", world.texts.invoiceOverJob, {
+        details: { reason: "invoiceOverJob" },
       });
     return open.map(({ account: payer, plan }) => {
       const account =
@@ -889,9 +897,9 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({ workOrder: id }),
       run: ({ workOrder: orderId }) => {
         const order = requiredOrder(orderId);
-        return [...new Set(plansOf(order).map(({ account }) => account))]
-          .filter((account) => !isInvoiced(order.id, account))
-          .map((account) => ({ account, name: customerOf(account).name }));
+        return [
+          ...new Set(uninvoiced(order).map(({ account }) => account)),
+        ].map((account) => ({ account, name: customerOf(account).name }));
       },
     }),
     // Proforma yazdır (ux/oto-servis.md 1.2): the work order's counted lines as a proforma per

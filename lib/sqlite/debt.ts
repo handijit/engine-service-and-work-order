@@ -1,13 +1,15 @@
 import type { DataTable } from "@handijitcom/data";
 import { calculateCommercialDocument } from "@handijitcom/domain-commercial-document";
-import type { LineInput } from "@handijitcom/domain-commercial-document";
+import type {
+  CommercialDocument,
+  LineInput,
+} from "@handijitcom/domain-commercial-document";
 import type { AccountId, MovementId } from "@handijitcom/domain-party";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { formatLira } from "@handijitcom/tr";
 
-import { STANDS_SQL } from "./documents";
 import type { DraftPlan, PlanLine } from "./payer-split";
 import type { ServiceWorld } from "./world";
 
@@ -121,6 +123,17 @@ type AccountLine = {
 
 /** The customer account's work (`createDebts`), `billing`'s port in the world's registry. */
 type Debts = {
+  /** What a payer's part of an order comes to on its invoice, with the VAT. */
+  readonly payableOf: (order: WorkOrder, plan: DraftPlan) => number;
+  /** The live invoices of an order, drafts among them. */
+  readonly invoicesOf: (
+    orderId: string
+  ) => ReturnType<ServiceWorld["services"]["documents"]["list"]>["rows"];
+  /** Whose part of a job an invoice bills, told by its shares' words; null for the whole job's. */
+  readonly partOf: (
+    order: WorkOrder,
+    invoiceId: string
+  ) => DraftPlan["payer"] | null;
   readonly sync: (orderId: string) => void;
   readonly orderDebt: (order: WorkOrder) => {
     amount: number;
@@ -186,6 +199,17 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   const db = world.engine.context.db;
   const { ledger } = party;
 
+  const payableOf = (
+    order: WorkOrder,
+    plan: DraftPlan,
+    pricesIncludeVat = parts.isVatIncluded(order.id)
+  ): number =>
+    calculateCommercialDocument({
+      date: order.openedOn,
+      pricesIncludeVat,
+      lines: plan.lines.map((line) => parts.invoiceLine(order, line)),
+    }).totals.payable;
+
   /** Each payer's debt now: the payable of its share as its invoice would print it. */
   const amountsOf = (
     order: WorkOrder,
@@ -193,14 +217,11 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   ): Map<string, number> => {
     const amounts = new Map<string, number>();
     if (order.status === "cancelled") return amounts;
-    for (const { account, plan } of parts.plansOf(order)) {
-      const { totals } = calculateCommercialDocument({
-        date: order.openedOn,
-        pricesIncludeVat,
-        lines: plan.lines.map((line) => parts.invoiceLine(order, line)),
-      });
-      amounts.set(account, (amounts.get(account) ?? 0) + totals.payable);
-    }
+    for (const { account, plan } of parts.plansOf(order))
+      amounts.set(
+        account,
+        (amounts.get(account) ?? 0) + payableOf(order, plan, pricesIncludeVat)
+      );
     return amounts;
   };
 
@@ -339,22 +360,85 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     (payerRow.get(invoice.id) as { id: string } | undefined)?.id ??
     invoice.accountId;
 
-  /** What the invoices issued after this one ask of its payer for the same job. */
-  const newerInvoices = db.prepare(
-    `SELECT COALESCE(SUM(d.payable_amount), 0) AS newer
-       FROM commercialdocument_document one
-       JOIN commercialdocument_document d ON d.origin_type = one.origin_type
-         AND d.origin_id = one.origin_id AND d.type = one.type
-         AND (d.finalized_at, d.id) > (one.finalized_at, one.id)
-       LEFT JOIN service_invoice_payer p ON p.document_id = d.id AND p.deleted_at IS NULL
-      WHERE one.id = ? AND one.origin_type = '${WORK_ORDER_TYPE}' AND ${STANDS_SQL}
-        AND COALESCE(p.account_id, d.account_id) = ?`
+  const hasOnePayerTwice = db.prepare(
+    `SELECT w.id AS id FROM commercialdocument_document d
+       JOIN workorder_work_order w ON w.id = d.origin_id
+       JOIN workorder_coverage c ON c.work_order_id = w.id AND c.deleted_at IS NULL
+      WHERE d.id = ? AND d.origin_type = '${WORK_ORDER_TYPE}'
+        AND w.customer_account_id = ? AND c.payer_account_id = w.customer_account_id`
   );
+
+  const partOf: Debts["partOf"] = (order, invoiceId) => {
+    const said = new Set(
+      (documents.get(invoiceId) as CommercialDocument).lines.map(
+        ({ description }) => description
+      )
+    );
+    const says = (text: string): boolean =>
+      said.has(text.replace("{code}", order.code));
+    const { capRest, coveredLines, deductibleRest } = world.texts;
+    if (says(coveredLines)) return "payer";
+    return says(deductibleRest) || says(capRest) ? "customer" : null;
+  };
+
+  const invoicesOf: Debts["invoicesOf"] = (orderId) =>
+    documents
+      .list({
+        types: [SALES_INVOICE],
+        origin: { type: WORK_ORDER_TYPE, id: orderId },
+      })
+      .rows.filter(
+        ({ status }) => status !== "cancelled" && status !== "rejected"
+      );
+
+  /**
+   * What is open of the part an invoice bills, of a job whose two payers were merged; null when the
+   * job has no such two parts. The parts are two debts as they were before the merge; once the job
+   * changed they are one, and then what is paid is the invoiced part's first, the older invoice's.
+   */
+  const partOpen = (
+    invoice: {
+      id: string;
+      payable: number;
+    },
+    payer: string
+  ): number | null => {
+    const found = hasOnePayerTwice.get(invoice.id, payer) as
+      { id: string } | undefined;
+    if (found === undefined) return null;
+    const order = workOrders.getWorkOrder({ id: found.id }) as WorkOrder;
+    const plans = parts.plansOf(order);
+    const part = partOf(order, invoice.id);
+    const other = plans.find(({ plan }) => plan.payer !== part)?.plan;
+    if (part === null || plans.length < 2 || other === undefined) return null;
+    const debts = customerDebts(order);
+    if (debts.length > 1) {
+      const same = debts.filter(({ amount }) => amount === invoice.payable);
+      // Two equal parts: the payer's is written before the customer's (`splitPayers`).
+      const own = same[part === "payer" ? 0 : same.length - 1];
+      if (own !== undefined) return own.open;
+    }
+    const issued = invoicesOf(order.id)
+      .filter(({ status }) => status !== "draft")
+      .sort((a, b) =>
+        `${String(a.finalizedAt)}${a.id}`.localeCompare(
+          `${String(b.finalizedAt)}${b.id}`
+        )
+      );
+    const isOlder = issued
+      .slice(
+        0,
+        issued.findIndex(({ id }) => id === invoice.id)
+      )
+      .some(({ id }) => partOf(order, id) === other.payer);
+    const open = debts.reduce((sum, debt) => sum + debt.open, 0);
+    return isOlder ? open : Math.max(0, open - payableOf(order, other));
+  };
 
   /**
    * What is unpaid of an issued invoice: its work orders' debts on its payer's account that are still
-   * open, never more than it asks. Of two invoices of one job on one account (its two payers were
-   * merged) the older is paid first. Null for a draft or a cancelled invoice.
+   * open, never more than it asks; of a job in two parts on one account, its own part's. Null for a
+   * draft or a cancelled invoice.
    */
   const invoiceOpen = (invoice: {
     id: string;
@@ -369,6 +453,9 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       invoice.status === "rejected"
     )
       return null;
+    const payer = payerOf(invoice) as string;
+    const own = partOpen(invoice, payer);
+    if (own !== null) return Math.min(own, invoice.payable);
     const { open } = db
       .prepare(
         `SELECT COALESCE(SUM(o.open_amount), 0) AS open
@@ -376,15 +463,10 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
          WHERE m.account_id = ? AND m.source_type = ? AND m.side = 'debit'
            AND m.source_id IN (${INVOICE_ORDERS_SQL})`
       )
-      .get(
-        payerOf(invoice),
-        WORK_ORDER_TYPE,
-        ...invoiceOrdersParams(invoice.id)
-      ) as { open: number };
-    const { newer } = newerInvoices.get(invoice.id, payerOf(invoice)) as {
-      newer: number;
+      .get(payer, WORK_ORDER_TYPE, ...invoiceOrdersParams(invoice.id)) as {
+      open: number;
     };
-    return Math.max(0, Math.min(open - newer, invoice.payable));
+    return Math.min(open, invoice.payable);
   };
 
   /** An invoice's work orders: its origin's, its lines' and their work order lines'. */
@@ -715,6 +797,9 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       : null;
 
   return {
+    payableOf: (order, plan) => payableOf(order, plan),
+    invoicesOf,
+    partOf,
     accountLine,
     orderLine,
     invoiceLine,

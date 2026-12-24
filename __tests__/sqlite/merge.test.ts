@@ -12,6 +12,7 @@ import { orderSetup } from "../support/parts";
 import { createServiceWorld } from "../../lib/sqlite/world";
 import type { ServiceWorld } from "../../lib/sqlite/world";
 import {
+  deliver,
   refusalOf,
   rowOf,
   save,
@@ -527,6 +528,218 @@ describe("two cards of one customer", () => {
       valueOf(world.call("billing.invoice.cancel", { invoice: second }));
       expect(amountOf(second, "open_amount")).toBeFalsy();
       expect(amountOf(first, "open_amount")).toBeGreaterThan(0);
+    },
+    SLOW
+  );
+
+  /** A delivered job of 1.000,00 TL that a customer (300,00) and an insurer (700,00) pay; its invoices. */
+  const insuredJob = () => {
+    const keep = card("Veli Can").id;
+    const gone = card("Güven Sigorta", { kind: "corporate" }).id;
+    const { id: order } = save(world, "workorder.work-order", {
+      type: orderSetup(world).type.id,
+      account: keep,
+      coverage_type: "insurance",
+      payer: gone,
+      deductible: 30_000,
+    });
+    setLabour(world, order, { unitPrice: 10_000_000, workDone: "Kaporta" });
+    const invoices = deliver(world, order, { invoice: true }).invoices;
+    const of = (account: string): string =>
+      invoices.find(
+        (id) =>
+          rowOf(world.call("billing.invoice:get", id))["account"] === account
+      ) as string;
+    return { keep, gone, order, own: of(keep), insurers: of(gone) };
+  };
+  const cancel = (invoice: string) =>
+    valueOf(world.call("billing.invoice.cancel", { invoice }));
+  const issue = (workOrder: string) =>
+    world.call("billing.invoice.issueWorkOrder", { workOrder, recipients: [] });
+  const payersOf = (workOrder: string) =>
+    valueOf<{ account: string }[]>(
+      world.call("billing.invoice.payers", { workOrder })
+    ).map(({ account }) => account);
+
+  it.each([
+    ["the customer's", "own", 30_000],
+    ["the insurer's", "insurers", 70_000],
+  ] as const)(
+    "invoices %s part of a job whose payers became one, once, the other part's invoice standing",
+    (_name, part, amount) => {
+      const job = insuredJob();
+      cancel(job[part]);
+      merge(job.keep, job.gone);
+      expect(payersOf(job.order)).toEqual([job.keep]);
+      const [made, ...more] = valueOf<{ id: string }[]>(issue(job.order));
+      expect(more).toEqual([]);
+      expect(
+        rowOf(world.call("billing.invoice:get", String(made?.id)))["payable"]
+      ).toBe(amount);
+      expect(payersOf(job.order)).toEqual([]);
+      expect(refusalOf(issue(job.order))).toMatchObject({
+        code: "CONFLICT",
+        reason: "invoiceExists",
+      });
+    },
+    SLOW
+  );
+
+  it.each([
+    ["the customer's", "own", "insurers", 30_000, 70_000],
+    ["the insurer's", "insurers", "own", 70_000, 30_000],
+  ] as const)(
+    "tells what is unpaid of an invoice from its own part, %s paid and the other's not invoiced",
+    (_name, part, other, amount, rest) => {
+      const job = insuredJob();
+      const account = part === "own" ? job.keep : job.gone;
+      cancel(job[other]);
+      const openOf = (invoice: string) =>
+        rowOf(world.call("billing.invoice:get", invoice))["open_amount"];
+      const unpaid = () =>
+        valueOf<{ rows: { id: string }[] }>(
+          world.call("billing.invoice.unpaid", {})
+        ).rows.map(({ id }) => id);
+      const collect = (from: string, sum: number) =>
+        valueOf(
+          world.call("billing.payment.collect", {
+            account: from,
+            amount: sum,
+            method: "cash",
+          })
+        );
+      // The other part is paid first: this one is owed whole, before the merge and after it.
+      collect(part === "own" ? job.gone : job.keep, rest);
+      merge(job.keep, job.gone);
+      expect(openOf(job[part])).toBe(amount);
+      const went = merged(job.keep) as { id: string };
+      valueOf(world.call("party.duplicates.unmerge", { merge: went.id }));
+      expect(openOf(job[part])).toBe(amount);
+
+      // Paid itself, nothing of it is open, whatever is owed for the other.
+      collect(account, amount);
+      merge(job.keep, job.gone);
+      expect(openOf(job[part])).toBe(0);
+      expect(unpaid()).toEqual([]);
+    },
+    SLOW
+  );
+
+  it.each(["own", "insurers"] as const)(
+    "tells what is unpaid of an invoice whose own part is paid and the other owed (%s)",
+    (part) => {
+      const job = insuredJob();
+      cancel(job[part === "own" ? "insurers" : "own"]);
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: part === "own" ? job.keep : job.gone,
+          amount: part === "own" ? 30_000 : 70_000,
+          method: "cash",
+        })
+      );
+      merge(job.keep, job.gone);
+      const open = (id: string) =>
+        rowOf(world.call("billing.invoice:get", id))["open_amount"];
+      expect(open(job[part])).toBe(0);
+      const [made] = valueOf<{ id: string }[]>(issue(job.order));
+      expect(open(job[part])).toBe(0);
+      expect(open(String(made?.id))).toBe(part === "own" ? 70_000 : 30_000);
+    },
+    SLOW
+  );
+
+  it(
+    "keeps a paid part's invoice paid when the job changed after its payers became one",
+    () => {
+      const job = insuredJob();
+      cancel(job.insurers);
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: job.keep,
+          amount: 30_000,
+          method: "cash",
+        })
+      );
+      merge(job.keep, job.gone);
+      valueOf(
+        world.call("workorder.transition", {
+          id: job.order,
+          version: rowOf(world.call("workorder.work-order:get", job.order))
+            .version,
+          transition: "reopen",
+          reason: "Eksik iş",
+        })
+      );
+      setLabour(world, job.order, { unitPrice: 12_000_000 });
+      deliver(world, job.order);
+      const open = (id: string) =>
+        rowOf(world.call("billing.invoice:get", id))["open_amount"];
+      expect(open(job.own)).toBe(0);
+      const [made] = valueOf<{ id: string }[]>(issue(job.order));
+      expect(open(job.own)).toBe(0);
+      expect(open(String(made?.id))).toBe(90_000);
+    },
+    SLOW
+  );
+
+  it(
+    "never invoices a job for more than it comes to",
+    () => {
+      const job = insuredJob();
+      cancel(job.own);
+      valueOf(
+        world.call("workorder.transition", {
+          id: job.order,
+          version: rowOf(world.call("workorder.work-order:get", job.order))
+            .version,
+          transition: "reopen",
+          reason: "Muafiyet yanlış",
+        })
+      );
+      // The customer now pays 500,00, the insurer's invoice still says 700,00.
+      const { version } = rowOf(
+        world.call("workorder.work-order:get", job.order)
+      );
+      save(world, "workorder.work-order", {
+        id: job.order,
+        version,
+        deductible: 50_000,
+      });
+      deliver(world, job.order);
+      expect(refusalOf(issue(job.order))).toMatchObject({
+        code: "CONFLICT",
+        reason: "invoiceOverJob",
+      });
+      cancel(job.insurers);
+      expect(valueOf<unknown[]>(issue(job.order))).toHaveLength(2);
+    },
+    SLOW
+  );
+
+  it(
+    "deletes a customer whose job was owed in two parts with both, and nothing points at them",
+    () => {
+      const job = insuredJob();
+      merge(job.keep, job.gone);
+      const asked = { type: "account", id: job.keep };
+      const { token } = valueOf<{ token: string }>(
+        world.call("records.removal.read", asked)
+      );
+      valueOf(world.call("records.removal.run", { ...asked, token }));
+      for (const table of [
+        "party_movement WHERE account_id IN (?, ?)",
+        "party_balance WHERE account_id IN (?, ?) AND debit <> credit",
+        "workorder_work_order WHERE customer_account_id IN (?, ?)",
+      ])
+        expect(
+          world.read(`SELECT 1 FROM ${table}`, job.keep, job.gone)
+        ).toEqual([]);
+      expect(world.read("PRAGMA foreign_key_check")).toEqual([]);
+      expect(
+        valueOf<{ journal: { ok: boolean } }>(
+          world.call("transfer.integrity", {})
+        ).journal.ok
+      ).toBe(true);
     },
     SLOW
   );

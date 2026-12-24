@@ -24,6 +24,8 @@ const SERVICE_TEXTS = Object.freeze({
   invoiceNotCompleted:
     "Fatura yalnız tamamlanan {lower:workOrder.abl} hazırlanır.",
   invoiceExists: "Bu {lower:workOrder.gen} faturası zaten hazırlandı.",
+  invoiceOverJob:
+    "Kesilmiş faturayla birlikte {lower:workOrder.gen} tutarı aşılıyor. Önce kesilmiş faturayı iptal edin, sonra yeniden kesin.",
   coveredLines: "Kapsam içi işler ({code})",
   deductibleRest: "Muafiyet ve tavanı aşan kısım ({code})",
   capRest: "Tavanı aşan kısım ({code})",
