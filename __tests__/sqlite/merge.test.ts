@@ -533,7 +533,7 @@ describe("two cards of one customer", () => {
   );
 
   /** A delivered job of 1.000,00 TL that a customer (300,00) and an insurer (700,00) pay; its invoices. */
-  const insuredJob = () => {
+  const insuredJob = ({ deductible = 30_000, first = 10_000_000 } = {}) => {
     const keep = card("Veli Can").id;
     const gone = card("Güven Sigorta", { kind: "corporate" }).id;
     const { id: order } = save(world, "workorder.work-order", {
@@ -541,9 +541,11 @@ describe("two cards of one customer", () => {
       account: keep,
       coverage_type: "insurance",
       payer: gone,
-      deductible: 30_000,
+      deductible,
     });
-    setLabour(world, order, { unitPrice: 10_000_000, workDone: "Kaporta" });
+    setLabour(world, order, { unitPrice: first, workDone: "Kaporta" });
+    if (first !== 10_000_000)
+      setLabour(world, order, { unitPrice: 10_000_000 });
     const invoices = deliver(world, order, { invoice: true }).invoices;
     const of = (account: string): string =>
       invoices.find(
@@ -678,6 +680,75 @@ describe("two cards of one customer", () => {
       const [made] = valueOf<{ id: string }[]>(issue(job.order));
       expect(open(job.own)).toBe(0);
       expect(open(String(made?.id))).toBe(90_000);
+    },
+    SLOW
+  );
+
+  // Whose half a debt is cannot be told from its amount, nor from which was written first.
+  it.each([
+    ["insurers", "customer", "together"],
+    ["insurers", "customer", "insurer's later"],
+    ["insurers", "insurer", "together"],
+    ["insurers", "insurer", "insurer's later"],
+    ["own", "customer", "together"],
+    ["own", "customer", "insurer's later"],
+    ["own", "insurer", "together"],
+    ["own", "insurer", "insurer's later"],
+  ] as const)(
+    "tells two equal halves apart: %s invoiced, the %s's card stays, the debts written %s",
+    (part, stays, written) => {
+      const job = insuredJob({
+        deductible: 50_000,
+        first: written === "together" ? 10_000_000 : 8_000_000,
+      });
+      const other = part === "own" ? "insurers" : "own";
+      const [mine, theirs] =
+        part === "own" ? [job.keep, job.gone] : [job.gone, job.keep];
+      cancel(job[other]);
+      const [keep, gone] =
+        stays === "customer" ? [job.keep, job.gone] : [job.gone, job.keep];
+      const open = (id: string) =>
+        rowOf(world.call("billing.invoice:get", id))["open_amount"];
+      const pay = (account: string) =>
+        valueOf(
+          world.call("billing.payment.collect", {
+            account,
+            amount: 50_000,
+            method: "cash",
+          })
+        );
+      const balances = () => [balanceOf(mine), balanceOf(theirs)];
+
+      // The other half paid: this invoice is still owed whole.
+      pay(theirs);
+      merge(keep, gone);
+      expect(open(job[part])).toBe(50_000);
+      const went = merged(keep) as { id: string };
+      const back = () =>
+        world.call("party.duplicates.unmerge", { merge: went.id });
+      valueOf(back());
+      expect(balances()).toEqual([50_000, 0]);
+      expect(open(job[part])).toBe(50_000);
+
+      // Merged once more, into a third card, each half is still its own.
+      merge(keep, gone);
+      const third = card("Üçüncü Kart").id;
+      merge(third, keep);
+      expect(open(job[part])).toBe(50_000);
+      const last = merged(third) as { id: string };
+      valueOf(world.call("party.duplicates.unmerge", { merge: last.id }));
+      expect(open(job[part])).toBe(50_000);
+
+      const [made, ...more] = valueOf<{ id: string }[]>(issue(job.order));
+      expect(more).toEqual([]);
+      const second = String(made?.id);
+      expect(open(job[part])).toBe(50_000);
+      expect(open(second)).toBe(0);
+      expect(refusalOf(issue(job.order)).reason).toBe("invoiceExists");
+      pay(keep);
+      expect([open(job[part]), open(second)]).toEqual([0, 0]);
+      // An invoice and a payment written since: whose they are nobody can tell.
+      expect(refusalOf(back()).code).toBe("BLOCKED");
     },
     SLOW
   );

@@ -108,6 +108,8 @@ type LiveDebt = {
   readonly amount: number;
   readonly open: number;
   readonly dueOn: string | null;
+  /** Whether a merge brought it beside the account's own (domain-party's `part_id`). */
+  readonly isBrought: number;
 };
 
 /**
@@ -229,6 +231,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     db
       .prepare(
         `SELECT m.id AS id, m.account_id AS account, m.amount AS amount,
+           m.part_id IS NOT NULL AS isBrought,
            COALESCE(o.open_amount, 0) AS open,
            (SELECT d.due_on FROM party_item_due d
              WHERE d.movement_id = m.id AND d.deleted_at IS NULL) AS dueOn
@@ -391,6 +394,48 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         ({ status }) => status !== "cancelled" && status !== "rejected"
       );
 
+  /** What the journal says a row's column was changed from and to, the oldest first. */
+  const changesOf = (
+    table: string,
+    rowId: string,
+    column: string
+  ): { seq: number; from: unknown; to: unknown }[] =>
+    world.engine.context.data.journal
+      .read({ table, rowId, limit: Number.MAX_SAFE_INTEGER })
+      .flatMap(({ changes, op, seq }) => {
+        const change = changes[column];
+        return op === "update" && Array.isArray(change)
+          ? [{ seq, from: change[0], to: change[1] }]
+          : [];
+      });
+  const coverageRow = db.prepare(
+    "SELECT id FROM workorder_coverage WHERE work_order_id = ? AND deleted_at IS NULL"
+  );
+  /**
+   * Whose part the debt a merge brought is: the payer's when that merge moved the order's payer too,
+   * else the customer's. A later merge moves both parts and says nothing of it.
+   */
+  const broughtPart = (
+    orderId: string,
+    debts: readonly LiveDebt[]
+  ): DraftPlan["payer"] => {
+    const { id } = debts.find(({ isBrought }) => isBrought === 1) ?? { id: "" };
+    const marked = changesOf("party_movement", id, "part_id").findLast(
+      ({ to }) => to !== null
+    );
+    const move = changesOf("party_movement", id, "account_id").find(
+      ({ seq }) => marked !== undefined && seq > marked.seq
+    );
+    const coverage = coverageRow.get(orderId) as { id: string };
+    return changesOf(
+      "workorder_coverage",
+      coverage.id,
+      "payer_account_id"
+    ).some(({ from, to }) => from === move?.from && to === move?.to)
+      ? "payer"
+      : "customer";
+  };
+
   /**
    * What is open of the part an invoice bills, of a job whose two payers were merged; null when the
    * job has no such two parts. The parts are two debts as they were before the merge; once the job
@@ -413,9 +458,11 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     if (part === null || plans.length < 2 || other === undefined) return null;
     const debts = customerDebts(order);
     if (debts.length > 1) {
-      const same = debts.filter(({ amount }) => amount === invoice.payable);
-      // Two equal parts: the payer's is written before the customer's (`splitPayers`).
-      const own = same[part === "payer" ? 0 : same.length - 1];
+      const own = debts.find(
+        (debt) =>
+          debt.amount === invoice.payable &&
+          (debt.isBrought === 1) === (part === broughtPart(order.id, debts))
+      );
       if (own !== undefined) return own.open;
     }
     const issued = invoicesOf(order.id)
