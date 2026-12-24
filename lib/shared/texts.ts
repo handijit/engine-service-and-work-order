@@ -51,6 +51,8 @@ const SERVICE_TEXTS = Object.freeze({
   lotRequired: "Lot takipli parçada lot numarasını yazın.",
   serialNotInStock: "Bu seri no depoda bulunamadı.",
   returnReason: "Tedarikçiye dönüş nedenini yazın.",
+  invoiceDiffers:
+    "Bu işin kesilmiş faturası {invoice}, iş şimdi {total}. Kesilmiş fatura değişmez.",
   negativeStock: "{product} stoğu eksiye düştü: {quantity}.",
   notInvoice: "Bu belge bir satış faturası değil.",
   collectAccount:

@@ -34,6 +34,7 @@ program opens clean and Bugün says where the earlier file is (`core.earlierFile
 - Atölye is Takvim and Randevular; Bugün shows the jobs under way, those waiting for a part and what is owed.
 - What is paid at Teslim et, and a job's deposit, closes that job's own debt first and what is over the oldest one
   (`billing.payment.collect` with `ownFirst`); Tahsil et still closes the oldest first.
+- Teslim et says when a job opened again no longer comes to its issued invoice, which stays as it is.
 - A job handed over with the VAT on top says its amount, its VAT and its Toplam on its page and its slip
   (`workorder.line.list` returns `total`, `vatOnTop` and `due`).
 - İş emri yazdır and Teslim et stand on every job, the other papers in Diğer işlemler; Tahsil et stands first only while

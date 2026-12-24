@@ -388,7 +388,8 @@ const STEPS: Readonly<
 /** Section 3.4's promises, checked after every step. */
 const INVARIANTS: readonly Invariant<World>[] = [
   {
-    // 1. The job's total is its lines' sum; its amount, its debt and its invoices are one figure.
+    // 1. The job's total is its lines' sum; its amount and its debt are one figure, and its
+    // invoices too, unless it was opened again: an issued invoice stays as it is.
     name: "total",
     check: (state) =>
       state.orders.flatMap((order) => {
@@ -404,6 +405,7 @@ const INVARIANTS: readonly Invariant<World>[] = [
           gross: number;
           debt: number;
           invoiced: number | null;
+          reopened: number;
         }>(
           `SELECT COALESCE((SELECT gross FROM service_work_order_amount
                 WHERE work_order_id = w.id), 0) AS gross,
@@ -412,7 +414,9 @@ const INVARIANTS: readonly Invariant<World>[] = [
                   AND reversed_by IS NULL), 0) AS debt,
              (SELECT SUM(payable_base) FROM commercialdocument_document
                 WHERE origin_id = w.id AND type = 'sales_invoice'
-                  AND status NOT IN ('draft', 'cancelled') AND deleted_at IS NULL) AS invoiced
+                  AND status NOT IN ('draft', 'cancelled') AND deleted_at IS NULL) AS invoiced,
+             EXISTS (SELECT 1 FROM workflow_transition t
+                WHERE t.subject_id = w.id AND t.transition_key = 'reopen') AS reopened
            FROM workorder_work_order w
           WHERE w.id = ? AND w.status IN ('delivered', 'closed')`,
           order
@@ -423,7 +427,9 @@ const INVARIANTS: readonly Invariant<World>[] = [
             : [`order ${order}: total ${String(total)} ≠ ${String(sum)}`]),
           ...(money === undefined ||
           (money.gross === money.debt &&
-            (money.invoiced === null || money.invoiced === money.debt))
+            (money.invoiced === null ||
+              money.reopened === 1 ||
+              money.invoiced === money.debt))
             ? []
             : [`order ${order}: ${JSON.stringify(money)}`]),
         ];

@@ -88,6 +88,10 @@ describe("the payment at Teslim et", () => {
       setLabour(world, job, { unitPrice: 80_000_000 });
       expect(dueOf(job)).toBe(26_000);
       expect(dueOf(older)).toBe(180_000);
+      // Its invoice stays as it was issued, and Teslim et says so.
+      expect(deliver(world, job, { dueOn: "2027-01-10" }).warnings).toEqual([
+        "Bu işin kesilmiş faturası 7.740,00 TL, iş şimdi 8.000,00 TL. Kesilmiş fatura değişmez.",
+      ]);
       // The older one is asked for its own at its own delivery.
       deliver(world, older, pay(180_000));
       expect(dueOf(older)).toBe(0);

@@ -4,6 +4,7 @@ import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { lira, SALES_INVOICE } from "../debt";
 import type { Debts } from "../debt";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
@@ -58,6 +59,25 @@ const deliveryOperations = (
       type: WORK_ORDER_TYPE,
       id: orderId,
     }) ?? [];
+  /** A job opened again and changed after its invoice: an issued invoice stays as it is. */
+  const invoiceDiffers = (orderId: string): string[] => {
+    const { invoiced } = world.engine.db.all<{ invoiced: number | null }>(
+      `SELECT SUM(payable_amount) AS invoiced FROM commercialdocument_document
+        WHERE origin_type = ? AND origin_id = ? AND type = ?
+          AND status = 'final' AND deleted_at IS NULL`,
+      WORK_ORDER_TYPE,
+      orderId,
+      SALES_INVOICE
+    )[0] as { invoiced: number | null };
+    const { gross } = amounts.of(orderId);
+    return invoiced === null || invoiced === gross
+      ? []
+      : [
+          world.texts.invoiceDiffers
+            .replace("{invoice}", lira(invoiced))
+            .replace("{total}", lira(gross)),
+        ];
+  };
   /** The parts whose stock is below zero now: said, never refused (R37). */
   const belowZero = (orderId: string): string[] =>
     [
@@ -180,7 +200,7 @@ const deliveryOperations = (
           kept: kept.map((item) => item.label),
           receipt,
           invoices,
-          warnings: belowZero(order.id),
+          warnings: [...invoiceDiffers(order.id), ...belowZero(order.id)],
           prints: [
             ...(world.isModuleOn("intake") &&
             // At the customer's nothing is handed over.
