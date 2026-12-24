@@ -2,7 +2,14 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import { describe, expect, it } from "vitest";
 
 import { partLine, step } from "../support/parts";
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  refusalOf,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 type World = ReturnType<typeof createTestWorld>;
 
@@ -96,8 +103,7 @@ describe("the sample beside the company's own money", () => {
           complaint: "Deneme",
         });
         partLine(world, order.id, part.id, 10_000);
-        step(world, order.id, "start");
-        step(world, order.id, "complete");
+        deliver(world, order.id, { vatIncluded: false });
         valueOf(
           world.call("billing.payment.collect", {
             account: owner,

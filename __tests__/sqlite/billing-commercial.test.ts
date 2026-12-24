@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { orderSetup, step } from "../support/parts";
 import {
+  deliver,
   refusalOf,
   reportRows,
   rowOf,
   save,
+  setLabour,
   SLOW,
   valueOf,
 } from "../support/world";
@@ -41,20 +43,9 @@ const orderOf = (
     account,
     ...coverage,
   });
-  valueOf(
-    world.call("workorder.line.add", {
-      workOrder: order.id,
-      kind: "labour",
-      description: "Onarım",
-      quantity: 10_000,
-      unitPrice: 10_000_000,
-      vatRate: 2000,
-      coverageIncluded: covered,
-    })
-  );
+  setLabour(world, order.id, { unitPrice: 10_000_000, workDone: "Onarım" });
   if (complete) {
-    step(world, order.id, "start");
-    step(world, order.id, "complete");
+    deliver(world, order.id, { vatIncluded: false });
   }
   return rowOf(world.call("workorder.work-order:get", order.id));
 };
@@ -111,8 +102,7 @@ describe("billing: deposits, the till's session and the day end", () => {
         }),
         expect.objectContaining({ amount: 1_000, open: 0 }),
       ]);
-      step(world, order.id, "start");
-      step(world, order.id, "complete");
+      deliver(world, order.id, { vatIncluded: false });
       const [draftId] = valueOf<string[]>(
         world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
       );

@@ -1,13 +1,17 @@
 import { SERVICE_SAMPLE_SCRIPT } from "@handijitcom/engine-service-and-work-order/sqlite";
-import {
-  createTestWorld,
-  SAMPLE_WORK_ORDER_FLOWS,
-} from "@handijitcom/engine-service-and-work-order/testing";
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { orderAndReceive } from "../support/parts";
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  refusalOf,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 type Reading = {
   name: string;
@@ -110,17 +114,7 @@ describe("deleting a customer or a vehicle", () => {
       object,
       ...cover,
     });
-    valueOf(
-      world.call("workorder.line.add", {
-        workOrder: id,
-        kind: "labour",
-        description: "Kaporta onarımı",
-        quantity: 10_000,
-        unitPrice,
-        vatRate: 2000,
-        coverageIncluded: true,
-      })
-    );
+    setLabour(world, id, { unitPrice, workDone: "Kaporta onarımı" });
     step(id, "start", "complete");
     return id;
   };
@@ -372,7 +366,6 @@ describe("deleting over the whole sample", () => {
     () => {
       world = createTestWorld({
         sector: {
-          workOrderFlows: SAMPLE_WORK_ORDER_FLOWS,
           sample: SERVICE_SAMPLE_SCRIPT,
         },
         now: () => Date.parse(clock),

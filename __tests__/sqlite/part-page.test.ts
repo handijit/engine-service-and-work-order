@@ -7,9 +7,15 @@ import {
   orderSetup,
   partCard,
   partLine,
-  step,
 } from "../support/parts";
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  refusalOf,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 import type { Row } from "../support/world";
 
 const MISSING = "01a26e49-0000-7000-8000-000000000000";
@@ -320,8 +326,7 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
         account: account.id,
       });
       partLine(world, order.id, card.id, PIECE);
-      step(world, order.id, "start");
-      step(world, order.id, "complete");
+      deliver(world, order.id, { vatIncluded: false });
       // A serial back to its supplier: the movement names the supplier.
       const serialCard = partCard(world, "P5", { tracking: "serial" });
       orderAndReceive(

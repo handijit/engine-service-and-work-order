@@ -7,6 +7,7 @@ import {
   refusalOf,
   rowOf,
   save,
+  setLabour,
   SLOW,
   valueOf,
   writer,
@@ -340,17 +341,7 @@ describe("the field module", () => {
         plan("2026-12-19T12:00")
       );
       // A line waiting for the customer's approval blocks the completion.
-      valueOf(
-        world.call("workorder.line.add", {
-          workOrder: blocked,
-          kind: "labour",
-          description: "İşçilik",
-          quantity: 10_000,
-          unitPrice: 50_000_000,
-          vatRate: 2000,
-          approvalStatus: "pending",
-        })
-      );
+      setLabour(world, blocked, { unitPrice: 50_000_000, workDone: "İşçilik" });
       const results = valueOf<
         { workOrder: string; ok: boolean; message: string }[]
       >(

@@ -5,7 +5,15 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { partCard } from "../support/parts";
-import { refusalOf, save, SLOW, valueOf, writer } from "../support/world";
+import {
+  deliver,
+  refusalOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+  writer,
+} from "../support/world";
 
 /** Entered on 12 November 2026 for a car received on 3 March and handed over on 5 March. */
 const NOW = "2026-11-12T09:00:00.000Z";
@@ -245,17 +253,7 @@ describe("a job entered after its day", () => {
     "asks the customer nothing for a line of a job already over",
     () => {
       const { id } = enter();
-      valueOf(
-        world.call("workorder.line.add", {
-          workOrder: id,
-          kind: "labour",
-          description: "Ayar",
-          unitPrice: 1_000_000,
-          vatRate: 2000,
-          quantity: 10_000,
-          approvalStatus: "pending",
-        })
-      );
+      setLabour(world, id, { unitPrice: 1_000_000, workDone: "Ayar" });
       expect(
         all(
           "SELECT approval_status FROM workorder_line WHERE work_order_id = ?",

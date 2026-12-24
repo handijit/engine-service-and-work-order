@@ -3,7 +3,15 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { step } from "../support/parts";
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  refusalOf,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+} from "../support/world";
 import type { Row } from "../support/world";
 
 const MISSING = "01a26e49-0000-7000-8000-000000000000";
@@ -144,16 +152,10 @@ describe("billing: the proforma (ux/oto-servis.md 1.2)", () => {
         )
       ).toMatchObject({ code: "INVALID", reason: "proformaNoLines" });
       // An order without a vehicle: its proforma names none.
-      valueOf(
-        world.call("workorder.line.add", {
-          workOrder: empty.id,
-          kind: "labour",
-          description: "Arıza tespiti",
-          quantity: 10_000,
-          unitPrice: 500_000,
-          vatRate: 2000,
-        })
-      );
+      setLabour(world, empty.id, {
+        unitPrice: 500_000,
+        workDone: "Arıza tespiti",
+      });
       const [bare] = proformaOf(empty.id);
       expect(
         valueOf<{ html: string }>(
@@ -176,8 +178,7 @@ describe("billing: the proforma (ux/oto-servis.md 1.2)", () => {
       ).toMatchObject({ code: "NOT_FOUND" });
       // An invoice is not a proforma.
       const { order } = openOrder();
-      step(world, order.id, "start");
-      step(world, order.id, "complete");
+      deliver(world, order.id, { vatIncluded: false });
       const [invoice] = valueOf<string[]>(
         world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
       );

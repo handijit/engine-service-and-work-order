@@ -1,8 +1,15 @@
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { expect, it } from "vitest";
 
-import { orderSetup, step } from "../support/parts";
-import { rowOf, save, SLOW, valueOf } from "../support/world";
+import { orderSetup } from "../support/parts";
+import {
+  deliver,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+} from "../support/world";
 import type { Row } from "../support/world";
 
 type Page = { rows: Row[]; total: number };
@@ -22,18 +29,8 @@ it(
         type: type.id,
         account: account.id,
       });
-      valueOf(
-        world.call("workorder.line.add", {
-          workOrder: order.id,
-          kind: "labour",
-          description: "Onarım",
-          quantity: 10_000,
-          unitPrice: 1_000_000,
-          vatRate: 2000,
-        })
-      );
-      step(world, order.id, "start");
-      step(world, order.id, "complete");
+      setLabour(world, order.id, { unitPrice: 1_000_000, workDone: "Onarım" });
+      deliver(world, order.id, { vatIncluded: false });
       const [draft] = valueOf<string[]>(
         world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
       );

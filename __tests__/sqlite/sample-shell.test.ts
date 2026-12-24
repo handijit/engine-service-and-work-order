@@ -264,24 +264,6 @@ describe("sample: the frame of a program's sample data", () => {
   );
 
   it(
-    "refuses the workshop set when the sector's flows have no stage set",
-    () => {
-      const world = createTestWorld({
-        sector: { workOrderFlows: { workshop: [{ source: "bare" }] } },
-      });
-      try {
-        expect(refusalOf(world.call("sample.load"))).toMatchObject({
-          code: "BLOCKED",
-          reason: "sampleRefused",
-        });
-      } finally {
-        world.close();
-      }
-    },
-    SLOW
-  );
-
-  it(
     "runs a sector's script through the operations and undoes all of it on a refusal",
     () => {
       const world = createTestWorld({

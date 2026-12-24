@@ -5,9 +5,11 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { describe, expect, it } from "vitest";
 
 import {
+  deliver,
   refusalOf,
   rowOf,
   save,
+  setLabour,
   SLOW,
   valueOf,
   writer,
@@ -213,16 +215,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             status: "approved",
           })
         );
-        valueOf(
-          world.call("workorder.line.add", {
-            workOrder: order,
-            kind: "labour",
-            description: "Fren ayarı",
-            quantity: 10_000,
-            unitPrice: 500_000,
-            vatRate: 2000,
-          })
-        );
+        setLabour(world, order, { unitPrice: 500_000, workDone: "Fren ayarı" });
         // The delivery: by the object's code, the goods handed back by their labels.
         valueOf(
           world.call("workorder.transition", {
@@ -333,15 +326,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             })
           )
         ).toMatchObject({ kind: "object" });
-        for (const transition of ["start", "complete"])
-          valueOf(
-            world.call("workorder.transition", {
-              id: order,
-              version: rowOf(world.call("workorder.work-order:get", order))
-                .version,
-              transition,
-            })
-          );
+        deliver(world, order, { vatIncluded: false });
         // Before the delivery its slip names no one yet.
         expect(
           valueOf<{ html: string }>(

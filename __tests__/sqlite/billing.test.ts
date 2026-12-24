@@ -5,9 +5,11 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  deliver,
   refusalOf,
   rowOf,
   save,
+  setLabour,
   SLOW,
   valueOf,
   writer,
@@ -44,26 +46,8 @@ const completedOrder = (
     account: account.id,
     ...coverage,
   });
-  valueOf(
-    world.call("workorder.line.add", {
-      workOrder: order.id,
-      kind: "labour",
-      description: "Onarım",
-      quantity: 10_000,
-      unitPrice,
-      vatRate: 2000,
-      discountRate: 1000,
-    })
-  );
-  for (const transition of ["start", "complete"])
-    valueOf(
-      world.call("workorder.transition", {
-        id: order.id,
-        version: rowOf(world.call("workorder.work-order:get", order.id))
-          .version,
-        transition,
-      })
-    );
+  setLabour(world, order.id, { unitPrice, workDone: "Onarım" });
+  deliver(world, order.id, { vatIncluded: false });
   return { account, order };
 };
 const draftOf = (order: string): Row => {
@@ -114,25 +98,8 @@ describe("billing: the invoice names its work order, its object and its cards", 
           quantity: 10_000,
         })
       );
-      valueOf(
-        world.call("workorder.line.add", {
-          workOrder: order.id,
-          kind: "labour",
-          description: "İşçilik",
-          quantity: 10_000,
-          unitPrice: 1_000_000,
-          vatRate: 2000,
-        })
-      );
-      for (const transition of ["start", "complete"])
-        valueOf(
-          world.call("workorder.transition", {
-            id: order.id,
-            version: rowOf(world.call("workorder.work-order:get", order.id))
-              .version,
-            transition,
-          })
-        );
+      setLabour(world, order.id, { unitPrice: 1_000_000, workDone: "İşçilik" });
+      deliver(world, order.id, { vatIncluded: false });
       const draft = draftOf(order.id);
       expect(draft.note).toBe(
         `İş emri ${String(order.code)} · Cihaz: 34 ABC 123 (Fiat Doblo)`
@@ -279,15 +246,7 @@ describe("billing: invoice drafts and their issue", () => {
       const revisit = valueOf<string>(
         world.call("workorder.freeRevisit.create", { source: order.id })
       );
-      for (const transition of ["start", "complete"])
-        valueOf(
-          world.call("workorder.transition", {
-            id: revisit,
-            version: rowOf(world.call("workorder.work-order:get", revisit))
-              .version,
-            transition,
-          })
-        );
+      deliver(world, revisit, { vatIncluded: false });
       expect(
         valueOf(
           world.call("billing.invoice.fromWorkOrder", { workOrder: revisit })

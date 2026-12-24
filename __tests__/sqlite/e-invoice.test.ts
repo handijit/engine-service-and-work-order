@@ -3,7 +3,15 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { refusalOf, rowOf, save, valueOf, writer } from "../support/world";
+import {
+  deliver,
+  refusalOf,
+  rowOf,
+  save,
+  setLabour,
+  valueOf,
+  writer,
+} from "../support/world";
 import type { Row } from "../support/world";
 
 // ORTAK §13: an issued invoice as GİB's UBL-TR file (e-Fatura to a customer marked as a
@@ -62,15 +70,7 @@ const issuedFor = (customer: object): { account: Row; invoice: Row } => {
       vatRate: 2000,
     })
   );
-  for (const transition of ["start", "complete"])
-    valueOf(
-      world.call("workorder.transition", {
-        id: order.id,
-        version: rowOf(world.call("workorder.work-order:get", order.id))
-          .version,
-        transition,
-      })
-    );
+  deliver(world, order.id, { vatIncluded: false });
   const [draftId] = valueOf<string[]>(
     world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
   );
@@ -297,25 +297,8 @@ describe("e-invoice: the series, the file and the recorded e-document", () => {
       type: type.id,
       account: account.id,
     });
-    valueOf(
-      world.call("workorder.line.add", {
-        workOrder: order.id,
-        kind: "labour",
-        description: "Bakım",
-        quantity: 10_000,
-        unitPrice: 1_000_000,
-        vatRate: 2000,
-      })
-    );
-    for (const transition of ["start", "complete"])
-      valueOf(
-        world.call("workorder.transition", {
-          id: order.id,
-          version: rowOf(world.call("workorder.work-order:get", order.id))
-            .version,
-          transition,
-        })
-      );
+    setLabour(world, order.id, { unitPrice: 1_000_000, workDone: "Bakım" });
+    deliver(world, order.id, { vatIncluded: false });
     const [draftId] = valueOf<string[]>(
       world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
     );

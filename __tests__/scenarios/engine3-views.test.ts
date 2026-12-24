@@ -143,9 +143,9 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     expect(() =>
       defineServiceProgram({
         ...PROFILE,
-        home: { tiles: ["inside", "brandClaims"], nextUp: "work-orders" },
+        home: { tiles: ["inside", "storage.free"], nextUp: "work-orders" },
       })
-    ).toThrow(/tile brandClaims needs the module warranty/);
+    ).toThrow(/tile storage.free needs the module safekeeping/);
     // A call-led program's tiles open their screens: Çağrılar, Gün planı, Müşteriler' reminders.
     const callLed = {
       ...PROFILE,
