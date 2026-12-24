@@ -324,6 +324,72 @@ describe("two cards of one customer", () => {
   );
 
   it(
+    "adds the two cards' previous debts, keeps the sum when the card is saved, and gives each its own back",
+    () => {
+      const keep = card("Veli Can", { opening_balance: 50_000 });
+      const gone = card("Veli C.", { opening_balance: 30_000 });
+      const read = (id: string) => rowOf(world.call("party.account:get", id));
+      const debts = (id: string) => {
+        const { balance, opening_balance: opening } = read(id);
+        return { balance, opening };
+      };
+      const whole = { balance: 80_000, opening: 80_000 };
+      merge(keep.id, gone.id);
+      expect(debts(keep.id)).toEqual(whole);
+      const { rows } = valueOf<{
+        rows: { document: string; debit: number; balance: number }[];
+      }>(
+        world.call("billing.statement", {
+          account: keep.id,
+          from: "2000-01-01",
+          to: "2100-01-01",
+        })
+      );
+      expect(rows.map(({ debit }) => debit).sort()).toEqual([30_000, 50_000]);
+      expect(rows.every(({ document }) => document === "opening")).toBe(true);
+      expect(
+        valueOf(world.call("billing.account.state", { account: keep.id }))
+      ).toMatchObject({ balance: 80_000, opening: 80_000 });
+
+      const went = merged(keep.id) as { id: string };
+      valueOf(world.call("party.duplicates.unmerge", { merge: went.id }));
+      expect(debts(keep.id)).toEqual({ balance: 50_000, opening: 50_000 });
+      expect(debts(gone.id)).toEqual({ balance: 30_000, opening: 30_000 });
+
+      merge(keep.id, gone.id);
+      // The edit form sends the amount it showed; the ledger is not written for it.
+      const { id, version, name, kind } = read(keep.id);
+      save(world, "party.account", {
+        id,
+        version,
+        name,
+        kind,
+        opening_balance: read(keep.id)["opening_balance"],
+      });
+      expect(debts(keep.id)).toEqual(whole);
+      valueOf(world.call("party.duplicates.unmerge", { merge: went.id }));
+      expect(debts(keep.id)).toEqual({ balance: 50_000, opening: 50_000 });
+      expect(debts(gone.id)).toEqual({ balance: 30_000, opening: 30_000 });
+
+      // Deleted after a merge, the customer goes with both.
+      merge(keep.id, gone.id);
+      const asked = { type: "account", id: keep.id };
+      const { token } = valueOf<{ token: string }>(
+        world.call("records.removal.read", asked)
+      );
+      valueOf(world.call("records.removal.run", { ...asked, token }));
+      expect(
+        world.read(
+          "SELECT id FROM party_movement WHERE account_id IN (?, ?)",
+          keep.id,
+          gone.id
+        )
+      ).toEqual([]);
+    },
+    SLOW
+  );
+
+  it(
     "does not take a merge back once the card that stayed has a new record, and says why",
     () => {
       const [keep, gone] = [card("Veli Can"), card("Veli C.")];

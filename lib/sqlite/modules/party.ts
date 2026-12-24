@@ -1,4 +1,4 @@
-import { PARTY_RECORD_TYPES } from "@handijitcom/domain-party";
+import { openingBalanceSql } from "@handijitcom/domain-party";
 import type { ContactId } from "@handijitcom/domain-party";
 import { normalizePhone } from "@handijitcom/tr";
 import {
@@ -61,9 +61,7 @@ const ACCOUNT_SELECT = `a.id AS id, c.version AS version, c.created_at AS create
     AS parent_account,
   COALESCE((SELECT b.debit - b.credit FROM party_balance b WHERE b.account_id = a.id), 0)
     AS balance,
-  COALESCE((SELECT m.amount FROM party_movement m WHERE m.source_type = 'party.account'
-    AND m.source_id = a.id AND m.kind = 'opening' AND m.side = 'debit'
-    AND m.reversal_of IS NULL AND m.reversed_by IS NULL), 0) AS opening_balance`;
+  ${openingBalanceSql("a.id")} AS opening_balance`;
 const ACCOUNT_FROM =
   "party_account a JOIN party_contact c ON c.id = a.contact_id";
 const ACCOUNT_LIVE = `a.deleted_at IS NULL AND c.deleted_at IS NULL AND a.id = ${MAIN_ACCOUNT_SQL}`;
@@ -222,14 +220,10 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
       roles: [kind],
     });
     const accountId = accountOf(contact.id) as string;
-    // "Önceki borcu" (ORTAK §17): the account's one devir, posted on its first day and kept
-    // there when it changes.
+    // "Önceki borcu" (ORTAK §17): the account's devir, a merged card's with it, posted on its
+    // first day and kept there when it changes.
     if (has("opening_balance")) {
-      const posted = party.ledger.findSourceDebt({
-        accountId: accountId as never,
-        sourceType: PARTY_RECORD_TYPES.account,
-        sourceId: accountId,
-      });
+      const posted = party.ledger.openingBalance(accountId as never);
       party.ledger.setOpeningBalance({
         accountId: accountId as never,
         date: posted?.date ?? world.today(),
@@ -491,22 +485,8 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     }),
     "party.duplicates.merged": operation({
       input: z.object({ account: z.string().min(1) }),
-      run: ({ account }) => {
-        const merged = party.contacts.lastMerged(
-          contactOf(account) as ContactId
-        );
-        // A merge the journal does not tell of (an earlier version's) cannot be taken back.
-        const isTold =
-          merged !== null &&
-          world.engine.context.data.journal
-            .read({
-              table: "party_contact",
-              rowId: merged.id,
-              limit: Number.MAX_SAFE_INTEGER,
-            })
-            .some(({ changes }) => changes["event"] === "party.contact.merged");
-        return isTold ? merged : null;
-      },
+      run: ({ account }) =>
+        party.contacts.lastMerged(contactOf(account) as ContactId),
     }),
     "party.duplicates.unmerge": operation({
       /** The card that went, as `party.duplicates.merged` names it. */
