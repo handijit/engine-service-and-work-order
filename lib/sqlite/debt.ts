@@ -127,6 +127,11 @@ type Debts = {
     open: number;
     dueOn: string | null;
   };
+  /**
+   * What the order itself still asks of its customer (kuruş): nothing once as much was paid since
+   * as it comes to, whichever debt those payments closed (the oldest first).
+   */
+  readonly orderDue: (order: WorkOrder) => number;
   /** The customer's share of an order with the VAT in its prices, or on top of them. */
   readonly customerAmount: (order: WorkOrder, isVatIncluded: boolean) => number;
   readonly setDue: (order: WorkOrder, dueOn: string) => void;
@@ -502,16 +507,34 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     document: number,
     own: readonly string[] = []
   ): AccountLine => {
-    const { rows, closing } = statement(accountId);
-    const isOwn = (row: StatementLine): boolean => own.includes(row.documentId);
-    const first = rows.findIndex((row) => isOwn(row) && row.debit > 0);
-    if (first === -1)
+    const { previous, paid, closing } = around(accountId, own);
+    if (previous === null)
       return {
         previous: balanceText(closing - document),
         document: lira(document),
         paid: null,
         total: balanceText(closing),
       };
+    return {
+      previous: balanceText(previous),
+      document: lira(document),
+      paid: paid === 0 ? null : lira(paid),
+      total: balanceText(previous + document - paid),
+    };
+  };
+
+  /**
+   * The account around a document's own debt (`own`): the balance before its first posting (null
+   * when nothing is posted) and what was paid for it or since.
+   */
+  const around = (
+    accountId: string,
+    own: readonly string[]
+  ): { previous: number | null; paid: number; closing: number } => {
+    const { rows, closing } = statement(accountId);
+    const isOwn = (row: StatementLine): boolean => own.includes(row.documentId);
+    const first = rows.findIndex((row) => isOwn(row) && row.debit > 0);
+    if (first === -1) return { previous: null, paid: 0, closing };
     const deposits = depositsOf(own);
     const start = rows[first] as StatementLine;
     let previous = start.balance - start.debit + start.credit;
@@ -524,12 +547,14 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         if (index < first) previous += row.credit;
       } else if (index > first) paid += row.credit;
     });
-    return {
-      previous: balanceText(previous),
-      document: lira(document),
-      paid: paid === 0 ? null : lira(paid),
-      total: balanceText(previous + document - paid),
-    };
+    return { previous, paid, closing };
+  };
+
+  const orderDue = (order: WorkOrder): number => {
+    const { amount, open } = orderDebt(order);
+    if (open === 0) return 0;
+    const { paid } = around(order.customerAccountId as string, [order.id]);
+    return Math.max(0, Math.min(open, amount - paid));
   };
 
   /** The customer's debt of an order: its live debt's amount (0 without one). */
@@ -641,6 +666,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     statementTable,
     sync,
     orderDebt,
+    orderDue,
     customerAmount: (order, isVatIncluded) =>
       amountsOf(order, isVatIncluded).get(order.customerAccountId as string) ??
       0,

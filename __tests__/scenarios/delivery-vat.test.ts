@@ -170,6 +170,59 @@ describe("the VAT of a job, asked once at Teslim et", () => {
   );
 
   it(
+    "on top of the prices, says the same 7.740 on the job, the list, the slip, the account and the invoice",
+    () => {
+      // Another job of the customer's, older and still open: the payment closes it first.
+      const older = order();
+      setLabour(world, older, { unitPrice: 18_000_000 });
+      const job = order();
+      setLabour(world, job, { unitPrice: 15_000_000 });
+      part(job, "BALATA", 2000, 11_500_000);
+      part(job, "DISK", 2000, 19_000_000, 20_000);
+      const { invoices } = deliver(world, job, {
+        vatIncluded: false,
+        invoice: true,
+        payment: { amount: 774_000, method: "cash" },
+      });
+      // The page: its prices as typed, the VAT on top, and nothing left to collect of it.
+      expect(
+        valueOf(world.call("workorder.line.list", { workOrder: job }))
+      ).toMatchObject({ total: 645_000, vatOnTop: 129_000, due: 0 });
+      expect(
+        valueOf<{ rows: { id: string; total: number }[] }>(
+          world.call("workorder.view.list", {})
+        ).rows.find((row) => row.id === job)?.total
+      ).toBe(774_000);
+      for (const output of ["delivery-receipt", "work-order", "service-report"])
+        expect(
+          valueOf<{ html: string }>(
+            world.call("outputs.render", { output, record: job })
+          ).html,
+          output
+        ).toContain("7.740,00");
+      const { rows, closing } = valueOf<{
+        rows: { documentId: string; debit: number; credit: number }[];
+        closing: number;
+      }>(world.call("billing.statement", { account: account.id }));
+      expect(rows.find((row) => row.documentId === job)?.debit).toBe(774_000);
+      expect(rows.map((row) => row.credit)).toContain(774_000);
+      expect(closing).toBe(180_000);
+      expect(
+        rowOf(world.call("billing.invoice:get", invoices[0] as string))
+      ).toMatchObject({
+        subtotal: 645_000,
+        vat_total: 129_000,
+        payable: 774_000,
+      });
+      // The older one, not paid for, still asks its own.
+      expect(
+        valueOf(world.call("workorder.line.list", { workOrder: older }))
+      ).toMatchObject({ total: 180_000, vatOnTop: 0 });
+    },
+    SLOW
+  );
+
+  it(
     "invoiced later, a job handed over without one comes to what the customer owes",
     () => {
       const job = order();
