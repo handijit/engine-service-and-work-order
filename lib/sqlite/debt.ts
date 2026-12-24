@@ -7,6 +7,7 @@ import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { formatLira } from "@handijitcom/tr";
 
+import { STANDS_SQL } from "./documents";
 import type { DraftPlan, PlanLine } from "./payer-split";
 import type { ServiceWorld } from "./world";
 
@@ -98,7 +99,7 @@ type AccountState = {
   readonly contracts: number;
 };
 
-/** The live source debts of a work order: one per payer account. */
+/** A live source debt of a work order: one per payer, two of one account once two payers were merged. */
 type LiveDebt = {
   readonly id: string;
   readonly account: string;
@@ -122,7 +123,6 @@ type AccountLine = {
 type Debts = {
   readonly sync: (orderId: string) => void;
   readonly orderDebt: (order: WorkOrder) => {
-    movement: string | null;
     amount: number;
     open: number;
     dueOn: string | null;
@@ -251,66 +251,69 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     if (order !== null) settleOwn(order);
   };
 
-  /**
-   * The customer's debt of an order: what is unpaid of it and its payment day (the delivery's
-   * question, "Bu işin X TL'si ödenmedi").
-   */
-  const orderDebt = (
-    order: WorkOrder
-  ): {
-    movement: string | null;
-    amount: number;
-    open: number;
-    dueOn: string | null;
-  } => {
-    const debt = liveDebts(order.id).find(
-      (row) => row.account === order.customerAccountId
+  /** The parts of an order's debt on its customer's account, the oldest first. */
+  const customerDebts = (order: WorkOrder): LiveDebt[] =>
+    liveDebts(order.id).filter(
+      (debt) => debt.account === order.customerAccountId
     );
-    return debt === undefined
-      ? { movement: null, amount: 0, open: 0, dueOn: null }
-      : {
-          movement: debt.id,
-          amount: debt.amount,
-          open: debt.open,
-          dueOn: debt.dueOn,
-        };
+
+  /**
+   * The customer's debt of an order: what is unpaid of it and its earliest payment day (the
+   * delivery's question, "Bu işin X TL'si ödenmedi").
+   */
+  const orderDebt: Debts["orderDebt"] = (order) => {
+    const parts = customerDebts(order);
+    return {
+      amount: parts.reduce((sum, { amount }) => sum + amount, 0),
+      open: parts.reduce((sum, { open }) => sum + open, 0),
+      dueOn:
+        parts
+          .flatMap(({ dueOn }) => (dueOn === null ? [] : [dueOn]))
+          .sort()[0] ?? null,
+    };
   };
 
-  /** The live money taken for an order on its customer's account, and how much of it closes `debt`. */
-  const ownCredits = (
-    order: WorkOrder,
-    debt: string
-  ): { id: string; amount: number; here: number }[] =>
+  /** The live money taken for an order on its customer's account, the oldest first. */
+  const ownCredits = (order: WorkOrder): { id: string; amount: number }[] =>
     db
       .prepare(
-        `SELECT p.id AS id, p.amount AS amount,
-           COALESCE((SELECT SUM(a.amount) FROM party_allocation a
-             WHERE a.credit_id = p.id AND a.debit_id = ? AND a.reversal_of IS NULL
-               AND a.reversed_by IS NULL), 0) AS here
+        `SELECT p.id AS id, p.amount AS amount
          FROM treasury_movement t JOIN party_movement p ON p.id = t.party_movement_id
          WHERE t.source_type = ? AND t.source_id = ? AND t.deleted_at IS NULL
            AND t.reversal_of IS NULL AND t.reversed_by IS NULL AND p.reversed_by IS NULL
            AND p.account_id = ?
          ORDER BY p.created_at, p.id`
       )
-      .all(debt, WORK_ORDER_TYPE, order.id, order.customerAccountId) as {
+      .all(WORK_ORDER_TYPE, order.id, order.customerAccountId) as {
       id: string;
       amount: number;
-      here: number;
     }[];
+  const closedBy = db.prepare(
+    `SELECT COALESCE(SUM(amount), 0) AS amount FROM party_allocation
+      WHERE credit_id = ? AND debit_id = ? AND reversal_of IS NULL AND reversed_by IS NULL`
+  );
 
   const settleOwn = (order: WorkOrder): void => {
-    const debt = orderDebt(order);
-    if (debt.movement !== null) {
-      let { open } = debt;
-      for (const credit of ownCredits(order, debt.movement)) {
-        const amount = Math.min(credit.amount, credit.here + open);
-        if (amount === credit.here) continue;
-        ledger.reallocate(credit.id as MovementId, [
-          { movementId: debt.movement as MovementId, amount: amount as never },
-        ]);
-        open -= amount - credit.here;
-      }
+    const debts = customerDebts(order).map(({ id, open }) => ({ id, open }));
+    for (const credit of ownCredits(order)) {
+      const here = debts.map(
+        ({ id }) => (closedBy.get(credit.id, id) as { amount: number }).amount
+      );
+      const closed = here.reduce((sum, amount) => sum + amount, 0);
+      const open = debts.reduce((sum, debt) => sum + debt.open, 0);
+      if (Math.min(credit.amount, closed + open) === closed) continue;
+      let left = credit.amount;
+      const plan = debts.map((debt, index) => {
+        const room = debt.open + (here[index] as number);
+        const amount = Math.min(left, room);
+        left -= amount;
+        debt.open = room - amount;
+        return { movementId: debt.id as MovementId, amount: amount as never };
+      });
+      ledger.reallocate(
+        credit.id as MovementId,
+        plan.filter(({ amount }) => amount > 0)
+      );
     }
     ledger.settle(order.customerAccountId as AccountId);
   };
@@ -322,10 +325,8 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         fields: [{ field: "dueOn", message: world.texts.dueBeforeToday }],
         details: { reason: "dueBeforeToday" },
       });
-    ledger.setDue({
-      movementId: orderDebt(order).movement as MovementId,
-      dueOn,
-    });
+    for (const { id, open } of customerDebts(order))
+      if (open > 0) ledger.setDue({ movementId: id as MovementId, dueOn });
   };
 
   const payerRow = db.prepare(
@@ -338,9 +339,22 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     (payerRow.get(invoice.id) as { id: string } | undefined)?.id ??
     invoice.accountId;
 
+  /** What the invoices issued after this one ask of its payer for the same job. */
+  const newerInvoices = db.prepare(
+    `SELECT COALESCE(SUM(d.payable_amount), 0) AS newer
+       FROM commercialdocument_document one
+       JOIN commercialdocument_document d ON d.origin_type = one.origin_type
+         AND d.origin_id = one.origin_id AND d.type = one.type
+         AND (d.finalized_at, d.id) > (one.finalized_at, one.id)
+       LEFT JOIN service_invoice_payer p ON p.document_id = d.id AND p.deleted_at IS NULL
+      WHERE one.id = ? AND one.origin_type = '${WORK_ORDER_TYPE}' AND ${STANDS_SQL}
+        AND COALESCE(p.account_id, d.account_id) = ?`
+  );
+
   /**
    * What is unpaid of an issued invoice: its work orders' debts on its payer's account that are still
-   * open, never more than it asks. Null for a draft or a cancelled invoice.
+   * open, never more than it asks. Of two invoices of one job on one account (its two payers were
+   * merged) the older is paid first. Null for a draft or a cancelled invoice.
    */
   const invoiceOpen = (invoice: {
     id: string;
@@ -367,7 +381,10 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         WORK_ORDER_TYPE,
         ...invoiceOrdersParams(invoice.id)
       ) as { open: number };
-    return Math.min(open, invoice.payable);
+    const { newer } = newerInvoices.get(invoice.id, payerOf(invoice)) as {
+      newer: number;
+    };
+    return Math.max(0, Math.min(open - newer, invoice.payable));
   };
 
   /** An invoice's work orders: its origin's, its lines' and their work order lines'. */
@@ -575,6 +592,10 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     const deposits = depositsOf(own);
     const start = rows[first] as StatementLine;
     let previous = start.balance - start.debit + start.credit;
+    // An invoice of one of a job's two parts on this account: the other part is owed beside it.
+    const parts = rows.filter((row) => isOwn(row) && row.debit > 0);
+    if (new Set(parts.map((row) => row.documentId)).size < parts.length)
+      previous += parts.reduce((sum, row) => sum + row.debit, 0) - document;
     let paid = 0;
     rows.forEach((row, index) => {
       if (isOwn(row)) return;
@@ -591,11 +612,6 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       total: balanceText(previous + document - paid),
     };
   };
-
-  /** The customer's debt of an order: its live debt's amount (0 without one). */
-  const orderAmount = (order: WorkOrder): number =>
-    liveDebts(order.id).find((row) => row.account === order.customerAccountId)
-      ?.amount ?? 0;
 
   /** The statement's printout and Excel file (`account-statement`) for a range. */
   const statementOf = (
@@ -678,7 +694,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   /** A work order's printout's account line: the customer's debt of it is the document's. */
   const orderLine = (order: WorkOrder): AccountLine =>
     // The engine's orders have their customer (the record requires the account).
-    accountLine(order.customerAccountId as string, orderAmount(order), [
+    accountLine(order.customerAccountId as string, orderDebt(order).amount, [
       order.id,
     ]);
 

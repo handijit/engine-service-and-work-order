@@ -31,6 +31,8 @@ All notable changes to this package are documented here. The format follows
   vehicles, jobs, invoices, payments and debt; refused with its reason once this customer has a new record
   (`party.duplicates.merged`, `party.duplicates.unmerge`). What the nightly reminder scan lists by itself does not
   count as one: it is taken back and listed again for both.
+  A job whose two payers became one (a customer and an insurer) keeps both parts of its debt: what is owed, collected and
+  put on credit is their sum, and its older invoice is paid first.
 
 ### Changed
 

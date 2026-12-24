@@ -390,6 +390,148 @@ describe("two cards of one customer", () => {
   );
 
   it(
+    "keeps a job of two payers whole when they become one: its debt, its payments, its payment day and its papers",
+    () => {
+      const keep = card("Veli Can");
+      const gone = card("Güven Sigorta", { kind: "corporate" });
+      const { type } = orderSetup(world);
+      const { id: order } = save(world, "workorder.work-order", {
+        type: type.id,
+        account: keep.id,
+        coverage_type: "insurance",
+        payer: gone.id,
+        deductible: 30_000,
+      });
+      setLabour(world, order, { unitPrice: 10_000_000, workDone: "Kaporta" });
+      const pay = (amount: number) =>
+        valueOf(
+          world.call("billing.payment.collect", {
+            workOrder: order,
+            amount,
+            method: "cash",
+            ownFirst: true,
+          })
+        );
+      const job = () => {
+        const { vatIncluded, dueOn } = valueOf<{
+          vatIncluded: { due: number };
+          dueOn: string | null;
+        }>(world.call("workorder.delivery", { workOrder: order }));
+        return { due: vatIncluded.due, dueOn };
+      };
+      const state = (account: string) => {
+        const { balance, workshop } = valueOf<{
+          balance: number;
+          workshop: number;
+        }>(world.call("billing.account.state", { account }));
+        return { balance, workshop };
+      };
+      const apart = () => {
+        expect(job().due).toBe(20_000);
+        expect(state(keep.id)).toEqual({ balance: 20_000, workshop: 20_000 });
+        expect(state(gone.id)).toEqual({ balance: 70_000, workshop: 70_000 });
+      };
+      pay(10_000);
+      apart();
+
+      merge(keep.id, gone.id);
+      const went = merged(keep.id) as { id: string };
+      const whole = { balance: 90_000, workshop: 90_000 };
+      expect(job().due).toBe(90_000);
+      expect(state(keep.id)).toEqual(whole);
+      const slip = valueOf<{ html: string }>(
+        world.call("outputs.render", { output: "work-order", record: order })
+      ).html;
+      expect(slip).toContain("900,00 TL borçlu");
+      expect(slip).toContain("1.000,00 TL");
+      // Saved with nothing changed: the ledger is not written, so the merge still comes back.
+      setLabour(world, order, { workDone: "Kaporta onarımı" });
+      expect(state(keep.id)).toEqual(whole);
+      valueOf(world.call("party.duplicates.unmerge", { merge: went.id }));
+      apart();
+
+      merge(keep.id, gone.id);
+      // More than the first part is taken for the job itself: it closes both parts.
+      pay(50_000);
+      expect(job().due).toBe(40_000);
+      setLabour(world, order, { unitPrice: 12_000_000 });
+      expect(job().due).toBe(60_000);
+      expect(state(keep.id)).toEqual({ balance: 60_000, workshop: 60_000 });
+      expect(
+        refusalOf(world.call("party.duplicates.unmerge", { merge: went.id }))
+          .code
+      ).toBe("BLOCKED");
+    },
+    SLOW
+  );
+
+  it(
+    "delivers a job of two payers that became one on credit, both parts due on the day, its invoices paid oldest first",
+    () => {
+      const keep = card("Veli Can");
+      const gone = card("Güven Sigorta", { kind: "corporate" });
+      const { type } = orderSetup(world);
+      const { id: order } = save(world, "workorder.work-order", {
+        type: type.id,
+        account: keep.id,
+        coverage_type: "insurance",
+        payer: gone.id,
+        deductible: 30_000,
+      });
+      setLabour(world, order, { unitPrice: 10_000_000, workDone: "Kaporta" });
+      merge(keep.id, gone.id);
+      const { version } = valueOf<{ version: number }>(
+        world.call("workorder.delivery", { workOrder: order })
+      );
+      const { invoices } = valueOf<{ invoices: string[] }>(
+        world.call("workorder.deliver", {
+          workOrder: order,
+          version,
+          dueOn: "2099-01-31",
+          invoice: true,
+        })
+      );
+      expect(
+        world.read<{ day: string }>(
+          "SELECT due_on AS day FROM party_item_due WHERE deleted_at IS NULL"
+        )
+      ).toEqual([{ day: "2099-01-31" }, { day: "2099-01-31" }]);
+      const open = () =>
+        invoices
+          .map(
+            (id) =>
+              rowOf(world.call("billing.invoice:get", id))[
+                "open_amount"
+              ] as number
+          )
+          .sort((a, b) => a - b);
+      expect(open()).toEqual([30_000, 70_000]);
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: keep.id,
+          amount: 30_000,
+          method: "cash",
+        })
+      );
+      expect(open().reduce((sum, amount) => sum + amount, 0)).toBe(70_000);
+      for (const record of invoices)
+        expect(
+          valueOf<{ html: string }>(
+            world.call("outputs.render", { output: "invoice", record })
+          ).html
+        ).toMatch(/Toplam borcunuz[^]{0,80}700,00 TL borçlu/);
+      // The later invoice cancelled, the other one asks for what is still owed, up to its own amount.
+      const [first, second] = invoices as [string, string];
+      const amountOf = (id: string, field: string) =>
+        rowOf(world.call("billing.invoice:get", id))[field] as number;
+      valueOf(world.call("billing.invoice.cancel", { invoice: second }));
+      expect(amountOf(second, "open_amount")).toBeFalsy();
+      expect(amountOf(first, "open_amount")).toBeGreaterThan(0);
+    },
+    SLOW
+  );
+
+  it(
     "does not take a merge back once the card that stayed has a new record, and says why",
     () => {
       const [keep, gone] = [card("Veli Can"), card("Veli C.")];
