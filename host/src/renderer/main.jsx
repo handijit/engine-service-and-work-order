@@ -19,6 +19,7 @@ const PROFILE = defineServiceProgram({
     "customers",
     "parts",
     "billing",
+    "staff",
     "reports",
   ],
   intake: {
@@ -29,7 +30,7 @@ const PROFILE = defineServiceProgram({
     finishLabel: "Servis fişini aç",
   },
   customerTabs: ["customers", "objects", "recalls"],
-  modules: ["safekeeping", "commission"],
+  modules: ["safekeeping", "personnel", "commission"],
 });
 
 createRoot(document.getElementById("root")).render(
