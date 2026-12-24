@@ -342,6 +342,92 @@ describe("two cards of one customer", () => {
     SLOW
   );
 
+  /** Two cards, each with a car whose maintenance is due; the cards and each car's reminders. */
+  const dueCars = () => {
+    const kind = save(world, "asset.type", { code: "arac", name: "Araç" }).id;
+    const cards = ["Veli Can", "Veli C."].map((name, index) => {
+      const { id } = card(name);
+      const object = save(world, "asset.object", {
+        type: kind,
+        code: `34 VC 00${String(index + 1)}`,
+        name: "Fiat Doblo",
+        status: "active",
+        owner: id,
+      }).id;
+      save(world, "asset.plan", {
+        object,
+        name: "Yağ değişimi",
+        interval_unit: "month",
+        interval_every: 12,
+        start_on: "2020-01-01",
+        reminder_days: 15,
+      });
+      return id;
+    }) as [string, string];
+    const reminders = () =>
+      (
+        world.call("recall.recall:list", {}) as {
+          rows: {
+            id: string;
+            version: number;
+            customer: string;
+            status: string;
+          }[];
+        }
+      ).rows;
+    const told = () =>
+      reminders()
+        .map(({ customer, status }) => `${customer}: ${status}`)
+        .sort();
+    return { cards, reminders, told };
+  };
+
+  it(
+    "takes a merge back after the nightly scan, each card with its own reminders, a dismissed one still dismissed",
+    () => {
+      const { cards, reminders, told } = dueCars();
+      const [keep, gone] = cards;
+      merge(keep, gone);
+      const went = merged(keep) as { id: string };
+      expect(valueOf(world.call("recall.scan"))).toEqual({ added: 2 });
+      expect(told()).toEqual(["Veli Can: listed", "Veli Can: listed"]);
+      valueOf(world.call("party.duplicates.unmerge", { merge: went.id }));
+      expect(told()).toEqual(["Veli C.: listed", "Veli Can: listed"]);
+      expect(valueOf(world.call("recall.scan"))).toEqual({ added: 0 });
+
+      const own = reminders().find(({ customer }) => customer === "Veli C.");
+      save(world, "recall.recall", {
+        id: own?.id,
+        version: own?.version,
+        status: "dismissed",
+      });
+      merge(keep, gone);
+      valueOf(world.call("recall.scan"));
+      valueOf(world.call("party.duplicates.unmerge", { merge: went.id }));
+      expect(told()).toEqual(["Veli C.: dismissed", "Veli Can: listed"]);
+    },
+    SLOW
+  );
+
+  it(
+    "does not take a merge back once a reminder the scan listed since was called",
+    () => {
+      const { cards, reminders } = dueCars();
+      merge(...cards);
+      const went = merged(cards[0]) as { id: string };
+      valueOf(world.call("recall.scan"));
+      const [row] = reminders();
+      valueOf(
+        world.call("recall.markInvited", { id: row?.id, version: row?.version })
+      );
+      expect(
+        refusalOf(world.call("party.duplicates.unmerge", { merge: went.id }))
+          .code
+      ).toBe("BLOCKED");
+    },
+    SLOW
+  );
+
   it(
     "offers nothing for a merge the journal does not tell of, nor once the customer was deleted",
     () => {

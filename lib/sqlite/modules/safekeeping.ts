@@ -514,45 +514,47 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
     "safekeeping.uncollected.scan": operation({
       input: z.object({}).optional(),
       write: true,
-      run: () => {
-        const told = db.prepare(
-          `SELECT 1 FROM reminder_task WHERE target_type = ? AND target_id = ?
+      run: () =>
+        // Nobody wrote these: they do not stop a merge from being taken back.
+        world.services.party.contacts.derived(() => {
+          const told = db.prepare(
+            `SELECT 1 FROM reminder_task WHERE target_type = ? AND target_id = ?
              AND kind = ? AND title = ? AND created_at >= ? AND deleted_at IS NULL`
-        );
-        const add = world.registry.tasks.add as NonNullable<
-          typeof world.registry.tasks.add
-        >;
-        let opened = 0;
-        for (const row of safekeeping.noticesDue({
-          at: world.engine.context.now(),
-          warehouseId: warehouse() as never,
-          limit: 500,
-        }).rows) {
-          const title = world.texts.uncollectedItem
-            .replace("{label}", row.item.labelCode)
-            .replace("{days}", String(row.step.days));
-          if (
-            told.get(
-              ITEM_TYPE,
-              row.item.id,
-              UNCOLLECTED_KIND,
+          );
+          const add = world.registry.tasks.add as NonNullable<
+            typeof world.registry.tasks.add
+          >;
+          let opened = 0;
+          for (const row of safekeeping.noticesDue({
+            at: world.engine.context.now(),
+            warehouseId: warehouse() as never,
+            limit: 500,
+          }).rows) {
+            const title = world.texts.uncollectedItem
+              .replace("{label}", row.item.labelCode)
+              .replace("{days}", String(row.step.days));
+            if (
+              told.get(
+                ITEM_TYPE,
+                row.item.id,
+                UNCOLLECTED_KIND,
+                title,
+                row.step.since
+              ) !== undefined
+            )
+              continue;
+            add({
               title,
-              row.step.since
-            ) !== undefined
-          )
-            continue;
-          add({
-            title,
-            kind: UNCOLLECTED_KIND,
-            subjectType: ITEM_TYPE,
-            subjectId: row.item.id,
-            assignee: "system",
-            due: world.today(),
-          });
-          opened += 1;
-        }
-        return { opened };
-      },
+              kind: UNCOLLECTED_KIND,
+              subjectType: ITEM_TYPE,
+              subjectId: row.item.id,
+              assignee: "system",
+              due: world.today(),
+            });
+            opened += 1;
+          }
+          return { opened };
+        }),
     }),
     "safekeeping.notice.record": operation({
       input: z.object({

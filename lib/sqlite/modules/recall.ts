@@ -257,6 +257,35 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
     return [...plans, ...sets];
   };
 
+  /** Lists what is due and not yet listed; answers how many rows it added. */
+  const scan = (today: string): number => {
+    let added = 0;
+    for (const item of found(today)) {
+      const [existing] = rows.list({
+        where:
+          "deleted_at IS NULL AND source_type = ? AND source_id = ? AND due_on = ?",
+        params: [item.sourceType, item.sourceId, item.dueOn],
+        limit: 1,
+      });
+      if (existing !== undefined) continue;
+      rows.insert({
+        source_type: item.sourceType,
+        source_id: item.sourceId,
+        account_id: item.account,
+        object_id: item.object,
+        reason_code: item.reason,
+        due_on: item.dueOn,
+        status: "listed",
+      });
+      added += 1;
+    }
+    return added;
+  };
+  if (world.isModuleOn("recall"))
+    world.registry.scans.push(() => {
+      scan(world.today());
+    });
+
   /** A booked or invited row of the object converts when a work order is opened for it. */
   if (world.isModuleOn("recall"))
     world.engine.context.events.on("workorder.work_order.saved", (raised) => {
@@ -346,30 +375,11 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
     "recall.scan": operation({
       input: z.object({ on: day.optional() }).optional(),
       write: true,
-      run: (input) => {
-        const today = input?.on ?? world.today();
-        let added = 0;
-        for (const item of found(today)) {
-          const [existing] = rows.list({
-            where:
-              "deleted_at IS NULL AND source_type = ? AND source_id = ? AND due_on = ?",
-            params: [item.sourceType, item.sourceId, item.dueOn],
-            limit: 1,
-          });
-          if (existing !== undefined) continue;
-          rows.insert({
-            source_type: item.sourceType,
-            source_id: item.sourceId,
-            account_id: item.account,
-            object_id: item.object,
-            reason_code: item.reason,
-            due_on: item.dueOn,
-            status: "listed",
-          });
-          added += 1;
-        }
-        return { added };
-      },
+      run: (input) =>
+        // Nobody wrote these: they do not stop a merge from being taken back.
+        world.services.party.contacts.derived(() => ({
+          added: scan(input?.on ?? world.today()),
+        })),
     }),
     "recall.markInvited": operation({
       input: z.object({ id, version }),

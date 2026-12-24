@@ -29,7 +29,8 @@ All notable changes to this package are documented here. The format follows
   record of the other card to this one in one transaction (`party.duplicates.find`, `party.duplicates.merge`).
   "Birleştirmeyi geri al" there, and "Geri al" in the merge's toast, open the card that went again with its own
   vehicles, jobs, invoices, payments and debt; refused with its reason once this customer has a new record
-  (`party.duplicates.merged`, `party.duplicates.unmerge`).
+  (`party.duplicates.merged`, `party.duplicates.unmerge`). What the nightly reminder scan lists by itself does not
+  count as one: it is taken back and listed again for both.
 
 ### Changed
 

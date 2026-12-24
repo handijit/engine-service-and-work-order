@@ -255,6 +255,11 @@ type ServiceRegistry = {
    * a figure among the four, today's plan, or a list of the attention list.
    */
   readonly tiles: ServiceTile[];
+  /**
+   * The scans that open reminders for a customer by themselves: they run again for both cards once
+   * a merge was taken back. Never one that writes a debt, an invoice or a job.
+   */
+  readonly scans: (() => void)[];
   /** An account as a message's recipient, from its card (`messaging` registers it). */
   readonly recipient: {
     of: ((account: string) => RecipientInput) | null;
@@ -505,6 +510,7 @@ const createServiceWorld = (
     labelDocuments: new Map(),
     planning: { assign: null },
     tiles: [],
+    scans: [],
     recipient: { of: null },
     staffLedger: { postCommission: null },
     commission: { ofStaff: null },
@@ -594,6 +600,9 @@ const createServiceWorld = (
     isContactInUse: (contactId) => safekeeping().contactInUse(contactId),
     onContactMerge: (from, to) => moveCard("party.contact", from, to),
     onAccountMerge: (from, to) => moveCard("party.account", from, to),
+    onContactUnmerge: () => {
+      for (const scan of registry.scans) scan();
+    },
   });
   link.ledger = party.ledger;
   kept.service = createSafekeepingService(facts, {

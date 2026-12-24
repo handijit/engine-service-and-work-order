@@ -825,29 +825,33 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
             cancelOrdersOf(closed.id);
             ended += 1;
           }
-        const scan = contracts.contracts.scanRenewals(today);
-        // `messaging` is a module `contract` requires: its task registry is there.
-        const add = world.registry.tasks.add as NonNullable<
-          typeof world.registry.tasks.add
-        >;
-        for (const obligation of scan.created) {
-          const contract = contracts.contracts.get(obligation.contractId);
-          const task = add({
-            title: world.texts.contractRenewalTask
-              .replace("{code}", contract.contractNo as string)
-              .replace("{customer}", customerOf(contract.accountId)),
-            kind: RENEWAL_TASK,
-            subjectType: CONTRACT_TYPE,
-            subjectId: contract.id,
-            assignee: "system",
-            due: obligation.dueOn,
-          });
-          contracts.obligations.linkTask(obligation.id, {
-            type: "reminder.task",
-            id: task,
-          });
-        }
-        return { tasks: scan.created.length, ended };
+        // The reminders are nobody's: they do not stop a merge from being taken back.
+        const tasks = party.contacts.derived(() => {
+          const scan = contracts.contracts.scanRenewals(today);
+          // `messaging` is a module `contract` requires: its task registry is there.
+          const add = world.registry.tasks.add as NonNullable<
+            typeof world.registry.tasks.add
+          >;
+          for (const obligation of scan.created) {
+            const contract = contracts.contracts.get(obligation.contractId);
+            const task = add({
+              title: world.texts.contractRenewalTask
+                .replace("{code}", contract.contractNo as string)
+                .replace("{customer}", customerOf(contract.accountId)),
+              kind: RENEWAL_TASK,
+              subjectType: CONTRACT_TYPE,
+              subjectId: contract.id,
+              assignee: "system",
+              due: obligation.dueOn,
+            });
+            contracts.obligations.linkTask(obligation.id, {
+              type: "reminder.task",
+              id: task,
+            });
+          }
+          return scan.created.length;
+        });
+        return { tasks, ended };
       },
     }),
     "contract.accrual.preview": operation({
