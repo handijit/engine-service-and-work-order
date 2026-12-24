@@ -7,6 +7,42 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [15.0.0] - 2026-12-24
+
+The work order made simple. A file of an earlier version is not read: it is set aside, whole, beside the new one, the
+program opens clean and Bugün says where the earlier file is (`core.earlierFile`).
+
+### Changed
+
+- **Breaking:** a work order has two stages, under way and handed over. A workshop job is under way from its intake; a
+  field job is open until it is done. İş emirleri has Onarımda, Teslim edilen and Tümü (Açık, Biten and Tümü in a program
+  without an intake, with the job's day and technician).
+- **Breaking:** one step ends a job, `workorder.deliver` (Teslim et; "İşi bitir" at the customer's): the parts leave the
+  stock, what is paid is collected, the rest goes on credit with its day, the invoice is issued when asked, all in one
+  transaction. `workorder.delivery` reads what its window shows. No label is scanned but a kept set's.
+- **Breaking:** a job has one labour amount, one staff member and what was done (`workorder.labour.save`); its lines are
+  parts only. A service's price joins the labour, its work what was done, its parts the table; what a package goes over
+  by joins the labour too. The prim is counted from that one amount, to that one person.
+- The parts are typed in the table itself: Parça ekle adds an empty row at each press, a row saves itself when it is
+  left, a value is changed by pressing it, "Stoktan düş" is a column.
+- **Breaking:** no line shows a VAT rate and a job has one Toplam. "KDV dahil" in Teslim et says whether the VAT is in
+  the prices or comes on top, for the debt, the collection and the invoice alike. The rate is the card's; a labour's 20 %.
+  A quote, a proforma and a service's or a part's price are taken as they are typed.
+- "Parça bekliyor" is a mark put and taken by one button (`workorder.partsWaiting.set`); a job that waits for its parts is
+  handed over only once asked.
+- A warranty, a contract or a free return is of the whole job: its customer pays nothing.
+- Atölye is Takvim and Randevular; Bugün shows the jobs under way, those waiting for a part and what is owed.
+- A part line's `product: null` makes it a written part; `workorder.line.list` names the warehouses and the
+  serial-tracked parts.
+
+### Removed
+
+- **Breaking:** the customer's approval (the `approval` module, its operations, queue, threshold, message and document),
+  the deferred work, the boards, the stage sets and the stage shares of the prim, the hourly prim, the "ready" message,
+  the outside repair's cost and price, `profile.workOrderTabs`, `workOrderBoard` and `approvalThreshold`, and the
+  dependency on domain-customer-approval.
+- The reading of files of earlier versions.
+
 ## [14.5.3] - 2026-12-24
 
 ### Fixed
