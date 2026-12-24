@@ -37,6 +37,9 @@ All notable changes to this package are documented here. The format follows
 - The VAT rate is the card's, else its group's, else Ayarlar › Firma's; a labour takes the company's. A card's own rate
   is optional, in "Diğer bilgiler". A line keeps the rate it was written with.
 - "Bugünkü tahsilat" counts the deposits too. The screen that closes the day is "Gün sonu".
+- "İş türü" of an intake and of a call comes chosen: the type the business opened most in the last 90 days
+  (`workorder.type.usual`), the sector's `intake.workType` / `request.workType` until it has a job; a periodic
+  maintenance never (`maintenance.workTypes`, `workorder.neverUsualTypes`).
 - A staff member who left is no longer offered; the name stays on the records that have it.
 - Needs app-kit 8.21, domain-product 4, domain-party 1.19 and domain-attachment 2; a job's files are added as files, a
   paper without one is not offered.

@@ -1,4 +1,4 @@
-import { instantToZonedTime } from "@handijitcom/date";
+import { addDays, instantToZonedTime } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import {
   COVERAGE_TYPES,
@@ -53,6 +53,9 @@ const id = z.string().min(1);
 const version = z.number().int().min(1);
 const kurus = z.number().int().min(0);
 const ref = z.object({ id, version });
+
+/** How far back the business's usual job is looked for. */
+const USUAL_DAYS = 90;
 
 /**
  * The transitions a user takes by their own name. The work starts at the intake, is over with
@@ -564,6 +567,53 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({}).optional(),
       // A new work type's flow (İş emirleri › İş türleri): the sector's.
       run: () => ({ flow: world.defaultFlow }),
+    }),
+    // The work type an intake or a call starts with (ux/oto-servis.md 1.5): the one the business
+    // opened most in the last 90 days, the last used of equals; without any, the sector's. A
+    // periodic maintenance never comes by itself: its delivery completes the object's plan.
+    "workorder.type.usual": operation({
+      input: z.object({ from: z.enum(["intake", "call"]) }),
+      run: ({ from }) => {
+        const never = new Set([
+          ...(world.setting("maintenance.workTypes") as readonly string[]),
+          ...(world.setting("workorder.neverUsualTypes") as readonly string[]),
+        ]);
+        const offered = (
+          db
+            .prepare(
+              `SELECT t.id, t.code, t.workshop, COUNT(w.id) AS jobs
+               FROM workorder_type t
+               LEFT JOIN workorder_work_order w ON w.type_id = t.id
+                 AND w.deleted_at IS NULL AND w.status <> 'cancelled'
+                 AND w.opened_on >= ?
+               WHERE t.deleted_at IS NULL AND t.active = 1
+               GROUP BY t.id
+               ORDER BY jobs DESC, MAX(w.opened_on) DESC, MAX(w.id) DESC, t.code_key`
+            )
+            .all(addDays(world.today(), -USUAL_DAYS)) as unknown as {
+            id: string;
+            code: string;
+            workshop: number;
+            jobs: number;
+          }[]
+        ).filter(({ code }) => !never.has(code));
+        // What comes to the counter is done in the workshop, what is called for at the customer's.
+        const usual = offered.find(
+          ({ jobs, workshop }) =>
+            jobs > 0 && (workshop === 1) === (from === "intake")
+        );
+        const first = world.setting(
+          from === "intake" ? "intake.workType" : "request.workType"
+        );
+        return {
+          type:
+            (
+              usual ??
+              offered.find(({ code }) => code === first) ??
+              (offered.length === 1 ? offered[0] : undefined)
+            )?.id ?? null,
+        };
+      },
     }),
     "workorder.transition": operation({
       input: z.object({

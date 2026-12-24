@@ -135,16 +135,12 @@ const IntakeWizard = ({
   useEffect(() => {
     void Promise.all([
       call<Page<WorkType>>("workorder.type:list", { limit: 100 }),
-      readSetting<string>(call, "intake.workType"),
+      call<{ type: string | null }>("workorder.type.usual", { from: "intake" }),
     ]).then(
       ([page, usual]) => {
         setTypes(page.rows);
-        // One type, or the sector's usual job (`intake.workType`): chosen for the user.
-        const chosen =
-          page.rows.length === 1
-            ? page.rows[0]
-            : page.rows.find((row) => usual !== null && row.code === usual);
-        if (chosen !== undefined) setType(chosen.id);
+        // The business's usual job comes chosen; one picked meanwhile stays.
+        setType((picked) => picked ?? usual.type);
       },
       () => setTypes([])
     );

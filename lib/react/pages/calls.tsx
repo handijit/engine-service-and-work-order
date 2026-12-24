@@ -42,7 +42,6 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   fieldError,
-  readSetting,
   Reference,
   sayError,
   sentenceOf,
@@ -657,7 +656,7 @@ type WorkType = {
 /** What `request.create` answers; the work order only of a past call whose job is over. */
 type SavedCall = { readonly code: string; readonly workOrder: string | null };
 
-/** The work types, on the sector's usual job of a call (kombi servis: Kombi arızası). */
+/** The work types, on the usual job of the business's calls (`workorder.type.usual`). */
 const useWorkTypes = (
   onError: (cause: unknown) => void
 ): {
@@ -672,14 +671,11 @@ const useWorkTypes = (
   useEffect(() => {
     void Promise.all([
       call<Page<WorkType>>("workorder.type:list", { limit: 200 }),
-      readSetting<string>(call, "request.workType").catch(() => null),
+      call<{ type: string | null }>("workorder.type.usual", { from: "call" }),
     ]).then(
       ([found, usual]) => {
         setTypes(found.rows);
-        setType(
-          (found.rows.find((each) => each.code === usual) ?? found.rows[0])
-            ?.id ?? null
-        );
+        setType((picked) => picked ?? usual.type);
       },
       (cause: unknown) => said.current(cause)
     );

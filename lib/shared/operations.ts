@@ -111,6 +111,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "workorder.transition": op("workorder", "write"),
     "workorder.head": op("workorder", "read"),
     "workorder.type.defaults": op("workorder", "read"),
+    "workorder.type.usual": op("workorder", "read"),
     "workorder.fault.get": op("workorder", "read"),
     "workorder.fault.set": op("workorder", "write"),
     "workorder.line.list": op("workorder", "read"),

@@ -35,8 +35,9 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  *   Hasar; none required), a sector's list over them.
  * - `intake.complaintCategories`: Araç kabul's "Şikâyet kategorisi" choices (ux/oto-servis.md 1.5)
  *   as `{ code, label }`; none by default (the field is not shown), a sector gives its own.
- * - `intake.workType`: the work type code the intake's "İş türü" starts with (a sector's usual
- *   job: teknik servis its workshop repair); empty, none (the counter chooses it).
+ * - `intake.workType`: the work type code the intake's "İş türü" starts with while the business has
+ *   opened no job in the last 90 days (`workorder.type.usual`; teknik servis: its workshop repair);
+ *   empty, none (the counter chooses it).
  * - `maintenance.dueWithinDays`: Bakımı gelenler lists a vehicle whose maintenance (by day or by
  *   its estimated kilometres) falls within this many days, or is overdue (ux/oto-servis.md 1.8:
  *   30).
@@ -56,8 +57,9 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  *   "Aciliyet" (Normal, Bugün, Acil) unless a sector gives its own.
  * - `request.priorityRules`: the priority rules over the triage's facts (`triage.<key>`), installed
  *   once per condition when a file opens (domain-sla's `installPriorityRules`): Acil 80, Bugün 50.
- * - `request.workType`: the work type code a call's "… çevir" starts with (a sector's: kombi servis
- *   `KOMBI_ARIZA`); '' (default) the list's first.
+ * - `request.workType`: the same of a call's "… çevir" (teknik servis `SAHA`).
+ * - `workorder.neverUsualTypes`: work type codes that never come chosen, beside
+ *   `maintenance.workTypes` (a periodic maintenance that completes no plan).
  * - `recall.seasons`: the tyre seasons a kept set is invited for (`{ season, startsOn }`, the day
  *   as `MM-DD`); none by default, a tyre hotel gives its own (lastik oteli: winter 11-15, summer
  *   04-01). `recall.seasonLeadDays`: the invitation list opens this many days before a season.
@@ -103,6 +105,7 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "request.priorityRules": DEFAULT_PRIORITY_RULES as unknown as JsonValue,
   "request.triage": DEFAULT_TRIAGE as unknown as JsonValue,
   "request.workType": "",
+  "workorder.neverUsualTypes": [],
 
   "recall.seasons": [],
   "recall.seasonLeadDays": 30,
