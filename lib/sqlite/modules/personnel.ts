@@ -558,14 +558,6 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
         return { id: salary.id, version: salary.version };
       },
     }),
-    "personnel.pay.remove": operation({
-      input: z.object({ id, version }),
-      undo: "Maaş silindi",
-      run: ({ id: salaryId, version: stored }) => {
-        ledger.removeSalary(salaryId, stored);
-        return {};
-      },
-    }),
     // Ödeme yap: an advance or partial payment, or a salary payment, out of the till or the bank.
     "personnel.payment.record": operation({
       input: z.object({

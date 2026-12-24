@@ -62,7 +62,7 @@ const OBJECT_SELECT = (today: string) => ({
  * 5.2's lookups, ownership transfer, meter readings, due plans and labels.
  */
 const assetOperations = (world: ServiceWorld): ModuleOps => {
-  const { asset, party } = world.services;
+  const { asset } = world.services;
   const db = world.engine.context.db;
 
   // Object types: few rows, listed by the service.
@@ -277,68 +277,6 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
           .lookup(code)
           .map((objectId) => getObject(objectId) as RecordServiceRow),
     }),
-    "asset.object.history": operation({
-      input: z.object({ object: id }),
-      run: ({ object }) => {
-        const detail = asset.objects.get(object);
-        if (detail === null)
-          throw serviceError("NOT_FOUND", world.texts.notFound, {
-            details: { reason: "objectNotFound" },
-          });
-        const summaries = world.registry.workOrders.summaries;
-        // Section 5.2: the work orders of the last 24 months (`workorder`'s, when it is on).
-        const [year, month, rest] = world.today().split("-") as [
-          string,
-          string,
-          string,
-        ];
-        const since = `${String(Number(year) - 2)}-${month}-${rest}`;
-        const workOrders =
-          summaries === null ? [] : summaries({ object, since });
-        return {
-          object: getObject(object),
-          readings: asset.meters.history(object),
-          owners: asset.ownership.history(object),
-          plans: asset.plans.list(object, { today: world.today() }),
-          workOrders,
-          repairTotal: workOrders.reduce(
-            (total, order) => total + order.gross,
-            0
-          ),
-        };
-      },
-    }),
-    "asset.ownership.transfer": operation({
-      input: z.object({
-        object: id,
-        account: id,
-        on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        second: z.object({ id, name: z.string().optional() }).optional(),
-      }),
-      undo: "Sahiplik devredildi",
-      run: ({ object, account, on, second }) => {
-        const holder = party.accounts.get(account);
-        if (holder === null)
-          throw serviceError("NOT_FOUND", world.texts.notFound, {
-            fields: [{ field: "account", message: world.texts.notFound }],
-            details: { reason: "accountNotFound" },
-          });
-        return asset.ownership.save({
-          id: null,
-          objectId: object,
-          role: "owner",
-          party: { type: DEFAULT_PARTY_TYPE, id: account },
-          partyName: holder.name,
-          ...(second === undefined
-            ? {}
-            : {
-                second: { type: "party.contact", id: second.id, role: "user" },
-                secondName: second.name ?? "",
-              }),
-          fromDate: on,
-        });
-      },
-    }),
     "asset.meter.post": operation({
       input: z.object({
         object: id,
@@ -362,27 +300,6 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
           flag: reading.flag,
         };
       },
-    }),
-    "asset.meter.void": operation({
-      input: z.object({ id, reason: z.string().trim().min(1) }),
-      write: true,
-      run: ({ id: reading, reason }) => asset.meters.void(reading, reason).id,
-    }),
-    "asset.plan.due": operation({
-      input: z.object({
-        on: z
-          .string()
-          .regex(/^\d{4}-\d{2}-\d{2}$/)
-          .optional(),
-        withinDays: z.number().int().min(0).max(366).optional(),
-        kinds: z.array(z.string()).optional(),
-      }),
-      run: ({ on, withinDays, kinds }) =>
-        asset.plans.due({
-          on: on ?? world.today(),
-          ...(withinDays === undefined ? {} : { withinDays }),
-          ...(kinds === undefined ? {} : { kinds }),
-        }),
     }),
     "asset.plan.suggest": operation({
       input: z.object({ object: id }),
@@ -415,17 +332,6 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
             label: preset.label ?? "öneri",
           }));
       },
-    }),
-    "asset.labels.assign": operation({
-      input: z.object({
-        objects: z.array(id).min(1),
-        prefix: z.string().optional(),
-        width: z.number().int().min(1).max(12).optional(),
-        overwrite: z.boolean().optional(),
-      }),
-      undo: "Etiket kodları verildi",
-      run: ({ objects, ...options }) =>
-        asset.objects.assignLabels(objects, options),
     }),
   });
 

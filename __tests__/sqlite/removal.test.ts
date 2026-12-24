@@ -137,12 +137,12 @@ describe("deleting a customer or a vehicle", () => {
           }),
         })
       );
-      job(goes, 100_000_000, { coverage_type: "fleet", payer: fleet });
       const together = issue(
-        world.call("billing.invoice.periodic", {
-          account: fleet,
-          from: "2026-11-01",
-          to: "2026-11-30",
+        world.call("billing.invoice.fromWorkOrder", {
+          workOrder: job(goes, 100_000_000, {
+            coverage_type: "fleet",
+            payer: fleet,
+          }),
         })
       );
       const slip = job(goes, 20_000_000);

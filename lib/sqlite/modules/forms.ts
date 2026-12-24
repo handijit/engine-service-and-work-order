@@ -1,5 +1,4 @@
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
-import { normalValue } from "@handijitcom/domain-dynamic-form";
 import type {
   TemplateDetail,
   TemplateRow,
@@ -116,19 +115,6 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
           effectiveFrom === undefined ? {} : { effectiveFrom }
         ).revisionNo,
     }),
-    "forms.template.fields.get": operation({
-      input: z.object({ id }),
-      run: ({ id: template }) => {
-        // The field editor's read: the draft's fields and the version its save carries.
-        const draft = forms.templates.get(template);
-        if (draft === null)
-          throw serviceError("NOT_FOUND", world.texts.notFound, {
-            fields: [{ field: "id", message: world.texts.notFound }],
-            details: { reason: "templateNotFound" },
-          });
-        return { id: draft.id, version: draft.version, fields: draft.fields };
-      },
-    }),
     "forms.template.fields.save": operation({
       input: z.union([
         z.object({ id, version: z.number().int().min(1), fields: fieldList }),
@@ -196,40 +182,6 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
         return { id: saved.id, version: saved.version };
       },
     }),
-    "forms.template.match": operation({
-      input: z.object({
-        kind: z.string().min(1),
-        workOrderType: z.string().optional(),
-        objectType: z.string().optional(),
-      }),
-      // The form a screen fills before its record exists (the intake's): the first
-      // template `forms.response.start` would take, with the fields of its revision in force.
-      run: ({ kind, workOrderType, objectType }) => {
-        // The form is about the service object: a template made for objects matches too.
-        const found = forms.templates.match({
-          kind,
-          targetType: OBJECT_ENTITY,
-          ...(workOrderType === undefined ? {} : { ownerKind: workOrderType }),
-          ...(objectType === undefined ? {} : { targetKind: objectType }),
-        })[0];
-        const revision =
-          found === undefined
-            ? null
-            : forms.templates.revisionInForce(found.id, world.today());
-        return found === undefined || revision === null
-          ? null
-          : {
-              template: found.id,
-              name: found.name,
-              // Each field with its one normal answer (none: null), which the screen shows for
-              // a field not answered: `forms.response.answer` records that one.
-              fields: revision.fields.map((field) => ({
-                ...field,
-                normalAnswer: normalValue(field) ?? null,
-              })),
-            };
-      },
-    }),
     "forms.response.start": operation({
       input: z.object({
         template: id.optional(),
@@ -288,25 +240,6 @@ const formsOperations = (world: ServiceWorld): ModuleOps => {
         );
         return { version: saved.version, outOfNormal: saved.outOfNormal };
       },
-    }),
-    "forms.response.previous": operation({
-      input: z.object({
-        object: id,
-        template: id,
-        limit: z.number().int().min(1).max(50).optional(),
-      }),
-      run: ({ object, template, limit }) =>
-        forms.responses
-          .previousFor({
-            templateId: template,
-            target: { type: OBJECT_ENTITY, id: object },
-            ...(limit === undefined ? {} : { limit }),
-          })
-          .map((response) => ({
-            id: response.id,
-            filledAt: response.filledAt,
-            answers: response.answers,
-          })),
     }),
   });
 

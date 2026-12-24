@@ -239,7 +239,7 @@ describe("the warranty module", () => {
       expect(excel.fileName).toBe("hakedis-arcelik-2026-12.xlsx");
       expect(excel.tables[0]?.rows).toHaveLength(1);
 
-      // Reported, then paid; a paid claim is not rejected.
+      // Reported once.
       valueOf(world.call("warranty.brandClaim.reported", { ids: [claim.id] }));
       expect(
         refusalOf(
@@ -250,24 +250,7 @@ describe("the warranty module", () => {
       step(covered, "reopen", "Kontrol");
       deliver(world, covered, { vatIncluded: false });
       expect(month().rows[0]?.status).toBe("reported");
-      valueOf(world.call("warranty.brandClaim.paid", { ids: [claim.id] }));
-      expect(
-        refusalOf(
-          world.call("warranty.brandClaim.rejected", {
-            ids: [claim.id],
-            note: "Belge eksik",
-          })
-        ).code
-      ).toBe("WRONG_STATUS");
-      expect(
-        refusalOf(
-          world.call("warranty.brandClaim.paid", {
-            ids: ["00000000-0000-7000-8000-000000000999"],
-          })
-        ).code
-      ).toBe("NOT_FOUND");
-
-      // A brand's other job rejected; an insurance-like payer that is no brand claims nothing.
+      // A brand's other job is a claim too; an insurance-like payer that is no brand claims nothing.
       const third = order(device("Arçelik 6000", "2026-05-01"));
       valueOf(
         world.call("warranty.coverage.set", {
@@ -277,15 +260,6 @@ describe("the warranty module", () => {
         })
       );
       deliver(world, third);
-      const rejected = month().rows.find(
-        (row) => row.workOrder.id === third
-      ) as Claim;
-      valueOf(
-        world.call("warranty.brandClaim.rejected", {
-          ids: [rejected.id],
-          note: "Garanti dışı kullanım",
-        })
-      );
       const other = order(device("Philips HD", "2026-05-01"));
       rowOf(
         world.call("workorder.work-order:save", {

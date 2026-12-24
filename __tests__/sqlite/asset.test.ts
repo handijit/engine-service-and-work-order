@@ -105,25 +105,6 @@ describe("asset: types, objects and plans", () => {
         owner: null,
       });
       expect(ended.owner).toBeNull();
-      valueOf(
-        world.call("asset.ownership.transfer", {
-          object: unit.id,
-          account: tenant.id,
-          on: "2026-11-01",
-        })
-      );
-      const closed = save(world, "asset.object", {
-        id: unit.id,
-        version: ended.version,
-        owner: null,
-      });
-      expect(closed.owner).toBeNull();
-      expect(
-        world.read(
-          "SELECT to_date FROM asset_ownership WHERE object_id = ? AND deleted_at IS NULL",
-          unit.id
-        )
-      ).toEqual([{ to_date: "2026-11-11" }]);
       save(world, "asset.object", {
         id: child.id,
         version: child.version,
@@ -215,14 +196,10 @@ describe("asset: types, objects and plans", () => {
 
 describe("asset: section 5.2's operations", () => {
   it(
-    "looks objects up, posts and voids readings, transfers, lists due plans, gives labels",
+    "looks objects up, posts readings and keeps a plan",
     () => {
       const owner = save(world, "party.account", {
         name: "Sürücü",
-        kind: "individual",
-      });
-      const buyer = save(world, "party.account", {
-        name: "Alıcı",
         kind: "individual",
       });
       const car = save(world, "vehicle.profile", {
@@ -260,15 +237,6 @@ describe("asset: section 5.2's operations", () => {
         world.call("asset.meter.post", { object, value: 30_000 })
       );
       expect(fast).toMatchObject({ suspicious: true, flag: "fast" });
-      expect(
-        valueOf(
-          world.call("asset.meter.void", {
-            id: fast.id,
-            reason: "Yanlış giriş",
-          })
-        )
-      ).toBe(fast.id);
-
       save(world, "asset.plan", {
         object,
         name: "Periyodik bakım",
@@ -278,70 +246,6 @@ describe("asset: section 5.2's operations", () => {
         start_on: "2026-08-14",
         start_meter: 10_000,
       });
-      const due = valueOf<{ state: { dueOn: string } }[]>(
-        world.call("asset.plan.due", { withinDays: 366 })
-      );
-      expect(due[0]?.state.dueOn).toBe("2027-06-10");
-      expect(
-        valueOf<unknown[]>(
-          world.call("asset.plan.due", { on: "2026-11-12", kinds: ["control"] })
-        )
-      ).toEqual([]);
-
-      const transferred = valueOf<string>(
-        world.call("asset.ownership.transfer", {
-          object,
-          account: buyer.id,
-          on: "2026-11-20",
-          second: { id: owner.id, name: "Eski sürücü" },
-        })
-      );
-      expect(transferred).toHaveLength(36);
-      valueOf(
-        world.call("asset.ownership.transfer", {
-          object,
-          account: owner.id,
-          on: "2026-11-25",
-          second: { id: buyer.id },
-        })
-      );
-      expect(
-        refusalOf(
-          world.call("asset.ownership.transfer", {
-            object,
-            account: "01a26e49-0000-7000-8000-000000000000",
-            on: "2026-11-30",
-          })
-        )
-      ).toMatchObject({ code: "NOT_FOUND", reason: "accountNotFound" });
-
-      const history = valueOf<{
-        readings: unknown[];
-        owners: unknown[];
-        plans: unknown[];
-      }>(world.call("asset.object.history", { object }));
-      expect(history.readings.length).toBeGreaterThanOrEqual(3);
-      expect(history.owners.length).toBeGreaterThanOrEqual(2);
-      expect(history.plans).toHaveLength(1);
-      expect(
-        refusalOf(
-          world.call("asset.object.history", {
-            object: "01a26e49-0000-7000-8000-000000000000",
-          })
-        )
-      ).toMatchObject({ code: "NOT_FOUND", reason: "objectNotFound" });
-
-      const labels = valueOf<{ labelCode: string }[]>(
-        world.call("asset.labels.assign", {
-          objects: [object],
-          prefix: "AR",
-          width: 4,
-        })
-      );
-      expect(labels[0]?.labelCode).toBe("AR0001");
-      expect(
-        refusalOf(world.call("asset.labels.assign", { objects: [] })).code
-      ).toBe("INVALID");
     },
     SLOW
   );

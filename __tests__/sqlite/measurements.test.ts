@@ -254,15 +254,9 @@ describe("measurements", () => {
         reason: "tooManyFields",
         fields: ["fields"],
       });
-      const draft = valueOf<{ id: string; version: number }>(
-        world.call("forms.template.fields.get", {
-          id: (
-            world.read<{ id: string }>(
-              "SELECT id FROM dynamicform_template WHERE code = 'TASLAK'"
-            )[0] as { id: string }
-          ).id,
-        })
-      );
+      const [draft] = world.read<{ id: string; version: number }>(
+        "SELECT id, version FROM dynamicform_template WHERE code = 'TASLAK'"
+      ) as [{ id: string; version: number }];
       expect(
         refusalOf(
           world.call("forms.template.fields.save", {

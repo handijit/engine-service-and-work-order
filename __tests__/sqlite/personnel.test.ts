@@ -408,7 +408,7 @@ describe("personnel: the staff ledger (tek hesap)", () => {
       try {
         const usta = create(world, { hiredOn: "2026-11-10" });
         const other = create(world, { name: "Ayrılan Usta", salary: 0 });
-        const raise = valueOf<{ id: string; version: number }>(
+        valueOf(
           world.call("personnel.pay.set", {
             staff: usta,
             validFrom: "2026-12",
@@ -439,11 +439,6 @@ describe("personnel: the staff ledger (tek hesap)", () => {
             })
           ).code
         ).toBe("CONFLICT");
-        valueOf(world.call("personnel.pay.remove", raise));
-        expect(
-          valueOf<Person>(world.call("personnel.person", { staff: usta }))
-            .monthlySalary
-        ).toBe(tl(30_000));
 
         // A card that leaves is listed under Ayrılanlar.
         const card = rowOf(world.call("staff.employee:get", other));

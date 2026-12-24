@@ -76,10 +76,6 @@ describe("S36: a part line with Stoktan düş off", () => {
             })
           )
         ).toMatchObject({ code: "WRONG_STATUS", reason: "lineNotStocked" });
-        expect(
-          refusalOf(world.call("parts.line.stockOptions", { line: missing }))
-        ).toMatchObject({ code: "WRONG_STATUS", reason: "lineNotStocked" });
-
         // Its amount counts: 600 TL a unit, five units.
         const { total } = valueOf<{ total: number }>(
           world.call("workorder.line.list", { workOrder: order })

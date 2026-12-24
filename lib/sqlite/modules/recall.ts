@@ -420,31 +420,6 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       run: (input) =>
         seasonSlot(world, input?.from ?? addDays(world.today(), 1)),
     }),
-    "recall.conversion": operation({
-      input: z.object({ from: day, to: day }),
-      run: ({ from, to }) => {
-        const counts = db
-          .prepare(
-            `SELECT COUNT(*) AS listed,
-               SUM(CASE WHEN invited_at IS NOT NULL THEN 1 ELSE 0 END) AS invited,
-               SUM(CASE WHEN status IN ('booked', 'converted') THEN 1 ELSE 0 END) AS booked,
-               SUM(CASE WHEN status = 'converted' THEN 1 ELSE 0 END) AS converted
-             FROM service_recall WHERE deleted_at IS NULL AND due_on BETWEEN ? AND ?`
-          )
-          .get(from, to) as {
-          listed: number;
-          invited: number | null;
-          booked: number | null;
-          converted: number | null;
-        };
-        return {
-          listed: counts.listed,
-          invited: counts.invited ?? 0,
-          booked: counts.booked ?? 0,
-          workOrders: counts.converted ?? 0,
-        };
-      },
-    }),
   });
 
   return { ...recallOps, ...handwritten };

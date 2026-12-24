@@ -876,17 +876,6 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
         };
       },
     }),
-    "contract.overdue.list": operation({
-      input: z.object({}).optional(),
-      run: () => {
-        const today = world.today();
-        return contracts.contracts
-          .list()
-          .map(rowOf)
-          .filter((row) => row.overdue > 0)
-          .map((row) => ({ ...row, today }));
-      },
-    }),
   });
 
   // The customer's statement names an accrual by its contract and month (ORTAK §17).

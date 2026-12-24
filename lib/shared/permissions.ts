@@ -4,10 +4,9 @@ import type { PermissionRegistry } from "@handijitcom/access";
 /**
  * The engine's permission keys (ORTAK section 10, engine document section 0):
  * `service.<module>.read` and `service.<module>.write`, and the special keys of section 5.2
- * (`service.core.settings.write`, `service.party.merge`, `service.forms.publish`,
- * `service.billing.issue`, `service.billing.collect`,
- * `service.commission.approve`, `service.outputs.design`). The domain packages' own keys (a reopening's `workorder.reopen`) are
- * merged by the program (`mergePermissions`).
+ * (`service.core.settings.write`, `service.forms.publish`, `service.billing.issue`,
+ * `service.billing.collect`, `service.commission.approve`). The domain packages' own keys (a
+ * reopening's `workorder.reopen`) are merged by the program (`mergePermissions`).
  */
 const SERVICE_PERMISSION_SPECS = Object.freeze([
   { key: "service.core.read", label: "Ayarları görme", group: "Çekirdek" },
@@ -24,11 +23,6 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   {
     key: "service.party.write",
     label: "Hesap ekleme ve değiştirme",
-    group: "Müşteri ve hesap",
-  },
-  {
-    key: "service.party.merge",
-    label: "Mükerrer hesapları birleştirme",
     group: "Müşteri ve hesap",
   },
   {
@@ -261,11 +255,6 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   {
     key: "service.outputs.read",
     label: "Belgeleri görme ve yazdırma",
-    group: "Belge çıktıları",
-  },
-  {
-    key: "service.outputs.design",
-    label: "Belge şablonlarını düzenleme",
     group: "Belge çıktıları",
   },
   {

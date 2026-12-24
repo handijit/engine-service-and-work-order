@@ -91,17 +91,6 @@ describe("billing: deposits, the till's session and the day end", () => {
       expect(receipt.html).toContain("Parça kaporası");
       // ORTAK §17: the order's line is its debt already; a deposit closes it at once (oldest
       // first).
-      expect(
-        valueOf(world.call("billing.deposit.list", { workOrder: order.id }))
-      ).toEqual([
-        expect.objectContaining({
-          id: deposit.id,
-          amount: 5_000,
-          open: 0,
-          workOrder: order.id,
-        }),
-        expect.objectContaining({ amount: 1_000, open: 0 }),
-      ]);
       deliver(world, order.id, { vatIncluded: false });
       const [draftId] = valueOf<string[]>(
         world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
@@ -114,12 +103,6 @@ describe("billing: deposits, the till's session and the day end", () => {
           method: "card",
         })
       );
-      expect(
-        valueOf(world.call("billing.deposit.list", { account: owner.id }))
-      ).toEqual([
-        expect.objectContaining({ id: deposit.id, open: 0 }),
-        expect.objectContaining({ open: 0 }),
-      ]);
       // R26: the order's deposits, none left over, the invoice and what of the work is unpaid
       // (its 1.200,00 less the deposits and the 10,00 card collection).
       expect(reportRows(world, "R26")).toEqual([
@@ -261,25 +244,14 @@ describe("billing: deposits, the till's session and the day end", () => {
           world.call("billing.cashSession.current", {})
         ).session.openingCount
       ).toBe(5_000);
-      const day = valueOf<{ byMethod: { method: string; inBase: number }[] }>(
-        world.call("billing.dayEnd", {})
-      );
-      expect(day.byMethod).toContainEqual(
-        expect.objectContaining({ method: "cash", inBase: 15_000 })
-      );
-      expect(
-        valueOf<{ rows: unknown[] }>(
-          world.call("billing.dayEnd", { date: "2026-11-11", tills: [till] })
-        ).rows
-      ).toEqual([]);
     },
     SLOW
   );
 });
 
-describe("billing: the period invoice, its report and the Settings lists", () => {
+describe("billing: the payers' drafts, the period report and the Settings lists", () => {
   it(
-    "drafts a fleet's period invoice once, leaves the owners' parts and prints the report",
+    "drafts a job's invoice for each payer once and prints a fleet's period report",
     () => {
       const fleet = save(world, "party.account", {
         name: "Hızlı Lojistik",
@@ -291,53 +263,23 @@ describe("billing: the period invoice, its report and the Settings lists", () =>
         cap_amount: 60_000,
       });
       const ownOrder = orderOf(fleet.id);
-      expect(
-        refusalOf(
-          world.call("billing.invoice.periodic", {
-            account: fleet.id,
-            from: "2026-11-30",
-            to: "2026-11-01",
-          })
-        )
-      ).toMatchObject({ code: "INVALID", reason: "periodDays" });
-      expect(
-        refusalOf(
-          world.call("billing.invoice.periodic", {
-            account: MISSING,
-            from: "2026-11-01",
-            to: "2026-11-30",
-          })
-        )
-      ).toMatchObject({ code: "NOT_FOUND", reason: "accountNotFound" });
-      const period = {
-        account: fleet.id,
-        from: "2026-11-01",
-        to: "2026-11-30",
-      };
-      const [periodic] = valueOf<string[]>(
-        world.call("billing.invoice.periodic", period)
+      // The fleet's cap of the first order and the owner's rest of it, a draft for each payer.
+      const drafts = (workOrder: unknown) =>
+        valueOf<string[]>(
+          world.call("billing.invoice.fromWorkOrder", { workOrder })
+        ).map((draft) => {
+          const { account, subtotal } = rowOf(
+            world.call("billing.invoice:get", draft)
+          );
+          return [account, subtotal];
+        });
+      expect(drafts(fleetOrder.id)).toEqual(
+        expect.arrayContaining([
+          [fleet.id, 60_000],
+          [owner.id, 40_000],
+        ])
       );
-      const invoice = rowOf(
-        world.call("billing.invoice:get", periodic as string)
-      );
-      // The fleet's cap of the first order and the whole of its own order.
-      expect(invoice).toMatchObject({
-        account: fleet.id,
-        subtotal: 160_000,
-        note: "Dönem: 01.11.2026 – 30.11.2026",
-      });
-      expect(valueOf(world.call("billing.invoice.periodic", period))).toEqual(
-        []
-      );
-      // The owner's rest of the first order is its own draft.
-      const [ownersPart] = valueOf<string[]>(
-        world.call("billing.invoice.fromWorkOrder", {
-          workOrder: fleetOrder.id,
-        })
-      );
-      expect(
-        rowOf(world.call("billing.invoice:get", ownersPart as string))
-      ).toMatchObject({ account: owner.id, subtotal: 40_000 });
+      expect(drafts(ownOrder.id)).toEqual([[fleet.id, 100_000]]);
       expect(
         refusalOf(
           world.call("billing.invoice.fromWorkOrder", {
@@ -534,12 +476,6 @@ describe("work order summaries in other modules", () => {
       >(world.call("party.caller.lookup", { phone: "05321112233" }));
       expect(hit?.openWorkOrders.map((order) => order.id)).toEqual([open.id]);
       expect([open.id, done.id]).toContain(hit?.lastVisit?.id);
-      const history = valueOf<{
-        workOrders: { id: string }[];
-        repairTotal: number;
-      }>(world.call("asset.object.history", { object: car.object }));
-      expect(history.workOrders.map((order) => order.id)).toEqual([open.id]);
-      expect(history.repairTotal).toBe(0);
     },
     SLOW
   );
@@ -547,29 +483,17 @@ describe("work order summaries in other modules", () => {
 
 describe("work order summaries without the workorder module", () => {
   it(
-    "answers no orders for an account, a caller and an object",
+    "answers no orders for a caller",
     () => {
       const bare = createTestWorld({
         modules: ["core", "party", "attachments", "asset", "vehicle", "shell"],
       });
       try {
-        const person = save(bare, "party.account", {
+        save(bare, "party.account", {
           name: "Can Arslan",
           kind: "individual",
           phone: "0532 111 22 33",
         });
-        const car = save(bare, "vehicle.profile", {
-          plate: "34 can 34",
-          owner: person.id,
-        });
-        expect(
-          valueOf(bare.call("asset.object.history", { object: car.object }))
-        ).toMatchObject({ workOrders: [], repairTotal: 0 });
-        expect(
-          valueOf(
-            bare.call("party.parentAccount.summary", { account: person.id })
-          )
-        ).toMatchObject({ openWorkOrders: [] });
         expect(
           valueOf(bare.call("party.caller.lookup", { phone: "05321112233" }))
         ).toEqual([

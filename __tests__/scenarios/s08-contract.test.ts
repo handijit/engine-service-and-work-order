@@ -219,11 +219,6 @@ describe("S08: the contract, its visits and its accrual", () => {
           open: 100_000,
         }),
       ]);
-      expect(
-        valueOf<ContractRow[]>(world.call("contract.overdue.list")).map(
-          (row) => row.code
-        )
-      ).toEqual(["SZ-000001"]);
       valueOf(
         world.call("billing.payment.collect", {
           account: customer.id,

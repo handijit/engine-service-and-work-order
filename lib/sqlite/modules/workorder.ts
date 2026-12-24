@@ -917,10 +917,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           return {};
         }),
     }),
-    "workorder.repeat.find": operation({
-      input: z.object({ id }),
-      run: (input) => workOrders.findRepeats(input),
-    }),
     "workorder.repeat.link": operation({
       input: z.object({ id, version, repeatOf: id.nullable() }),
       undo: "Tekrarlayan arıza bağı değişti",

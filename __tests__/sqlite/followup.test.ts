@@ -355,14 +355,6 @@ describe("recall: the list's record and the steps", () => {
             })
             .rows.map((item) => item.due_on)
         ).toEqual(["2026-11-20", "2026-11-25"]);
-        expect(
-          valueOf(
-            world.call("recall.conversion", {
-              from: "2030-01-01",
-              to: "2030-01-31",
-            })
-          )
-        ).toEqual({ listed: 0, invited: 0, booked: 0, workOrders: 0 });
         const [row] = world.call<Page>("recall.recall:list", {
           search: "deniz",
         }).rows as [Row];
@@ -581,57 +573,6 @@ describe("commission: the rule record", () => {
         expect(refusalOf(world.call("commission.rule:get", rule.id)).code).toBe(
           "NOT_FOUND"
         );
-      } finally {
-        world.close();
-      }
-    },
-    SLOW
-  );
-});
-
-describe("staff: the working hours", () => {
-  it(
-    "keeps a technician's weekly hours on its resource, replaced whole",
-    () => {
-      const world = createTestWorld({ now: () => NOW });
-      try {
-        const technician = save(world, "staff.employee", { name: "Usta" });
-        save(world, "planning.resource", {
-          name: "Usta",
-          employee: technician.id,
-        });
-        const week = [1, 2, 3, 4, 5].map((weekday) => ({
-          weekday,
-          start: "08:30",
-          end: "18:00",
-        }));
-        expect(
-          valueOf(
-            world.call("staff.availability.save", {
-              employee: technician.id,
-              hours: week,
-            })
-          )
-        ).toEqual({ hours: 5 });
-        valueOf(
-          world.call("staff.availability.save", {
-            employee: technician.id,
-            hours: [{ weekday: 6, start: "09:00", end: "13:00" }],
-          })
-        );
-        expect(
-          valueOf(
-            world.call("staff.availability.hours", { employee: technician.id })
-          )
-        ).toEqual([{ weekday: 6, start: "09:00", end: "13:00" }]);
-        expect(
-          refusalOf(
-            world.call("staff.availability.save", {
-              employee: technician.id,
-              hours: [{ weekday: 8, start: "25:00", end: "18:00" }],
-            })
-          ).code
-        ).toBe("INVALID");
       } finally {
         world.close();
       }

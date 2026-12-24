@@ -139,10 +139,6 @@ const period = (
         default: "month",
         quickRanges: ["today", "last7", "last30", "month", "year", "custom"],
       };
-/** A working hours row's minutes (`HH:MM` to `HH:MM`, domain-scheduling's availability). */
-const MINUTES_SQL = `((CAST(substr(a.ends_at, 1, 2) AS INTEGER) * 60 + CAST(substr(a.ends_at, 4, 2) AS INTEGER))
-  - (CAST(substr(a.starts_at, 1, 2) AS INTEGER) * 60 + CAST(substr(a.starts_at, 4, 2) AS INTEGER)))`;
-
 /** A period that opens on this month: a report too heavy over the whole history (S28). */
 const monthly = (column: string, label: string): ReportFilter => ({
   key: "period",
@@ -563,7 +559,7 @@ const serviceReports = ({
     }),
     report("planning", "R05", {
       title: `${RESOURCE_TERM} iş yükü ve tamamlanan iş`,
-      description: `Dönemde her ${RESOURCE_LOWER} için planlı süre, çalışma saatlerine (yoksa günlük kapasiteye) göre doluluk ve tamamlanan ${WORK_ORDERS_LOWER}.`,
+      description: `Dönemde her ${RESOURCE_LOWER} için planlı süre, günlük kapasiteye göre doluluk ve tamamlanan ${WORK_ORDERS_LOWER}.`,
       keywords: "doluluk usta personel",
       source: (values) => {
         const [from, to] = daysOf(values);
@@ -571,24 +567,7 @@ const serviceReports = ({
           sql: `SELECT q.*, CASE WHEN q.capacity_min IS NULL OR q.capacity_min = 0 THEN NULL
                 ELSE CAST(q.planned_min * 10000 / q.capacity_min AS INTEGER) END AS occupancy
             FROM (SELECT r.id AS id, r.name AS name, r.name_sort AS name_sort,
-                CASE WHEN EXISTS (SELECT 1 FROM scheduling_availability a
-                    WHERE a.resource_id = r.id AND a.deleted_at IS NULL AND a.weekday IS NOT NULL
-                      AND a.available = 1)
-                  THEN (WITH RECURSIVE days(day) AS (SELECT ? UNION ALL
-                      SELECT date(day, '+1 day') FROM days WHERE day < ?)
-                    SELECT MAX(0, COALESCE(SUM(CASE WHEN a.weekday IS NOT NULL
-                        THEN ${MINUTES_SQL} ELSE -${MINUTES_SQL} END), 0))
-                    FROM days d JOIN scheduling_availability a ON a.resource_id = r.id
-                      AND a.deleted_at IS NULL
-                      AND ((a.weekday = (CAST(strftime('%w', d.day) AS INTEGER) + 6) % 7 + 1
-                          AND a.available = 1
-                          AND (a.valid_from IS NULL OR d.day >= a.valid_from)
-                          AND (a.valid_to IS NULL OR d.day <= a.valid_to))
-                        OR (a.date = d.day AND a.available = 0 AND a.starts_at IS NOT NULL))
-                    WHERE NOT EXISTS (SELECT 1 FROM scheduling_availability x
-                      WHERE x.resource_id = r.id AND x.deleted_at IS NULL AND x.date = d.day
-                        AND x.available = 0 AND x.starts_at IS NULL))
-                  ELSE r.daily_capacity_min * (julianday(?) - julianday(?) + 1) END
+                r.daily_capacity_min * (julianday(?) - julianday(?) + 1)
                   AS capacity_min,
                 COALESCE((SELECT SUM(CAST(round((julianday(sa.ends_at) - julianday(sa.starts_at))
                     * 1440) AS INTEGER)) FROM scheduling_allocation sa
@@ -603,8 +582,6 @@ const serviceReports = ({
               FROM scheduling_resource r
               WHERE r.deleted_at IS NULL AND r.kind = 'person') q`,
           params: [
-            from,
-            to,
             to,
             from,
             from,

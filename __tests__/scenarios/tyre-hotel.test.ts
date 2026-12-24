@@ -460,6 +460,7 @@ describe("the tyre hotel's storage reads, rack layout and seasons", () => {
           plate: "34 ABC 123",
           owner: ayse.id,
         });
+        const freeBins = ["A-01", "A-02", "A-03", "A-04", "A-05", "A-06"];
         const store = (season: string, size = "205/55 R16") => {
           const set = receive(world, {
             account: ayse.id,
@@ -467,12 +468,9 @@ describe("the tyre hotel's storage reads, rack layout and seasons", () => {
             type: "tire_set",
             tire: { size, season },
           });
-          const [bin] = valueOf<{ code: string }[]>(
-            world.call("safekeeping.position.suggest", { item: set.id })
-          );
           valueOf(
             world.call("safekeeping.place", {
-              binScan: (bin as { code: string }).code,
+              binScan: freeBins.shift(),
               labelScan: set.label,
             })
           );

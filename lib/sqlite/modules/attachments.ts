@@ -49,14 +49,6 @@ const attachmentsOperations = (world: ServiceWorld): ModuleOps => {
       },
     });
   const handwritten = operationTable(world, "attachments", {
-    "attachments.list": operation({
-      input: z.object({ entity, tag: z.string().optional() }),
-      run: ({ entity: owner, tag }) =>
-        store.listDocuments({
-          entity: owner,
-          ...(tag === undefined ? {} : { tag }),
-        } as never),
-    }),
     "attachments.compare": operation({
       input: z.object({
         entity,

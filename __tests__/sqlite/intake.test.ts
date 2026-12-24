@@ -147,14 +147,6 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         const entity = { type: "workorder.work_order", id: order };
         attach(world, entity, "intake", "front", "3");
         attach(world, entity, "delivery", "front", "4");
-        expect(
-          valueOf<{ angle: string }[]>(
-            world.call("intake.compare", { workOrder: order })
-          )
-        ).toMatchObject([{ angle: "front", label: "Ön" }]);
-        expect(
-          refusalOf(world.call("intake.compare", { workOrder: MISSING })).reason
-        ).toBe("workOrderNotFound");
         const images = [
           { tag: "intake", angle: "front", title: "on", image: PNG },
           { tag: "intake", angle: "roof", title: "tavan", image: PNG },

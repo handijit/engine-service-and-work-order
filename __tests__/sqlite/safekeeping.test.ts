@@ -132,12 +132,6 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
             })
           ).reason
         ).toBe("workOrderNotFound");
-        expect(
-          refusalOf(
-            world.call("safekeeping.position.suggest", { item: MISSING })
-          ).reason
-        ).toBe("itemNotFound");
-
         // Ready and waiting: the uncollected list, a call logged.
         valueOf(
           world.call("safekeeping.release", {

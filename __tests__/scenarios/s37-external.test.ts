@@ -170,7 +170,7 @@ describe("S37: external service", () => {
           ).reason
         ).toBe("externalJobClosed");
 
-        // A third goes out and is called back: the work order goes on.
+        // A third goes to another branch.
         const third = started();
         const job = valueOf<{ id: string }>(
           world.call("workorder.external.send", {
@@ -195,15 +195,6 @@ describe("S37: external service", () => {
             })
           ).rows[0]?.vendor
         ).toBeNull();
-        expect(
-          refusalOf(
-            world.call("workorder.external.cancel", { id: job.id, version: 9 })
-          ).reason
-        ).toBe("externalJobChanged");
-        valueOf(
-          world.call("workorder.external.cancel", { id: job.id, version: 1 })
-        );
-        expect(statusOf(third.id)).toBe("in_progress");
         expect(
           refusalOf(
             world.call("workorder.external.return", {

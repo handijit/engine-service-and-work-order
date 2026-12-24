@@ -1,14 +1,7 @@
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
-import {
-  deliver,
-  refusalOf,
-  reportRows,
-  save,
-  SLOW,
-  valueOf,
-} from "../support/world";
+import { deliver, refusalOf, save, SLOW, valueOf } from "../support/world";
 
 const DAY = 86_400_000;
 
@@ -98,56 +91,6 @@ describe("the nightly scans: uncollected goods, no satisfaction call", () => {
             })
           )
         ).toMatchObject({ code: "WRONG_STATUS", reason: "workOrderEnded" });
-      } finally {
-        world.close();
-      }
-    },
-    SLOW
-  );
-});
-
-describe("R05: the occupancy over the working hours", () => {
-  it(
-    "counts an usta's weekly hours less the days away, another's daily capacity",
-    () => {
-      const world = createTestWorld({
-        now: () => Date.parse("2026-11-16T09:00:00.000Z"),
-      });
-      try {
-        const technician = save(world, "staff.employee", { name: "Usta" });
-        save(world, "planning.resource", {
-          name: "Usta",
-          employee: technician.id,
-        });
-        save(world, "planning.resource", {
-          name: "Kalfa",
-          employee: save(world, "staff.employee", { name: "Kalfa" }).id,
-          daily_capacity_min: 600,
-        });
-        valueOf(
-          world.call("staff.availability.save", {
-            employee: technician.id,
-            hours: [1, 2, 3, 4, 5].map((weekday) => ({
-              weekday,
-              start: "08:30",
-              end: "18:00",
-            })),
-          })
-        );
-        valueOf(
-          world.call("staff.availability.markAbsent", {
-            employee: technician.id,
-            from: "2026-11-12",
-            to: "2026-11-12",
-          })
-        );
-        const rows = reportRows(world, "R05", {
-          period: { from: "2026-11-09", to: "2026-11-15" },
-        });
-        // Monday to Friday, 570 minutes a day, Thursday away; the kalfa 600 a day of the seven.
-        expect(
-          Object.fromEntries(rows.map((row) => [row.name, row.capacity_min]))
-        ).toEqual({ Usta: 4 * 570, Kalfa: 7 * 600 });
       } finally {
         world.close();
       }

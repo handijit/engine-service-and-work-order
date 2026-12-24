@@ -300,17 +300,6 @@ const externalOperations = (world: ServiceWorld): ModuleOps => {
           .version,
       }),
     }),
-    "workorder.external.cancel": operation({
-      input: z.object({ id, version }),
-      undo: "Dış servis gönderimi iptal edildi",
-      run: ({ id: jobId, version: stored }) => {
-        const job = rows.update(jobId, outJob(jobId, stored).version, {
-          status: "cancelled",
-        });
-        flow.step(job.work_order_id, "resume");
-        return { version: job.version };
-      },
-    }),
     "workorder.external.receivePackage": operation({
       input: z.object({
         packageNo: z.string().trim().min(1),

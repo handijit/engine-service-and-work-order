@@ -426,20 +426,6 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
         return taken;
       },
     }),
-    "safekeeping.position.suggest": operation({
-      input: z.object({
-        item: id,
-        limit: z.number().int().min(1).max(50).optional(),
-      }),
-      run: ({ item, limit }) =>
-        safekeeping
-          .suggestBins({
-            warehouseId: requiredItem(item).warehouseId,
-            itemId: item as never,
-            limit: limit ?? 5,
-          })
-          .map((bin) => ({ id: bin.id, code: bin.code, zone: bin.zone })),
-    }),
     "safekeeping.place": operation({
       input: z.object({
         binScan: z.string().min(1),

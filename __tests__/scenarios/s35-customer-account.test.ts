@@ -446,40 +446,8 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
   );
 
   it(
-    "keeps the devir's day, takes it off at 0, and refuses a wrong payment day",
+    "keeps the devir's day and takes it off at 0",
     () => {
-      const order = orderOf(customer.id);
-      // Nothing is owed of an order without lines.
-      expect(
-        refusalOf(
-          world.call("billing.due.set", {
-            workOrder: order.id,
-            dueOn: "2026-11-20",
-          })
-        )
-      ).toMatchObject({ code: "WRONG_STATUS", reason: "nothingDue" });
-      line(order.id, 24_000);
-      expect(
-        refusalOf(
-          world.call("billing.due.set", {
-            workOrder: order.id,
-            dueOn: "2026-11-01",
-          })
-        )
-      ).toMatchObject({ code: "INVALID", reason: "dueBeforeToday" });
-      expect(
-        valueOf(
-          world.call("billing.due.set", {
-            workOrder: order.id,
-            dueOn: "2026-11-20",
-          })
-        )
-      ).toMatchObject({ open: 24_000, dueOn: "2026-11-20" });
-      // The payment day follows the debt when a line changes it.
-      line(order.id, 6_000);
-      expect(
-        valueOf(world.call("workorder.delivery", { workOrder: order.id }))
-      ).toMatchObject({ vatIncluded: { due: 30_000 }, dueOn: "2026-11-20" });
       // "Önceki borcu" changed later keeps its first day; 0 takes it off.
       now += 3 * DAY;
       const card = rowOf(world.call("party.account:get", customer.id));

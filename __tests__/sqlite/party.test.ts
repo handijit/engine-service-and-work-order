@@ -386,7 +386,7 @@ describe("party: locations and contact persons", () => {
 
 describe("party: section 5.2's operations", () => {
   it(
-    "replaces a person, sums a parent account, finds and merges duplicates, recognises a caller",
+    "recognises a caller by the account, its person and its places",
     () => {
       const fleet = save(world, "party.account", {
         name: "Filo A.Ş.",
@@ -401,66 +401,11 @@ describe("party: section 5.2's operations", () => {
         plate: "06 AB 1234",
         owner: branch.id,
       });
-      const person = save(world, "party.contact-person", {
+      save(world, "party.contact-person", {
         account: fleet.id,
-        name: "Eski Yetkili",
-        phone: "0532 000 00 01",
-      });
-      const replaced = valueOf<string>(
-        world.call("party.contactPerson.replace", {
-          id: person.id,
-          version: person.version,
-          on: "2026-12-01",
-          name: "Yeni Yetkili",
-          phone: "0532 000 00 02",
-        })
-      );
-      expect(rowOf(world.call("party.contact-person:get", replaced)).name).toBe(
-        "Yeni Yetkili"
-      );
-
-      const summary = valueOf<{
-        children: { id: string }[];
-        objects: string[];
-        balance: number;
-      }>(world.call("party.parentAccount.summary", { account: fleet.id }));
-      expect(summary.children.map((child) => child.id)).toEqual([branch.id]);
-      expect(summary.objects).toHaveLength(1);
-      expect(summary.balance).toBe(0);
-      expect(car.owner).toBe(branch.id);
-
-      const twin = save(world, "party.account", {
-        name: "Filo AŞ",
-        kind: "fleet",
+        name: "Yeni Yetkili",
         phone: "0532 000 00 02",
       });
-      const found = valueOf<{ account: string; reasons: string[] }[]>(
-        world.call("party.duplicates.find", {
-          phone: "05320000002",
-          exclude: fleet.id,
-        })
-      );
-      expect(found.map((one) => one.account)).toEqual([twin.id]);
-      expect(
-        valueOf<unknown[]>(
-          world.call("party.duplicates.find", { name: "Filo A.Ş." })
-        ).length
-      ).toBeGreaterThan(0);
-      const contact = world.read<{ version: number }>(
-        "SELECT c.version FROM party_contact c JOIN party_account a ON a.contact_id = c.id WHERE a.id = ?",
-        twin.id
-      )[0] as { version: number };
-      valueOf(
-        world.call("party.duplicates.merge", {
-          keep: fleet.id,
-          merge: twin.id,
-          version: contact.version,
-        })
-      );
-      expect(refusalOf(world.call("party.account:get", twin.id)).code).toBe(
-        "NOT_FOUND"
-      );
-
       const callers = valueOf<
         { account: string; person: unknown; objects: string[] }[]
       >(world.call("party.caller.lookup", { phone: "+90 532 000 00 02" }));
@@ -500,51 +445,10 @@ describe("party: section 5.2's operations", () => {
         valueOf(world.call("party.caller.lookup", { phone: "02125554433" }))
       ).toMatchObject([{ name: "Dolar Müşteri", objects: [] }]);
       expect(
-        valueOf(world.call("party.duplicates.find", { name: "Dolar Müşteri" }))
-      ).toMatchObject([{ name: "Dolar Müşteri" }]);
-      expect(
         refusalOf(world.call("party.caller.lookup", { phone: "12" }))
       ).toMatchObject({
         code: "INVALID",
         reason: "phoneUnreadable",
-      });
-    },
-    SLOW
-  );
-
-  it(
-    "logs an interaction with or without the record it is about",
-    () => {
-      const account = save(world, "party.account", {
-        name: "Müşteri",
-        kind: "individual",
-      });
-      const first = valueOf<string>(
-        world.call("party.interaction.log", {
-          account: account.id,
-          channel: "phone",
-          direction: "in",
-          summary: "Randevu istedi.",
-        })
-      );
-      valueOf(
-        world.call("party.interaction.log", {
-          account: account.id,
-          subjectType: "party.account",
-          subjectId: account.id,
-          channel: "phone",
-          direction: "out",
-          summary: "Geri arandı.",
-        })
-      );
-      expect(first).toHaveLength(36);
-      expect(
-        world.read("SELECT id FROM communication_interaction")
-      ).toHaveLength(2);
-      expect(
-        refusalOf(world.call("party.interaction.log", { account: account.id }))
-      ).toMatchObject({
-        code: "INVALID",
       });
     },
     SLOW

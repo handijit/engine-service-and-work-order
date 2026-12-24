@@ -129,9 +129,11 @@ describe("sample: maintenance contracts and montaj paketleri", () => {
         ).toBeGreaterThan(0);
         // The overdue one's latest fee is open, every other fee paid.
         expect(
-          valueOf<{ code: string }[]>(world.call("contract.overdue.list")).map(
-            (row) => row.code
+          valueOf<{ rows: { code: string; overdue: number }[] }>(
+            world.call("contract.list", {})
           )
+            .rows.filter((row) => row.overdue > 0)
+            .map((row) => row.code)
         ).toEqual(["SZ-000002"]);
         const packages = valueOf<{
           rows: { name: string; isPackage: boolean; parts: unknown[] }[];

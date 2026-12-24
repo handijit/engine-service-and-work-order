@@ -8,7 +8,6 @@ import {
 import type { CommercialDocument } from "@handijitcom/domain-commercial-document";
 import type { ProductDetail } from "@handijitcom/domain-product";
 import { ONE_UNIT } from "@handijitcom/domain-stock";
-import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { LineStock } from "@handijitcom/domain-work-order";
 import type {
   RecordServiceRow,
@@ -506,23 +505,6 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
         }));
       },
     }),
-    "parts.toOrder.retry": operation({
-      input: z.object({ product: id.optional() }).optional(),
-      undo: "Bekleyen kalemler yeniden denendi",
-      run: (input) => {
-        const card =
-          input?.product === undefined
-            ? null
-            : (product.products.get(input.product) ??
-              notFound(world, "product", "productNotFound"));
-        const reserved = workOrders.retryReservations(
-          card === null
-            ? {}
-            : { itemId: (card.variants[0] as { id: string }).id }
-        );
-        return { reserved, arrived: arriveReserved() };
-      },
-    }),
     "parts.purchaseOrder.draft": operation({
       input: z.object({
         items: z
@@ -899,90 +881,6 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
         }).version;
       },
     }),
-    "parts.line.stockOptions": operation({
-      input: z.object({ line: id }),
-      run: ({ line: lineId }) => {
-        // The line editor's choices (section 6.1 `work-order`, parts): the warehouses with what
-        // each can still give, and in the line's one the serials in stock no other line holds
-        // (a serial-tracked part) or where its quantity would come from, lot and location, with
-        // what is missing (a lot shortage is domain-work-order's `BLOCKED` on completion).
-        const line = stockedLine(lineId);
-        const card = cardOfVariant(line.itemId);
-        const held = (workOrders.lineStock({ id: line.id }) as LineStock)
-          .reserved;
-        const where = (locationId: string | null): string | null =>
-          locationId === null
-            ? null
-            : (stock.locations.get(locationId as never) as { code: string })
-                .code;
-        const warehouses = stock.warehouses
-          .list()
-          .filter((row) => row.code !== "EMANET")
-          .map((row) => ({
-            id: row.id as string,
-            code: row.code,
-            name: row.name,
-            available:
-              stock.available(line.itemId as never, row.id) +
-              (row.id === line.warehouseId ? held : 0),
-          }));
-        const takenElsewhere = new Set(
-          (
-            db
-              .prepare(
-                `SELECT serial_id AS id FROM workorder_line
-                 WHERE serial_id IS NOT NULL AND deleted_at IS NULL AND id <> ?`
-              )
-              .all(line.id) as { id: string }[]
-          ).map((row) => row.id)
-        );
-        const serials =
-          card.tracking === "serial"
-            ? stock.serials
-                .available(line.itemId as never, line.warehouseId as never)
-                .filter((serial) => !takenElsewhere.has(serial.id))
-                .map((serial) => ({
-                  serialNo: serial.serialNo,
-                  location: where(serial.locationId),
-                }))
-            : [];
-        const allocation =
-          card.tracking === "serial"
-            ? null
-            : stock.allocate({
-                variantId: line.itemId as never,
-                warehouseId: line.warehouseId as never,
-                quantity: line.quantity as never,
-                today: world.today(),
-              });
-        return {
-          tracking: card.tracking,
-          warehouse: line.warehouseId,
-          serialNo: line.serialNo,
-          warehouses,
-          serials,
-          sources:
-            allocation === null
-              ? []
-              : allocation.parts.map((part) => {
-                  const lot =
-                    part.lotId === null
-                      ? { lotNo: null, expiresOn: null }
-                      : (stock.lots.get(part.lotId) as {
-                          lotNo: string;
-                          expiresOn: string | null;
-                        });
-                  return {
-                    lot: lot.lotNo,
-                    expiresOn: lot.expiresOn,
-                    location: where(part.locationId),
-                    quantity: part.quantity as number,
-                  };
-                }),
-          missing: allocation === null ? 0 : (allocation.missing as number),
-        };
-      },
-    }),
     "parts.supplierReturn": operation({
       input: z.object({
         product: id,
@@ -1046,85 +944,6 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
           ] as never
         );
         return movement as string;
-      },
-    }),
-    "parts.supplierReturn.list": operation({
-      input: z.object({ supplier: id.optional() }).optional(),
-      run: (input) =>
-        db
-          .prepare(
-            `SELECT m.id AS id, m.date AS date, s.serial_no AS serialNo, p.name AS product,
-               m.source_id AS supplier, c.name AS supplierName, r.name AS reason,
-               NULLIF(m.note, '') AS workOrder
-             FROM stock_movement m
-             JOIN stock_serial s ON s.id = m.serial_id
-             JOIN product_variant v ON v.id = m.variant_id
-             JOIN product_product p ON p.id = v.product_id
-             JOIN party_account a ON a.id = m.source_id
-             JOIN party_contact c ON c.id = a.contact_id
-             LEFT JOIN stock_reason r ON r.id = m.reason_id
-             WHERE m.kind = 'purchase_return' AND m.source_type = ? AND m.reverses_id IS NULL
-               AND (? IS NULL OR m.source_id = ?)
-             ORDER BY m.created_at DESC, m.id`
-          )
-          .all(SUPPLIER_TYPE, input?.supplier ?? null, input?.supplier ?? null),
-    }),
-    "parts.countVariance.usage": operation({
-      input: z
-        .object({
-          product: id.optional(),
-          from: day.optional(),
-          to: day.optional(),
-        })
-        .optional(),
-      run: (input) => {
-        // Each warehouse short of a part: what it holds and the day of its last movement out.
-        const negative = db
-          .prepare(
-            `SELECT s.variant_id AS variant, p.id AS product, p.name AS name, s.quantity AS onHand,
-               s.warehouse_id AS warehouseId, wh.name AS warehouse,
-               (SELECT MAX(m.date) FROM stock_movement m
-                 WHERE m.variant_id = s.variant_id AND m.warehouse_id = s.warehouse_id
-                   AND m.deleted_at IS NULL AND m.direction < 0) AS since
-             FROM stock_summary s
-             JOIN stock_warehouse wh ON wh.id = s.warehouse_id
-             JOIN product_variant v ON v.id = s.variant_id
-             JOIN product_product p ON p.id = v.product_id
-             WHERE s.quantity < 0 AND (? IS NULL OR p.id = ?)
-             ORDER BY p.name, p.id, wh.name`
-          )
-          .all(input?.product ?? null, input?.product ?? null) as {
-          variant: string;
-          product: string;
-          name: string;
-          onHand: number;
-          warehouseId: string;
-          warehouse: string;
-          since: string | null;
-        }[];
-        return negative.map((item) => ({
-          ...item,
-          workOrders: db
-            .prepare(
-              `SELECT w.id AS id, w.code AS code, MAX(m.date) AS date,
-                 SUM(m.quantity * m.direction) * -1 AS quantity
-               FROM stock_movement m JOIN workorder_work_order w ON w.id = m.source_id
-               WHERE m.variant_id = ? AND m.warehouse_id = ? AND m.source_type = ?
-                 AND m.kind IN ('issue', 'sales_return')
-                 AND (? IS NULL OR m.date >= ?) AND (? IS NULL OR m.date <= ?)
-               GROUP BY w.id, w.code HAVING SUM(m.quantity * m.direction) < 0
-               ORDER BY date, w.code`
-            )
-            .all(
-              item.variant,
-              item.warehouseId,
-              WORK_ORDER_TYPE,
-              input?.from ?? null,
-              input?.from ?? null,
-              input?.to ?? null,
-              input?.to ?? null
-            ),
-        }));
       },
     }),
   });

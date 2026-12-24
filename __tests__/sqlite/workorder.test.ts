@@ -435,9 +435,6 @@ describe("workorder: parts, labour and the flow", () => {
         type: type.id,
         account: account.id,
       });
-      expect(
-        valueOf<unknown[]>(world.call("workorder.repeat.find", { id: next.id }))
-      ).toEqual([]);
       const linked = valueOf<number>(
         world.call("workorder.repeat.link", {
           id: next.id,

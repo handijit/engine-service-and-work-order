@@ -238,24 +238,6 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
         input: item.omit({ layout: true }),
         run: outputs.excel,
       }),
-      "outputs.template.save": operation({
-        input: z.object({
-          key: z.string().min(1),
-          version: z.number().int().min(1),
-          source: z.string().optional(),
-          css: z.string().optional(),
-          note: z.string().optional(),
-        }),
-        write: true,
-        run: ({ key, version, note, ...patch }) => {
-          const template = templates.get(key);
-          const draft = templates.saveDraft(template.id, version, patch);
-          const published = templates.publish(draft.id, draft.version, {
-            note: note ?? null,
-          });
-          return published;
-        },
-      }),
     }),
   };
 };

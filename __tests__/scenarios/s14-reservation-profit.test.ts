@@ -18,12 +18,6 @@ import {
   valueOf,
 } from "../support/world";
 
-type Usage = {
-  product: string;
-  onHand: number;
-  workOrders: { id: string; quantity: number }[];
-}[];
-
 // S14 (engine document section 9): 3 units in stock, two orders of 2 units each; the second waits;
 // the first drops to 1 and the second is tried again; the first is handed over, reopens, takes 3 and
 // is handed over again; the second too.
@@ -72,9 +66,6 @@ describe("S14: reservation and profitability", () => {
             quantity: 10_000,
           })
         );
-        expect(
-          valueOf(world.call("parts.toOrder.retry", { product: disc.id }))
-        ).toMatchObject({ reserved: 1 });
         expect(lineOf(world, second, secondLine).stock?.reserved).toBe(20_000);
 
         expect(deliver(world, first).warnings).toEqual([]);
@@ -100,22 +91,7 @@ describe("S14: reservation and profitability", () => {
         expect(deliver(world, second).warnings).toEqual([
           expect.stringContaining("Parça DISK"),
         ]);
-        // R37: the short stock and the orders that used it.
-        const usage = valueOf<Usage>(world.call("parts.countVariance.usage"));
-        expect(usage).toEqual([
-          expect.objectContaining({
-            product: disc.id,
-            onHand: -20_000,
-            // Where it is short and since when.
-            warehouse: expect.any(String),
-            since: "2026-11-12",
-            workOrders: [
-              expect.objectContaining({ id: first, quantity: 30_000 }),
-              expect.objectContaining({ id: second, quantity: 20_000 }),
-            ],
-          }),
-        ]);
-        // The same in R37: the short card, and its issues on the two orders.
+        // R37: the short card, and its issues on the two orders.
         const short = reportPage(world, "R37");
         const quantities = (kind: string) =>
           short.rows

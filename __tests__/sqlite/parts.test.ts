@@ -521,28 +521,12 @@ describe("parts: waits, purchase orders and goods receipts", () => {
           reason: "Hatalı ürün",
         })
       );
-      const returns = valueOf<Record<string, unknown>[]>(
-        world.call("parts.supplierReturn.list", { supplier: supplier.id })
-      );
-      expect(
-        returns.map(({ serialNo, reason, workOrder }) => ({
-          serialNo,
-          reason,
-          workOrder,
-        }))
-      ).toEqual([
-        { serialNo: "S1", reason: "Hatalı ürün", workOrder: null },
-        { serialNo: "S2", reason: "Arızalı geldi", workOrder: order.code },
-      ]);
-      expect(
-        valueOf<unknown[]>(world.call("parts.supplierReturn.list")).length
-      ).toBe(2);
     },
     SLOW
   );
 
   it(
-    "retries every waiting line, lists the short stock's orders by period, keeps a service line stockless",
+    "reserves a waiting line at the receipt, keeps a service line stockless",
     () => {
       const card = partCard(world, "P3");
       const line = partLine(world, order.id, card.id, 10_000);
@@ -552,21 +536,6 @@ describe("parts: waits, purchase orders and goods receipts", () => {
       // The receipt reserved the waiting line already; nothing is left to try.
       expect(lineOf(world, order.id, line).stock?.toOrder).toBe(false);
       expect(valueOf(world.call("parts.toOrder.list"))).toEqual([]);
-      expect(valueOf(world.call("parts.toOrder.retry"))).toMatchObject({
-        reserved: 0,
-      });
-      expect(
-        refusalOf(world.call("parts.toOrder.retry", { product: MISSING }))
-      ).toMatchObject({ code: "NOT_FOUND" });
-      expect(
-        valueOf(
-          world.call("parts.countVariance.usage", {
-            product: card.id,
-            from: "2026-11-01",
-            to: "2026-11-30",
-          })
-        )
-      ).toEqual([]);
       // A service card is no part: it does not come as a line.
       const service = save(world, "catalog.product", {
         code: "HIZ",
@@ -623,11 +592,6 @@ describe("parts: waits, purchase orders and goods receipts", () => {
             })
           ).fields
         ).toEqual(["warehouseId"]);
-        expect(
-          valueOf<{ openWorkOrders: unknown[] }>(
-            off.call("party.parentAccount.summary", { account: account.id })
-          ).openWorkOrders
-        ).toHaveLength(1);
       } finally {
         off.close();
       }

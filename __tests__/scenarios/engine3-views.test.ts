@@ -25,7 +25,7 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import { describe, expect, it } from "vitest";
 
 import { orderSetup, partCard, partLine } from "../support/parts";
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import { rowOf, save, SLOW, valueOf } from "../support/world";
 
 type Page<T> = { rows: T[]; total: number };
 
@@ -618,13 +618,8 @@ describe("engine 3.0: the screens' views", () => {
           ).customer.name
         ).toBe("Ayşe Yılmaz");
         const card = partCard(world, "P1");
-        const line = partLine(world, order.id, card.id, 10_000);
-        const options = valueOf<{ tracking: string; missing: number }>(
-          world.call("parts.line.stockOptions", { line })
-        );
-        expect(options.tracking).toBe("none");
-
-        const made = valueOf<{ id: string }>(
+        partLine(world, order.id, card.id, 10_000);
+        valueOf(
           world.call("forms.template.fields.save", {
             code: "K1",
             name: "Kabul",
@@ -632,18 +627,6 @@ describe("engine 3.0: the screens' views", () => {
             fields: [{ code: "f", label: "Soru", section: "", kind: "yes_no" }],
           })
         );
-        expect(
-          valueOf<{ fields: unknown[] }>(
-            world.call("forms.template.fields.get", { id: made.id })
-          ).fields
-        ).toHaveLength(1);
-        expect(
-          refusalOf(
-            world.call("forms.template.fields.get", {
-              id: "01a276b0-0000-7000-8000-000000000000",
-            })
-          ).code
-        ).toBe("NOT_FOUND");
         expect(rowOf(world.call("workorder.work-order:get", order.id)).id).toBe(
           order.id
         );

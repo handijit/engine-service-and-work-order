@@ -105,15 +105,7 @@ describe("S16: the recall list", () => {
         expect(
           rowOf(world.call("recall.recall:get", invited[0]?.id))
         ).toMatchObject({ status: "converted" });
-        expect(
-          valueOf(
-            world.call("recall.conversion", {
-              from: "2026-11-01",
-              to: "2026-11-30",
-            })
-          )
-        ).toEqual({ listed: 100, invited: 70, booked: 10, workOrders: 6 });
-        // R11 opens grouped by reason: the same funnel as `recall.conversion`.
+        // R11 opens grouped by reason: listed, invited, booked and converted.
         const funnel = reportPage(world, "R11");
         expect(funnel.rows.map((row) => row.values)).toEqual([
           expect.objectContaining({

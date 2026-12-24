@@ -77,7 +77,6 @@ it(
         )
       ).toMatchObject({ status: "closed", difference: 0 });
     }
-    valueOf(world.call("billing.dayEnd", {}));
     expect(
       valueOf<Row[]>(world.call("billing.cashSession.closed", {}))
     ).toHaveLength(4);

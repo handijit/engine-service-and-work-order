@@ -392,23 +392,6 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         }),
       }),
     }),
-    "warranty.brandClaim.paid": operation({
-      input: z.object({ ids: z.array(id).min(1) }),
-      undo: "Hakediş ödendi",
-      run: ({ ids }) => ({
-        marked: mark(ids, ["reported"], { status: "paid" }),
-      }),
-    }),
-    "warranty.brandClaim.rejected": operation({
-      input: z.object({
-        ids: z.array(id).min(1),
-        note: z.string().trim().min(1).max(500),
-      }),
-      undo: "Hakediş reddedildi",
-      run: ({ ids, note }) => ({
-        marked: mark(ids, ["ready", "reported"], { status: "rejected", note }),
-      }),
-    }),
   });
 };
 

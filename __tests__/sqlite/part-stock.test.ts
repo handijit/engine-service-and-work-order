@@ -11,22 +11,10 @@ import {
 } from "../support/parts";
 import { save, SLOW, valueOf, writer } from "../support/world";
 
-type Options = {
-  tracking: string;
-  serials: { serialNo: string }[];
-  sources: {
-    lot: string | null;
-    expiresOn: string | null;
-    location: string | null;
-  }[];
-};
-
-// A part line's stock as the work order reads it (`parts.line.stockOptions`): the serials free
-// in its warehouse (one fitted elsewhere is not offered) and where a lot-tracked quantity comes
-// from; the head of an order on a vehicle with its last meter reading.
-describe("a part line's stock and a vehicle's work order head", () => {
+// The head of an order on a vehicle, with its last meter reading; a serial given to a line.
+describe("a vehicle's work order head and a line's serial", () => {
   it(
-    "offers the free serials, the lot a quantity comes from, and reads the vehicle and its kilometre",
+    "reads the vehicle and its kilometre and gives a line its serial",
     () => {
       const world = createTestWorld();
       try {
@@ -128,47 +116,6 @@ describe("a part line's stock and a vehicle's work order head", () => {
             serialNo: "S2",
           })
         );
-        const serialLine = partLine(
-          world,
-          String(order.id),
-          String(serialCard.id),
-          10_000
-        );
-        const serials = valueOf<Options>(
-          world.call("parts.line.stockOptions", { line: serialLine })
-        );
-        expect(serials.serials.map((row) => row.serialNo)).toEqual(["S1"]);
-
-        const lotLine = partLine(
-          world,
-          String(order.id),
-          String(lotCard.id),
-          10_000
-        );
-        const lots = valueOf<Options>(
-          world.call("parts.line.stockOptions", { line: lotLine })
-        );
-        expect(lots.sources[0]).toMatchObject({
-          lot: "L-26",
-          expiresOn: "2027-06-30",
-          location: "A-01",
-        });
-        const plainLine = partLine(
-          world,
-          String(order.id),
-          String(plainCard.id),
-          10_000
-        );
-        const plainStock = valueOf<
-          Options & { warehouses: { code: string; available: number }[] }
-        >(world.call("parts.line.stockOptions", { line: plainLine }));
-        expect(plainStock.sources[0]).toMatchObject({
-          lot: null,
-          location: null,
-        });
-        expect(
-          plainStock.warehouses.find((row) => row.code === "YAN")?.available
-        ).toBe(0);
       } finally {
         world.close();
       }

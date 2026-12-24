@@ -45,15 +45,6 @@ describe("attachments: the records main's service keeps, listed and paired by an
           });
         }
         db.close();
-        const all = valueOf<unknown[]>(
-          world.call("attachments.list", { entity })
-        );
-        expect(all).toHaveLength(2);
-        expect(
-          valueOf<unknown[]>(
-            world.call("attachments.list", { entity, tag: "intake" })
-          )
-        ).toHaveLength(1);
         expect(
           valueOf<{ angle: string }[]>(
             world.call("attachments.compare", { entity })

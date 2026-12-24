@@ -75,49 +75,6 @@ describe("outputs: printouts and their templates", () => {
   );
 
   it(
-    "publishes a template's change as its next revision, which the next printout uses",
-    () => {
-      const world = createTestWorld();
-      try {
-        const [template] = world.read<{ id: string; version: number }>(
-          "SELECT id, version FROM doctemplate_template WHERE key = 'service.work-order'"
-        );
-        const published = valueOf<{ revision: { id: string } }>(
-          world.call("outputs.template.save", {
-            key: "service.work-order",
-            version: (template as { version: number }).version,
-            source: "<p>{{workOrder.code}}</p>",
-            note: "Sade",
-          })
-        );
-        expect(JSON.stringify(published)).toContain("Sade");
-        const [stored] = world.read<{ version: number }>(
-          "SELECT version FROM doctemplate_template WHERE key = 'service.work-order'"
-        );
-        valueOf(
-          world.call("outputs.template.save", {
-            key: "service.work-order",
-            version: (stored as { version: number }).version,
-            css: "p { margin: 0; }",
-          })
-        );
-        expect(
-          refusalOf(
-            world.call("outputs.template.save", {
-              key: "yok",
-              version: 1,
-              css: "p{}",
-            })
-          ).code
-        ).toBe("NOT_FOUND");
-      } finally {
-        world.close();
-      }
-    },
-    SLOW
-  );
-
-  it(
     "has nothing to print of a module off, and installs nothing while it is off itself",
     () => {
       const world = createTestWorld({

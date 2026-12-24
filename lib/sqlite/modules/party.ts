@@ -412,9 +412,6 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     },
   });
 
-  const id = z.string().min(1);
-  const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-
   /** A caller's open work orders and the last one (`workorder`'s summaries, when it is on). */
   const visitsOf = (
     account: string | undefined
@@ -434,91 +431,6 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     };
   };
   const handwritten = operationTable(world, "party", {
-    "party.contactPerson.replace": operation({
-      input: z.object({
-        id,
-        version: z.number().int().min(1),
-        on: day,
-        name: z.string().min(1),
-        title: z.string().optional(),
-        phone: z.string().optional(),
-        email: z.string().optional(),
-      }),
-      undo: "İlgili kişi değiştirildi",
-      run: ({ id: personId, version, on, ...person }) =>
-        party.persons.replace(personId, version, { ...person, on }).person.id,
-    }),
-    "party.parentAccount.summary": operation({
-      input: z.object({ account: id }),
-      run: ({ account }) => {
-        const children = party.contacts
-          .subAccounts(contactOf(account))
-          .map((contact) => accountOf(contact.id))
-          .filter((child): child is string => child !== undefined)
-          .map((child) => accountRow(readAccount(child) as AccountRaw));
-        const objects = world.services.asset.ownership
-          .byParty(account)
-          .concat(
-            children.flatMap((child) =>
-              world.services.asset.ownership.byParty(child.id)
-            )
-          );
-        const summaries = world.registry.workOrders.summaries;
-        return {
-          children,
-          objects: objects.map((row) => row.objectId),
-          // `workorder` registers its summaries; with it off the list stays empty.
-          openWorkOrders:
-            summaries === null
-              ? []
-              : summaries({
-                  accounts: [account, ...children.map((child) => child.id)],
-                  openOnly: true,
-                }),
-          balance: children.reduce(
-            (sum, child) => sum + (child.balance as number),
-            (readAccount(account) as AccountRaw).balance
-          ),
-        };
-      },
-    }),
-    "party.duplicates.find": operation({
-      input: z.object({
-        name: z.string().optional(),
-        taxNumber: z.string().optional(),
-        phone: z.string().optional(),
-        email: z.string().optional(),
-        exclude: z.string().optional(),
-      }),
-      run: ({ exclude, ...query }) =>
-        party.contacts
-          .suggestDuplicates({
-            ...query,
-            ...(exclude === undefined ? {} : { excludeId: contactOf(exclude) }),
-            order: "priority",
-          })
-          .map(({ contact, reasons }) => ({
-            account: accountOf(contact.id),
-            name: contact.name,
-            reasons,
-          })),
-    }),
-    "party.duplicates.merge": operation({
-      input: z.object({
-        keep: id,
-        merge: id,
-        version: z.number().int().min(1),
-      }),
-      write: true,
-      run: ({ keep, merge, version }) => {
-        party.contacts.merge({
-          keepId: contactOf(keep),
-          mergeId: contactOf(merge),
-          mergeVersion: version,
-        });
-        return {};
-      },
-    }),
     "party.caller.lookup": operation({
       input: z.object({ phone: z.string().min(1) }),
       run: ({ phone }) => {
@@ -546,36 +458,6 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
             ...visitsOf(account),
           };
         });
-      },
-    }),
-    "party.interaction.log": operation({
-      input: z.object({
-        account: id,
-        subjectType: z.string().optional(),
-        subjectId: z.string().optional(),
-        channel: z.string().min(1),
-        direction: z.string().min(1),
-        summary: z.string().min(1),
-      }),
-      undo: "Görüşme kaydedildi",
-      run: ({
-        account,
-        subjectType,
-        subjectId,
-        channel,
-        direction,
-        summary,
-      }) => {
-        contactOf(account);
-        return world.services.communication.recordInteraction({
-          partyType: PARTY_RECORD_TYPES.account,
-          partyId: account,
-          subjectType: subjectType ?? null,
-          subjectId: subjectId ?? null,
-          channel: channel as never,
-          direction: direction as never,
-          summary,
-        }).id;
       },
     }),
   });

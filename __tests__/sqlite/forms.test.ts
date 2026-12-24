@@ -202,23 +202,6 @@ describe("forms: templates and responses", () => {
           })
         )
       ).toMatchObject({ code: "NOT_FOUND", reason: "responseNotFound" });
-      const previous = valueOf<{ id: string }[]>(
-        world.call("forms.response.previous", {
-          object: target.id,
-          template: id,
-        })
-      );
-      expect(previous.map((row) => row.id)).toContain(first);
-      expect(
-        valueOf<unknown[]>(
-          world.call("forms.response.previous", {
-            object: target.id,
-            template: id,
-            limit: 1,
-          })
-        )
-      ).toHaveLength(1);
-
       const current = rowOf(world.call("forms.template:get", id));
       const removed = rowOf(
         world.call("forms.template:remove", { id, version: current.version })

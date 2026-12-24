@@ -54,15 +54,14 @@ describe("S11: safekeeping, the bin and the label check", () => {
           object: car.object,
         });
         // The hotel's shelf: two bins of block A.
-        const bins = ["A-01", "A-02"].map((code, index) =>
-          valueOf<string>(
+        for (const [index, code] of ["A-01", "A-02"].entries())
+          valueOf(
             world.call("safekeeping.bin.save", {
               code,
               zone: "A",
               pickOrder: index,
             })
-          )
-        );
+          );
 
         const set = valueOf<{ id: string; label: string }>(
           world.call("safekeeping.item.receive", {
@@ -88,11 +87,7 @@ describe("S11: safekeeping, the bin and the label check", () => {
           }
         );
 
-        // The first free bin, then the bin's label and the set's scanned (K-12's order).
-        const [first] = valueOf<{ id: string; code: string }[]>(
-          world.call("safekeeping.position.suggest", { item: set.id })
-        );
-        expect(first).toMatchObject({ id: bins[0], code: "A-01" });
+        // The bin's label, then the set's (K-12's order).
         expect(
           valueOf(
             world.call("safekeeping.place", {

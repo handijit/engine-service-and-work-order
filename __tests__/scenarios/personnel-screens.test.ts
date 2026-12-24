@@ -35,7 +35,6 @@ describe("Personel: the staff ledger's screens and contract", () => {
       "personnel.entry.remove",
       "personnel.expense.record",
       "personnel.ledger",
-      "personnel.pay.remove",
       "personnel.pay.set",
       "personnel.payment.record",
       "personnel.person",

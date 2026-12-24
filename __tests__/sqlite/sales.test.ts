@@ -582,10 +582,9 @@ describe("the sales module", () => {
         ["part", "Parça BORU", 10_000],
       ]);
       expect(
-        valueOf<unknown[]>(
-          world.call("billing.deposit.list", {
-            workOrder: accepted.workOrder.id,
-          })
+        world.read(
+          "SELECT id FROM treasury_movement WHERE kind = 'down_payment' AND source_id = ?",
+          accepted.workOrder.id
         )
       ).toHaveLength(1);
       // An accepted quote is decided.

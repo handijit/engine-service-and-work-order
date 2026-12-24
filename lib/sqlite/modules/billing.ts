@@ -15,7 +15,6 @@ import {
   receiptLiveData,
   receiptPrintData,
   sessionPrintData,
-  TREASURY_RECORD_TYPES,
   treasuryTemplates,
 } from "@handijitcom/domain-treasury";
 import type {
@@ -842,18 +841,6 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         issueDraft({ id: draft, version: requiredInvoice(draft).version }).id
     );
 
-  // --- Deposits --------------------------------------------------------------------------------
-  /** A deposit (`down_payment`) with what is left of it, not yet closing a debt. */
-  const depositOf = (movementId: string) => {
-    const movement = treasury.getMovement(movementId as never);
-    // A deposit always posts to its account's ledger (domain-treasury's `down_payment`).
-    const posting = party.ledger.findBySource(
-      TREASURY_RECORD_TYPES.movement,
-      movement.id
-    ) as { openAmount: number };
-    return { movement, open: posting.openAmount };
-  };
-
   const handwritten = operationTable(world, "billing", {
     "billing.invoice.fromWorkOrder": operation({
       input: z.object({ workOrder: id }),
@@ -931,69 +918,6 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             party: (row.party as { name: string }).name,
             payable: row.totals.payable,
           })),
-    }),
-    "billing.invoice.periodic": operation({
-      input: z.object({ account: id, from: day, to: day }),
-      undo: "Dönem faturası taslağı hazırlandı",
-      run: ({ account, from, to }) => {
-        if (from > to)
-          throw serviceError("INVALID", world.texts.periodDays, {
-            fields: [{ field: "to", message: world.texts.periodDays }],
-            details: { reason: "periodDays" },
-          });
-        if (party.accounts.get(account) === null)
-          notFound(world, "account", "accountNotFound");
-        const orders = db
-          .prepare(
-            `SELECT DISTINCT w.id AS id FROM workorder_work_order w
-             LEFT JOIN workorder_coverage c ON c.work_order_id = w.id AND c.deleted_at IS NULL
-             WHERE w.deleted_at IS NULL AND w.status IN ('completed', 'delivered', 'closed')
-               AND (w.customer_account_id = ? OR c.payer_account_id = ?)
-               AND w.completed_on BETWEEN ? AND ?
-             ORDER BY w.completed_on, w.code_key`
-          )
-          .all(account, account, from, to) as { id: string }[];
-        // Each order's lines owed by this account, carried with the order as their origin.
-        const linesOf = (pricesIncludeVat: boolean) =>
-          orders.flatMap(({ id: orderId }) => {
-            if (amounts.isVatIncluded(orderId) !== pricesIncludeVat) return [];
-            const order = requiredOrder(orderId);
-            if (isInvoiced(order.id, account)) return [];
-            return plansOf(order)
-              .filter((plan) => plan.account === account)
-              .flatMap(({ plan }) =>
-                plan.lines.map((line) => {
-                  const printed = invoiceLine(order, line);
-                  return {
-                    ...printed,
-                    description:
-                      line.kind === "line"
-                        ? `${order.code} · ${printed.description as string}`
-                        : printed.description,
-                    origin: { type: WORK_ORDER_TYPE, id: order.id },
-                  };
-                })
-              );
-          });
-        // One invoice says of all its prices whether their VAT is in them.
-        return [true, false].flatMap((pricesIncludeVat) => {
-          const lines = linesOf(pricesIncludeVat);
-          return lines.length === 0
-            ? []
-            : [
-                documents.createDraft({
-                  type: SALES_INVOICE,
-                  date: world.today(),
-                  accountId: account,
-                  note: world.texts.periodNote
-                    .replace("{from}", dayText(from))
-                    .replace("{to}", dayText(to)),
-                  pricesIncludeVat,
-                  lines,
-                }).id,
-              ];
-        });
-      },
     }),
     "billing.invoice.issue": operation({
       input: z.object({
@@ -1088,37 +1012,6 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         party.ledger.settle(order.customerAccountId as never);
         return { id: movement.id, number: movement.number };
       },
-    }),
-    "billing.deposit.list": operation({
-      input: z.object({ workOrder: id.optional(), account: id.optional() }),
-      run: ({ workOrder, account }) =>
-        (
-          db
-            .prepare(
-              `SELECT id FROM treasury_movement
-               WHERE deleted_at IS NULL AND kind = 'down_payment' AND reversed_by IS NULL
-                 AND (? IS NULL OR (source_type = ? AND source_id = ?))
-                 AND (? IS NULL OR party_account_id = ?)
-               ORDER BY date, created_at, id`
-            )
-            .all(
-              workOrder ?? null,
-              WORK_ORDER_TYPE,
-              workOrder ?? null,
-              account ?? null,
-              account ?? null
-            ) as { id: string }[]
-        ).map(({ id: movementId }) => {
-          const { movement, open } = depositOf(movementId);
-          return {
-            id: movement.id,
-            number: movement.number,
-            date: movement.date,
-            amount: movement.amount,
-            open,
-            workOrder: movement.sourceId,
-          };
-        }),
     }),
     // The customer's account (cari kart, UX.md item 8): its state, its statement, the debtors.
     "billing.account.state": operation({
@@ -1215,15 +1108,6 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           })),
           total,
         };
-      },
-    }),
-    // "Veresiye bırak" (ORTAK §17): the payment day of what is unpaid of a work order.
-    "billing.due.set": operation({
-      input: z.object({ workOrder: id, dueOn: day }),
-      write: true,
-      run: ({ workOrder, dueOn }) => {
-        debts.setDue(requiredOrder(workOrder), dueOn);
-        return debts.orderDebt(requiredOrder(workOrder));
       },
     }),
     // Bugün's "Ödenmemiş alacaklar": what the customers owe, and how much of it is overdue.
@@ -1343,19 +1227,6 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
              ORDER BY s.closed_at DESC, s.id DESC LIMIT ?`
           )
           .all(limit),
-    }),
-    "billing.dayEnd": operation({
-      input: z.object({
-        date: day.optional(),
-        tills: z.array(id).optional(),
-      }),
-      run: ({ date, tills: accounts }) =>
-        treasury.daySummary({
-          date: date ?? world.today(),
-          ...(accounts === undefined
-            ? {}
-            : { accountIds: accounts.map(tillOf) }),
-        }),
     }),
     // The money of the tills and the bank, newest first: collections and deposits in, the staff's
     // payments and the business's staff expenses out (Personel), reversals beside their lines.
