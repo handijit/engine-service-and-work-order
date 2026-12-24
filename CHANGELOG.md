@@ -7,6 +7,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [15.0.2] - 2026-12-24
+
+### Fixed
+
+- A part without a price shows "–" in its price cell; the part search says the stock before the code; the labour's
+  fields and "Yapılan işler" stand as far apart as the page's other blocks.
+
 ## [15.0.1] - 2026-12-24
 
 ### Fixed

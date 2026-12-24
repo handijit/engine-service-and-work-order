@@ -183,7 +183,7 @@ const priceCell = (
   moneyCell<Product>({
     minorDigits: 2,
     min: 0,
-    placeholder: "Fiyat yazın",
+    placeholder: "–",
     value: (row) => {
       const price = row[field];
       return price === null ? null : toKurus(price);

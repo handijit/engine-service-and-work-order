@@ -197,10 +197,10 @@ const usePartSearch = () => {
               value: row.id,
               label: row.name,
               description: [
-                row.code,
                 row.on_hand === null
                   ? ""
                   : `Stokta ${formatQuantity(row.on_hand as never, 2)}`,
+                row.code,
               ]
                 .filter(Boolean)
                 .join(" · "),
@@ -418,7 +418,7 @@ const usePartRows = ({
         moneyCell<PartRow>({
           minorDigits: 2,
           min: 0,
-          placeholder: "Fiyat yazın",
+          placeholder: "–",
           value: (row) =>
             row.unitPrice === null ? null : toKurus(row.unitPrice),
           onSave: (row, kurus) =>
