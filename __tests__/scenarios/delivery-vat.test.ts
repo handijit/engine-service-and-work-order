@@ -172,7 +172,7 @@ describe("the VAT of a job, asked once at Teslim et", () => {
   it(
     "on top of the prices, says the same 7.740 on the job, the list, the slip, the account and the invoice",
     () => {
-      // Another job of the customer's, older and still open: the payment closes it first.
+      // Another job of the customer's, older and still open: the payment is this one's.
       const older = order();
       setLabour(world, older, { unitPrice: 18_000_000 });
       const job = order();
@@ -213,11 +213,12 @@ describe("the VAT of a job, asked once at Teslim et", () => {
         subtotal: 645_000,
         vat_total: 129_000,
         payable: 774_000,
+        open_amount: 0,
       });
       // The older one, not paid for, still asks its own.
       expect(
         valueOf(world.call("workorder.line.list", { workOrder: older }))
-      ).toMatchObject({ total: 180_000, vatOnTop: 0 });
+      ).toMatchObject({ total: 180_000, vatOnTop: 0, due: 180_000 });
     },
     SLOW
   );

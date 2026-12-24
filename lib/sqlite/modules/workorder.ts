@@ -731,7 +731,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             ? 0
             : amounts.of(workOrder).vat,
           // What the customer still owes of this job.
-          due: world.registry.debts.port?.orderDue(order) ?? 0,
+          due: world.registry.debts.port?.orderDebt(order).open ?? 0,
         };
       },
     }),

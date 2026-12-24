@@ -1,5 +1,4 @@
-import type {
-  WORK_ORDER_STATES} from "@handijitcom/domain-work-order";
+import type { WORK_ORDER_STATES } from "@handijitcom/domain-work-order";
 import {
   COVERAGE_TYPES,
   workOrderDefinition,

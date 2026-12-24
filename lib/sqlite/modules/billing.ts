@@ -675,7 +675,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   /** A deposit's receipt names its work order; a collection says it in its description. */
   const receiptReference = (movementId: string): string | null => {
     const movement = treasury.getMovement(movementId as never);
-    return movement.sourceType === WORK_ORDER_TYPE
+    return movement.kind === "down_payment"
       ? paidFor(null, requiredOrder(movement.sourceId as string))
       : null;
   };
@@ -943,6 +943,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         method: z.enum(COLLECT_METHODS),
         till: id.optional(),
         description: z.string().optional(),
+        /** Paid at Teslim et: the work order's own debt is closed first. */
+        ownFirst: z.boolean().default(false),
       }),
       write: true,
       run: ({
@@ -953,6 +955,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         method,
         till,
         description,
+        ownFirst,
       }) => {
         // From the customer, the work order or the invoice alike (UX.md item 8): the payer's
         // account, the oldest debt first (ORTAK §17), a part of it as well.
@@ -967,6 +970,21 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             details: { reason: "accountRequired" },
           });
         const said = description ?? paidFor(invoice, order) ?? "";
+        if (ownFirst && order !== null) {
+          const own = treasury.recordMovement({
+            accountId: accountFor(method, till),
+            kind: "collection",
+            amount: amount as never,
+            date: world.today(),
+            method,
+            partyAccountId: accountId as never,
+            sourceType: WORK_ORDER_TYPE,
+            sourceId: order.id,
+            description: said,
+          });
+          debts.settleOwn(order);
+          return { id: own.id, number: own.number };
+        }
         const done = party.ledger.collect({
           accountId: accountId as never,
           date: world.today(),
@@ -1008,8 +1026,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           sourceId: order.id,
           ...(description === undefined ? {} : { description }),
         });
-        // A deposit closes the customer's oldest open debt, its work order's once it has one.
-        party.ledger.settle(order.customerAccountId as never);
+        // A deposit closes its work order's debt, once it has one; the rest the oldest.
+        debts.settleOwn(order);
         return { id: movement.id, number: movement.number };
       },
     }),

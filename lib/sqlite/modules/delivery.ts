@@ -165,6 +165,8 @@ const deliveryOperations = (
             : call<{ id: string }>("billing.payment.collect", {
                 workOrder: order.id,
                 ...payment,
+                // What is paid for this job closes it, not the customer's oldest debt.
+                ownFirst: true,
               }).id;
         // What is left unpaid goes on credit until its day (veresiye).
         if (dueOn !== undefined && debts().orderDebt(order).open > 0)
