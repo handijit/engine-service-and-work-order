@@ -18,7 +18,15 @@ import { ServiceProvider } from "../lib/react/kit";
 import { CustomerPage } from "../lib/react/pages/customers";
 import { WorkOrderPage } from "../lib/react/pages/work-order";
 import { orderSetup, partCard, partLine } from "./support/parts";
-import { deliver, save, SLOW, valueOf } from "./support/world";
+import {
+  deliver,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+} from "./support/world";
+import type { Row } from "./support/world";
 
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
@@ -316,7 +324,7 @@ describe("a job's papers and its customer", () => {
         name: "Bunu kullan: Veli C.",
         hidden: true,
       });
-      screen.getByText(/Bu işlem geri alınamaz/);
+      screen.getByText(/“Birleştirmeyi geri al” ile dönersiniz/);
       await settle(() => fireEvent.click(use));
       await settle(() =>
         fireEvent.click(
@@ -329,6 +337,83 @@ describe("a job's papers and its customer", () => {
         })
       );
       expect(world.call("party.account:get", keep)).toMatchObject({ ok: true });
+    },
+    SLOW
+  );
+});
+
+describe("cancelling a job opened again after its invoice", () => {
+  /** Hands the job over (with its invoice or not), opens it again and opens its cancel dialog. */
+  const openCancel = async (invoice: boolean): Promise<void> => {
+    setLabour(world, order, { unitPrice: 100_000, workDone: "Balata" });
+    deliver(world, order, { invoice });
+    const { version } = rowOf(world.call("workorder.work-order:get", order));
+    valueOf(
+      world.call("workorder.transition", {
+        id: order,
+        version,
+        transition: "reopen",
+        reason: "Yanlış teslim",
+      })
+    );
+    show(<WorkOrderPage id={order} />);
+    const menu = await screen.findByRole("button", { name: /Diğer işlemler/ });
+    await settle(() => fireEvent.click(menu));
+    const item = await screen.findByRole("menuitem", { name: /iptal et/ });
+    await settle(() => fireEvent.click(item));
+  };
+  /** The page keeps its closed dialogs mounted. */
+  const openDialog = (): HTMLElement =>
+    document.querySelector("dialog[open]") as HTMLElement;
+  const invoiceOf = (): Row =>
+    (
+      world.call("billing.invoice:list", {
+        filters: { "work-order": [order] },
+      }) as { rows: Row[] }
+    ).rows[0] as Row;
+
+  it.each([true, false])(
+    "names the invoice and takes it back with the job when it is ticked (%s)",
+    async (isTicked) => {
+      await openCancel(true);
+      const { number, status } = invoiceOf();
+      const dialog = openDialog();
+      expect(dialog.textContent).toContain(String(number));
+      const box = within(dialog).getByRole<HTMLInputElement>("checkbox", {
+        name: /Faturayı da iptal et/,
+        hidden: true,
+      });
+      expect(box.checked).toBe(true);
+      if (!isTicked) await settle(() => fireEvent.click(box));
+      await settle(() =>
+        fireEvent.change(
+          within(dialog).getByRole("textbox", { name: /Neden/, hidden: true }),
+          { target: { value: "Müşteri vazgeçti" } }
+        )
+      );
+      await settle(() =>
+        fireEvent.click(
+          within(dialog).getByRole("button", { name: "İptal et", hidden: true })
+        )
+      );
+      await waitFor(() =>
+        expect(
+          rowOf(world.call("workorder.work-order:get", order)).status
+        ).toBe("cancelled")
+      );
+      expect(invoiceOf().status).toBe(isTicked ? "cancelled" : status);
+    },
+    SLOW
+  );
+
+  it(
+    "asks only why when the job has no invoice",
+    async () => {
+      await openCancel(false);
+      const dialog = openDialog();
+      expect(
+        within(dialog).queryByRole("checkbox", { hidden: true })
+      ).toBeNull();
     },
     SLOW
   );

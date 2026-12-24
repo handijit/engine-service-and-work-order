@@ -570,6 +570,49 @@ describe("billing: an invoice and a payment taken back", () => {
   );
 
   it(
+    "cancels a job opened again with its invoice, or leaves the invoice when told so",
+    () => {
+      const reopened = () => {
+        const { account, order } = completedOrder(10_000);
+        const [invoice] = valueOf<{ id: string }[]>(
+          world.call("billing.invoice.issueWorkOrder", { workOrder: order.id })
+        ) as [{ id: string }];
+        const step = (transition: string, more: object = {}): unknown =>
+          world.call("workorder.transition", {
+            id: order.id,
+            version: rowOf(world.call("workorder.work-order:get", order.id))
+              .version,
+            transition,
+            reason: "Müşteri vazgeçti",
+            ...more,
+          });
+        const statusOf = (): unknown =>
+          rowOf(world.call("billing.invoice:get", invoice.id)).status;
+        valueOf(step("reopen"));
+        return { account, order, step, statusOf };
+      };
+
+      const both = reopened();
+      const standing = both.statusOf();
+      // Refused as a whole: the invoice is not taken back without the job.
+      refusalOf(both.step("cancel", { cancelInvoices: true, version: 1 }));
+      expect(both.statusOf()).toBe(standing);
+      valueOf(both.step("cancel", { cancelInvoices: true }));
+      expect(both.statusOf()).toBe("cancelled");
+      expect(balanceOf(both.account.id)).toBe(0);
+      expect(
+        rowOf(world.call("workorder.work-order:get", both.order.id)).status
+      ).toBe("cancelled");
+
+      const left = reopened();
+      valueOf(left.step("cancel"));
+      expect(left.statusOf()).toBe(standing);
+      expect(balanceOf(left.account.id)).toBe(0);
+    },
+    SLOW
+  );
+
+  it(
     "is made out to somebody else: the debt and the payment stay with the job's payer",
     () => {
       const { account, order, invoice } = paidOrder();

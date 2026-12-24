@@ -57,6 +57,7 @@ import {
   PlanDialog,
   SummaryDialog,
 } from "./work-order-dialogs";
+import { CancelInvoicedDialog } from "./cancel-invoiced";
 import { PapersDialog } from "./papers-dialog";
 import type { Paper } from "./papers-dialog";
 import type { Delivery } from "./work-order-dialogs";
@@ -112,6 +113,8 @@ type Invoice = {
   readonly open_amount: number;
   readonly account: string | null;
   readonly party_name: string;
+  /** The e-document recorded on it. */
+  readonly e_document_number: string | null;
   /** Whose debt it is of; another than `account` when it was made out to somebody else. */
   readonly payer: string | null;
 };
@@ -285,6 +288,8 @@ const WorkOrderPage = ({
   const isFree = free !== null;
   const isOver = order !== null && OVER.includes(order.status);
   const issued = (data?.invoices ?? []).filter(isIssued);
+  // What a cancelled job would leave standing (`rejected` is no longer valid by itself).
+  const standing = issued.filter(({ status }) => status !== "rejected");
   // A cancelled invoice stays in the list; its part can be invoiced again.
   const listed = (data?.invoices ?? []).filter(
     ({ status }) => status !== "draft"
@@ -294,7 +299,8 @@ const WorkOrderPage = ({
   /** A step of the flow; a refusal is said, the page is read again either way. */
   const transit = async (
     transition: string,
-    reason?: string
+    reason?: string,
+    more: { readonly cancelInvoices?: boolean } = {}
   ): Promise<void> => {
     if (order === null) return;
     setBusy(true);
@@ -306,6 +312,7 @@ const WorkOrderPage = ({
           version: order.version,
           transition,
           ...(reason === undefined ? {} : { reason }),
+          ...more,
         }
       );
       for (const warning of done.warnings ?? []) toast.warning(warning.message);
@@ -645,6 +652,10 @@ const WorkOrderPage = ({
       : [head?.object?.code ?? "", objectName]
           .filter((part) => part !== "")
           .join(" · ") || order.code;
+  const isCancellingInvoiced =
+    dialog?.kind === "reason" &&
+    dialog.transition === "cancel" &&
+    standing.length > 0;
   // A past day's job entered as handed over takes its lines afterwards, until its invoice.
   const isPastOpen =
     (head?.past?.deliveredOn ?? null) !== null && isOver && issued.length === 0;
@@ -1100,8 +1111,18 @@ const WorkOrderPage = ({
               if (await setWaiting(false)) await openDelivery();
             }}
           />
+          {isCancellingInvoiced ? (
+            <CancelInvoicedDialog
+              title={`${term("workOrder")} iptal edilsin mi?`}
+              invoices={standing}
+              onClose={() => setDialog(null)}
+              onSubmit={(reason, cancelInvoices) =>
+                transit("cancel", reason, { cancelInvoices })
+              }
+            />
+          ) : null}
           <PromptDialog
-            isOpen={dialog?.kind === "reason"}
+            isOpen={dialog?.kind === "reason" && !isCancellingInvoiced}
             title={
               dialog?.kind === "reason" && dialog.transition === "cancel"
                 ? `${term("workOrder")} iptal edilsin mi?`

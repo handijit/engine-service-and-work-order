@@ -212,6 +212,8 @@ type ServiceRegistry = {
           recipients?: readonly InvoiceRecipient[]
         ) => readonly string[])
       | null;
+    /** Takes an order's issued invoices back, as `billing.invoice.cancel` does each. */
+    cancel: ((orderId: string) => void) | null;
   };
   /**
    * The installation packages (`packages.ts`): a package picked on a work order, the lines that
@@ -501,7 +503,7 @@ const createServiceWorld = (
     parts: { sync: null },
     debts: { port: null },
     settle: { order: null },
-    invoices: { has: null, issue: null },
+    invoices: { has: null, issue: null, cancel: null },
     packages: { port: null },
     statementSources: new Map(),
     tasks: { add: null },

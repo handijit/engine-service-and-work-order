@@ -621,9 +621,19 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         version,
         transition: z.enum(USER_TRANSITIONS),
         reason: z.string().optional(),
+        // With `cancel`: the issued invoices of a job opened again are taken back with it.
+        cancelInvoices: z.boolean().optional(),
       }),
       write: true,
-      run: ({ id: subjectId, version: seen, transition, reason }) => {
+      run: ({
+        id: subjectId,
+        version: seen,
+        transition,
+        reason,
+        cancelInvoices = false,
+      }) => {
+        if (transition === "cancel" && cancelInvoices)
+          world.registry.invoices.cancel?.(subjectId);
         const result = workflow.transition(actor(), {
           subjectType: WORK_ORDER_TYPE,
           subjectId,

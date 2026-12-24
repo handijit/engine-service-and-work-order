@@ -56,6 +56,8 @@ All notable changes to this package are documented here. The format follows
 - A staff payment of a closed till day, removed, goes back into today's till; the closed day's count stays as it was.
 - An IMEI typed at the intake takes the phone, the first type of `asset.imeiTypes`, not the first by name.
 - A work type or a tyre set's size still missing is marked on its field, which takes the focus.
+- Cancelling a job opened again after its invoice names the invoice and takes it back with the job ("Faturayı da iptal
+  et", ticked; `workorder.transition` with `cancelInvoices`): the invoice stayed valid with the debt gone, unsaid.
 - An invoice cut after the shares of a split job changed is refused while the other share's invoice would make them more
   than the job; "Fatura kes" is on the job's page while any share of it has none.
 - A cancelled invoice counts in no report and in no comparison with the job's amount.

@@ -875,6 +875,20 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   world.registry.invoices.issue = (orderId, recipients) =>
     issueOrder(orderId, recipients).map((invoice) => invoice.id);
 
+  /** Takes an issued invoice back; one dated ahead on its own day. */
+  const cancelInvoice = (invoice: {
+    id: string;
+    date: string;
+  }): ReturnType<typeof documents.cancel> =>
+    documents.cancel(invoice.id, {
+      reason: world.texts.invoiceCancelReason,
+      date: invoice.date > world.today() ? invoice.date : world.today(),
+    });
+  world.registry.invoices.cancel = (orderId) => {
+    for (const invoice of invoicesOf(orderId))
+      if (invoice.status !== "draft") cancelInvoice(invoice);
+  };
+
   const handwritten = operationTable(world, "billing", {
     "billing.invoice.fromWorkOrder": operation({
       input: z.object({ workOrder: id }),
@@ -1000,11 +1014,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           throw serviceError("CONFLICT", world.texts.invoiceCancelled, {
             details: { reason: "invoiceCancelled" },
           });
-        const cancelled = documents.cancel(invoice.id, {
-          reason: world.texts.invoiceCancelReason,
-          // An invoice dated ahead is taken back on its own day.
-          date: invoice.date > world.today() ? invoice.date : world.today(),
-        });
+        const cancelled = cancelInvoice(invoice);
         return { id: cancelled.id, number: cancelled.number };
       },
     }),
