@@ -2,7 +2,7 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { rowOf, save, valueOf } from "../support/world";
+import { deliver, save, valueOf } from "../support/world";
 
 type Page = { rows: { values: Record<string, unknown> }[] };
 
@@ -103,18 +103,7 @@ describe("the contract reports", () => {
       workOrder: { id: string };
     };
     now = Date.parse(`${visit.dueOn}T09:00:00.000Z`) + 3 * 86_400_000;
-    for (const transition of ["start", "complete"]) {
-      const { version } = rowOf(
-        world.call("workorder.work-order:get", visit.workOrder.id)
-      );
-      valueOf(
-        world.call("workorder.transition", {
-          id: visit.workOrder.id,
-          version,
-          transition,
-        })
-      );
-    }
+    deliver(world, visit.workOrder.id);
     const visits = page("service.r13", {
       period: { from: visit.dueOn, to: visit.dueOn },
     }).rows.map((row) => row.values);

@@ -151,7 +151,6 @@ describe("a job entered after its day", () => {
       expect(history.map((row) => row.transition)).toEqual([
         null,
         "start",
-        "complete",
         "deliver",
       ]);
       expect(deliveredAt.slice(0, 10)).toBe(DELIVERED);
@@ -160,7 +159,7 @@ describe("a job entered after its day", () => {
   );
 
   it(
-    "is on no board and asks for nothing",
+    "is no open job and asks for nothing",
     () => {
       const { id } = enter();
       addPart(id);
@@ -168,9 +167,6 @@ describe("a job entered after its day", () => {
         world.call("intake.start", { code: "34 ABC 123" })
       );
       expect(start.objects[0]?.openWorkOrders).toEqual([]);
-      expect(
-        JSON.stringify(valueOf(world.call("planning.workshopBoard", {})))
-      ).not.toContain(id);
       expect(all("SELECT id FROM reminder_task")).toEqual([]);
     },
     SLOW
@@ -250,22 +246,6 @@ describe("a job entered after its day", () => {
   );
 
   it(
-    "asks the customer nothing for a line of a job already over",
-    () => {
-      const { id } = enter();
-      setLabour(world, id, { unitPrice: 1_000_000, workDone: "Ayar" });
-      expect(
-        all(
-          "SELECT approval_status FROM workorder_line WHERE work_order_id = ?",
-          id
-        )
-      ).toEqual([{ approval_status: "approved" }]);
-      expect(orderOf(id).status).toBe("delivered");
-    },
-    SLOW
-  );
-
-  it(
     "says a kilometre reading that clashes with a later one, and keeps the job",
     () => {
       valueOf(world.call("asset.meter.post", { object: car, value: 40_000 }));
@@ -307,7 +287,7 @@ describe("a job entered after its day", () => {
     () => {
       const { id } = enter({ deliveredOn: undefined });
       expect(orderOf(id)).toMatchObject({
-        status: "open",
+        status: "in_progress",
         opened_on: RECEIVED,
         completed_on: null,
       });

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { orderAndReceive } from "../support/parts";
 import {
+  deliver,
   refusalOf,
   rowOf,
   save,
@@ -77,16 +78,6 @@ describe("deleting a customer or a vehicle", () => {
     save(world, "party.account", { name, kind }).id;
   const version = (channel: string, id: string): number =>
     rowOf(world.call(`${channel}:get`, id)).version;
-  const step = (id: string, ...transitions: string[]): void => {
-    for (const transition of transitions)
-      valueOf(
-        world.call("workorder.transition", {
-          id,
-          version: version("workorder.work-order", id),
-          transition,
-        })
-      );
-  };
   let type: string;
   let kind: string;
   let ayse: string;
@@ -115,7 +106,7 @@ describe("deleting a customer or a vehicle", () => {
       ...cover,
     });
     setLabour(world, id, { unitPrice, workDone: "Kaporta onarımı" });
-    step(id, "start", "complete");
+    deliver(world, id);
     return id;
   };
   const issue = (made: unknown): string => {

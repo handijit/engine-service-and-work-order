@@ -276,8 +276,7 @@ describe("the warranty module", () => {
           brand: arcelik.id,
         })
       );
-      step(third, "start");
-      step(third, "complete");
+      deliver(world, third);
       const rejected = month().rows.find(
         (row) => row.workOrder.id === third
       ) as Claim;
@@ -296,8 +295,7 @@ describe("the warranty module", () => {
           payer: customer.id,
         })
       );
-      step(other, "start");
-      step(other, "complete");
+      deliver(world, other);
       expect(month().rows).toHaveLength(2);
       expect(
         valueOf<Claims>(

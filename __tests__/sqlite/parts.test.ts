@@ -114,18 +114,17 @@ describe("parts: waits, purchase orders and goods receipts", () => {
     () => {
       const card = partCard(world, "P1");
       const line = partLine(world, order.id, card.id, 10_000);
-      const labour = valueOf<string>(
+      const own = valueOf<string>(
         world.call("workorder.line.add", {
           workOrder: order.id,
-          kind: "labour",
-          description: "İşçilik",
+          description: "Müşterinin getirdiği parça",
           quantity: 10_000,
           unitPrice: 100,
           vatRate: 2000,
         })
       );
       expect(
-        refusalOf(world.call("parts.wait.update", { line: labour }))
+        refusalOf(world.call("parts.wait.update", { line: own }))
       ).toMatchObject({ code: "WRONG_STATUS", reason: "lineNotStocked" });
       expect(
         refusalOf(world.call("parts.wait.update", { line: MISSING }))
@@ -568,7 +567,7 @@ describe("parts: waits, purchase orders and goods receipts", () => {
           })
         )
       ).toEqual([]);
-      // A service card's line takes no warehouse.
+      // A service card is no part: it does not come as a line.
       const service = save(world, "catalog.product", {
         code: "HIZ",
         name: "Yıkama",
@@ -577,15 +576,15 @@ describe("parts: waits, purchase orders and goods receipts", () => {
         sale_price: 100,
         vat_rate: 2000,
       });
-      const washed = valueOf<string>(
-        world.call("workorder.line.add", {
-          workOrder: order.id,
-          kind: "service",
-          product: service.id,
-          quantity: 10_000,
-        })
-      );
-      expect(lineOf(world, order.id, washed).stock).toBeNull();
+      expect(
+        refusalOf(
+          world.call("workorder.line.add", {
+            workOrder: order.id,
+            product: service.id,
+            quantity: 10_000,
+          })
+        )
+      ).toMatchObject({ code: "INVALID" });
     },
     SLOW
   );

@@ -4,6 +4,7 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  deliver,
   refusalOf,
   rowOf,
   save,
@@ -125,15 +126,7 @@ describe("the field module", () => {
         object: s.device.id,
         complaint: "Kapı contası",
       });
-      for (const step of ["start", "complete"])
-        valueOf(
-          world.call("workorder.transition", {
-            id: earlier,
-            version: rowOf(world.call("workorder.work-order:get", earlier))
-              .version,
-            transition: step,
-          })
-        );
+      deliver(world, earlier);
       const second = job(
         {
           type: s.field.id,
@@ -194,21 +187,13 @@ describe("the field module", () => {
         account: s.customer.id,
         complaint: "Havuzda atölye",
       });
-      // A done job waiting to be handed over has nothing left to plan: no pool.
+      // A job that is over has nothing left to plan: no pool.
       const doneField = job({
         type: s.field.id,
         account: s.customer.id,
-        complaint: "Bitti, teslim bekliyor",
+        complaint: "Bitti",
       });
-      for (const step of ["start", "complete"])
-        valueOf(
-          world.call("workorder.transition", {
-            id: doneField,
-            version: rowOf(world.call("workorder.work-order:get", doneField))
-              .version,
-            transition: step,
-          })
-        );
+      deliver(world, doneField);
       type Board = {
         items: { workOrder: string | null }[];
         pool: { id: string }[];
@@ -481,25 +466,8 @@ describe("the field module", () => {
         object: bare.id,
         complaint: "Ses yok",
       });
-      for (const step of ["start", "complete"]) {
-        if (step === "complete")
-          rowOf(
-            world.call("workorder.work-order:save", {
-              id: earlier,
-              version: rowOf(world.call("workorder.work-order:get", earlier))
-                .version,
-              work_done: "Hoparlör değişti",
-            })
-          );
-        valueOf(
-          world.call("workorder.transition", {
-            id: earlier,
-            version: rowOf(world.call("workorder.work-order:get", earlier))
-              .version,
-            transition: step,
-          })
-        );
-      }
+      setLabour(world, earlier, { workDone: "Hoparlör değişti" });
+      deliver(world, earlier);
       const unplanned = job({
         type: s.installation.id,
         account: s.customer.id,

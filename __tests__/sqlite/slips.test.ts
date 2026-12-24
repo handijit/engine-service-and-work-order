@@ -2,7 +2,14 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 const PAPERS = ["A4", "A5", "receipt-80"];
 let world: TestWorld;
@@ -38,16 +45,6 @@ const version = (id: string): number =>
   rowOf(world.call("workorder.work-order:get", id)).version;
 const change = (id: string, fields: object): void => {
   save(world, "workorder.work-order", { id, version: version(id), ...fields });
-};
-const move = (id: string, ...transitions: string[]): void => {
-  for (const transition of transitions)
-    valueOf(
-      world.call("workorder.transition", {
-        id,
-        version: version(id),
-        transition,
-      })
-    );
 };
 const rename = (name: string): void => {
   save(world, "party.account", {
@@ -103,7 +100,7 @@ describe("the intake and the delivery slip", () => {
       }).id;
       const repair = take(device);
       const handed = take(device);
-      move(handed, "start", "complete", "deliver");
+      deliver(world, handed);
       for (const ofDevice of [
         slip("intake-receipt", repair),
         slip("delivery-receipt", handed),
@@ -130,7 +127,7 @@ describe("the intake and the delivery slip", () => {
     "gives the delivery slip the address, the complaint and the finding, each only when written",
     () => {
       const bare = take(vehicle("34 ABC 124"));
-      move(bare, "start", "complete", "deliver");
+      deliver(world, bare);
       for (const paper of PAPERS) {
         const text = slip("delivery-receipt", bare, paper);
         for (const word of ["Adres", "Şikâyet", "ŞİKÂYET", "Tespit"])
@@ -148,26 +145,28 @@ describe("the intake and the delivery slip", () => {
           city: "İstanbul",
         })
       );
-      move(full, "start");
       change(full, { finding: "Balata bitmiş" });
-      // An outside job is in the total, so it is on the slip.
       valueOf(
         world.call("workorder.line.add", {
           workOrder: full,
-          kind: "external_service",
-          description: "Disk taşlama",
+          description: "Fren balatası",
           quantity: 10_000,
           unitPrice: 1_000_000,
           vatRate: 2000,
         })
       );
-      move(full, "complete", "deliver");
+      setLabour(world, full, {
+        unitPrice: 1_000_000,
+        workDone: "Disk taşlama",
+      });
+      deliver(world, full);
       for (const paper of PAPERS) {
         const text = slip("delivery-receipt", full, paper);
         expect(text).toContain("Adres Atatürk Cad. 12, Kadıköy/İstanbul");
         expect(text).toContain("Şikâyet Fren sesi");
         expect(text).toContain("Tespit Balata bitmiş");
         expect(text).toContain("Disk taşlama");
+        expect(text).toContain("Fren balatası");
       }
       // Its lines are the job's as they were: nothing to correct.
       keep("delivery-receipt", full);
@@ -242,7 +241,7 @@ describe("the intake and the delivery slip", () => {
       const order = take(vehicle("34 ABC 128"));
       keep("delivery-receipt", order);
       expect(slipsOf("delivery-receipt", order).current).toBeNull();
-      move(order, "start", "complete", "deliver");
+      deliver(world, order);
       const first = slip("delivery-receipt", order);
       keep("delivery-receipt", order);
       // The money taken since is no correction of the slip.
@@ -256,7 +255,7 @@ describe("the intake and the delivery slip", () => {
         })
       );
       change(order, { work_done: "Balata yeniden takıldı" });
-      move(order, "complete", "deliver");
+      deliver(world, order);
       expect(slip("delivery-receipt", order)).toContain("Balata yeniden");
       const { slips, isChanged } = slipsOf("delivery-receipt", order);
       expect([slips.length, isChanged]).toEqual([1, false]);
@@ -347,11 +346,10 @@ describe("the intake and the delivery slip", () => {
     const choices = valueOf<{ offered: string[] }>(
       world.call("core.document.choices", undefined)
     );
-    expect(choices.offered).toEqual(["logo", "phone", "vat", "photos", "note"]);
+    expect(choices.offered).toEqual(["logo", "phone", "photos", "note"]);
     valueOf(
       world.call("core.document.choices.save", {
         phone: false,
-        vat: false,
         note: "Bizi seçtiğiniz için teşekkürler.",
       })
     );

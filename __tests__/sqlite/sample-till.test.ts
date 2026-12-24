@@ -159,9 +159,9 @@ describe("the sample beside the company's own money", () => {
         const before = traces();
         valueOf(world.call("sample.load"));
         const [{ id }] = world.read(
-          "SELECT w.id FROM workorder_work_order w JOIN data_sample s ON s.row_id = w.id WHERE w.status = 'open' ORDER BY w.id LIMIT 1"
+          "SELECT w.id FROM workorder_work_order w JOIN data_sample s ON s.row_id = w.id WHERE w.status = 'in_progress' ORDER BY w.id LIMIT 1"
         ) as [{ id: string }];
-        step(world, id, "start");
+        deliver(world, id);
         valueOf(world.call("sample.clear"));
         expect(whole(world)).toBe(true);
         expect(

@@ -2,9 +2,9 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import { describe, expect, it } from "vitest";
 
 import {
+  deliver,
   refusalOf,
   reportRows,
-  rowOf,
   save,
   SLOW,
   valueOf,
@@ -40,18 +40,6 @@ describe("the nightly scans: uncollected goods, no satisfaction call", () => {
             account: owner.id,
             object: car.object,
           });
-        const move = (id: string, transitions: readonly string[]): void => {
-          for (const transition of transitions)
-            valueOf(
-              world.call("workorder.transition", {
-                id,
-                version: rowOf(world.call("workorder.work-order:get", id))
-                  .version,
-                transition,
-              })
-            );
-        };
-
         // A set kept and ready to be taken: a task at 7 days, none again, the next at 15.
         const kept = valueOf<{ id: string; label: string }>(
           world.call("safekeeping.item.receive", {
@@ -91,7 +79,7 @@ describe("the nightly scans: uncollected goods, no satisfaction call", () => {
 
         // Guard (7.0): a delivery opens no satisfaction call and there is no nightly call job.
         const delivered = order();
-        move(delivered.id, ["start", "complete", "deliver"]);
+        deliver(world, delivered.id);
         expect(
           world.read(
             `SELECT id FROM reminder_task WHERE kind = 'feedback.call'`
@@ -102,7 +90,6 @@ describe("the nightly scans: uncollected goods, no satisfaction call", () => {
         );
 
         // A closed work order keeps nothing new (S29).
-        move(delivered.id, ["close"]);
         expect(
           refusalOf(
             world.call("safekeeping.item.receive", {

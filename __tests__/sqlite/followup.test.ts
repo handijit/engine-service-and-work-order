@@ -10,10 +10,12 @@ import { describe, expect, it } from "vitest";
 
 import { partCard } from "../support/parts";
 import {
+  deliver,
   refusalOf,
   reportPage,
   rowOf,
   save,
+  setLabour,
   SLOW,
   valueOf,
   writer,
@@ -47,18 +49,7 @@ const setup = (world: TestWorld) => {
       account: account.id,
       object: car.object,
     });
-  const move = (orderId: string, ...transitions: string[]): void => {
-    for (const transition of transitions)
-      valueOf(
-        world.call("workorder.transition", {
-          id: orderId,
-          version: rowOf(world.call("workorder.work-order:get", orderId))
-            .version,
-          transition,
-        })
-      );
-  };
-  return { account, car, type, open, move };
+  return { account, car, type, open };
 };
 
 const tasks = (world: TestWorld): Task[] =>
@@ -71,11 +62,11 @@ describe("no complaints and no satisfaction call (7.0.0)", () => {
     () => {
       const world = createTestWorld({ now: () => NOW });
       try {
-        const { account, open, move } = setup(world);
+        const { account, open } = setup(world);
         const order = open();
         // Guard (7.0, ORTAK section 14): a delivery opens no task, no score is taken and
         // there are no complaints to open.
-        move(order.id, "start", "complete", "deliver");
+        deliver(world, order.id);
         expect(tasks(world)).toEqual([]);
         expect(() =>
           world.call("feedback.score.record", {
@@ -123,23 +114,23 @@ describe("messaging: the triggers (E14)", () => {
     () => {
       const world = createTestWorld({ now: () => NOW });
       try {
-        const { open, move } = setup(world);
-        const ready = save(world, "messaging.trigger", {
-          name: "İş hazır",
+        const { open } = setup(world);
+        const handedOver = save(world, "messaging.trigger", {
+          name: "Teslim edildi",
           event: "workorder.work_order.transitioned",
-          status: "completed",
-          template: "ready",
+          status: "delivered",
+          template: "thanks",
           channel: "sms",
         });
-        expect(ready).toMatchObject({
-          stage: null,
+        expect(handedOver).toMatchObject({
+          status: "delivered",
           active: true,
           channel: "sms",
         });
-        const staged = save(world, "messaging.trigger", {
+        const taken = save(world, "messaging.trigger", {
           name: "Onarıma alındı",
           event: "workorder.work_order.transitioned",
-          stage: "onarim",
+          status: "in_progress",
           template: "repair",
           channel: "sms",
         });
@@ -164,11 +155,14 @@ describe("messaging: the triggers (E14)", () => {
           }).total
         ).toBe(1);
         const changed = save(world, "messaging.trigger", {
-          id: staged.id,
-          version: staged.version,
+          id: taken.id,
+          version: taken.version,
           name: "Onarımda",
         });
-        expect(changed).toMatchObject({ name: "Onarımda", stage: "onarim" });
+        expect(changed).toMatchObject({
+          name: "Onarımda",
+          status: "in_progress",
+        });
         rowOf(
           world.call("messaging.trigger:remove", {
             id: off.id,
@@ -180,7 +174,7 @@ describe("messaging: the triggers (E14)", () => {
         ).toBe("NOT_FOUND");
 
         const order = open();
-        move(order.id, "start", "complete");
+        deliver(world, order.id);
         expect(
           tasks(world)
             .filter((task) => task.kind === "messaging.inform")
@@ -188,7 +182,7 @@ describe("messaging: the triggers (E14)", () => {
         ).toEqual(
           expect.arrayContaining([
             "Müşteriye bilgi ver: IE000001 (repair)",
-            "Müşteriye bilgi ver: IE000001 (ready)",
+            "Müşteriye bilgi ver: IE000001 (thanks)",
           ])
         );
 
@@ -237,9 +231,8 @@ describe("dashboard: the four figures, today's plan, the attention list", () => 
     () => {
       const world = createTestWorld({ now: () => NOW });
       try {
-        const { open, move } = setup(world);
+        const { open } = setup(world);
         const order = open();
-        move(order.id, "start");
         valueOf(
           world.call("messaging.task.create", {
             about: { type: "workorder.work_order", id: order.id },
@@ -260,8 +253,8 @@ describe("dashboard: the four figures, today's plan, the attention list", () => 
         expect(tiles.figures.map((card) => card.id)).toEqual([
           "workorder.open",
           "billing.collected",
-          "approval.waiting",
           "parts.waiting",
+          "recall.listed",
         ]);
         expect(tiles.figures[0]?.result.rows[0]?.values).toEqual({ count: 1 });
         expect(tiles.today.map((card) => card.id)).toEqual(["planning.today"]);
@@ -316,13 +309,13 @@ describe("dashboard: the four figures, today's plan, the attention list", () => 
   );
 });
 
-describe("recall: the list's record, the steps and the deferred lines", () => {
+describe("recall: the list's record and the steps", () => {
   it(
-    "lists a deferred line near its day, dismisses, invites, books and refuses what does not fit",
+    "lists a plan near its day, dismisses, invites, books and refuses what does not fit",
     () => {
       const world = createTestWorld({ now: () => NOW });
       try {
-        const { open, account, type } = setup(world);
+        const { account, car } = setup(world);
         // A plan of an object nobody owns any more: no one to call.
         const sold = save(world, "vehicle.profile", {
           plate: "35 SAT 02",
@@ -342,59 +335,26 @@ describe("recall: the list's record, the steps and the deferred lines", () => {
           version: object.version,
           owner: null,
         });
-        // A deferred line of a work order without an object.
-        const bare = save(world, "workorder.work-order", {
-          type: type.id,
-          account: account.id,
-        });
-        valueOf(
-          world.call("workorder.line.add", {
-            workOrder: bare.id,
-            kind: "service",
-            description: "Klima bakımı",
-            quantity: 10_000,
-            unitPrice: 1_000_000,
-            vatRate: 2000,
-            approvalStatus: "deferred",
-            deferUrgency: "watch",
-            deferUntil: "2026-11-25",
-          })
-        );
-        const order = open();
-        valueOf(
-          world.call("workorder.line.add", {
-            workOrder: order.id,
-            kind: "part",
-            description: "Ön balata",
-            quantity: 10_000,
-            unitPrice: 1_000_000,
-            vatRate: 2000,
-            approvalStatus: "deferred",
-            deferUrgency: "soon",
-            deferUntil: "2026-11-20",
-          })
-        );
-        valueOf(
-          world.call("workorder.line.add", {
-            workOrder: order.id,
-            kind: "part",
-            description: "Arka balata",
-            quantity: 10_000,
-            unitPrice: 1_000_000,
-            vatRate: 2000,
-            approvalStatus: "deferred",
-            deferUrgency: "watch",
-            deferUntil: "2027-03-01",
-          })
-        );
+        const plan = (name: string, startOn: string) =>
+          save(world, "asset.plan", {
+            object: car.object,
+            name,
+            interval_unit: "month",
+            interval_every: 12,
+            start_on: startOn,
+            reminder_days: 15,
+          });
+        plan("Klima bakımı", "2025-11-25");
+        plan("Fren kontrolü", "2025-11-20");
+        plan("Yağ değişimi", "2026-03-01");
         expect(valueOf(world.call("recall.scan"))).toEqual({ added: 2 });
         expect(
           world
             .call<Page>("recall.recall:list", {
-              filters: { reason: ["deferred"] },
+              filters: { reason: ["maintenance"] },
             })
-            .rows.map((item) => item.object)
-        ).toEqual([expect.any(String), null]);
+            .rows.map((item) => item.due_on)
+        ).toEqual(["2026-11-20", "2026-11-25"]);
         expect(
           valueOf(
             world.call("recall.conversion", {
@@ -407,8 +367,8 @@ describe("recall: the list's record, the steps and the deferred lines", () => {
           search: "deniz",
         }).rows as [Row];
         expect(row).toMatchObject({
-          reason: "deferred",
-          title: "Ertelenen iş: Ön balata",
+          reason: "maintenance",
+          title: expect.stringContaining("Fren kontrolü"),
           due_on: "2026-11-20",
           status: "listed",
         });
@@ -472,7 +432,7 @@ describe("recall: the list's record, the steps and the deferred lines", () => {
           refusalOf(world.call("recall.markInvited", { id: "yok", version: 1 }))
         ).toMatchObject({ code: "NOT_FOUND", reason: "recallNotFound" });
 
-        // A later line's row comes with a later scan; removed, it is gone.
+        // A later plan's row comes with a later scan; removed, it is gone.
         valueOf(world.call("recall.scan", { on: "2027-02-20" }));
         const later = world
           .call<Page>("recall.recall:list", {
@@ -499,30 +459,19 @@ describe("recall: the list's record, the steps and the deferred lines", () => {
 
 describe("commission: the rule record", () => {
   it(
-    "saves, lists by name and method, scopes by service, removes",
+    "saves, lists by name and method, pays the labour's person, removes",
     () => {
       const world = createTestWorld({ now: () => NOW });
       try {
-        const labour = save(world, "catalog.product", {
-          code: "ISC",
-          name: "İşçilik",
-          kind: "labor",
-          unit: "adet",
-          sale_price: 1_000_000,
-          vat_rate: 2000,
-        });
-        expect(labour.kind).toBe("labor");
         const technician = save(world, "staff.employee", { name: "Usta" });
         const rule = save(world, "commission.rule", {
-          name: "Saatlik",
-          method: "hourly",
-          amount: 5_000,
-          services: [labour.id],
+          name: "İş başı",
+          method: "per_job",
+          amount: 10_000,
           employee: technician.id,
           active: false,
         });
         expect(rule).toMatchObject({
-          services: [labour.id],
           repair_types: [],
           employee: technician.id,
           active: false,
@@ -531,37 +480,30 @@ describe("commission: the rule record", () => {
         const changed = save(world, "commission.rule", {
           id: rule.id,
           version: rule.version,
-          name: "Saatlik işçilik",
-          employee: "",
+          name: "İş başı ustalık",
           active: true,
         });
-        expect(changed.employee).toBeNull();
+        expect(changed.employee).toBe(technician.id);
         save(world, "commission.rule", {
           name: "Yüzde",
           method: "percent",
           rate: 1000,
         });
         expect(
-          world.call<Page>("commission.rule:list", { search: "saatlik" }).total
+          world.call<Page>("commission.rule:list", { search: "ustalık" }).total
         ).toBe(1);
         expect(
           world.call<Page>("commission.rule:list", {
             filters: { method: ["percent"] },
           }).total
         ).toBe(1);
-        // A labour line of the card: its service is a scope key of the fact.
-        const { open, move } = setup(world);
+        const { open } = setup(world);
         const order = open();
-        valueOf(
-          world.call("workorder.line.add", {
-            workOrder: order.id,
-            kind: "labour",
-            product: labour.id,
-            quantity: 20_000,
-            employee: technician.id,
-          })
-        );
-        move(order.id, "start", "complete");
+        setLabour(world, order.id, {
+          unitPrice: 20_000_000,
+          employee: technician.id,
+        });
+        deliver(world, order.id);
         const computed = valueOf<{
           period: { id: string; version: number; totalAmount: number };
         }>(
@@ -570,7 +512,7 @@ describe("commission: the rule record", () => {
             endsOn: "2026-11-30",
           })
         );
-        // Two hours at 50,00 (the service's own rule, more specific than the 10 %).
+        // 100,00 a job (the person's own rule, more specific than the 10 %).
         expect(computed.period.totalAmount).toBe(10_000);
         const month = valueOf<{
           period: { id: string };

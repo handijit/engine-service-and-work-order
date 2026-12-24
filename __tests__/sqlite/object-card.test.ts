@@ -104,42 +104,6 @@ describe("an object as people read it", () => {
         expect(textOf(render("work-order", order).html)).not.toContain(
           "Teslim eden"
         );
-        // The approval list (its record is the request) names the plate spaced too.
-        const line = valueOf<string>(
-          world.call("workorder.line.add", {
-            workOrder: order,
-            kind: "service",
-            description: "Balata",
-            quantity: 10_000,
-            unitPrice: 1_000_000,
-            vatRate: 2000,
-          })
-        );
-        const asked = valueOf<{ request: string }>(
-          world.call("approval.request", {
-            workOrder: order,
-            lines: [line],
-            mode: "codeless",
-            channel: "phone",
-          })
-        );
-        expect(textOf(render("approval-list", asked.request).html)).toContain(
-          "Plaka 34 ORN 100"
-        );
-        // The board's card too, and an order without an object has none there.
-        const bare = save(world, "workorder.work-order", {
-          type: type.id,
-          account: account.id,
-        });
-        const board = valueOf<{
-          cards: { id: string; object: string | null }[];
-        }>(world.call("planning.workshopBoard", {}));
-        expect(board.cards.find((card) => card.id === order)?.object).toBe(
-          "34 ORN 100"
-        );
-        expect(board.cards.find((card) => card.id === bare.id)?.object).toBe(
-          null
-        );
         // The labels name the plate spaced too.
         for (const [kind, record] of [
           ["workOrder", order],
@@ -211,45 +175,6 @@ describe("an object as people read it", () => {
         expect(text).toContain("Marka ve model –");
         // A type without a meter (a device) prints none, not an empty "Sayaç".
         expect(text).not.toContain("Sayaç");
-        // Two objects of one code (of two types): the request's list keeps the code as given.
-        const otherType = save(world, "asset.type", {
-          code: "yedek",
-          name: "Yedek cihaz",
-          identity_label: "Seri no",
-        });
-        save(world, "asset.object", {
-          type: otherType.id,
-          code: "SN-4411",
-          status: "active",
-        });
-        const line = valueOf<string>(
-          world.call("workorder.line.add", {
-            workOrder: withDevice.id,
-            kind: "service",
-            description: "Bakım",
-            quantity: 10_000,
-            unitPrice: 1_000_000,
-            vatRate: 2000,
-          })
-        );
-        const asked = valueOf<{ request: string }>(
-          world.call("approval.request", {
-            workOrder: withDevice.id,
-            lines: [line],
-            mode: "codeless",
-            channel: "phone",
-          })
-        );
-        expect(
-          textOf(
-            valueOf<Printed>(
-              world.call("outputs.render", {
-                output: "approval-list",
-                record: asked.request,
-              })
-            ).html
-          )
-        ).toContain("Kimlik no SN-4411");
         const bare = save(world, "workorder.work-order", {
           type: type.id,
           account: account.id,

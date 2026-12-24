@@ -3,7 +3,15 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { step } from "../support/parts";
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  refusalOf,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 type Due = {
   plan: string;
@@ -197,33 +205,21 @@ describe("Bakımı gelenler (ux/oto-servis.md 1.8)", () => {
       ).workOrder;
       // Called while the car is in: the call's row goes with the job when it is handed over.
       valueOf(world.call("maintenance.called", { plan }));
-      for (const [description, kind] of [
-        ["Motor yağı 5W-30 (4 L)", "part"],
-        ["Yağ filtresi", "part"],
-        ["Periyodik bakım işçiliği", "labour"],
-      ] as const)
+      for (const description of ["Motor yağı 5W-30 (4 L)", "Yağ filtresi"])
         valueOf(
           world.call("workorder.line.add", {
             workOrder: order.id,
-            kind,
             description,
             quantity: 10_000,
             unitPrice: 1_000_000,
             vatRate: 2000,
           })
         );
-      for (const transition of ["start", "complete"])
-        step(world, order.id, transition);
-      valueOf(
-        world.call("intake.delivery.complete", {
-          workOrder: order.id,
-          version: rowOf(world.call("workorder.work-order:get", order.id))
-            .version,
-          scan: order.code,
-          handedTo: "Sahibi",
-          dueOn: "2027-01-15",
-        })
-      );
+      setLabour(world, order.id, {
+        unitPrice: 1_000_000,
+        workDone: "Periyodik bakım",
+      });
+      deliver(world, order.id, { handedTo: "Sahibi", dueOn: "2027-01-15" });
       // Delivered: the plan counts from today's job; the vehicle leaves the list.
       expect(due()).toEqual([]);
       const after = valueOf<{
@@ -389,8 +385,7 @@ describe("Bakımı gelenler: the edges", () => {
           type: type.id,
           account: owner.id,
         });
-        for (const transition of ["start", "complete", "deliver"])
-          step(plain, loose.id, transition);
+        deliver(plain, loose.id);
         expect(list().map((row) => row.plate)).toEqual(["34 AAA 111"]);
         // A meter-only plan without readings has no day: not listed, no card.
         const meterOnly = read(b).plan as string;
@@ -457,24 +452,25 @@ describe("Bakımı gelenler: the edges", () => {
         name: "Periyodik bakım",
       });
       const owner = rowOf(world.call("asset.object:get", car)).owner as string;
-      const job = (lines: { description: string; kind: string }[]) => {
+      const job = (parts: string[], workDone = "") => {
         const order = save(world, "workorder.work-order", {
           type: type.id,
           account: owner,
           object: car,
         });
-        for (const line of lines)
+        for (const description of parts)
           valueOf(
             world.call("workorder.line.add", {
               workOrder: order.id,
-              ...line,
+              description,
               quantity: 10_000,
               unitPrice: 1_000_000,
               vatRate: 2000,
             })
           );
-        for (const transition of ["start", "complete", "deliver"])
-          step(world, order.id, transition);
+        if (workDone !== "")
+          setLabour(world, order.id, { unitPrice: 1_000_000, workDone });
+        deliver(world, order.id);
       };
       job([]);
       valueOf(world.call("maintenance.plans.ensure", {}));
@@ -484,16 +480,12 @@ describe("Bakımı gelenler: the edges", () => {
           world.call("maintenance.card.render", { object: car })
         ).html
       ).toContain('Son bakım</span><span class="hdl-one">18.12.2026</span>');
-      // Labour only, its oil without a grade printed as its name.
-      job([
-        { description: "Motor yağı", kind: "part" },
-        { description: "Bakım işçiliği", kind: "labour" },
-      ]);
+      // Its oil without a grade printed as its name.
+      job(["Motor yağı"], "Periyodik bakım");
       const card = valueOf<{ html: string }>(
         world.call("maintenance.card.render", { object: car })
       ).html;
       expect(card).toContain("Yağ: Motor yağı");
-      expect(card).toContain("Motor yağı, Bakım işçiliği");
       // The job's completion moved the plan on: nothing due.
       expect(due()).toEqual([]);
       // A job of no lines: nothing printed as done.

@@ -109,7 +109,7 @@ const REPAIR_TYPE = "repairType";
 /**
  * The commission module (`commission`, section 5.2): domain-commission's rules as a record
  * (`commission.rule`) and its rule periods computed from the work orders. A period's facts are the
- * labour amounts (VAT left out) of the work orders completed in it, each for its one staff member,
+ * labour amounts, as written on the job, of the work orders completed in it, each for its one staff member,
  * on its completion day, scoped by the work order's type; a return job's own labour is neither a base nor a job, and a return job confirmed
  * in the period takes back what its earlier job paid within the rule's window from that job's
  * delivery (its completion when it was never delivered). The approval locks the period

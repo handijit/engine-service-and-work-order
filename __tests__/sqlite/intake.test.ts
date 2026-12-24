@@ -69,7 +69,7 @@ const setup = (world: TestWorld) => {
 
 describe("intake: the counter's steps, the delivery and the slips", () => {
   it(
-    "finds the car, takes it in with its deferred work, goods and plan, and delivers it",
+    "finds the car, takes it in with its goods and plan, and delivers it",
     () => {
       const world = createTestWorld({
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),
@@ -81,25 +81,12 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             world.call("intake.start", { code: "99 ZZ 99" })
           ).objects
         ).toEqual([]);
-        // Deferred work from an earlier order and a set kept from the last season.
-        const earlier = save(world, "workorder.work-order", {
+        // An earlier job still open and a set kept from the last season.
+        save(world, "workorder.work-order", {
           type: type.id,
           account: owner.id,
           object,
         });
-        const deferred = valueOf<string>(
-          world.call("workorder.line.add", {
-            workOrder: earlier.id,
-            kind: "service",
-            description: "Silecek",
-            quantity: 10_000,
-            unitPrice: 10_000,
-            vatRate: 2000,
-            approvalStatus: "deferred",
-            deferUrgency: "soon",
-            deferUntil: "2026-12-01",
-          })
-        );
         valueOf(world.call("safekeeping.bin.save", { code: "B-01" }));
         const old = valueOf<{ label: string }>(
           world.call("safekeeping.item.receive", {
@@ -111,7 +98,6 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         );
         const found = valueOf<{
           objects: {
-            deferred: { id: string; version: number }[];
             safekeeping: { label: string }[];
             openWorkOrders: unknown[];
             ownerName: string | null;
@@ -140,7 +126,6 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             type: type.id,
             complaint: "Bakım",
             complaintCategory: "periyodik",
-            deferred: [{ id: deferred, version: entry.deferred[0]?.version }],
             safekeeping: { type: "tire_set", tire: { size: "205/55 r16" } },
             plan: {
               resources: [usta],
@@ -158,12 +143,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         ]);
         expect(
           rowOf(world.call("workorder.work-order:get", order)).status
-        ).toBe("planned");
-        expect(
-          valueOf<{ lines: { description: string }[] }>(
-            world.call("workorder.line.list", { workOrder: order })
-          ).lines.map((line) => line.description)
-        ).toEqual(["Silecek"]);
+        ).toBe("in_progress");
         const entity = { type: "workorder.work_order", id: order };
         attach(world, entity, "intake", "front", "3");
         attach(world, entity, "delivery", "front", "4");
@@ -205,86 +185,31 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         expect(render("comparison", { images })).toContain("Ön · sonrası");
         expect(render("comparison")).toContain("Eşleşen fotoğraf yok");
 
-        // The moved line waits for the customer again; approved, the work goes on.
-        const moved = valueOf<{ lines: { id: string; version: number }[] }>(
-          world.call("workorder.line.list", { workOrder: order })
-        ).lines;
-        valueOf(
-          world.call("workorder.line.setApproval", {
-            lines: moved,
-            status: "approved",
-          })
-        );
         setLabour(world, order, { unitPrice: 500_000, workDone: "Fren ayarı" });
-        // The delivery: by the object's code, the goods handed back by their labels.
-        valueOf(
-          world.call("workorder.transition", {
-            id: order,
-            version: rowOf(world.call("workorder.work-order:get", order))
-              .version,
-            transition: "start",
-          })
-        );
-        valueOf(
-          world.call("workorder.transition", {
-            id: order,
-            version: rowOf(world.call("workorder.work-order:get", order))
-              .version,
-            transition: "complete",
-          })
-        );
-        // The delivery's order by its number, whose it is and what is owed.
-        const code = rowOf(world.call("workorder.work-order:get", order))
-          .code as string;
+        // What the window asks before the delivery: what is owed and the goods still kept.
         expect(
-          valueOf(
-            world.call("intake.delivery.find", { number: code.toLowerCase() })
-          )
+          valueOf(world.call("workorder.delivery", { workOrder: order }))
         ).toMatchObject({
-          workOrder: { id: order, code, status: "completed" },
-          customer: "Ahmet Demir",
-          object: { code: "34 ABC 123" },
-          total: expect.any(Number),
-          // ORTAK §17: the work's lines are owed before any invoice.
-          due: expect.any(Number),
+          vatIncluded: { due: 5_000 },
+          vatOnTop: { due: 6_000 },
           dueOn: null,
+          isWaitingForParts: false,
+          kept: [finished.safekeeping.label],
         });
         expect(
-          valueOf(world.call("intake.delivery.find", { number: "IE999999" }))
-        ).toBeNull();
-        const bare = save(world, "workorder.work-order", {
-          type: type.id,
-          account: owner.id,
+          refusalOf(world.call("workorder.delivery", { workOrder: MISSING }))
+            .reason
+        ).toBe("workOrderNotFound");
+        const delivered = deliver(world, order, {
+          labels: [finished.safekeeping.label],
+          handedTo: "Ahmet Demir",
+          payment: { amount: 5_000, method: "cash" },
         });
-        expect(
-          valueOf(
-            world.call("intake.delivery.find", { number: bare.code as string })
-          )
-        ).toMatchObject({ object: null });
-        const verify = (scan: string) =>
-          valueOf<{ kind: string | null }>(
-            world.call("intake.delivery.verify", { workOrder: order, scan })
-          ).kind;
-        expect(verify("34 abc 123")).toBe("object");
-        expect(verify(finished.safekeeping.label)).toBe("item");
-        expect(verify("XX")).toBeNull();
-        const version = rowOf(
-          world.call("workorder.work-order:get", order)
-        ).version;
-        const delivered = valueOf<{
-          status: string;
-          kept: string[];
-          receipt: string;
-        }>(
-          world.call("intake.delivery.complete", {
-            workOrder: order,
-            version,
-            scan: finished.safekeeping.label,
-            handedTo: "Ahmet Demir",
-            payment: { amount: 12_000, method: "cash" },
-          })
-        );
-        expect(delivered).toMatchObject({ status: "closed", kept: [] });
+        expect(delivered).toMatchObject({
+          status: "closed",
+          kept: [],
+          receipt: expect.any(String),
+        });
         const receipt = render("delivery-receipt", { images });
         expect(receipt).toContain("Değişen parça yok");
         // The work done is its labour, the total a block of its own.
@@ -306,10 +231,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),
       });
       try {
-        const { owner, type, object } = setup(world);
-        valueOf(world.call("asset.labels.assign", { objects: [object] }));
-        const label = rowOf(world.call("asset.object:get", object))
-          .label_code as string;
+        const { type, object } = setup(world);
         const finished = valueOf<{ workOrder: { id: string } }>(
           world.call("intake.finish", {
             object,
@@ -318,15 +240,6 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
           })
         );
         const order = finished.workOrder.id;
-        expect(
-          valueOf(
-            world.call("intake.delivery.verify", {
-              workOrder: order,
-              scan: label,
-            })
-          )
-        ).toMatchObject({ kind: "object" });
-        deliver(world, order, { vatIncluded: false });
         // Before the delivery its slip names no one yet.
         expect(
           valueOf<{ html: string }>(
@@ -344,15 +257,10 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             description: "Jant kapakları",
           })
         );
-        const kept = valueOf<{ status: string; kept: string[] }>(
-          world.call("intake.delivery.complete", {
-            workOrder: order,
-            version: rowOf(world.call("workorder.work-order:get", order))
-              .version,
-            scan: label,
-            labels: [extra.label],
-          })
-        );
+        const kept = deliver(world, order, {
+          labels: [extra.label],
+          handedTo: "Ahmet Demir",
+        });
         expect(kept.status).toBe("delivered");
         expect(kept.kept).toHaveLength(1);
         expect(
@@ -363,15 +271,6 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             })
           ).html
         ).toContain("Ahmet");
-        expect(
-          refusalOf(
-            world.call("intake.delivery.verify", {
-              workOrder: MISSING,
-              scan: "X",
-            })
-          ).reason
-        ).toBe("workOrderNotFound");
-        void owner;
       } finally {
         world.close();
       }
@@ -414,58 +313,23 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         );
         expect(done.safekeeping).toBeNull();
         const order = done.workOrder.id;
-        for (const transition of ["start", "complete"])
-          valueOf(
-            bare.call("workorder.transition", {
-              id: order,
-              version: rowOf(bare.call("workorder.work-order:get", order))
-                .version,
-              transition,
-            })
-          );
         // No kept goods without `safekeeping`: a label of goods is refused, not handed back.
         expect(
           refusalOf(
-            bare.call("intake.delivery.complete", {
+            bare.call("workorder.deliver", {
               workOrder: order,
               version: rowOf(bare.call("workorder.work-order:get", order))
                 .version,
-              scan: done.workOrder.code,
               labels: ["EMN-1"],
             })
           )
         ).toMatchObject({ code: "INVALID", reason: "labelMismatch" });
-        expect(
-          valueOf<{ status: string }>(
-            bare.call("intake.delivery.complete", {
-              workOrder: order,
-              version: rowOf(bare.call("workorder.work-order:get", order))
-                .version,
-              scan: done.workOrder.code,
-            })
-          ).status
-        ).toBe("closed");
-        expect(
-          valueOf(
-            bare.call("intake.delivery.verify", {
-              workOrder: order,
-              scan: "nothing",
-            })
-          )
-        ).toMatchObject({ match: false });
-        // An order with no object: no object's label to match, its key tag by its number.
+        expect(deliver(bare, order).status).toBe("closed");
+        // An order with no object: its key tag by its number.
         const loose = save(bare, "workorder.work-order", {
           type: type.id,
           account: rowOf(bare.call("asset.object:get", object)).owner,
         });
-        expect(
-          valueOf(
-            bare.call("intake.delivery.verify", {
-              workOrder: loose.id,
-              scan: "X",
-            })
-          )
-        ).toMatchObject({ match: false });
         expect(
           valueOf<{ html: string }>(
             bare.call("outputs.render", {

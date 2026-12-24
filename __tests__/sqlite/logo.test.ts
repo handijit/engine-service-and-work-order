@@ -157,8 +157,6 @@ describe("the company's logo", () => {
             "service.delivery-receipt-receipt-80",
             "commercialdocument.invoice",
             "service.proforma",
-            "service.approval-list",
-            "service.approval-list-a5",
             "service.account-statement",
             "service.staff-statement",
           ])

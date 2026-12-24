@@ -1,7 +1,14 @@
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  refusalOf,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 import type { Row } from "../support/world";
 
 const MISSING = "01a26e49-0000-7000-8000-000000000000";
@@ -328,18 +335,7 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
           type: type.id,
           account: owner.id,
         });
-        for (const transition of ["start", "complete", "deliver", "close"]) {
-          const { version } = rowOf(
-            world.call("workorder.work-order:get", order.id)
-          );
-          valueOf(
-            world.call("workorder.transition", {
-              id: order.id,
-              version,
-              transition,
-            })
-          );
-        }
+        expect(deliver(world, order.id).status).toBe("closed");
       } finally {
         world.close();
       }

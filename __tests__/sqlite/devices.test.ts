@@ -3,7 +3,7 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { step } from "../support/parts";
-import { refusalOf, save, SLOW, valueOf } from "../support/world";
+import { deliver, refusalOf, save, SLOW, valueOf } from "../support/world";
 
 type DeviceType = {
   id: string;
@@ -403,8 +403,7 @@ describe("devices", () => {
           account: owner.id,
           object: boiler,
         });
-        for (const transition of ["start", "complete"])
-          step(kept, fault.id, transition);
+        deliver(kept, fault.id);
         expect(done()).toEqual([]);
         // The maintenance job done on site: the plan counts from today, the reminder closes.
         const job = save(kept, "workorder.work-order", {
@@ -412,13 +411,9 @@ describe("devices", () => {
           account: owner.id,
           object: boiler,
         });
-        for (const transition of ["start", "complete"])
-          step(kept, job.id, transition);
+        deliver(kept, job.id);
         expect(done()).toEqual([{ source: job.id, day: "2026-12-14" }]);
         expect(listed()).toEqual([{ status: "converted" }]);
-        // Its hand-over later adds no second completion.
-        step(kept, job.id, "deliver");
-        expect(done()).toHaveLength(1);
       } finally {
         kept.close();
       }
