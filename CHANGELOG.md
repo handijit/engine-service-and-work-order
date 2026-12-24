@@ -7,6 +7,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Gün planı and Atölye read the calendar whichever tab is open, and Kasa ve faturalar its Marka hakedişi: their
+  tabs lost their count, or showed a false 0, while another tab was open. A count not read yet is no longer drawn as 0
+  on any list's tabs.
+- The first start's two choices (Örnek veriyle başla, Boş başla) are one height.
+
 ## [14.5.2] - 2026-12-24
 
 ### Changed

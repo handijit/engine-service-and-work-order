@@ -836,6 +836,7 @@ const FirstStart = ({
             <FormGrid>
               <FormGridItem span={6}>
                 <RadioCard
+                  className="hd-service-start__choice"
                   name="sample"
                   value="sample"
                   isSelected={isSample}
@@ -848,6 +849,7 @@ const FirstStart = ({
               </FormGridItem>
               <FormGridItem span={6}>
                 <RadioCard
+                  className="hd-service-start__choice"
                   name="sample"
                   value="empty"
                   isSelected={!isSample}

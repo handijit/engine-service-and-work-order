@@ -30,6 +30,11 @@
   gap: var(--app-rhythm, var(--hd-space-4));
 }
 
+/* The first start's two choices are one height, whichever text is longer. */
+.hd-service-start__choice {
+  height: 100%;
+}
+
 /*
  * Filters at a page's title (Marka hakedişi's month and brand, Saha dönüşü's technician and day):
  * side by side, each as wide as app-kit's toolbar filters, since a ui control fills its container.

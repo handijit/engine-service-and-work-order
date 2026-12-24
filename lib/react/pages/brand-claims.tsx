@@ -68,12 +68,12 @@ const READY = { label: "Bildirime hazır", tone: "warning" as const };
  * finds a claim by its customer or its number.
  */
 const useBrandClaims = ({
-  isShown,
+  isRead,
   round,
   search,
   onChanged,
 }: {
-  readonly isShown: boolean;
+  readonly isRead: boolean;
   readonly round: number;
   readonly search: string;
   readonly onChanged: () => void;
@@ -90,10 +90,10 @@ const useBrandClaims = ({
   const [brand, setBrand] = useState<string | null>(null);
   const load = useLoad(
     () =>
-      isShown
+      isRead
         ? call<Claims>("warranty.brandClaim.list", { period: month })
         : Promise.resolve(null as unknown as Claims),
-    [isShown, month, round]
+    [isRead, month, round]
   );
   const brands = load.data?.brands ?? [];
   const shown = brand ?? brands[0]?.id ?? null;

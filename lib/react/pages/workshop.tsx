@@ -92,7 +92,6 @@ const WorkshopPage = ({
   };
   const board = useWorkOrderBoard(round);
   const calendar = usePlanCalendar({
-    isShown: tab === "calendar",
     round,
     onChanged: () => setRound((value) => value + 1),
     onAppointmentOpen: openAppointment,
@@ -104,10 +103,11 @@ const WorkshopPage = ({
     [round]
   );
   const cards = boardCards(board.data, search);
-  const counts: Readonly<Record<string, number>> = {
-    board: board.data?.cards.length ?? 0,
-    calendar: plan.data?.items.length ?? 0,
-    appointments: appointments.total,
+  // A count not read yet is null: no number, never a false nought.
+  const counts: Readonly<Record<string, number | null>> = {
+    board: board.data?.cards.length ?? null,
+    calendar: plan.data?.items.length ?? null,
+    appointments: appointments.data?.total ?? null,
   };
   const current =
     tab === "board" ? board : tab === "calendar" ? plan : appointments;
@@ -129,7 +129,7 @@ const WorkshopPage = ({
           items: TABS.map((each) => ({
             id: each.id,
             label: each.label,
-            count: counts[each.id] ?? 0,
+            count: counts[each.id] ?? null,
           })),
           activeId: tab,
           onChange: (id) => {

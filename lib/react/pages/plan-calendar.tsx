@@ -54,18 +54,16 @@ const minutesOf = (start: string, end: string): number =>
  * The plan of the people by day in whole hours (ux/oto-servis.md 1.6), for app-kit's
  * `CalendarBoard`: a job of the pool dropped on an hour is planned there, a planned job moved or
  * stretched is planned again, a job opens its work order and an appointment its page's dialog.
- * Atölye's calendar takes every job; Gün planı's the field jobs (`flow`). Read only while
- * `isShown`.
+ * Atölye's calendar takes every job; Gün planı's the field jobs (`flow`). Read whichever
+ * tab is open: the calendar's tab keeps its count.
  */
 const usePlanCalendar = ({
   flow,
-  isShown,
   round,
   onChanged,
   onAppointmentOpen,
 }: {
   readonly flow?: "workshop" | "field";
-  readonly isShown: boolean;
   /** Read again when it changes (the page saved something). */
   readonly round: number;
   /** After a job is planned or moved. */
@@ -84,14 +82,12 @@ const usePlanCalendar = ({
   const to = days.at(-1)?.date ?? date;
   const plan = useLoad(
     () =>
-      isShown
-        ? call<Board>("planning.board", {
-            from,
-            to,
-            ...(flow === undefined ? {} : { flow }),
-          })
-        : Promise.resolve(null as unknown as Board),
-    [isShown, from, to, flow, round]
+      call<Board>("planning.board", {
+        from,
+        to,
+        ...(flow === undefined ? {} : { flow }),
+      }),
+    [from, to, flow, round]
   );
   const assign = async (
     workOrder: string,

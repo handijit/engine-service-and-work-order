@@ -294,14 +294,15 @@ const PartsPage = ({
   const toReceive = orders.rows.filter(
     (row) => row.status === "final" || row.status === "approved"
   );
-  const counts: Readonly<Record<string, number>> = {
-    products: products.total,
-    "model-prices": modelPrices.data?.total ?? 0,
-    packages: packages.data?.total ?? 0,
-    movements: movements.total,
-    "to-order": toOrderLines.length,
-    orders: orders.total,
-    receive: toReceive.length,
+  // A count not read yet is null: no number, never a false nought.
+  const counts: Readonly<Record<string, number | null>> = {
+    products: products.data?.total ?? null,
+    "model-prices": modelPrices.data?.total ?? null,
+    packages: packages.data?.total ?? null,
+    movements: movements.data?.total ?? null,
+    "to-order": toOrder.data === null ? null : toOrderLines.length,
+    orders: orders.data?.total ?? null,
+    receive: orders.data === null ? null : toReceive.length,
   };
   const current =
     tab === "products"
@@ -419,7 +420,7 @@ const PartsPage = ({
                 id === "products"
                   ? term("part.plural")
                   : (TAB_LABELS[id] as string),
-              count: counts[id] ?? 0,
+              count: counts[id] ?? null,
             })),
             ...panelTabs(panels),
           ],

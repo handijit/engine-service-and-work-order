@@ -359,7 +359,8 @@ const StoragePage = ({
             ...TABS.map((id) => ({
               id,
               label: TAB_LABELS[id],
-              count: (counts.data as Record<string, number> | null)?.[id] ?? 0,
+              count:
+                (counts.data as Record<string, number> | null)?.[id] ?? null,
             })),
             ...panelTabs(panels),
           ],

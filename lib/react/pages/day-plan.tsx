@@ -209,7 +209,6 @@ const DayPlanPage = ({
   const [isSaving, setSaving] = useState(false);
   const calendar = usePlanCalendar({
     flow: "field",
-    isShown: tab === "calendar",
     round,
     onChanged: () => setRound((value) => value + 1),
   });
@@ -284,6 +283,11 @@ const DayPlanPage = ({
   };
   const word = term("resource");
   const current = tab === "calendar" ? calendar.plan : load;
+  // A count not read yet is null: no number, never a false nought.
+  const counts: Readonly<Record<string, number | null>> = {
+    calendar: calendar.plan.data?.items.length ?? null,
+    return: load.data === null ? null : toReturn.length,
+  };
   return (
     <>
       <ListPage
@@ -303,12 +307,7 @@ const DayPlanPage = ({
           items: TABS.map((each) => ({
             id: each.id,
             label: each.label,
-            count:
-              each.id === "calendar"
-                ? (calendar.plan.data?.items.length ?? null)
-                : load.data === null
-                  ? null
-                  : toReturn.length,
+            count: counts[each.id] ?? null,
           })),
           activeId: tab,
           onChange: (id) => {

@@ -369,7 +369,7 @@ const CustomersPage = ({
       ...tabs.map((id) => ({
         id,
         label: label(id),
-        count: (counts.data as Record<string, number> | null)?.[id] ?? 0,
+        count: (counts.data as Record<string, number> | null)?.[id] ?? null,
       })),
       ...panelTabs(panels),
     ],

@@ -179,7 +179,7 @@ const BillingPage = ({
   const money = useRows<Money>("billing.movements", asked, [round]);
   // Marka hakedişi (the warranty module's): a month's claims by brand.
   const claims = useBrandClaims({
-    isShown: tab === "claims",
+    isRead: has("warranty"),
     search,
     round,
     onChanged: () => setRound((value) => value + 1),
@@ -188,6 +188,14 @@ const BillingPage = ({
     ...TABS,
     ...(has("warranty") ? [{ id: "claims", label: "Marka hakedişi" }] : []),
   ];
+  // A count not read yet is null: no number, never a false nought.
+  const counts: Readonly<Record<string, number | null>> = {
+    invoices: invoices.data?.total ?? null,
+    unpaid: unpaid.data?.total ?? null,
+    collections: collections.data?.total ?? null,
+    money: money.data?.total ?? null,
+    claims: claims.load.data?.rows.length ?? null,
+  };
   if (isClosing)
     return (
       <CashCloseWizard
@@ -198,13 +206,6 @@ const BillingPage = ({
       />
     );
   const { rows } = tab === "unpaid" ? unpaid : invoices;
-  const counts: Readonly<Record<string, number>> = {
-    invoices: invoices.total,
-    unpaid: unpaid.total,
-    collections: collections.total,
-    money: money.total,
-    claims: claims.load.data?.rows.length ?? 0,
-  };
   const current =
     tab === "claims"
       ? claims.load
@@ -227,7 +228,7 @@ const BillingPage = ({
           items: tabs.map((each) => ({
             id: each.id,
             label: each.label,
-            count: counts[each.id] ?? 0,
+            count: counts[each.id] ?? null,
           })),
           activeId: tab,
           onChange: (id) => {
