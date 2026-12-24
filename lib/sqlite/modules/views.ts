@@ -1,3 +1,4 @@
+import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
@@ -30,8 +31,12 @@ type WorkOrderView = {
   readonly version: number;
   readonly code: string;
   readonly status: string;
+  /** Where the job is done: in the workshop, or at the customer's. */
+  readonly flow: "workshop" | "field";
   readonly openedOn: string;
   readonly plannedStart: string | null;
+  /** Who does it: the plan's staff member, else the labour's. */
+  readonly staff: string;
   readonly total: number;
   readonly customerId: string | null;
   readonly customer: string;
@@ -109,24 +114,23 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
     "workorder.view.list": operation({
       input: z.object({
         statuses: z.array(z.string()).optional(),
-        /** Only the work orders with a part that has arrived for them. */
-        partsArrived: z.boolean().optional(),
         account: id.optional(),
         object: id.optional(),
         ...page,
       }),
-      run: ({
-        statuses,
-        partsArrived,
-        account,
-        object,
-        search,
-        limit,
-        offset,
-      }) => {
+      run: ({ statuses, account, object, search, limit, offset }) => {
         const vehicle = vehicleJoin();
         return readPage<WorkOrderView>(db, {
           select: `w.id AS id, w.version AS version, w.code AS code, w.status AS status,
+            CASE t.workshop WHEN 1 THEN 'workshop' ELSE 'field' END AS flow,
+            COALESCE((SELECT r.name FROM scheduling_plan p
+                JOIN scheduling_allocation al ON al.owner_type = 'scheduling.plan' AND al.owner_id = p.id
+                JOIN scheduling_resource r ON r.id = al.resource_id
+               WHERE p.owner_type = '${WORK_ORDER_TYPE}' AND p.owner_id = w.id
+                 AND p.deleted_at IS NULL LIMIT 1),
+              (SELECT e.name FROM workorder_line l JOIN employee_staff e ON e.id = l.employee_id
+                WHERE l.work_order_id = w.id AND l.kind = 'labour' AND l.deleted_at IS NULL
+                LIMIT 1), '') AS staff,
             w.opened_on AS openedOn, w.planned_start AS plannedStart,
             COALESCE(tt.gross, 0) AS total,
             w.customer_account_id AS customerId, COALESCE(a.name, '') AS customer,
@@ -135,20 +139,13 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
             COALESCE(${vehicle.name}, '') AS objectName, t.name AS typeName,
             w.complaint AS complaint`,
           from: `workorder_work_order w JOIN workorder_type t ON t.id = w.type_id
-            LEFT JOIN workorder_total tt ON tt.work_order_id = w.id
+            LEFT JOIN service_work_order_amount tt ON tt.work_order_id = w.id
             LEFT JOIN party_account a ON a.id = w.customer_account_id
             LEFT JOIN party_contact c ON c.id = a.contact_id
             LEFT JOIN asset_object o ON o.id = w.object_id ${vehicle.join}`,
           where: allOf([
             { sql: "w.deleted_at IS NULL", params: [] },
             inClause("w.status", statuses),
-            partsArrived === true
-              ? {
-                  sql: `EXISTS (SELECT 1 FROM service_part_wait p JOIN workorder_line l ON l.id = p.work_order_line_id
-              WHERE l.work_order_id = w.id AND p.status = 'arrived' AND p.deleted_at IS NULL)`,
-                  params: [],
-                }
-              : { sql: "", params: [] },
             account === undefined
               ? { sql: "", params: [] }
               : { sql: "w.customer_account_id = ?", params: [account] },
@@ -179,15 +176,6 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           rows.map((row) => [row.status, row.count])
         );
         counts.all = rows.reduce((sum, row) => sum + row.count, 0);
-        counts.arrived = (
-          db
-            .prepare(
-              `SELECT COUNT(*) AS count FROM workorder_work_order w
-                WHERE w.deleted_at IS NULL AND EXISTS (SELECT 1 FROM service_part_wait p JOIN workorder_line l ON l.id = p.work_order_line_id
-              WHERE l.work_order_id = w.id AND p.status = 'arrived' AND p.deleted_at IS NULL)`
-            )
-            .get() as { count: number }
-        ).count;
         return counts;
       },
     }),

@@ -32,7 +32,6 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
         module: "workorder",
         term: "workOrder.plural",
       },
-      { id: "workshop-board", label: "Atölye panosu", module: "planning" },
       { id: "day-plan", label: "Gün planı", module: "planning" },
       {
         id: "parts-waiting",
@@ -161,13 +160,6 @@ const SERVICE_TOUR: readonly ServiceTourStop[] = Object.freeze([
     module: "intake",
     title: "Kabul ve teslim (F2)",
     text: "Plakayı okutun ya da yazın; kabul formu ve fotoğraflarla iş emri açılır. Teslim de buradan yapılır.",
-  },
-  {
-    id: "workshop-board",
-    screen: "workshop-board",
-    module: "planning",
-    title: "Atölye panosu",
-    text: "İşler durumlarına ya da ustalara göre dizilir; kartı sürükleyerek ilerletin.",
   },
   {
     id: "work-orders",

@@ -14,6 +14,7 @@ import type {
   QuoteState,
   ServiceRefusalCode,
 } from "@handijitcom/engine-service-and-work-order";
+import { lineNet } from "@handijitcom/domain-work-order";
 import { z } from "zod";
 
 import { ensureSeries } from "../documents";
@@ -21,7 +22,7 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
-import { netOf } from "../labour";
+import { LABOUR_VAT } from "../labour";
 
 /** domain-commercial-document's quote type: the engine keeps no quote table of its own. */
 const QUOTE = "quote";
@@ -39,10 +40,6 @@ const PIECE = "C62";
 /** One unit (`Qty4`). */
 const ONE = 10_000;
 
-/** A price without VAT with it (`Price4`). */
-const withVat = (net: number, vatRate: number): number =>
-  Math.round((net * (ONE + vatRate)) / ONE);
-
 const id = z.string().min(1);
 const version = z.number().int().nonnegative();
 
@@ -55,10 +52,12 @@ type QuoteLine = {
   readonly description: string;
   readonly quantity: number;
   readonly unitPrice: number;
-  readonly vatRate: number;
-  /** Net of VAT (the line's tax base). */
   readonly amount: number;
 };
+
+/** A line's amount as its price is typed, kuruş. */
+const lineAmount = (line: { quantity: number; unitPrice: number }): number =>
+  lineNet({ ...line, discountRate: 0 } as never, "TRY");
 
 /** A quote's state from domain-commercial-document's document and decision. */
 const stateOf = (
@@ -85,8 +84,7 @@ const lineOf = (line: DocumentLine): QuoteLine => ({
   description: line.description,
   quantity: line.quantity,
   unitPrice: line.unitPrice,
-  vatRate: line.vatRate,
-  amount: line.baseAmount,
+  amount: lineAmount(line),
 });
 
 /** A stored line as a draft takes it back (its id kept, so it stays the same line). */
@@ -362,8 +360,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
                 description: line.description,
                 quantity: line.quantity,
                 unitPrice: line.unitPrice,
-                vatRate: line.vatRate,
-                amount: line.baseAmount,
+                amount: lineAmount(line),
               })),
           })),
         };
@@ -420,6 +417,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           validUntil: addDays(today, days),
           accountId: account,
           note: subject,
+          pricesIncludeVat: true,
           ...(request === undefined
             ? {}
             : { origin: { type: "service.request", id: request } }),
@@ -468,7 +466,6 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         description: z.string().trim().max(500).optional(),
         quantity: z.number().int().positive(),
         unitPrice: z.number().int().min(0).optional(),
-        vatRate: z.number().int().min(0).max(10_000).optional(),
       }),
       undo: "Teklif kalemi kaydedildi",
       run: ({ id: quoteId, version: stored, line: lineId, ...given }) => {
@@ -481,16 +478,8 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             : (product.products.get(given.product as never) ??
               notFound(world, "product", "productNotFound"));
         const variant = card?.variants[0] as { salePrice: number } | undefined;
-        // As Kalem ekle prices them: a part at its sale price, a Hizmet's price (with its VAT)
-        // net of it.
-        const fromCard =
-          card === null || variant === undefined
-            ? null
-            : card.kind === "service"
-              ? Math.round(
-                  (variant.salePrice * 10_000) / (10_000 + card.vatRate)
-                )
-              : variant.salePrice;
+        // The card's price as it is; the quote's prices have their VAT in them.
+        const fromCard = variant?.salePrice ?? null;
         const description =
           given.description ?? (card === null ? "" : card.name);
         if (description === "")
@@ -524,7 +513,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           quantity: given.quantity as never,
           unitCode: given.kind === "labour" ? HOURS : PIECE,
           unitPrice: unitPrice as never,
-          vatRate: (given.vatRate ?? card?.vatRate ?? 2000) as never,
+          vatRate: (card?.vatRate ?? LABOUR_VAT) as never,
           option: given.option,
         };
         const lines = quote.lines.map((line) =>
@@ -794,7 +783,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
               call("workorder.line.addService", {
                 workOrder: order.id,
                 service: card.id,
-                price: withVat(line.unitPrice, line.vatRate),
+                price: line.unitPrice,
               });
             continue;
           }
@@ -810,33 +799,22 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             description: line.description,
             quantity: line.quantity,
             unitPrice: line.unitPrice,
-            vatRate: line.vatRate,
           });
         }
         if (labour.length > 0) {
-          // The quoted labours are the job's one amount, at its one VAT rate; their words are what
+          // The quoted labours are the job's one amount, their words are what
           // is to be done.
           const current = workOrders
             .listLines({ workOrderId: order.id as never })
             .find((line) => line.kind === "labour");
-          const vatRate =
-            current?.vatRate ?? (labour[0] as { vatRate: number }).vatRate;
           const { workDone } = workOrders.getWorkOrder({
             id: order.id as never,
           }) as { workDone: string };
           call("workorder.labour.save", {
             workOrder: order.id,
-            vatRate,
             unitPrice: labour.reduce(
               (sum, line) =>
-                sum +
-                netOf(
-                  withVat(
-                    Math.round((line.unitPrice * line.quantity) / ONE),
-                    line.vatRate
-                  ),
-                  vatRate
-                ),
+                sum + Math.round((line.unitPrice * line.quantity) / ONE),
               current?.unitPrice ?? 0
             ),
             workDone: [workDone, ...labour.map((line) => line.description)]

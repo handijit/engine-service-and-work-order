@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
+import { orderAmounts } from "../order-amount";
 import { SERVICE_TABLE } from "../schema";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
@@ -117,8 +118,7 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const claim = (orderId: string): void => {
     const brand = brandOfOrder(orderId);
     if (brand === null) return;
-    const amount =
-      world.services.workOrders.getTotal({ workOrderId: orderId })?.net ?? 0;
+    const amount = orderAmounts(world).of(orderId).net;
     const month = world.today().slice(0, 7);
     const [stored] = claims.list({
       where: "work_order_id = ?",

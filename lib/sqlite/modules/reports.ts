@@ -40,6 +40,7 @@ import { operation } from "../operation";
 import { PLAN_KIND_OPTIONS } from "./maintenance";
 import type { OperationSpec } from "../operation";
 import { notFound } from "../world";
+import { orderStatusSql } from "../order-flow";
 import type { ServiceWorld } from "../world";
 
 /** A list of choices as a `CASE` that writes each value's label (an unknown value as it is). */
@@ -458,11 +459,11 @@ const serviceReports = ({
         const resource = resourceOf(values);
         return {
           sql: `SELECT w.id AS id, ${ORDER_COLUMNS}, w.opened_on AS opened_on, w.status AS status,
-              ${labelSql("w.status", WORK_ORDER_STATUS_OPTIONS)} AS status_label,
+              ${orderStatusSql("w.status", "t.workshop")} AS status_label,
               CAST(julianday(?) - julianday(w.opened_on) AS INTEGER) AS waiting_days,
               COALESCE(tot.gross, 0) AS gross, w.currency AS currency, 1 AS count
             FROM workorder_work_order w ${ORDER_JOINS}
-            LEFT JOIN workorder_total tot ON tot.work_order_id = w.id
+            LEFT JOIN service_work_order_amount tot ON tot.work_order_id = w.id
             WHERE w.deleted_at IS NULL AND w.status NOT IN ${DONE} AND ${resource.sql}`,
           params: [asOf(values), ...resource.params],
         };
@@ -769,7 +770,7 @@ const serviceReports = ({
     report("workorder", "R16", {
       title: `${WORK_ORDER} kârlılığı`,
       description:
-        "Tamamlanan işlerin işçilik, parça ve dış servis matrahı, kalem maliyeti ve kalan.",
+        "Tamamlanan işlerin işçilik ve parça matrahı, parça maliyeti ve kalan.",
       keywords: "kâr maliyet marj",
       source: (values) => {
         const resource = resourceOf(values);
@@ -777,12 +778,11 @@ const serviceReports = ({
           sql: `SELECT q.*, q.net - q.cost AS margin
             FROM (SELECT w.id AS id, ${ORDER_COLUMNS}, w.completed_on AS completed_on,
                 tot.labour_net AS labour_net, tot.part_net AS part_net,
-                tot.external_service_net AS external_net,
-                tot.service_net + tot.surcharge_net AS other_net, tot.net AS net,
+                tot.net AS net,
                 service_order_cost(w.id) AS cost,
                 w.currency AS currency, 1 AS count
               FROM workorder_work_order w ${ORDER_JOINS}
-              JOIN workorder_total tot ON tot.work_order_id = w.id
+              JOIN service_work_order_amount tot ON tot.work_order_id = w.id
               WHERE w.deleted_at IS NULL AND w.status IN ${COMPLETED} AND ${resource.sql}) q`,
           params: resource.params,
         };
@@ -793,8 +793,6 @@ const serviceReports = ({
         day("completed_on", "Tamamlanma"),
         money("labour_net", "İşçilik"),
         money("part_net", "Parça"),
-        money("external_net", "Dış servis"),
-        money("other_net", "Diğer"),
         money("net", "Matrah"),
         money("cost", "Maliyet"),
         money("margin", "Kalan"),
@@ -821,7 +819,7 @@ const serviceReports = ({
                 COALESCE(c.coverage_type, 'paid') AS coverage, c.payer_account_id AS payer_id,
                 tot.net AS net, tot.gross AS gross, w.currency AS currency, 1 AS count
               FROM workorder_work_order w ${ORDER_JOINS}
-              JOIN workorder_total tot ON tot.work_order_id = w.id
+              JOIN service_work_order_amount tot ON tot.work_order_id = w.id
               LEFT JOIN workorder_coverage c ON c.id = (SELECT c2.id FROM workorder_coverage c2
                 WHERE c2.work_order_id = w.id AND c2.deleted_at IS NULL
                 ORDER BY c2.created_at, c2.id LIMIT 1)
@@ -1137,7 +1135,7 @@ const serviceReports = ({
               COALESCE(inv.invoiced, 0) AS invoiced, COALESCE(debt.open, 0) AS remaining,
               w.currency AS currency, 1 AS count
             FROM workorder_work_order w ${ORDER_JOINS}
-            JOIN workorder_total tot ON tot.work_order_id = w.id
+            JOIN service_work_order_amount tot ON tot.work_order_id = w.id
             LEFT JOIN dep ON dep.wo = w.id LEFT JOIN inv ON inv.wo = w.id
             LEFT JOIN debt ON debt.wo = w.id
             WHERE w.deleted_at IS NULL AND w.status <> 'cancelled'

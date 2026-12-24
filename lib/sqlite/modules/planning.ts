@@ -13,13 +13,13 @@ import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import {
   APPOINTMENT,
   RESOURCE,
-  WORK_ORDER_STATUS_OPTIONS,
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { fieldOf, textOf } from "../values";
+import { orderStatusSql } from "../order-flow";
 import { notFound } from "../world";
 import type { PlanAssignment, ServiceWorld } from "../world";
 import { shownCode } from "../object-card";
@@ -316,12 +316,10 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
         // rest says where it stands.
         sql: `SELECT p.id AS id, substr(p.starts_at, 12, 5) AS time, w.code AS code,
                 COALESCE(service_object_code(o.id, o.code), '') AS object,
-                CASE w.status ${WORK_ORDER_STATUS_OPTIONS.map(
-                  ({ value, label }) =>
-                    `WHEN '${value}' THEN '${label.replace(/'/g, "''")}'`
-                ).join(" ")} ELSE w.status END AS status
+                ${orderStatusSql("w.status", "y.workshop")} AS status
               FROM scheduling_plan p
               JOIN workorder_work_order w ON w.id = p.owner_id AND p.owner_type = ?
+              JOIN workorder_type y ON y.id = w.type_id
               LEFT JOIN asset_object o ON o.id = w.object_id
              WHERE p.deleted_at IS NULL AND w.deleted_at IS NULL
                AND w.status NOT IN (${OVER.map(() => "?").join(", ")})

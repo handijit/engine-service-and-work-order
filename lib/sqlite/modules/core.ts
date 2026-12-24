@@ -24,6 +24,8 @@ type CoreOptions = {
   readonly settings: Readonly<Record<string, JsonValue>>;
   /** The sector's words over the engine's. */
   readonly terms: Readonly<Record<string, string>>;
+  /** The files of an earlier layout set aside in the data folder (`earlier-file.ts`). */
+  readonly earlierFiles: () => readonly string[];
 };
 
 const KEY = z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,99}$/);
@@ -82,6 +84,10 @@ const coreOperations = (
           });
         return settings.update(row.id, version, { value_json }).version;
       },
+    }),
+    "core.earlierFile": operation({
+      input: z.object({}).optional(),
+      run: () => options.earlierFiles()[0] ?? null,
     }),
     "core.terms.get": operation({
       input: z.object({}).optional(),

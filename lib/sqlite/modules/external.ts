@@ -296,10 +296,8 @@ const externalOperations = (world: ServiceWorld): ModuleOps => {
       }),
       undo: "Dış servisten döndü",
       run: ({ id: jobId, version: stored, returnedOn }) => ({
-        version: bringBack(
-          outJob(jobId, stored),
-          returnedOn ?? world.today()
-        ).version,
+        version: bringBack(outJob(jobId, stored), returnedOn ?? world.today())
+          .version,
       }),
     }),
     "workorder.external.cancel": operation({

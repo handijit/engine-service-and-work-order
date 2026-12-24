@@ -4,11 +4,9 @@
 // it fills. No payment reminder: ORTAK §13 forbids it.
 
 /**
- * A ready text's kind: an appointment's confirmation and reminder, a job that is ready, the lines
- * awaiting the customer's approval, an object's maintenance that is due.
+ * A ready text's kind: an appointment's confirmation and reminder, an object's maintenance that is due.
  */
-type MessageKind =
-  "appointment" | "appointmentReminder" | "ready" | "maintenance";
+type MessageKind = "appointment" | "appointmentReminder" | "maintenance";
 
 /** A ready text: its kind, its name in Ayarlar and in the message dialog, and its setting. */
 type MessageText = {
@@ -35,12 +33,6 @@ const MESSAGE_TEXTS: readonly MessageText[] = Object.freeze([
     label: "Randevu hatırlatması",
     setting: "messaging.text.appointmentReminder",
     marks: ["tarih", "saat"],
-  },
-  {
-    kind: "ready",
-    label: "Hazır bildirimi",
-    setting: "messaging.text.ready",
-    marks: ["iş", "object"],
   },
   {
     kind: "maintenance",

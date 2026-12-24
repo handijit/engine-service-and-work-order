@@ -196,6 +196,21 @@ CREATE TABLE service_work_order_service (
 CREATE INDEX service_work_order_service_order_idx
   ON service_work_order_service (work_order_id) WHERE deleted_at IS NULL;
 
+CREATE TABLE service_work_order_vat (
+  ${COMMON_COLUMNS_SQL},
+  work_order_id TEXT NOT NULL REFERENCES workorder_work_order (id)
+);
+${liveUniqueIndexSql("service_work_order_vat_order_idx", "service_work_order_vat", ["work_order_id"])};
+
+CREATE TABLE service_work_order_amount (
+  work_order_id TEXT PRIMARY KEY,
+  labour_net INTEGER NOT NULL,
+  part_net INTEGER NOT NULL,
+  net INTEGER NOT NULL,
+  vat INTEGER NOT NULL,
+  gross INTEGER NOT NULL
+);
+
 CREATE TABLE service_package (
   ${COMMON_COLUMNS_SQL},
   product_id TEXT NOT NULL REFERENCES product_product (id)
@@ -433,6 +448,24 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     description:
       "The services picked on a work order: their hours suggest its planned time (workorder).",
   }),
+  table("service_work_order_vat", {
+    class: "main",
+    columns: { work_order_id: requiredRef("workorder_work_order") },
+    description:
+      "The work orders whose prices take their VAT on top; every other one has it in them.",
+  }),
+  table("service_work_order_amount", {
+    class: "derived",
+    key: ["work_order_id"],
+    columns: {
+      work_order_id: { type: "id", references: "workorder_work_order" },
+      labour_net: { type: "integer", scale: "kurus" },
+      part_net: { type: "integer", scale: "kurus" },
+      net: { type: "integer", scale: "kurus" },
+      vat: { type: "integer", scale: "kurus" },
+      gross: { type: "integer", scale: "kurus" },
+    },
+  }),
   table("service_package", {
     class: "main",
     columns: { product_id: requiredRef("product_product") },
@@ -481,6 +514,8 @@ type ServiceTableName =
   | "service_work_order_field"
   | "service_work_order_fault"
   | "service_work_order_service"
+  | "service_work_order_vat"
+  | "service_work_order_amount"
   | "service_package"
   | "service_package_use"
   | "service_past_job";

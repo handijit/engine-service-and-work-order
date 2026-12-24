@@ -7,35 +7,35 @@ import { defineRecord } from "@handijitcom/engine-kit";
 
 import { modulePermissions } from "../permissions";
 
-/** Akış (section 4.2, İş emri türü): the workshop flow, or the field flow with `en_route`. */
+/** Akış (section 4.2, İş emri türü): in the workshop, or at the customer's. */
 const WORK_ORDER_FLOW_OPTIONS = Object.freeze([
   { value: "workshop", label: "Atölye" },
   { value: "field", label: "Saha" },
 ] as const);
 
-/** The work order's states (domain-work-order's flows), as a list shows them. */
-const WORK_ORDER_STATUS_LABELS: Readonly<
-  Record<(typeof WORK_ORDER_STATES)[number], string>
-> = Object.freeze({
-  open: "Açık",
-  planned: "Planlandı",
-  en_route: "Yolda",
-  in_progress: "İşlemde",
-  awaiting_approval: "Onay bekliyor",
-  awaiting_parts: "Parça bekliyor",
-  at_external_service: "Dış serviste",
-  completed: "Tamamlandı",
-  delivered: "Teslim edildi",
-  closed: "Kapandı",
-  cancelled: "İptal",
-});
+/** The states a job is seen in; the others of domain-work-order's flows are never stayed in. */
+const WORK_ORDER_STATUS_OPTIONS: readonly {
+  readonly value: (typeof WORK_ORDER_STATES)[number];
+  readonly label: string;
+}[] = Object.freeze([
+  { value: "open", label: "Açık" },
+  { value: "in_progress", label: "Onarımda" },
+  { value: "awaiting_parts", label: "Parça bekliyor" },
+  { value: "at_external_service", label: "Dış serviste" },
+  { value: "delivered", label: "Teslim edildi" },
+  { value: "closed", label: "Teslim edildi" },
+  { value: "cancelled", label: "İptal" },
+]);
 
-const WORK_ORDER_STATUS_OPTIONS = Object.freeze(
-  WORK_ORDER_STATES.map((value) => ({
-    value,
-    label: WORK_ORDER_STATUS_LABELS[value],
-  }))
-);
+/**
+ * The words of a field job's states (`flow` "field"): it is open until "İşi bitir" ends it, there
+ * is no handing over.
+ */
+const FIELD_STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  in_progress: "Açık",
+  delivered: "Bitti",
+  closed: "Bitti",
+});
 
 /** Kapsam tipi (section 5.2, `workorder.coverage.save`): who pays. */
 const COVERAGE_TYPE_LABELS: Readonly<
@@ -60,8 +60,6 @@ const COVERAGE_TYPE_OPTIONS = Object.freeze(
 const LINE_KIND_OPTIONS = Object.freeze([
   { value: "labour", label: "İşçilik" },
   { value: "part", label: "Parça" },
-  { value: "surcharge", label: "Ek ücret" },
-  { value: "external_service", label: "Dış servis" },
 ] as const);
 
 /** A transition of a work order's flow as its editor offers it. */
@@ -260,6 +258,7 @@ const WORK_ORDER = defineRecord({
 
 export type { WorkOrderTransitionButton };
 export {
+  FIELD_STATUS_LABELS,
   COVERAGE_TYPE_OPTIONS,
   LINE_KIND_OPTIONS,
   WORK_ORDER,

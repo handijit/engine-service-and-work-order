@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { Debts } from "../debt";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
+import { orderAmounts } from "../order-amount";
 import { orderFlow } from "../order-flow";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
@@ -27,7 +28,8 @@ type Answer = {
  * Teslim et (`ux/oto-servis.md` section 1.6): one step ends a job. In one transaction its parts
  * leave the stock, what is paid is collected, the rest goes on credit, its invoice is issued when
  * asked, and the job is handed over and closed; a refusal of any of them leaves nothing written.
- * `workorder.delivery` reads what the window asks before it.
+ * Whether the VAT is in the job's prices or comes on top is said here, for its debt and its
+ * invoice alike. `workorder.delivery` reads what the window asks before it.
  */
 const deliveryOperations = (
   world: ServiceWorld,
@@ -35,6 +37,7 @@ const deliveryOperations = (
 ): ModuleOps => {
   const { workOrders, stock } = world.services;
   const flow = orderFlow(world);
+  const amounts = orderAmounts(world);
   const call = <T>(channel: string, input?: unknown): T => {
     const answer = (ops[channel] as (input?: unknown) => Answer)(input);
     if (!answer.ok)
@@ -81,10 +84,20 @@ const deliveryOperations = (
       run: ({ workOrder }) => {
         const order = requiredOrder(workOrder);
         const debt = debts().orderDebt(order);
+        const due = (isVatIncluded: boolean): number =>
+          Math.max(
+            0,
+            debts().customerAmount(order, isVatIncluded) -
+              debt.amount +
+              debt.open
+          );
         return {
           version: order.version,
-          total: workOrders.getTotal({ workOrderId: order.id })?.gross ?? 0,
-          due: debt.open,
+          // The job as it comes to with the VAT in its prices and on top of them, and what the
+          // customer still owes of it in each.
+          isVatIncluded: amounts.isVatIncluded(order.id),
+          vatIncluded: { ...amounts.of(order.id, true), due: due(true) },
+          vatOnTop: { ...amounts.of(order.id, false), due: due(false) },
           dueOn: debt.dueOn,
           isWaitingForParts: order.status === "awaiting_parts",
           kept: keptOf(order.id).map((item) => item.label),
@@ -106,6 +119,8 @@ const deliveryOperations = (
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)
           .optional(),
+        /** "KDV dahil": the VAT is in the job's prices; else it comes on top. */
+        vatIncluded: z.boolean().default(true),
         invoice: z.boolean().default(false),
         handedTo: z.string().trim().min(1).optional(),
         /** The labels of the kept goods handed back with it. */
@@ -117,6 +132,7 @@ const deliveryOperations = (
         version,
         payment,
         dueOn,
+        vatIncluded,
         invoice,
         handedTo,
         labels,
@@ -135,6 +151,8 @@ const deliveryOperations = (
           });
         for (const label of labels)
           port?.releaseByScan(order.id, label, handedTo);
+        amounts.setVatIncluded(order.id, vatIncluded);
+        world.registry.settle.order?.(order.id);
         flow.finish(order.id);
         const invoices = invoice
           ? (world.registry.invoices.issue?.(order.id) ?? [])

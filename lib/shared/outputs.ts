@@ -216,6 +216,18 @@ const ALONE_WITHOUT_ADDRESS = `hd-field{{#if issuedOn}}{{else}} hd-slip-phone hd
 const SLIP_OBJECT = objectBoxes(KIND_BOX);
 
 /**
+ * What a job comes to: its one total (`orderData`'s `totals`); the VAT is written apart only where
+ * it was said to come on top of the prices (Teslim et, "KDV dahil" off).
+ */
+const JOB_TOTAL = `{{#if isVatOnTop}}
+<tr><td>Toplam</td><td class="num">{{totals.net | money}}</td></tr>
+<tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
+<tr><td>Genel toplam</td><td class="num">{{totals.gross | money}}</td></tr>
+{{else}}
+<tr><td>Toplam</td><td class="num">{{totals.gross | money}}</td></tr>
+{{/if}}`;
+
+/**
  * The customer's account at the end of a printout given to them (ORTAK §17: the invoice, the
  * delivery slip and the work order): "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz", the
  * amounts in words (borçlu, alacaklı) as the screens write them; "Ödenen" only when something was
@@ -283,20 +295,18 @@ ${OBJECT_BOXES}
 </div>
 <div class="hd-section">04 · KALEMLER</div>
 <table class="hd-table">
-<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Birim fiyat</th><th class="num">İskonto</th><th class="num hd-vat">KDV</th><th class="num">Tutar</th></tr></thead>
+<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Fiyat</th><th class="num">Tutar</th></tr></thead>
 <tbody>
 {{#each lines as line}}
-<tr><td>{{@number}}</td><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num">{{line.discountRate | pct}}</td><td class="num hd-vat">{{line.vatRate | pct}}</td><td class="num">{{line.net | money}}</td></tr>
+<tr><td>{{@number}}</td><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num">{{line.net | money}}</td></tr>
 {{else}}
-<tr><td colspan="6" class="hd-muted">Kalem yok.</td></tr>
+<tr><td colspan="5" class="hd-muted">Kalem yok.</td></tr>
 {{/each}}
 </tbody>
 </table>
 <div class="hd-total-block">
 <table class="hd-totals">
-<tr><td>Ara toplam</td><td class="num">{{totals.net | money}}</td></tr>
-<tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
-<tr><td>Genel toplam</td><td class="num">{{totals.gross | money}}</td></tr>
+${JOB_TOTAL}
 </table>
 ${ACCOUNT_LINE}
 </div>
@@ -435,9 +445,7 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-total-block">
 <div class="hd-section">TUTAR</div>
 <table class="hd-totals">
-<tr><td>Ara toplam</td><td class="num">{{totals.net | money}}</td></tr>
-<tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
-<tr><td>Genel toplam (işçilik ve parça, KDV dahil)</td><td class="num">{{totals.gross | money}}</td></tr>
+${JOB_TOTAL}
 </table>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">Teslim tarihi</div><div class="hd-field__value">{{deliveredAt | datetime | default:"–"}}</div></div>
@@ -486,7 +494,7 @@ ${customerBoxes(ADDRESS_BOX)}
 </div>
 <div class="hd-section">PARÇA VE İŞÇİLİK</div>
 <table class="hd-table">
-<thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Tutar (KDV hariç)</th></tr></thead>
+<thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Tutar</th></tr></thead>
 <tbody>
 {{#each lines as line}}
 <tr><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.net | money}}</td></tr>
@@ -497,9 +505,7 @@ ${customerBoxes(ADDRESS_BOX)}
 </table>
 <div class="hd-total-block">
 <table class="hd-totals">
-<tr><td>Ara toplam</td><td class="num">{{totals.net | money}}</td></tr>
-<tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
-<tr><td>Genel toplam (KDV dahil)</td><td class="num">{{totals.gross | money}}</td></tr>
+${JOB_TOTAL}
 </table>
 <div class="hd-section">ÖLÇÜMLER</div>
 <div class="hd-boxes">
@@ -665,10 +671,10 @@ ${OBJECT_BOXES}
 {{/if}}
 <div class="hd-section">03 · KALEMLER</div>
 <table class="hd-table">
-<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Birim fiyat</th><th class="num hd-vat">KDV</th><th class="num">Tutar</th></tr></thead>
+<thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Fiyat</th><th class="num">Tutar</th></tr></thead>
 <tbody>
 {{#each lines as line}}
-<tr><td>{{line.number}}</td><td>{{line.name}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num hd-vat">{{line.vatRate | pct}}</td><td class="num">{{line.amount | money}}</td></tr>
+<tr><td>{{line.number}}</td><td>{{line.name}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num">{{line.amount | money}}</td></tr>
 {{/each}}
 </tbody>
 </table>

@@ -188,6 +188,8 @@ type ServiceRegistry = {
    * `billing` is off: no debt is posted.
    */
   readonly debts: { port: Debts | null };
+  /** Writes an order's amount and its debts again after a change of it (`workorder`). */
+  readonly settle: { order: ((orderId: string) => void) | null };
   /** Whether an order has an invoice not cancelled (`billing`). */
   readonly invoices: {
     has: ((orderId: string) => boolean) | null;
@@ -471,6 +473,7 @@ const createServiceWorld = (
     stock: { defaultWarehouse: null },
     parts: { sync: null },
     debts: { port: null },
+    settle: { order: null },
     invoices: { has: null, issue: null },
     packages: { port: null },
     statementSources: new Map(),
@@ -656,7 +659,7 @@ const createServiceWorld = (
         event.type !== "workorder.work_order.transitioned" ||
         event.to === "cancelled"
       )
-        registry.debts.port?.sync(event.workOrderId);
+        registry.settle.order?.(event.workOrderId);
       // The whole event goes on (a transition's states, which the triggers read), with the record's id as every event's.
       emit({
         ...event,

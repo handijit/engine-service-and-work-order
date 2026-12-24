@@ -7,17 +7,12 @@ import type { ServiceWorld } from "./world";
 /** One of something (`Qty4`). */
 const ONE = 10_000;
 
-/** The VAT of a labour amount typed before any service was picked. */
+/** The VAT rate of a labour (`Pct2`): the program's; a part's is its card's. */
 const LABOUR_VAT = 2_000;
-
-/** A price with VAT as the line's net price (`Price4`): the line adds its VAT. */
-const netOf = (gross: number, vatRate: number): number =>
-  Math.round((gross * ONE) / (ONE + vatRate));
 
 /** What a job's labour is set to; what is left out stays as it is. */
 type LabourChange = {
   readonly unitPrice?: number | undefined;
-  readonly vatRate?: number | undefined;
   readonly employee?: string | null | undefined;
   readonly partClass?: string | null | undefined;
 };
@@ -27,17 +22,15 @@ type Labour = {
   readonly of: (orderId: string) => WorkOrderLine | undefined;
   /** Sets the job's labour; without an amount and a staff member it has none. */
   readonly set: (orderId: string, change: LabourChange) => string | null;
-  /** The VAT the job's labour carries: its own, or `fallback` while it has no amount. */
-  readonly vatOf: (orderId: string, fallback?: number) => number;
-  /** Adds (or takes back, never below nothing) a net amount at the labour's VAT. */
-  readonly add: (orderId: string, net: number, vatRate: number) => void;
+  /** Adds (or takes back, never below nothing) an amount. */
+  readonly add: (orderId: string, amount: number) => void;
   /** Keeps a service picked on the job: its hours plan it; they go with its labour. */
   readonly pick: (orderId: string, service: string) => void;
 };
 
 /**
- * A job's one labour (engine document section 5.2): its amount, its staff member and its VAT rate,
- * kept as the work order's single labour line. What a service costs, what a package's part goes
+ * A job's one labour (engine document section 5.2): its amount as it is typed and its staff
+ * member, kept as the work order's single labour line. What a service costs, what a package's part goes
  * over by and what an outside repair is charged at are all in this one amount.
  */
 const labourOf = (world: ServiceWorld): Labour => {
@@ -53,10 +46,6 @@ const labourOf = (world: ServiceWorld): Labour => {
     workOrders
       .listLines({ workOrderId: orderId })
       .find((line) => line.kind === "labour");
-  const vatOf: Labour["vatOf"] = (orderId, fallback = LABOUR_VAT) => {
-    const line = of(orderId);
-    return line === undefined || line.unitPrice === 0 ? fallback : line.vatRate;
-  };
   const set: Labour["set"] = (orderId, change) => {
     const line = of(orderId);
     const unitPrice = change.unitPrice ?? line?.unitPrice ?? 0;
@@ -67,7 +56,7 @@ const labourOf = (world: ServiceWorld): Labour => {
     if (unitPrice === 0 && employeeId === null) {
       if (line !== undefined) {
         workOrders.removeLine({ id: line.id, version: line.version });
-        world.registry.debts.port?.sync(orderId);
+        world.registry.settle.order?.(orderId);
       }
       for (const row of picked.list({
         where: "work_order_id = ?",
@@ -78,7 +67,7 @@ const labourOf = (world: ServiceWorld): Labour => {
     }
     const fields = {
       unitPrice,
-      vatRate: change.vatRate ?? line?.vatRate ?? LABOUR_VAT,
+      vatRate: LABOUR_VAT,
       employeeId,
       ...(change.partClass === undefined
         ? {}
@@ -102,11 +91,9 @@ const labourOf = (world: ServiceWorld): Labour => {
   return {
     of,
     set,
-    vatOf,
-    add: (orderId, net, vatRate) => {
+    add: (orderId, amount) => {
       set(orderId, {
-        unitPrice: Math.max(0, (of(orderId)?.unitPrice ?? 0) + net),
-        vatRate,
+        unitPrice: Math.max(0, (of(orderId)?.unitPrice ?? 0) + amount),
       });
     },
     pick: (orderId, service) => {
@@ -116,4 +103,4 @@ const labourOf = (world: ServiceWorld): Labour => {
 };
 
 export type { Labour, LabourChange };
-export { labourOf, netOf };
+export { LABOUR_VAT, labourOf };

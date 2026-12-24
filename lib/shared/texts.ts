@@ -18,7 +18,7 @@ const SERVICE_TEXTS = Object.freeze({
   formIncomplete: "Formun zorunlu alanları boş: {fields}.",
   typeFixed: "{term:workOrder} türü açıldıktan sonra değişmez.",
   lineDescription: "Kalemin açıklamasını yazın.",
-  linePrice: "Kalemin birim fiyatını ve KDV oranını yazın.",
+  linePrice: "Parçanın fiyatını yazın.",
   invoiceNotCompleted:
     "Fatura yalnız tamamlanan {lower:workOrder.abl} hazırlanır.",
   invoiceExists: "Bu {lower:workOrder.gen} faturası zaten hazırlandı.",
@@ -73,7 +73,6 @@ const SERVICE_TEXTS = Object.freeze({
   noResource:
     "Bu personel planda {lower:resource} olarak yok; önce Personel sayfasında onu plana ekleyin.",
   appointmentRemoved: "Randevu silindi.",
-  unassigned: "Atanmamış",
   uncollectedItem:
     "{label} etiketli emanet {days} gündür teslim alınmadı: sahibine haber verin",
   itemRemoved: "{term:custody} kaydı silindi.",
@@ -104,7 +103,7 @@ const SERVICE_TEXTS = Object.freeze({
     "Parça no ya da barkod etikete basılamıyor: yalnız Latin harf, rakam ve işaret olabilir.",
   // The object in the sector's word ("Araç", "Cihaz"), never a fixed one.
   intakeDeclaration:
-    "{term:object} yukarıda yazılı durumda servise teslim edildi. Onayım alınmadan ek iş yapılmaz; içinde bırakılan eşyadan servis sorumlu değildir.",
+    "{term:object} yukarıda yazılı durumda servise teslim edildi. İçinde bırakılan eşyadan servis sorumlu değildir.",
   informCustomer: "Müşteriye bilgi ver: {code} ({template})",
   claimStatus: "Bu hakediş satırı bu adım için uygun durumda değil.",
   externalJobClosed: "Bu gönderim dönmüş ya da iptal edilmiş; artık değişmez.",
@@ -175,7 +174,6 @@ const SERVICE_TEXTS = Object.freeze({
   measurementObject:
     "Ölçüm girmek için iş emrine önce {term:object.acc} ekleyin.",
   measurementFields: "Bir ölçüm formu en çok yedi alan alır.",
-  packageSurcharge: "Paket aşımı:",
   packageIncluded: "(pakete dahil)",
 });
 

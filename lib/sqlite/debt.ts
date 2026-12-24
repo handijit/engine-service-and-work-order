@@ -4,19 +4,15 @@ import type { LineInput } from "@handijitcom/domain-commercial-document";
 import type { AccountId, MovementId } from "@handijitcom/domain-party";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
-import { createStore } from "@handijitcom/data/sqlite";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { formatLira } from "@handijitcom/tr";
 
 import type { DraftPlan, PlanLine } from "./payer-split";
-import { SERVICE_TABLE } from "./schema";
 import type { ServiceWorld } from "./world";
 
 /** The invoice type the engine issues: a document of the work, never its debt again (ORTAK §17). */
 const SALES_INVOICE = "sales_invoice";
 
-/** The setting that says the source debts of the work orders before 8.0.0 were posted. */
-const POSTED_KEY = "billing.debtsPosted";
 /** The ledger source of a contract fee's accrual line (domain-billing-schedule). */
 const ACCRUAL_SOURCE = "billingschedule.accrual";
 
@@ -62,6 +58,7 @@ type DebtParts = {
     order: WorkOrder
   ) => { account: string; plan: DraftPlan }[];
   readonly invoiceLine: (order: WorkOrder, line: PlanLine) => LineInput;
+  readonly isVatIncluded: (orderId: string) => boolean;
 };
 
 /** A row of the customer's statement (Hesap), each opening its document (TASARIM §6). */
@@ -126,9 +123,12 @@ type Debts = {
   readonly sync: (orderId: string) => void;
   readonly orderDebt: (order: WorkOrder) => {
     movement: string | null;
+    amount: number;
     open: number;
     dueOn: string | null;
   };
+  /** The customer's share of an order with the VAT in its prices, or on top of them. */
+  readonly customerAmount: (order: WorkOrder, isVatIncluded: boolean) => number;
   readonly setDue: (order: WorkOrder, dueOn: string) => void;
   readonly invoiceOpen: (invoice: {
     id: string;
@@ -161,14 +161,13 @@ type Debts = {
     accountId: string,
     params: Readonly<Record<string, unknown>>
   ) => { fileName: string; tables: DataTable[] };
-  readonly postOnce: () => void;
 };
 
 /**
  * The customer account (cari, ORTAK §17, section 5.2 billing, section 3.4 invariant 10): a work
- * order is one debt movement per payer on domain-party's ledger (`setSourceDebt`), the incl. VAT
- * total of its counted lines in the payer split, set again whenever the order changes (a line,
- * an approval, the coverage, the customer, a cancel); an invoice adds no debt. A collection
+ * order is one debt movement per payer on domain-party's ledger (`setSourceDebt`), what its
+ * share of the lines comes to in the payer split, set again whenever the order changes (a line,
+ * the coverage, the customer, a cancel); an invoice adds no debt. A collection
  * closes the oldest debt first (`collect`, `allocate: "oldest"`). The statement, the account's
  * state, the debtors and the payment day (veresiye) read the same ledger.
  */
@@ -178,12 +177,16 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   const { ledger } = party;
 
   /** Each payer's debt now: the payable of its share as its invoice would print it. */
-  const amountsOf = (order: WorkOrder): Map<string, number> => {
+  const amountsOf = (
+    order: WorkOrder,
+    pricesIncludeVat = parts.isVatIncluded(order.id)
+  ): Map<string, number> => {
     const amounts = new Map<string, number>();
     if (order.status === "cancelled") return amounts;
     for (const { account, plan } of parts.plansOf(order)) {
       const { totals } = calculateCommercialDocument({
         date: order.openedOn,
+        pricesIncludeVat,
         lines: plan.lines.map((line) => parts.invoiceLine(order, line)),
       });
       amounts.set(account, (amounts.get(account) ?? 0) + totals.payable);
@@ -242,13 +245,23 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
    */
   const orderDebt = (
     order: WorkOrder
-  ): { movement: string | null; open: number; dueOn: string | null } => {
+  ): {
+    movement: string | null;
+    amount: number;
+    open: number;
+    dueOn: string | null;
+  } => {
     const debt = liveDebts(order.id).find(
       (row) => row.account === order.customerAccountId
     );
     return debt === undefined
-      ? { movement: null, open: 0, dueOn: null }
-      : { movement: debt.id, open: debt.open, dueOn: debt.dueOn };
+      ? { movement: null, amount: 0, open: 0, dueOn: null }
+      : {
+          movement: debt.id,
+          amount: debt.amount,
+          open: debt.open,
+          dueOn: debt.dueOn,
+        };
   };
 
   /** Sets the payment day (vade) of the customer's open debt of an order ("Veresiye bırak"). */
@@ -460,51 +473,6 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   };
 
   /**
-   * Posts, once, the debts of the work orders written before 8.0.0 (ORTAK §17): an issued invoice's
-   * ledger movement is taken back (the invoice is a document of the work), every work order that
-   * is not cancelled posts its payers' debts, and each account touched is settled oldest first
-   * (its collections and deposits close its oldest debts). A setting marks it done.
-   */
-  const settings = createStore(
-    world.engine.context.data,
-    SERVICE_TABLE.service_setting
-  );
-  const postOnce = (): void => {
-    if (world.setting(POSTED_KEY) === true) return;
-    world.transaction(() => {
-      const touched = new Set<string>();
-      const postings = db
-        .prepare(
-          `SELECT m.id AS id, m.account_id AS account FROM party_movement m
-             JOIN commercialdocument_document d ON d.id = m.source_id
-            WHERE m.source_type = 'commercialdocument.document' AND d.type = ?
-              AND m.reversal_of IS NULL AND m.reversed_by IS NULL
-            ORDER BY m.created_at, m.id`
-        )
-        .all(SALES_INVOICE) as { id: string; account: string }[];
-      for (const posting of postings) {
-        ledger.reverse(posting.id as MovementId, {
-          reason: world.texts.invoiceNoDebt,
-        });
-        touched.add(posting.account);
-      }
-      const orders = db
-        .prepare(
-          `SELECT id FROM workorder_work_order
-            WHERE deleted_at IS NULL AND status <> 'cancelled'
-            ORDER BY opened_on, code_key`
-        )
-        .all() as { id: string }[];
-      for (const { id } of orders) {
-        sync(id);
-        for (const debt of liveDebts(id)) touched.add(debt.account);
-      }
-      for (const account of touched) ledger.settle(account as AccountId);
-      settings.insert({ key: POSTED_KEY, value_json: "true" });
-    });
-  };
-
-  /**
    * The deposits taken on these work orders (domain-treasury's down payments): their ids. Asked
    * for a document on the account, so with one id at least.
    */
@@ -673,13 +641,15 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     statementTable,
     sync,
     orderDebt,
+    customerAmount: (order, isVatIncluded) =>
+      amountsOf(order, isVatIncluded).get(order.customerAccountId as string) ??
+      0,
     setDue,
     invoiceOpen,
     state,
     statement,
-    postOnce,
   };
 };
 
 export type { AccountState, Debts, StatementLine };
-export { createDebts, POSTED_KEY, SALES_INVOICE };
+export { createDebts, SALES_INVOICE };

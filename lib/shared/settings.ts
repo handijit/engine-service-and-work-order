@@ -7,9 +7,6 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
 /**
  * The engine's settings and their defaults (`core.settings.get`; a sector's defaults lie over
  * them, a saved `service_setting` row over both):
- * - `approval.autoThreshold`: the lines sent for approval whose total with VAT is below it
- *   (kuruş) are approved without a request; 0 is off.
- * - `approval.remindAfterHours`: a request unanswered this long opens one task.
  * - `asset.planDefaults`: section 8 `planDefaults`, the plan rules suggested on an object
  *   (`asset.plan.suggest`): `{ name, interval_unit, interval_every, meter_every, reminder_days,
  *   label }` each, K7's "öneri" by default. The engine has none; a sector gives its own (oto
@@ -20,8 +17,6 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  * - `asset.imeiTypes`: the object type codes whose all-digit codes are IMEIs (a phone, a tablet):
  *   such a code must pass `@handijitcom/tr`'s `isImei` and is kept as its 15 bare digits; a code
  *   with letters is a serial number. None by default; a sector gives its own.
- * - `billing.debtsPosted`: 8.0.0 (ORTAK §17), set by the engine once the work orders written before
- *   it posted their debts on the customer accounts; never a user's setting.
  * - `contract.kinds`: the kinds of contract a program offers (`maintenance`, `corporate`,
  *   `safekeeping`), the first one the default; a sector gives its own (lastik oteli:
  *   `safekeeping`).
@@ -48,8 +43,7 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  *   vehicle's maintenance plan (a sector's: oto servis `BAKIM`).
  * - `messaging.text.*` (`shared/messages.ts`): the ready texts WhatsApp opens with (Ayarlar ›
  *   Mesaj metinleri): `appointment` and `appointmentReminder` ({müşteri}, {tarih}, {saat},
- *   {firma}, {telefon}), `ready` ({iş} and {cihaz} or {plaka} besides), `approval` ({kalemler},
- *   {toplam} besides) and `maintenance` ({tarih} and {cihaz} or {plaka}). The engine's words
+ *   {firma}, {telefon}), and `maintenance` ({tarih} and {cihaz} or {plaka}). The engine's words
  *   are a device's; a vehicle program gives its own ({plaka} plakalı aracınız). No payment
  *   reminder (ORTAK §13).
  * - `sales.validDays`: how many days a new quote is valid (15).
@@ -63,9 +57,6 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  *   once per condition when a file opens (domain-sla's `installPriorityRules`): Acil 80, Bugün 50.
  * - `request.workType`: the work type code a call's "… çevir" starts with (a sector's: kombi servis
  *   `KOMBI_ARIZA`); '' (default) the list's first.
- * - `recall.deferredLeadDays`: a deferred line comes on the recall list this many days before its
- *   day. TODO(owner): the document names the plan's reminder days (S05: 15), not the deferred
- *   line's; the same 15 until it does.
  * - `recall.seasons`: the tyre seasons a kept set is invited for (`{ season, startsOn }`, the day
  *   as `MM-DD`); none by default, a tyre hotel gives its own (lastik oteli: winter 11-15, summer
  *   04-01). `recall.seasonLeadDays`: the invitation list opens this many days before a season.
@@ -83,8 +74,6 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "asset.planDefaults": [],
   // The 15-digit codes of these object types are IMEIs (a phone, a tablet): checked and kept bare.
   "asset.imeiTypes": [],
-  // 8.0.0 (ORTAK §17): the work orders before it posted their debts once (the engine sets it).
-  "billing.debtsPosted": false,
   "contract.kinds": ["maintenance"],
   "contract.visitWorkTypes": {},
   // The parts' quality classes and their support days (shared/quality.ts); a sector gives its own.
@@ -93,8 +82,6 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   "intake.angles": [
     { code: "front", label: "Ön" },
     { code: "back", label: "Arka" },
-    // An older file's photos say "rear".
-    { code: "rear", label: "Arka" },
     { code: "left", label: "Sol" },
     { code: "right", label: "Sağ" },
     { code: "inside", label: "İç" },
@@ -108,8 +95,6 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
     "Sayın {müşteri}, {tarih} günü saat {saat} için randevunuz alındı. {firma} {telefon}",
   "messaging.text.appointmentReminder":
     "Sayın {müşteri}, {tarih} günü saat {saat} randevunuzu hatırlatırız. Gelemeyecekseniz lütfen bize haber verin. {firma} {telefon}",
-  "messaging.text.ready":
-    "Sayın {müşteri}, {cihaz} cihazınız hazır; teslim alabilirsiniz. {firma} {telefon}",
   "messaging.text.maintenance":
     "Sayın {müşteri}, {cihaz} cihazınızın bakım zamanı geldi ({tarih}). Randevu için bizi arayabilirsiniz. {firma} {telefon}",
   "request.priorityRules": DEFAULT_PRIORITY_RULES as unknown as JsonValue,

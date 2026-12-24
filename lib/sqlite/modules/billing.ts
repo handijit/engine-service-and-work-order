@@ -61,6 +61,7 @@ import {
 import { createDebts, SALES_INVOICE } from "../debt";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
+import { orderAmounts } from "../order-amount";
 import { splitPayers } from "../payer-split";
 import type { DraftPlan, PlanLine } from "../payer-split";
 import { fieldOf, textOf } from "../values";
@@ -217,7 +218,7 @@ const PERIOD_REPORT = defineReport({
         tot.net AS net, tot.vat AS vat, tot.gross AS gross
       FROM workorder_work_order w
       JOIN workorder_type t ON t.id = w.type_id
-      JOIN workorder_total tot ON tot.work_order_id = w.id
+      JOIN service_work_order_amount tot ON tot.work_order_id = w.id
       LEFT JOIN workorder_coverage c ON c.work_order_id = w.id AND c.deleted_at IS NULL
       LEFT JOIN asset_object o ON o.id = w.object_id
       WHERE w.deleted_at IS NULL AND w.status IN ('completed', 'delivered', 'closed')
@@ -267,6 +268,7 @@ const PERIOD_REPORT = defineReport({
  */
 const billingOperations = (world: ServiceWorld): ModuleOps => {
   const past = pastJobs(world);
+  const amounts = orderAmounts(world);
   const { documents, treasury, workOrders, party } = world.services;
   // The period report names the object in the sector's words ("Plaka", "Araç").
   const periodReportOf = (): typeof PERIOD_REPORT =>
@@ -769,10 +771,13 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       plan,
     }));
   };
-  const debts = createDebts(world, { plansOf, invoiceLine });
+  const debts = createDebts(world, {
+    plansOf,
+    invoiceLine,
+    isVatIncluded: amounts.isVatIncluded,
+  });
   if (world.isModuleOn("billing")) {
     world.registry.debts.port = debts;
-    debts.postOnce();
   }
   /** Whether the account has a live invoice of the order already. */
   const isInvoiced = (orderId: string, account: string): boolean =>
@@ -820,6 +825,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           accountId: account,
           origin: { type: WORK_ORDER_TYPE, id: order.id },
           note: orderNote(order),
+          pricesIncludeVat: amounts.isVatIncluded(order.id),
           lines: plan.lines.map((line) => invoiceLine(order, line)),
         }).id
     );
@@ -887,7 +893,11 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             // Every proforma the engine makes has its day.
             .rows.filter((row) => (row.validUntil as string) >= today)
             .map((row) => documents.get(row.id) as CommercialDocument)
-            .find((made) => made.lines.map(lineKey).join("\n") === wanted);
+            .find(
+              (made) =>
+                made.pricesIncludeVat === amounts.isVatIncluded(order.id) &&
+                made.lines.map(lineKey).join("\n") === wanted
+            );
           if (same !== undefined) return same.id;
           const draft = documents.createDraft({
             type: PROFORMA,
@@ -896,6 +906,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             accountId: account,
             origin: { type: WORK_ORDER_TYPE, id: order.id },
             note: orderNote(order),
+            pricesIncludeVat: amounts.isVatIncluded(order.id),
             lines,
           });
           return documents.finalize(draft.id, draft.version).id;
@@ -943,37 +954,45 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           )
           .all(account, account, from, to) as { id: string }[];
         // Each order's lines owed by this account, carried with the order as their origin.
-        const lines = orders.flatMap(({ id: orderId }) => {
-          const order = requiredOrder(orderId);
-          if (isInvoiced(order.id, account)) return [];
-          return plansOf(order)
-            .filter((plan) => plan.account === account)
-            .flatMap(({ plan }) =>
-              plan.lines.map((line) => {
-                const printed = invoiceLine(order, line);
-                return {
-                  ...printed,
-                  description:
-                    line.kind === "line"
-                      ? `${order.code} · ${printed.description as string}`
-                      : printed.description,
-                  origin: { type: WORK_ORDER_TYPE, id: order.id },
-                };
-              })
-            );
+        const linesOf = (pricesIncludeVat: boolean) =>
+          orders.flatMap(({ id: orderId }) => {
+            if (amounts.isVatIncluded(orderId) !== pricesIncludeVat) return [];
+            const order = requiredOrder(orderId);
+            if (isInvoiced(order.id, account)) return [];
+            return plansOf(order)
+              .filter((plan) => plan.account === account)
+              .flatMap(({ plan }) =>
+                plan.lines.map((line) => {
+                  const printed = invoiceLine(order, line);
+                  return {
+                    ...printed,
+                    description:
+                      line.kind === "line"
+                        ? `${order.code} · ${printed.description as string}`
+                        : printed.description,
+                    origin: { type: WORK_ORDER_TYPE, id: order.id },
+                  };
+                })
+              );
+          });
+        // One invoice says of all its prices whether their VAT is in them.
+        return [true, false].flatMap((pricesIncludeVat) => {
+          const lines = linesOf(pricesIncludeVat);
+          return lines.length === 0
+            ? []
+            : [
+                documents.createDraft({
+                  type: SALES_INVOICE,
+                  date: world.today(),
+                  accountId: account,
+                  note: world.texts.periodNote
+                    .replace("{from}", dayText(from))
+                    .replace("{to}", dayText(to)),
+                  pricesIncludeVat,
+                  lines,
+                }).id,
+              ];
         });
-        if (lines.length === 0) return [];
-        return [
-          documents.createDraft({
-            type: SALES_INVOICE,
-            date: world.today(),
-            accountId: account,
-            note: world.texts.periodNote
-              .replace("{from}", dayText(from))
-              .replace("{to}", dayText(to)),
-            lines,
-          }).id,
-        ];
       },
     }),
     "billing.invoice.issue": operation({

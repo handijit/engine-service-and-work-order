@@ -1,8 +1,26 @@
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
+import {
+  FIELD_STATUS_LABELS,
+  WORK_ORDER_STATUS_OPTIONS,
+} from "@handijitcom/engine-service-and-work-order";
 
 import { notFound, SYSTEM_ACTOR } from "./world";
 import type { ServiceWorld } from "./world";
+
+const quoted = (text: string): string => `'${text.replace(/'/g, "''")}'`;
+
+/** SQL of a work order's status in words, by its type's flow (`workshop` 0: a field job). */
+const orderStatusSql = (status: string, workshop: string): string =>
+  `CASE ${Object.entries(FIELD_STATUS_LABELS)
+    .map(
+      ([value, label]) =>
+        `WHEN ${workshop} = 0 AND ${status} = ${quoted(value)} THEN ${quoted(label)}`
+    )
+    .join(" ")} ${WORK_ORDER_STATUS_OPTIONS.map(
+    ({ value, label }) =>
+      `WHEN ${status} = ${quoted(value)} THEN ${quoted(label)}`
+  ).join(" ")} END`;
 
 type OrderFlow = {
   /** Moves a work order by its flow's transition, at its version now. */
@@ -56,4 +74,4 @@ const orderFlow = (world: ServiceWorld): OrderFlow => {
 };
 
 export type { OrderFlow };
-export { orderFlow };
+export { orderFlow, orderStatusSql };

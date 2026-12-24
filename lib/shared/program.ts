@@ -5,6 +5,7 @@
  * builds its profile with `defineServiceProgram`, the screens read it. There are no feature
  * switches (7.0): the profile decides at build time what the program has.
  */
+import { FIELD_STATUS_LABELS } from "./records/workorder";
 
 /** A work item of the sidebar (Bugün first, Raporlar last; Ayarlar and Yardım are the frame's). */
 type ServiceMenuId =
@@ -107,15 +108,13 @@ type ServiceIntake = {
 
 /**
  * A tile of Bugün (12.0, the home's figures), each its module's: the workshop's (inside,
- * parts: waiting for a part, arrived, ready, receivables) and the tyre hotel's (storage.out: the
+ * parts: waiting for a part, receivables) and the tyre hotel's (storage.out: the
  * sets going out today, storage.appointments: today's appointments, storage.uncollected,
  * storage.free: the free bins).
  */
 type HomeTileId =
   | "inside"
   | "parts"
-  | "arrived"
-  | "ready"
   | "receivables"
   | "storage.out"
   | "storage.appointments"
@@ -231,8 +230,6 @@ type ServiceProgramProfile = {
   readonly home?: ServiceHome;
   /** The modules the program has (`has(module)` in the screens); the others it does not have. */
   readonly modules: readonly ServiceModuleId[];
-  /** The work order list has a Pano view beside the list: the open ones by stage. */
-  readonly workOrderBoard?: boolean;
   /** Parça ve stok's tabs, in order (default the oto servis tabs). */
   readonly partsTabs?: readonly PartsTabId[];
   /**
@@ -382,8 +379,6 @@ const tone =
 /** A work order's statuses (`ux/service-and-work-order.md` section 3) in the engine's words. */
 const workOrderStatusOf = tone({
   open: { label: "Açık", tone: "info" },
-  planned: { label: "Planlandı", tone: "info" },
-  en_route: { label: "Yolda", tone: "info" },
   in_progress: { label: "Onarımda", tone: "info" },
   awaiting_parts: { label: "Parça bekliyor", tone: "warning" },
   at_external_service: { label: "Dış serviste", tone: "warning" },
@@ -393,17 +388,22 @@ const workOrderStatusOf = tone({
 });
 
 /**
- * A work order's status as a screen shows it: the work under way in the sector's word
- * (`workOrder.inProgress`, default "Onarımda"; a tyre hotel's "Montajda") when the screen gives
- * its words (`useService().term`).
+ * A work order's status as a screen shows it: a field job is open until it is over ("Açık",
+ * "Bitti"); the workshop's work under way is in the sector's word (`workOrder.inProgress`, default
+ * "Onarımda"; a tyre hotel's "Montajda") when the screen gives its words (`useService().term`).
  */
 const workOrderStatus = (
   value: string | null | undefined,
-  words?: (key: string) => string
-): Status =>
-  value === "in_progress" && words !== undefined
-    ? { label: words("workOrder.inProgress"), tone: "info" }
-    : workOrderStatusOf(value);
+  words?: (key: string) => string,
+  flow: "workshop" | "field" = "workshop"
+): Status => {
+  const status = workOrderStatusOf(value);
+  const field = flow === "field" ? FIELD_STATUS_LABELS[value ?? ""] : undefined;
+  if (field !== undefined) return { ...status, label: field };
+  return value === "in_progress" && words !== undefined
+    ? { ...status, label: words("workOrder.inProgress") }
+    : status;
+};
 
 /** A part wait. */
 const partWaitStatus = tone({

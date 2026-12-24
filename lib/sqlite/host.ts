@@ -15,6 +15,7 @@ import {
 import type { ServiceTexts } from "@handijitcom/engine-service-and-work-order";
 
 import { SERVICE_MIGRATION_CHAIN } from "./chain";
+import { earlierFiles, setEarlierFileAside } from "./earlier-file";
 import { assetOperations } from "./modules/asset";
 import { attachmentsOperations } from "./modules/attachments";
 import { billingOperations } from "./modules/billing";
@@ -180,7 +181,8 @@ const createServiceDataHost = ({
     ...SERVICE_MIGRATION_CHAIN,
     ...(sector.modules ?? []),
   ]);
-  return createEngineDataHost({
+  let dataDirectory = "";
+  const host = createEngineDataHost({
     engine: { name: "service", prefix: "service_" },
     modules: SERVICE_MIGRATION_CHAIN,
     records: [],
@@ -210,6 +212,7 @@ const createServiceDataHost = ({
         coreOperations(world, {
           settings: { ...SERVICE_SETTINGS, ...sector.settings },
           terms: sector.terms ?? {},
+          earlierFiles: () => earlierFiles(dataDirectory, databaseFile),
         }),
         ...Object.values(BUILT_MODULES).map((operations) => operations(world))
       );
@@ -248,6 +251,16 @@ const createServiceDataHost = ({
         : { operations: sector.operations }),
     },
   });
+  return {
+    ...host,
+    answer: (requestId, request) => {
+      if (request.type === "init") {
+        ({ dataDirectory } = request);
+        setEarlierFileAside(dataDirectory, databaseFile, (now ?? Date.now)());
+      }
+      return host.answer(requestId, request);
+    },
+  };
 };
 
 export type { ServiceDataHostOptions, ServiceSector };

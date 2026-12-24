@@ -8,7 +8,6 @@ import type {
   WorkOrder,
   WorkOrderCoverage,
   WorkOrderLine,
-  WorkOrderTotal,
   WorkOrderType,
 } from "@handijitcom/domain-work-order";
 import type {
@@ -35,7 +34,8 @@ import {
 import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
 import { jobAddress } from "../job-address";
-import { labourOf, netOf } from "../labour";
+import { LABOUR_VAT, labourOf } from "../labour";
+import { orderAmounts } from "../order-amount";
 import { orderFlow } from "../order-flow";
 import { pastJobs } from "../past-jobs";
 import { notFound, SYSTEM_ACTOR } from "../world";
@@ -57,12 +57,7 @@ const ref = z.object({ id, version });
  * The transitions a user takes by their own name. The work starts at the intake, is over with
  * `workorder.deliver` and waits for its parts by `workorder.partsWaiting.set`.
  */
-const USER_TRANSITIONS = [
-  "start",
-  "resume",
-  "reopen",
-  "cancel",
-] as const;
+const USER_TRANSITIONS = ["start", "resume", "reopen", "cancel"] as const;
 
 /** A line's fields as the operations take them (section 4.2, Kalem). */
 const LINE_FIELDS = {
@@ -71,8 +66,6 @@ const LINE_FIELDS = {
   quantity: z.number().int().positive().optional(),
   unitCode: z.string().min(1).optional(),
   unitPrice: z.number().int().min(0).optional(),
-  discountRate: z.number().int().min(0).max(10_000).optional(),
-  vatRate: z.number().int().min(0).max(10_000).optional(),
   warehouse: id.nullable().optional(),
   unitCost: z.number().int().min(0).nullable().optional(),
   serialNo: z.string().nullable().optional(),
@@ -95,13 +88,18 @@ type LineView = WorkOrderLine & { readonly stock: unknown };
 /**
  * The work order module (`workorder`): domain-work-order's types and orders as records, the
  * flow's transitions (`@handijitcom/workflow`), the part lines, the job's one labour amount,
- * the repeat fault, the free revisit, the coverage, the timeline and the profitability (section
+ * the repeat fault, the free revisit, the coverage and the timeline (section
  * 5.2), and the `work-order` printout's data (section 6.4).
  */
 const workorderOperations = (world: ServiceWorld): ModuleOps => {
   const past = pastJobs(world);
   const flow = orderFlow(world);
   const labour = labourOf(world);
+  const amounts = orderAmounts(world);
+  world.registry.settle.order = (orderId) => {
+    amounts.write(orderId);
+    world.registry.debts.port?.sync(orderId);
+  };
   const dayOf = (instant: string): string =>
     instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;
   const { workOrders, workflow, product } = world.services;
@@ -166,9 +164,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       workOrders.removeType(item);
     },
   });
-  /** An order's derived total: the package keeps one for every order. */
-  const totalOf = (orderId: string): WorkOrderTotal =>
-    workOrders.getTotal({ workOrderId: orderId }) as WorkOrderTotal;
   /** An order's coverage: every order the engine opens has one (its record requires the type). */
   const coverageOf = (orderId: string): WorkOrderCoverage =>
     workOrders.getCoverage({ workOrderId: orderId }) as WorkOrderCoverage;
@@ -198,7 +193,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       status: order.status,
       opened_on: order.openedOn,
       completed_on: order.completedOn,
-      total: totalOf(order.id).gross,
+      total: amounts.of(order.id).gross,
     };
   };
   const getOrder = (orderId: string): RecordServiceRow | null => {
@@ -272,7 +267,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         ...coverageFields(value),
       });
       // The payer changed: the order's debts follow it (ORTAK §17).
-      world.registry.debts.port?.sync(previous.id);
+      world.registry.settle.order?.(previous.id);
     }
     return previous.id;
   };
@@ -304,7 +299,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     remove: (item) => {
       workOrders.removeWorkOrder(item);
       // Its lines went with it, and so does its debt (ORTAK §17).
-      world.registry.debts.port?.sync(item.id);
+      world.registry.settle.order?.(item.id);
     },
   });
 
@@ -328,7 +323,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     product?: string | undefined;
     description?: string | undefined;
     unitPrice?: number | undefined;
-    vatRate?: number | undefined;
     warehouse?: string | null | undefined;
   } & Record<string, unknown>;
   /**
@@ -357,8 +351,9 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             itemId: fromCard.itemId,
             description: given.description ?? fromCard.description,
             unitPrice: given.unitPrice ?? fromCard.unitPrice ?? undefined,
-            vatRate: given.vatRate ?? fromCard.vatRate,
+            vatRate: fromCard.vatRate,
           }),
+      ...(fromCard === null && isNewPart ? { vatRate: LABOUR_VAT } : {}),
       ...(warehouse === undefined ? {} : { warehouseId: warehouse }),
     };
   };
@@ -372,20 +367,11 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         details: { reason: "required" },
       });
   };
-  /** Section 4.2: a new line needs its unit price and VAT rate (given, or the card's). */
-  const requirePrice = (fields: {
-    unitPrice?: number | undefined;
-    vatRate?: number | undefined;
-  }): void => {
-    const missing = (["unitPrice", "vatRate"] as const).filter(
-      (field) => fields[field] === undefined
-    );
-    if (missing.length > 0)
+  /** Section 4.2: a new line needs its unit price (given, or the card's). */
+  const requirePrice = (fields: { unitPrice?: number | undefined }): void => {
+    if (fields.unitPrice === undefined)
       throw serviceError("INVALID", world.texts.linePrice, {
-        fields: missing.map((field) => ({
-          field,
-          message: world.texts.linePrice,
-        })),
+        fields: [{ field: "unitPrice", message: world.texts.linePrice }],
         details: { reason: "required" },
       });
   };
@@ -425,7 +411,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
            w.completed_on AS completedOn, w.customer_account_id AS account,
            w.object_id AS object, w.complaint AS complaint, w.work_done AS workDone,
            COALESCE(t.gross, 0) AS gross
-         FROM workorder_work_order w LEFT JOIN workorder_total t ON t.work_order_id = w.id
+         FROM workorder_work_order w LEFT JOIN service_work_order_amount t ON t.work_order_id = w.id
          WHERE ${where.sql} ORDER BY w.opened_on DESC, w.code_key DESC LIMIT 200`
       )
       .all(...where.params) as WorkOrderSummary[];
@@ -447,7 +433,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       order.objectType === OBJECT_ENTITY && order.objectId !== null
         ? world.services.asset.objects.get(order.objectId)
         : null;
-    const total = totalOf(order.id);
+    const total = amounts.of(order.id);
     return {
       document: {
         title: world.term("workOrder.document"),
@@ -483,11 +469,11 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           quantity: line.quantity,
           unitCode: line.unitCode,
           unitPrice: line.unitPrice,
-          discountRate: line.discountRate,
-          vatRate: line.vatRate,
           net: line.net,
         })),
       totals: { net: total.net, vat: total.vat, gross: total.gross },
+      // The VAT is written apart only where it comes on top of the prices.
+      isVatOnTop: !amounts.isVatIncluded(order.id),
     };
   };
   if (world.isModuleOn("workorder")) {
@@ -610,7 +596,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({
         workOrder: id,
         unitPrice: z.number().int().min(0).optional(),
-        vatRate: z.number().int().min(0).max(10_000).optional(),
         employee: id.nullable().optional(),
         workDone: z.string().optional(),
       }),
@@ -717,7 +702,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
                 ? (productOf.get(line.itemId) as { id: string }).id
                 : null,
           })),
-          total: workOrders.getTotal({ workOrderId: workOrder }),
+          // The one Toplam under the job: its prices as they are typed.
+          total: listed.reduce((sum, line) => sum + line.net, 0),
         };
       },
     }),
@@ -751,7 +737,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({
         workOrder: id,
         service: id,
-        /** The service's price with VAT when the user changed it (`Price4`). */
+        /** The service's price when the user changed it (`Price4`). */
         price: z.number().int().min(0).optional(),
       }),
       undo: "Hizmet eklendi",
@@ -762,14 +748,11 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             notFound(world, "service", "serviceNotFound");
           const service = card as NonNullable<typeof card>;
           const order = requiredOrder(workOrder);
-          const gross =
-            price ?? (service.variants[0] as { salePrice: number }).salePrice;
-          // The job's labour has one VAT rate: the customer pays the service's price either way.
-          const vatRate = labour.vatOf(workOrder, service.vatRate);
           labour.set(workOrder, {
             unitPrice:
-              (labour.of(workOrder)?.unitPrice ?? 0) + netOf(gross, vatRate),
-            vatRate,
+              (labour.of(workOrder)?.unitPrice ?? 0) +
+              (price ??
+                (service.variants[0] as { salePrice: number }).salePrice),
             // A model price's quality class stays with the job (its support period's class).
             ...(service.qualityClass === null
               ? {}
@@ -892,7 +875,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           workOrders.removeLine(item);
           syncParts(orderId);
           // domain-work-order tells no event of a removed line: the debt is set again here.
-          world.registry.debts.port?.sync(orderId);
+          world.registry.settle.order?.(orderId);
           return {};
         }),
     }),
@@ -944,7 +927,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           ...(payer === undefined ? {} : { payerAccountId: payer }),
           ...(cap === undefined ? {} : { capAmount: cap }),
         }).id;
-        world.registry.debts.port?.sync(workOrder);
+        world.registry.settle.order?.(workOrder);
         return saved;
       },
     }),
@@ -982,11 +965,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           })),
         };
       },
-    }),
-    "workorder.profitability": operation({
-      input: z.object({ workOrders: z.array(id).max(500) }),
-      run: ({ workOrders: ids }) =>
-        workOrders.profitability({ workOrderIds: ids }),
     }),
   });
 

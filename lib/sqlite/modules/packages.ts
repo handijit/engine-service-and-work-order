@@ -1,7 +1,7 @@
 import { createStore } from "@handijitcom/data/sqlite";
 import type { WorkOrderEvent } from "@handijitcom/domain-work-order";
 
-import { labourOf, netOf } from "../labour";
+import { labourOf } from "../labour";
 import { SERVICE_TABLE } from "../schema";
 import type { ServiceWorld } from "../world";
 
@@ -61,31 +61,24 @@ const registerPackages = (world: ServiceWorld): void => {
       params: [...params],
     });
 
-  /** What `over` of a part costs, net at the labour's VAT: the customer pays the part's price. */
-  const priceOf = (partId: string, over: number, vatRate: number): number => {
-    const part = db
+  /** What `over` of a part costs at its sale price. */
+  const priceOf = (partId: string, over: number): number => {
+    const { price } = db
       .prepare(
-        `SELECT p.vat_rate AS vatRate, COALESCE(v.sale_price, 0) AS price
-           FROM product_product p JOIN product_variant v ON v.product_id = p.id
-          WHERE p.id = ? ORDER BY v.sort LIMIT 1`
+        `SELECT COALESCE(sale_price, 0) AS price FROM product_variant
+          WHERE product_id = ? ORDER BY sort LIMIT 1`
       )
-      .get(partId) as { vatRate: number; price: number };
-    return netOf(
-      Math.round(
-        part.price * (over / 10_000) * ((10_000 + part.vatRate) / 10_000)
-      ),
-      vatRate
-    );
+      .get(partId) as { price: number };
+    return Math.round(price * (over / 10_000));
   };
 
   /** The part line's excess in the labour, set again from its quantity. */
   const settle = (use: UseRow, quantity: number): void => {
     const over = Math.max(0, quantity - use.included);
-    const vatRate = labour.vatOf(use.work_order_id);
-    const charged = over === 0 ? 0 : priceOf(use.part_id, over, vatRate);
+    const charged = over === 0 ? 0 : priceOf(use.part_id, over);
     if (charged === use.charged) return;
     uses.update(use.id, use.version, { charged });
-    labour.add(use.work_order_id, charged - use.charged, vatRate);
+    labour.add(use.work_order_id, charged - use.charged);
   };
 
   world.engine.context.events.on("workorder.line.saved", (raised) => {
