@@ -1,5 +1,5 @@
 import { Checkbox } from "@handijitcom/ui";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
 
 import { DayField, fieldError, todayIso } from "./kit";
@@ -17,6 +17,7 @@ type PastDays = {
  */
 const usePastDays = ({
   label,
+  lead,
   overLabel,
   overDayLabel,
   isReadOnly = false,
@@ -24,6 +25,8 @@ const usePastDays = ({
   error = null,
 }: {
   readonly label: string;
+  /** A field that stands before the day, in its row. */
+  readonly lead?: ReactNode;
   /** The tick of a job already over; none where a past day only dates the record. */
   readonly overLabel?: string;
   readonly overDayLabel?: string;
@@ -58,6 +61,7 @@ const usePastDays = ({
       <div
         className={`hd-service-wide hd-service-fields${isClose ? " hd-service-fields--close" : ""}`}
       >
+        {lead}
         <DayField
           label={label}
           value={receivedOn}

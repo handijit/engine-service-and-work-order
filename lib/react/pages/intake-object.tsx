@@ -147,7 +147,10 @@ const useIntakeObject = (
     (types.length === 1
       ? types[0]
       : isImei(code)
-        ? types.find((row) => imeiTypes.includes(row.code))
+        ? // In the setting's order; the list comes by name.
+          imeiTypes
+            .map((imei) => types.find((row) => row.code === imei))
+            .find((row) => row !== undefined)
         : undefined
     )?.id ??
     null;

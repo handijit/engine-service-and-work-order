@@ -1172,6 +1172,8 @@ const PhotosTab = ({
           title="Fotoğraf ve belgeler"
           hasOpenButton
           isAddPrimary={false}
+          // A job keeps files: no papers with only a number and days to watch.
+          canAddWithoutFile={false}
           {...(onChange === undefined ? {} : { onChange })}
         />
       </AttachmentTextsProvider>

@@ -468,15 +468,24 @@ const fieldsOf = (item?: StoredItem): SetFields => ({
   withRim: item?.withRim ?? false,
 });
 
-/** Why the typed set cannot be kept, or null. */
-const setProblem = (fields: SetFields): string | null => {
+/** Why the typed set cannot be kept and the field that says so, or null. */
+const setProblem = (
+  fields: SetFields
+): { readonly field: string; readonly text: string } | null => {
   const { size } = splitMarking(fields.marking);
-  if (size === "") return "Lastik ebadını yazın (ör. 205/55 R16 91V).";
+  if (size === "")
+    return {
+      field: "tire.size",
+      text: "Lastik ebadını yazın (ör. 205/55 R16 91V).",
+    };
   const pieces = Number(fields.pieces);
   if (!Number.isInteger(pieces) || pieces < 1 || pieces > 99)
-    return "Adedi 1 ile 99 arasında yazın.";
+    return { field: "pieces", text: "Adedi 1 ile 99 arasında yazın." };
   if (fields.weekCode !== "" && !/^\d{4}$/.test(fields.weekCode))
-    return "Üretim haftasını DOT'taki dört rakamla yazın (ör. 2423: 2023'ün 24. haftası).";
+    return {
+      field: "tire.weekCode",
+      text: "Üretim haftasını DOT'taki dört rakamla yazın (ör. 2423: 2023'ün 24. haftası).",
+    };
   return null;
 };
 
@@ -508,6 +517,8 @@ type SetFieldsProps = {
   readonly fields: SetFields;
   readonly onChange: (fields: SetFields) => void;
   readonly error: unknown;
+  /** Save was pressed: what is still wrong is said on its field too. */
+  readonly isAsked?: boolean;
   readonly isReadOnly?: boolean;
   /** The size is where the typing starts (a dialog of the set's own). */
   readonly isFirst?: boolean;
@@ -521,152 +532,155 @@ const setCells = ({
   fields,
   onChange,
   error,
+  isAsked = false,
   isReadOnly = false,
   isFirst = false,
-}: SetFieldsProps): readonly IntakeCell[] => [
-  {
-    key: "marking",
-    node: (
-      <Field
-        label="Ebat ve yük endeksi"
-        isRequired
-        error={fieldError(error, "tire.size")}
-      >
-        {(props) => (
-          <Input
-            {...props}
-            autoFocus={isFirst}
-            autoComplete="off"
-            placeholder="205/55 R16 91V"
-            value={fields.marking}
-            readOnly={isReadOnly}
+}: SetFieldsProps): readonly IntakeCell[] => {
+  const problem = isAsked ? setProblem(fields) : null;
+  const errorOf = (field: string): string | undefined =>
+    problem?.field === field ? problem.text : fieldError(error, field);
+  return [
+    {
+      key: "marking",
+      node: (
+        <Field
+          label="Ebat ve yük endeksi"
+          isRequired
+          error={errorOf("tire.size")}
+        >
+          {(props) => (
+            <Input
+              {...props}
+              autoFocus={isFirst}
+              autoComplete="off"
+              placeholder="205/55 R16 91V"
+              value={fields.marking}
+              readOnly={isReadOnly}
+              onChange={(event) =>
+                onChange({ ...fields, marking: event.target.value })
+              }
+            />
+          )}
+        </Field>
+      ),
+    },
+    {
+      key: "brand",
+      node: (
+        <Field label="Lastik markası" error={errorOf("tire.brand")}>
+          {(props) => (
+            <Input
+              {...props}
+              value={fields.brand}
+              readOnly={isReadOnly}
+              onChange={(event) =>
+                onChange({ ...fields, brand: event.target.value })
+              }
+            />
+          )}
+        </Field>
+      ),
+    },
+    {
+      key: "season",
+      node: (
+        <Field label="Sezon">
+          {(props) => (
+            <Select<string>
+              id={props.id}
+              label="Sezon"
+              options={SEASONS.map((each) => ({
+                value: each.value,
+                label: each.label,
+              }))}
+              value={fields.season}
+              isDisabled={isReadOnly}
+              onChange={(value) =>
+                onChange({ ...fields, season: value ?? "summer" })
+              }
+            />
+          )}
+        </Field>
+      ),
+    },
+    {
+      key: "pieces",
+      node: (
+        <Field label="Adet" error={errorOf("pieces")}>
+          {(props) => (
+            <WholeNumberInput
+              {...props}
+              value={fields.pieces}
+              readOnly={isReadOnly}
+              onChange={(value) => onChange({ ...fields, pieces: value })}
+            />
+          )}
+        </Field>
+      ),
+    },
+    {
+      key: "week",
+      node: (
+        <Field
+          label="Üretim haftası ve yılı (DOT)"
+          error={errorOf("tire.weekCode")}
+        >
+          {(props) => (
+            <Input
+              {...props}
+              // A code (week and year), written as it is: never grouped.
+              data-qa-code=""
+              autoComplete="off"
+              inputMode="numeric"
+              maxLength={4}
+              placeholder="2423"
+              value={fields.weekCode}
+              readOnly={isReadOnly}
+              onChange={(event) =>
+                onChange({ ...fields, weekCode: event.target.value.trim() })
+              }
+            />
+          )}
+        </Field>
+      ),
+    },
+    {
+      key: "tread",
+      node: (
+        <Field label="Diş derinliği (en az)" error={errorOf("tire.treadDepth")}>
+          {(props) => (
+            <ScaledInput
+              {...props}
+              scaleDigits={4}
+              maxFractionDigits={1}
+              min={0}
+              max={300_000}
+              suffix="mm"
+              value={fields.tread}
+              readOnly={isReadOnly}
+              onChange={(value) => onChange({ ...fields, tread: value })}
+            />
+          )}
+        </Field>
+      ),
+    },
+    {
+      key: "rim",
+      node: (
+        <div className="hd-service-tick">
+          <Checkbox
+            label="Jantlı"
+            checked={fields.withRim}
+            disabled={isReadOnly}
             onChange={(event) =>
-              onChange({ ...fields, marking: event.target.value })
+              onChange({ ...fields, withRim: event.target.checked })
             }
           />
-        )}
-      </Field>
-    ),
-  },
-  {
-    key: "brand",
-    node: (
-      <Field label="Lastik markası" error={fieldError(error, "tire.brand")}>
-        {(props) => (
-          <Input
-            {...props}
-            value={fields.brand}
-            readOnly={isReadOnly}
-            onChange={(event) =>
-              onChange({ ...fields, brand: event.target.value })
-            }
-          />
-        )}
-      </Field>
-    ),
-  },
-  {
-    key: "season",
-    node: (
-      <Field label="Sezon">
-        {(props) => (
-          <Select<string>
-            id={props.id}
-            label="Sezon"
-            options={SEASONS.map((each) => ({
-              value: each.value,
-              label: each.label,
-            }))}
-            value={fields.season}
-            isDisabled={isReadOnly}
-            onChange={(value) =>
-              onChange({ ...fields, season: value ?? "summer" })
-            }
-          />
-        )}
-      </Field>
-    ),
-  },
-  {
-    key: "pieces",
-    node: (
-      <Field label="Adet">
-        {(props) => (
-          <WholeNumberInput
-            {...props}
-            value={fields.pieces}
-            readOnly={isReadOnly}
-            onChange={(value) => onChange({ ...fields, pieces: value })}
-          />
-        )}
-      </Field>
-    ),
-  },
-  {
-    key: "week",
-    node: (
-      <Field
-        label="Üretim haftası ve yılı (DOT)"
-        error={fieldError(error, "tire.weekCode")}
-      >
-        {(props) => (
-          <Input
-            {...props}
-            // A code (week and year), written as it is: never grouped.
-            data-qa-code=""
-            autoComplete="off"
-            inputMode="numeric"
-            maxLength={4}
-            placeholder="2423"
-            value={fields.weekCode}
-            readOnly={isReadOnly}
-            onChange={(event) =>
-              onChange({ ...fields, weekCode: event.target.value.trim() })
-            }
-          />
-        )}
-      </Field>
-    ),
-  },
-  {
-    key: "tread",
-    node: (
-      <Field
-        label="Diş derinliği (en az)"
-        error={fieldError(error, "tire.treadDepth")}
-      >
-        {(props) => (
-          <ScaledInput
-            {...props}
-            scaleDigits={4}
-            maxFractionDigits={1}
-            min={0}
-            max={300_000}
-            suffix="mm"
-            value={fields.tread}
-            readOnly={isReadOnly}
-            onChange={(value) => onChange({ ...fields, tread: value })}
-          />
-        )}
-      </Field>
-    ),
-  },
-  {
-    key: "rim",
-    node: (
-      <div className="hd-service-tick">
-        <Checkbox
-          label="Jantlı"
-          checked={fields.withRim}
-          disabled={isReadOnly}
-          onChange={(event) =>
-            onChange({ ...fields, withRim: event.target.checked })
-          }
-        />
-      </div>
-    ),
-  },
-];
+        </div>
+      ),
+    },
+  ];
+};
 
 /** The set's fields in a dialog: two a row. */
 const SetFieldsGrid = (props: SetFieldsProps): ReactElement => (
@@ -694,10 +708,12 @@ const EditSetDialog = ({
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
+  const [isAsked, setAsked] = useState(false);
   const submit = async (): Promise<void> => {
+    setAsked(true);
     const problem = setProblem(fields);
     if (problem !== null) {
-      setMessage(problem);
+      setMessage(problem.text);
       return;
     }
     setSaving(true);
@@ -735,7 +751,12 @@ const EditSetDialog = ({
       error={message}
       testId="edit-set-dialog"
     >
-      <SetFieldsGrid fields={fields} onChange={setFields} error={error} />
+      <SetFieldsGrid
+        fields={fields}
+        onChange={setFields}
+        error={error}
+        isAsked={isAsked}
+      />
     </WriteFormDialog>
   );
 };

@@ -89,6 +89,25 @@ const IntakeWizard = ({
   const isOpen = finished !== null;
   const past = usePastDays({
     label: "Kabul tarihi",
+    lead:
+      categories.length === 0 ? null : (
+        <Field label="Şikâyet kategorisi">
+          {(props) => (
+            <Select<string>
+              {...props}
+              label="Şikâyet kategorisi"
+              placeholder="Seçin"
+              options={categories.map((each) => ({
+                value: each.code,
+                label: each.label,
+              }))}
+              value={category}
+              onChange={setCategory}
+              isDisabled={isOpen}
+            />
+          )}
+        </Field>
+      ),
     overLabel: "Bu iş teslim edildi",
     overDayLabel: "Teslim tarihi",
     isReadOnly: isOpen,
@@ -288,31 +307,6 @@ const IntakeWizard = ({
                 </Field>
               ),
             },
-            ...(categories.length === 0
-              ? []
-              : [
-                  {
-                    key: "category",
-                    node: (
-                      <Field label="Şikâyet kategorisi">
-                        {(props) => (
-                          <Select<string>
-                            id={props.id}
-                            label="Şikâyet kategorisi"
-                            placeholder="Seçin"
-                            options={categories.map((each) => ({
-                              value: each.code,
-                              label: each.label,
-                            }))}
-                            value={category}
-                            onChange={setCategory}
-                            isDisabled={isOpen}
-                          />
-                        )}
-                      </Field>
-                    ),
-                  },
-                ]),
             ...fields.map((each) => ({
               key: `field-${each.key}`,
               node: (

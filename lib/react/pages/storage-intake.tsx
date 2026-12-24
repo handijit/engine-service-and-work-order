@@ -69,6 +69,7 @@ const TyreIntakeWizard = ({
   // The finish runs right after the write, before the page is drawn with it.
   const written = useRef<{ id: string; label: string } | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [isAsked, setAsked] = useState(false);
   const past = usePastDays({
     label: "Kabul tarihi",
     isReadOnly: received !== null,
@@ -87,7 +88,8 @@ const TyreIntakeWizard = ({
   );
   /** The set taken in the first time, its columns changed on a later pass; then its photos. */
   const receive = async (): Promise<string | null> => {
-    const problem = past.problem ?? setProblem(fields);
+    setAsked(true);
+    const problem = past.problem ?? setProblem(fields)?.text ?? null;
     if (problem !== null) return problem;
     const tire = tireOf(fields);
     try {
@@ -194,7 +196,7 @@ const TyreIntakeWizard = ({
         <IntakeCells
           cells={[
             ...cells,
-            ...setCells({ fields, onChange: setFields, error }),
+            ...setCells({ fields, onChange: setFields, error, isAsked }),
             {
               key: "bin",
               node: (

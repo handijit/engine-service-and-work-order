@@ -31,18 +31,21 @@ All notable changes to this package are documented here. The format follows
 ### Changed
 
 - The intake is one screen (app-kit's `NewRecordPage`): saving opens the work order at once, its toast prints the slip and
-  the label, the day of an earlier job is in "Diğer bilgiler". Takım kabul asks the bin on the same screen and takes the
+  the label, the complaint's category and the day of an earlier job are in "Diğer bilgiler". Takım kabul asks the bin on the same screen and takes the
   set in on it in one write; with no bin free the set is kept off the shelves.
 - A job's papers are one row of Diğer işlemler, "Belgeler", which opens the ones the job has.
 - The VAT rate is the card's, else its group's, else Ayarlar › Firma's; a labour takes the company's. A card's own rate
   is optional, in "Diğer bilgiler". A line keeps the rate it was written with.
 - "Bugünkü tahsilat" counts the deposits too. The screen that closes the day is "Gün sonu".
 - A staff member who left is no longer offered; the name stays on the records that have it.
-- Needs app-kit 8.21, domain-product 4 and domain-party 1.19.
+- Needs app-kit 8.21, domain-product 4, domain-party 1.19 and domain-attachment 2; a job's files are added as files, a
+  paper without one is not offered.
 
 ### Fixed
 
 - A staff payment of a closed till day, removed, goes back into today's till; the closed day's count stays as it was.
+- An IMEI typed at the intake takes the phone, the first type of `asset.imeiTypes`, not the first by name.
+- A work type or a tyre set's size still missing is marked on its field, which takes the focus.
 - A cancelled invoice counts in no report and in no comparison with the job's amount.
 
 - A part without a price shows "–" in its price cell; the part search says the stock before the code; the labour's

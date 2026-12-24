@@ -37,7 +37,8 @@ vi.mock("@handijitcom/license/react", () => ({
 }));
 
 const programOf = (
-  receives: "work-order" | "tyre-set"
+  receives: "work-order" | "tyre-set",
+  isVehicle: boolean
 ): ServiceProgramProfile =>
   defineServiceProgram({
     sector: "test",
@@ -47,7 +48,7 @@ const programOf = (
       title: "Kabul",
       codeLabel: "Plaka",
       codePlaceholder: "34 ABC 123",
-      isVehicle: true,
+      isVehicle,
       finishLabel: "Bitir",
       receives,
     },
@@ -80,7 +81,8 @@ const settle = async (work: () => void): Promise<void> => {
 /** The intake in the program's frame, over the world's own channels, with one way out in the menu. */
 const show = async (
   receives: "work-order" | "tyre-set",
-  code?: string
+  code?: string,
+  isVehicle = true
 ): Promise<void> => {
   const bridge = {
     invoke: (
@@ -123,7 +125,7 @@ const show = async (
         {(route) => (
           <ServiceProvider
             bridge={bridge as never}
-            profile={programOf(receives)}
+            profile={programOf(receives, isVehicle)}
           >
             {route.view === "intake" ? (
               <Intake {...(code === undefined ? {} : { code })} />
@@ -358,6 +360,64 @@ describe("leaving an intake", () => {
         expect(document.activeElement).toBe(field);
       });
       expect(count("workorder_work_order")).toBe(0);
+    },
+    SLOW
+  );
+
+  it(
+    "asks the complaint's category in the closed section",
+    async () => {
+      world.call("core.settings.save", {
+        key: "intake.complaintCategories",
+        value: [{ code: "FREN", label: "Fren" }],
+      });
+      await show("work-order");
+      await settle(() => fireEvent.click(screen.getByText("Diğer bilgiler")));
+      const category = await screen.findByRole("combobox", {
+        name: /^Şikâyet kategorisi/,
+      });
+      // With the day, not among the fields every intake asks.
+      expect(category.closest(".hd-service-cells")).toBeNull();
+      screen.getByLabelText(/^Kabul tarihi/);
+    },
+    SLOW
+  );
+
+  it(
+    "marks the size a tyre set is still missing",
+    async () => {
+      await show("tyre-set");
+      await type(/^Plaka/, "34 KYP 104");
+      await type(await ownerField(), "Deneme Kişi");
+      await press("Bitir");
+      await waitFor(() => {
+        const size = screen.getByLabelText(/^Ebat/);
+        expect(size.getAttribute("aria-invalid")).toBe("true");
+        expect(document.activeElement).toBe(size);
+      });
+      expect(count("asset_object")).toBe(0);
+    },
+    SLOW
+  );
+
+  it(
+    "takes a typed IMEI for the first type of the setting, whatever the names' order",
+    async () => {
+      for (const [code, name] of [
+        ["TELEFON", "Telefon"],
+        ["TABLET", "Tablet"],
+      ])
+        save(world, "asset.type", { code, name });
+      world.call("core.settings.save", {
+        key: "asset.imeiTypes",
+        value: ["TELEFON", "TABLET"],
+      });
+      await show("work-order", undefined, false);
+      await type(/^Plaka/, "356938035643809");
+      const device = await screen.findByRole("combobox", {
+        name: /^(?!İş).*türü/,
+      });
+      await waitFor(() => expect(device.textContent).toContain("Telefon"));
     },
     SLOW
   );
