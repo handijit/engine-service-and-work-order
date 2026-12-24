@@ -153,16 +153,6 @@ td:last-child > .hd-service-actions {
   padding-inline-start: var(--hd-space-4);
 }
 
-/* A dashboard box's short list: one row a line. */
-.hd-service-lines {
-  display: flex;
-  flex-direction: column;
-  gap: var(--hd-space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 /* Bakımı gelenler (ux/oto-servis.md 1.8): the plate on one line, the make and model under it. */
 .hd-service-vehicle {
   display: flex;
@@ -251,53 +241,22 @@ td:last-child > .hd-service-actions {
   align-items: center;
 }
 
-/*
- * The row under a work order's lines: its fields on one line as far as they fit, each beginning at
- * the line's top, so a hint or an error grows downwards.
- */
-.hd-service-line-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--hd-space-2);
+/* Under the parts of a job: its one labour, who did it and what was done. */
+.hd-service-labour {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--hd-space-3);
   padding: var(--hd-space-4) var(--hd-space-5);
   border-top: 1px solid var(--hd-border);
-  background-color: var(--hd-primary-soft);
 }
 
-.hd-service-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--hd-space-3);
+.hd-service-labour__done {
+  grid-column: 1 / -1;
 }
 
-.hd-service-line__text {
-  flex: 6 1 16rem;
-  min-width: 0;
-}
-
-.hd-service-line__staff {
-  flex: 2 1 10rem;
-  min-width: 0;
-}
-
-/* Its label stays on one line: under two lines the field would stand lower than the others. */
-.hd-service-line__price {
-  flex: 1 1 12.5rem;
-  min-width: 0;
-}
-
-.hd-service-line__number {
-  flex: 0 1 5.5rem;
-  min-width: 0;
-}
-
-/* The buttons stand level with the controls, under the height of a label. */
-.hd-service-line__action {
-  display: flex;
-  gap: var(--hd-space-2);
-  margin-left: auto;
-  padding-top: calc(var(--hd-type-caption-size) * 1.4 + var(--hd-space-1));
+.hd-service-parts-note {
+  padding: var(--hd-space-2) var(--hd-space-5);
 }
 
 .hd-service-line__note {

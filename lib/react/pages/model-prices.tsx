@@ -83,7 +83,7 @@ const ModelPricesTable = ({
       },
       {
         key: "price",
-        label: "Fiyat (KDV dahil)",
+        label: "Fiyat",
         isMoney: true,
         isAlwaysVisible: true,
         render: (row) => formatMoney(toKurus(row.price)),
@@ -246,7 +246,7 @@ const ModelPriceDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="Fiyat (KDV dahil)" error={errors.price} isRequired>
+          <Field label="Fiyat" error={errors.price} isRequired>
             {(props) => (
               <MoneyInput
                 {...props}

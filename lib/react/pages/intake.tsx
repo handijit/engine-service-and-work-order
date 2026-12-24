@@ -29,7 +29,6 @@ import {
 } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
-import { DeferredChoice } from "./deferred-work";
 import { IntakeCells } from "./intake-cells";
 import { useIntakeObject } from "./intake-object";
 import { usePastDays } from "../past-days";
@@ -58,7 +57,7 @@ type WorkType = {
 /**
  * Araç kabul / Cihaz kabul (Wizard, two steps; ux/oto-servis.md 1.5): everything the counter asks on
  * one screen (the plate or code, a new object's owner, İş türü, Kilometre, the complaint, the
- * program's own fields, the put-off work, the free return and the photos), then the summary with
+ * program's own fields, the free return and the photos), then the summary with
  * the slip and the label. The first step opens the work order and attaches its photos.
  */
 const IntakeWizard = ({
@@ -83,11 +82,6 @@ const IntakeWizard = ({
   const [extra, setExtra] = useState<Readonly<Record<string, string>>>({});
   // Taken in as the free return of this earlier repair, within its support period.
   const [returnOf, setReturnOf] = useState<string | null>(null);
-  // The object's deferred lines the customer has done now (by line id; another object's lines
-  // are other ids, so a code typed again starts with none ticked).
-  const [deferredChosen, setDeferredChosen] = useState<ReadonlySet<string>>(
-    new Set()
-  );
   const [categories, setCategories] = useState<readonly Category[]>([]);
   const [category, setCategory] = useState<string | null>(null);
   const [finished, setFinished] = useState<Finished | null>(null);
@@ -142,10 +136,6 @@ const IntakeWizard = ({
   const support = found?.support?.isActive === true ? found.support : null;
   const isSupportReturn = support !== null && returnOf === support.workOrder.id;
   const fields = intake.fields ?? [];
-  const deferredLines = found?.deferred ?? [];
-  const chosenLines = deferredLines.filter((line) =>
-    deferredChosen.has(line.id)
-  );
   /**
    * The first step's check: the object found or registered, the work order opened, its photos
    * attached. Each is done once: after a cut save the step goes on from where it stopped.
@@ -174,14 +164,6 @@ const IntakeWizard = ({
         ...(fields.length === 0 ? {} : { fields: extra }),
         ...(isSupportReturn ? { supportReturn: true } : {}),
         ...past.days,
-        ...(chosenLines.length === 0
-          ? {}
-          : {
-              deferred: chosenLines.map((line) => ({
-                id: line.id,
-                version: line.version,
-              })),
-            }),
       });
       setFinished(opened);
       if (opened.warning !== null) toast.warning(opened.warning);
@@ -361,17 +343,6 @@ const IntakeWizard = ({
                   )}
                 </Field>
               </div>
-              {deferredLines.length === 0 ? null : (
-                <div className="hd-service-wide">
-                  <DeferredChoice
-                    lines={deferredLines}
-                    chosen={deferredChosen}
-                    onChange={setDeferredChosen}
-                    isDisabled={isOpen || isSupportReturn}
-                    isFreeReturn={isSupportReturn}
-                  />
-                </div>
-              )}
               {support === null ? null : (
                 <div className="hd-service-wide">
                   <Checkbox
@@ -381,10 +352,9 @@ const IntakeWizard = ({
                       setReturnOf(
                         event.target.checked ? support.workOrder.id : null
                       );
-                      // A free return takes its repair's work type and no paid work put off.
+                      // A free return takes its repair's work type.
                       if (event.target.checked) {
                         setType(support.workOrder.type);
-                        setDeferredChosen(new Set());
                       }
                     }}
                     disabled={isOpen}
@@ -483,16 +453,6 @@ const IntakeWizard = ({
                   />
                 </FormGridItem>
               ))}
-              {chosenLines.length === 0 ? null : (
-                <FormGridItem span={12}>
-                  <ReadOnlyValue
-                    label="Ertelenen işlerden eklenen"
-                    value={chosenLines
-                      .map((line) => line.description)
-                      .join(", ")}
-                  />
-                </FormGridItem>
-              )}
               {photos.count === 0 ? null : (
                 <FormGridItem span={6}>
                   <ReadOnlyValue

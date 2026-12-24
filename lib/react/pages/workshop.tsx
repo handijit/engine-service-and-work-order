@@ -3,7 +3,10 @@ import {
   ListPage,
   useNavigation,
 } from "@handijitcom/app-kit/react";
-import { appointmentStatus } from "@handijitcom/engine-service-and-work-order";
+import {
+  appointmentStatus,
+  findsText,
+} from "@handijitcom/engine-service-and-work-order";
 import { DataTable, formatDateTime, StatusBadge, toast } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
@@ -14,12 +17,6 @@ import type { MessageRecipient } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 import { usePlanCalendar } from "./plan-calendar";
-import {
-  boardCards,
-  useWorkOrderBoard,
-  WorkOrderBoard,
-} from "./work-order-board";
-
 type Appointment = {
   readonly id: string;
   readonly version: number;
@@ -48,24 +45,22 @@ const APPOINTMENT_FIELDS = [
 ] as const;
 
 const TABS = [
-  { id: "board", label: "Pano" },
   { id: "calendar", label: "Takvim" },
   { id: "appointments", label: "Randevular" },
 ] as const;
 
 /**
- * Atölye (ListPage with views): Pano (the open jobs by stage, a card opens its work order),
- * Takvim (the ustas by day; an unplanned job dropped on an hour is planned there) and
- * Randevular; the page's action books an appointment.
+ * Atölye (ListPage with views): Takvim (the ustas by day; an unplanned job dropped on an hour is
+ * planned there) and Randevular; the page's action books an appointment.
  */
 const WorkshopPage = ({
   tab: initial,
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term, lower } = useService();
+  const { call } = useService();
   const navigation = useNavigation<ServiceRoute>();
-  const [tab, setTab] = useState(initial ?? "board");
+  const [tab, setTab] = useState(initial ?? "calendar");
   const [search, setSearch] = useState("");
   const [isBooking, setBooking] = useState(false);
   const [opened, setOpened] = useState<AppointmentRow | null>(null);
@@ -90,7 +85,6 @@ const WorkshopPage = ({
       (cause: unknown) => toast.error(sayError(cause))
     );
   };
-  const board = useWorkOrderBoard(round);
   const calendar = usePlanCalendar({
     round,
     onChanged: () => setRound((value) => value + 1),
@@ -102,20 +96,11 @@ const WorkshopPage = ({
     { search },
     [round]
   );
-  const cards = boardCards(board.data, search);
   const counts: Readonly<Record<string, number | null | undefined>> = {
-    board: board.data?.cards.length,
     calendar: plan.data?.items.length,
     appointments: appointments.data?.total,
   };
-  const current =
-    tab === "board" ? board : tab === "calendar" ? plan : appointments;
-  const isEmpty =
-    tab === "board"
-      ? cards.length === 0
-      : tab === "appointments"
-        ? appointments.rows.length === 0
-        : false;
+  const current = tab === "calendar" ? plan : appointments;
   return (
     <>
       <ListPage
@@ -139,43 +124,29 @@ const WorkshopPage = ({
         search={{
           value: search,
           onChange: setSearch,
-          placeholder: `${term("workOrder")} no, müşteri ya da ${lower("object")}`,
+          placeholder: "Müşteri, iş ya da konu",
         }}
         isLoading={current.isLoading && current.data === null}
         {...("foot" in current ? current.foot : {})}
         error={current.error}
         onRetry={current.reload}
-        isEmpty={isEmpty}
+        isEmpty={tab === "appointments" && appointments.rows.length === 0}
         isFiltered={search !== ""}
         onClearFilter={() => setSearch("")}
-        empty={
-          tab === "appointments"
-            ? {
-                title: "Randevu yok.",
-                description: "Yeni randevu ile müşteriye gün ve saat verin.",
-                action: {
-                  label: "Yeni randevu",
-                  onClick: () => setBooking(true),
-                },
-              }
-            : {
-                title: `Atölyede açık ${lower("workOrder")} yok.`,
-                description: `Açık ${lower("workOrder.plural")} aşamalarına göre burada dizilir.`,
-              }
-        }
+        empty={{
+          title: "Randevu yok.",
+          description: "Yeni randevu ile müşteriye gün ve saat verin.",
+          action: { label: "Yeni randevu", onClick: () => setBooking(true) },
+        }}
         testId="workshop"
       >
-        {tab === "board" ? (
-          <WorkOrderBoard
-            board={board.data}
-            cards={cards}
-            label="Atölye panosu"
-            testId="workshop-board"
-          />
-        ) : tab === "calendar" ? (
+        {tab === "calendar" ? (
           <CalendarBoard
             label="Atölye planı"
             {...calendar.board}
+            events={calendar.board.events.filter((event) =>
+              findsText([event.title], search)
+            )}
             testId="workshop-calendar"
           />
         ) : (

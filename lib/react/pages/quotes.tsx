@@ -1,7 +1,5 @@
 import {
-  formatPct,
   formatQuantity,
-  parsePct,
   parsePrice,
   parseQuantity,
 } from "@handijitcom/app-kit";
@@ -44,9 +42,7 @@ import type { MenuItem } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { grossKurusOf, LINE_PRICE_LABELS } from "../line-price";
 import {
-  DecimalField,
   fieldError,
   Reference,
   sayError,
@@ -254,7 +250,7 @@ const QuotesTab = ({
             },
             {
               key: "total",
-              label: "Toplam (KDV dahil)",
+              label: "Toplam",
               isMoney: true,
               isAlwaysVisible: true,
               render: (row) => formatMoney(row.grandTotal),
@@ -370,13 +366,12 @@ type Card = {
   readonly code: string;
   readonly kind: string;
   readonly sale_price: number | null;
-  readonly vat_rate: number | null;
 };
 
 /**
  * Kalem ekle / Kalemi düzenle of a quote's option (FormDialog 640): İşçilik or Parça, a card of
- * the list (a Hizmet for İşçilik, a part for Parça; its price fills in, a Hizmet's net of its
- * VAT) or free words, the quantity, the price without VAT and the rate. A line is deleted here.
+ * the list (a Hizmet for İşçilik, a part for Parça; its price fills in) or free words, the quantity
+ * and the price. A line is deleted here.
  */
 const QuoteLineDialog = ({
   quote,
@@ -404,11 +399,6 @@ const QuoteLineDialog = ({
   const [price, setPrice] = useState(
     line === undefined ? "" : priceText(line.unitPrice)
   );
-  const [vat, setVat] = useState(
-    line === undefined
-      ? "20"
-      : formatPct(line.vatRate as never).replace("%", "")
-  );
   const [error, setError] = useState<unknown>(null);
   const [isSaving, setSaving] = useState(false);
   const [isAskingRemove, setAskingRemove] = useState(false);
@@ -429,25 +419,13 @@ const QuoteLineDialog = ({
     const card = cards.find((each) => each.id === picked);
     if (card === undefined) return;
     setDescription(card.name);
-    const rate = card.vat_rate ?? 2000;
-    setVat(formatPct(rate as never).replace("%", ""));
-    // A Hizmet's price is with its VAT; the line's is without (as Kalem ekle's).
-    if (card.sale_price !== null)
-      setPrice(
-        priceText(
-          card.kind === "service"
-            ? Math.round((card.sale_price * 10_000) / (10_000 + rate))
-            : card.sale_price
-        )
-      );
+    if (card.sale_price !== null) setPrice(priceText(card.sale_price));
   };
-  const gross = grossKurusOf(price, vat);
   const submit = async (): Promise<void> => {
     const qty = parseQuantity(quantity);
     const unitPrice = price.trim() === "" ? undefined : parsePrice(price);
-    const vatRate = vat.trim() === "" ? undefined : parsePct(vat);
-    if (qty === null || qty <= 0 || unitPrice === null || vatRate === null) {
-      setError(new Error("Miktarı, fiyatı ve KDV oranını sayı olarak yazın."));
+    if (qty === null || qty <= 0 || unitPrice === null) {
+      setError(new Error("Miktarı ve fiyatı sayı olarak yazın."));
       return;
     }
     setSaving(true);
@@ -464,7 +442,6 @@ const QuoteLineDialog = ({
           ? {}
           : { description: description.trim() }),
         ...(unitPrice === undefined ? {} : { unitPrice }),
-        ...(vatRate === undefined ? {} : { vatRate }),
       });
       toast.success(
         line === undefined ? "Kalem eklendi." : "Kalem değiştirildi."
@@ -595,12 +572,9 @@ const QuoteLineDialog = ({
           </FormGridItem>
           <FormGridItem span={4}>
             <Field
-              label={LINE_PRICE_LABELS.unit}
+              label="Fiyat (TL)"
               isRequired
               error={fieldError(error, "unitPrice")}
-              {...(gross === null
-                ? {}
-                : { hint: `KDV dahil ${formatMoney(gross)}` })}
             >
               {(props) => (
                 <Input
@@ -611,9 +585,6 @@ const QuoteLineDialog = ({
                 />
               )}
             </Field>
-          </FormGridItem>
-          <FormGridItem span={4}>
-            <DecimalField label="KDV oranı (%)" value={vat} onChange={setVat} />
           </FormGridItem>
           {line === undefined ? null : (
             <FormGridItem span={12}>
@@ -1343,12 +1314,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
         <TotalsList
           items={[
             {
-              term: "Ara toplam",
-              description: formatMoney(option.totals.subtotal),
-            },
-            { term: "KDV", description: formatMoney(option.totals.vatTotal) },
-            {
-              term: "Genel toplam (KDV dahil)",
+              term: "Toplam",
               description: formatMoney(option.totals.grandTotal),
             },
           ]}
@@ -1388,19 +1354,13 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
           },
           {
             key: "price",
-            label: LINE_PRICE_LABELS.unit.replace(", TL", ""),
+            label: "Fiyat",
             isMoney: true,
             render: (row) => formatMoney(Math.round(row.unitPrice / 100)),
           },
           {
-            key: "vat",
-            label: "KDV",
-            isNumeric: true,
-            render: (row) => formatPct(row.vatRate as never),
-          },
-          {
             key: "amount",
-            label: LINE_PRICE_LABELS.amount,
+            label: "Tutar",
             isMoney: true,
             isAlwaysVisible: true,
             render: (row) => formatMoney(row.amount),
@@ -1428,7 +1388,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
                 quote.validUntil === null
                   ? null
                   : `${formatDate(quote.validUntil)} tarihine kadar geçerli`,
-                `${formatMoney(quote.grandTotal)} (KDV dahil)`,
+                formatMoney(quote.grandTotal),
               ]
                 .filter((part) => part !== null)
                 .join(" · "),
@@ -1562,7 +1522,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
                         },
                         {
                           key: "total",
-                          label: "Toplam (KDV dahil)",
+                          label: "Toplam",
                           isMoney: true,
                           render: (row) => formatMoney(row.grandTotal),
                         },
@@ -1622,7 +1582,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
                       <TotalsList
                         items={[
                           {
-                            term: "Genel toplam farkı (KDV dahil)",
+                            term: "Toplam farkı",
                             description: formatMoney(
                               compared.data.grandTotalDifference
                             ),

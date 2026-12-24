@@ -38,7 +38,7 @@ type Resource = {
  * its usta at once; a person who left stays in the history, marked.
  */
 const StaffPage = (): ReactElement => {
-  const { call, term, lower } = useService();
+  const { call, term } = useService();
   const [editing, setEditing] = useState<{ row?: Employee } | null>(null);
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
@@ -80,7 +80,7 @@ const StaffPage = (): ReactElement => {
         onClearFilter={() => setSearch("")}
         empty={{
           title: "Henüz personel yok.",
-          description: `${term("resource.plural")} takvimde ve ${lower("workOrder.gen")} kalemlerinde seçilir.`,
+          description: `${term("resource.plural")} takvimde ve işçiliğin ustası olarak seçilir.`,
           action: add,
         }}
         testId="staff"

@@ -160,7 +160,7 @@ const BillingPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { print, has, lower } = useService();
+  const { print, has, lower, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(
@@ -260,7 +260,7 @@ const BillingPage = ({
           tab === "claims"
             ? {
                 title: "Bu ay garantili iş yok.",
-                description: `Garantili ${lower("workOrder")} tamamlanınca markanın hakediş satırı burada listelenir.`,
+                description: `Garantili ${lower("workOrder")} bitince markanın hakediş satırı burada listelenir.`,
               }
             : tab === "money"
               ? {
@@ -281,7 +281,7 @@ const BillingPage = ({
                     }
                   : {
                       title: "Henüz fatura yok.",
-                      description: `İş tamamlanınca ${lower("workOrder.abl")} Fatura kes ile kesilir.`,
+                      description: `${profile.intake === undefined ? "İşi bitir" : "Teslim et"} penceresinde Fatura kes işaretlenince kesilir.`,
                     }
         }
         // A closed day's report is printed again from here.

@@ -197,8 +197,4 @@ const createTestWorld = ({
 };
 
 export type { HookProbe, TestWorld, TestWorldOptions };
-export {
-  createHookProbe,
-  createTestWorld,
-  HOST_MODULES,
-};
+export { createHookProbe, createTestWorld, HOST_MODULES };

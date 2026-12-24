@@ -3,7 +3,6 @@ import type {
   HomeTileId,
   ServiceProgramProfile,
 } from "@handijitcom/engine-service-and-work-order";
-import { hasModule } from "@handijitcom/engine-service-and-work-order";
 
 import { todayIso } from "./kit";
 import type { Service } from "./kit";
@@ -49,8 +48,9 @@ type HomeSource = keyof HomeData;
 type TileContext = {
   readonly data: HomeData;
   readonly navigate: (route: ServiceRoute) => void;
-  readonly lower: (key: string) => string;
   readonly term: (key: string) => string;
+  /** The program's jobs are done at the customers'. */
+  readonly isField: boolean;
 };
 
 /**
@@ -66,27 +66,18 @@ const HOME_TILES: Readonly<
     }
   >
 > = {
+  // The jobs under way: the workshop's in the sector's word ("Onarımda"), the field's open.
   inside: {
     source: "counts",
-    tile: ({ data, navigate, lower }) => ({
+    tile: ({ data, navigate, term, isField }) => ({
       id: "inside",
-      label: `İçerideki ${lower("object.plural")}`,
+      label: isField ? "Açık işler" : term("workOrder.inProgress"),
       count: countOf(data.counts, OPEN_STATES),
       tone: "info",
       onOpen: () => navigate({ view: "work-orders", tab: "open" }),
     }),
   },
-  approval: {
-    source: "counts",
-    tile: ({ data, navigate }) => ({
-      id: "approval",
-      label: "Onay bekleyen",
-      count: data.counts.awaiting_approval ?? 0,
-      tone: "warning",
-      onOpen: () => navigate({ view: "work-orders", tab: "approval" }),
-    }),
-  },
-  // The work orders waiting for a part (a phone repair's Bugün: "parça bekleyen").
+  // The jobs waiting for a part: their list opens over the waiting ones.
   parts: {
     source: "counts",
     tile: ({ data, navigate }) => ({
@@ -94,27 +85,7 @@ const HOME_TILES: Readonly<
       label: "Parça bekleyen",
       count: data.counts.awaiting_parts ?? 0,
       tone: "warning",
-      onOpen: () => navigate({ view: "work-orders", tab: "parts" }),
-    }),
-  },
-  arrived: {
-    source: "counts",
-    tile: ({ data, navigate }) => ({
-      id: "parts",
-      label: "Parçası gelen",
-      count: data.counts.arrived ?? 0,
-      tone: "info",
-      onOpen: () => navigate({ view: "work-orders", tab: "arrived" }),
-    }),
-  },
-  ready: {
-    source: "counts",
-    tile: ({ data, navigate }) => ({
-      id: "ready",
-      label: "Teslime hazır",
-      count: data.counts.completed ?? 0,
-      tone: "success",
-      onOpen: () => navigate({ view: "work-orders", tab: "ready" }),
+      onOpen: () => navigate({ view: "work-orders", tab: "open" }),
     }),
   },
   // ORTAK §17: the customers who owe, what they owe and a warning for the overdue (red); no
@@ -220,7 +191,7 @@ const HOME_TILES: Readonly<
             onOpen: () => navigate({ view: "calls", tab: "callback" }),
           },
   },
-  // The reminder list (the recall module's: the maintenance due, the deferred jobs near).
+  // The reminder list (the recall module's: the maintenance due).
   recalls: {
     source: "recalls",
     tile: ({ data, navigate, term }) =>
@@ -242,11 +213,10 @@ const HOME_TILES: Readonly<
         ? null
         : {
             id: "field-today",
-            // The screen it opens by its name; what it counts in its hint.
-            label: "Gün planı",
+            label: "Bugünkü saha işleri",
             count: data.field,
             tone: "info",
-            hint: "Bugünkü saha işi",
+            hint: "Gün planı",
             onOpen: () => navigate({ view: "day-plan", tab: "calendar" }),
           },
   },
@@ -257,13 +227,7 @@ const homeOf = (
   profile: ServiceProgramProfile
 ): NonNullable<ServiceProgramProfile["home"]> =>
   profile.home ?? {
-    tiles: [
-      "inside",
-      ...(hasModule(profile, "approval") ? (["approval"] as const) : []),
-      "arrived",
-      "ready",
-      "receivables",
-    ],
+    tiles: ["inside", "parts", "receivables"],
     nextUp: "work-orders",
   };
 

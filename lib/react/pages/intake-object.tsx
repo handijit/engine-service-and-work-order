@@ -9,7 +9,6 @@ import { fieldError, readSetting, sayError, useService } from "../kit";
 import type { Page } from "../kit";
 import { typedPlate } from "../plate";
 import type { IntakeCell } from "./intake-cells";
-import type { DeferredLine } from "./deferred-work";
 import type { IntakeSupport } from "./support-period";
 
 /** An object `intake.start` found by its code. */
@@ -24,8 +23,6 @@ type FoundObject = {
   /** The day of its last job; null for one never taken in. */
   readonly lastVisitOn: string | null;
   readonly openWorkOrders: readonly unknown[];
-  /** The work its customer put off, still open. */
-  readonly deferred: readonly DeferredLine[];
   /** Its longest-running support period (a program with `warranty`); null without one. */
   readonly support?: IntakeSupport | null;
 };
@@ -197,8 +194,8 @@ const useIntakeObject = (
         setUnknown(false);
         setFound(known);
         // Accepted before it was seen: what waits for an answer is shown first.
-        return known.deferred.length > 0 || known.support?.isActive === true
-          ? `${term("object")} kayıtlı: ertelenen işine ve destek süresine bakıp yeniden onaylayın.`
+        return known.support?.isActive === true
+          ? `${term("object")} kayıtlı: destek süresine bakıp yeniden onaylayın.`
           : known;
       }
       setUnknown(true);
@@ -359,9 +356,6 @@ const useIntakeObject = (
                 : `son geliş ${formatDate(found.lastVisitOn)}`,
               found.openWorkOrders.length > 0
                 ? `açık ${lower("workOrder")} var (${String(found.openWorkOrders.length)})`
-                : null,
-              found.deferred.length > 0
-                ? `ertelenen iş var (${String(found.deferred.length)})`
                 : null,
             ]
               .filter(Boolean)

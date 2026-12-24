@@ -1853,7 +1853,7 @@ const CommissionMonthWizard = (): ReactElement => {
           id: "month",
           label: "Ay",
           description:
-            "Primi hesaplanacak ay; o ay tamamlanan işlerin işçiliğinden hesaplanır.",
+            "Primi hesaplanacak ay; o ay biten işlerin işçiliğinden hesaplanır.",
           validate: async () => {
             try {
               const found = await call<MonthPrim>("commission.month", {
@@ -1903,7 +1903,7 @@ const CommissionMonthWizard = (): ReactElement => {
               label="Kişi başına prim"
               rows={result?.entries ?? []}
               getRowKey={(row) => row.staffId}
-              emptyMessage="Bu ay prim doğuran iş yok: tamamlanan iş, işi yapanı yazılmış işçilik kalemi ve Personel > Kurallar'da bir prim kuralı gerekir."
+              emptyMessage="Bu ay prim doğuran iş yok: biten iş, ustası seçilmiş işçilik ve Personel > Kurallar'da bir prim kuralı gerekir."
               columns={[
                 {
                   key: "name",

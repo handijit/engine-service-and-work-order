@@ -14,6 +14,7 @@ import { todayIso, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import {
+  isFieldProgram,
   listWorkOrders,
   objectText,
   OPEN_STATES,
@@ -24,72 +25,68 @@ import type { WorkOrderRow } from "../views";
 import { setText } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
 
-/** The order the waiting work is shown in: what needs the counter first. */
-const URGENCY: Readonly<Record<string, number>> = {
-  completed: 0,
-  awaiting_approval: 1,
-  awaiting_parts: 2,
-  in_progress: 3,
-  planned: 4,
-  open: 5,
-};
-
 /**
- * Bugün (HomePage): the profile's figures (12.0, `profile.home`; the workshop's by default: the
- * objects in the shop, those waiting for the customer's approval or a part, those ready to hand
- * back, what the customers owe), its waiting list (the work orders most urgent first, or a tyre
- * hotel's sets going out today) and the one main action, the intake.
+ * Bugün (HomePage): the profile's figures (`profile.home`; by default the jobs under way, those
+ * waiting for a part and what the customers owe), its waiting list (the open work orders, those
+ * waiting for a part last, or a tyre hotel's sets going out today) and the one main action, the
+ * intake.
  */
 const TodayPage = (): ReactElement => {
   const { call, has, lower, profile, program, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const checklistSeen = useSeen("service.home.checklist");
   const tipSeen = useSeen("service.home.tip");
+  const earlierSeen = useSeen("service.home.earlier-file");
   const home = homeOf(profile);
   const isStorage = home.nextUp === "storage";
   const load = useLoad(async () => {
-    const [data, open, company, backups, staff, sets] = await Promise.all([
-      loadHome(call, profile),
-      isStorage
-        ? Promise.resolve({ rows: [] as WorkOrderRow[], total: 0 })
-        : listWorkOrders(call, {
-            statuses: [...OPEN_STATES, "completed"],
-            limit: 100,
-          }),
-      call<{ name?: string; phone?: string | null } | null>(
-        "shell.company.get",
-        {}
-      ).catch(() => null),
-      program.backups.list().catch(() => []),
-      has("personnel")
-        ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
-            (summary) => summary.counts.active,
-            () => 0
-          )
-        : call<Page<unknown>>("staff.employee:list", { limit: 1 }).then(
-            (page) => page.total,
-            () => 0
-          ),
-      isStorage
-        ? call<Page<unknown>>("safekeeping.view.list", {
-            statuses: ["received", "stored", "out", "released"],
-            limit: 1,
-          }).then(
-            (page) => page.total,
-            () => 0
-          )
-        : Promise.resolve(0),
-    ]);
+    const [data, open, company, backups, staff, sets, earlier] =
+      await Promise.all([
+        loadHome(call, profile),
+        isStorage
+          ? Promise.resolve({ rows: [] as WorkOrderRow[], total: 0 })
+          : listWorkOrders(call, {
+              statuses: OPEN_STATES,
+              limit: 100,
+            }),
+        call<{ name?: string; phone?: string | null } | null>(
+          "shell.company.get",
+          {}
+        ).catch(() => null),
+        program.backups.list().catch(() => []),
+        has("personnel")
+          ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
+              (summary) => summary.counts.active,
+              () => 0
+            )
+          : call<Page<unknown>>("staff.employee:list", { limit: 1 }).then(
+              (page) => page.total,
+              () => 0
+            ),
+        isStorage
+          ? call<Page<unknown>>("safekeeping.view.list", {
+              statuses: ["received", "stored", "out", "released"],
+              limit: 1,
+            }).then(
+              (page) => page.total,
+              () => 0
+            )
+          : Promise.resolve(0),
+        call<string | null>("core.earlierFile", {}).catch(() => null),
+      ]);
     return {
       data,
       waiting: [...open.rows].sort(
-        (a, b) => (URGENCY[a.status] ?? 9) - (URGENCY[b.status] ?? 9)
+        (a, b) =>
+          Number(a.status === "awaiting_parts") -
+          Number(b.status === "awaiting_parts")
       ),
       hasCompany:
         company !== null && (company.phone ?? "") !== "" && company.name !== "",
       hasBackup: backups.length > 0,
       hasStaff: staff > 0,
       hasSets: sets > 0,
+      earlier,
     };
   }, []);
   const counts = load.data?.data.counts ?? {};
@@ -178,8 +175,8 @@ const TodayPage = (): ReactElement => {
       : homeTiles(profile, {
           data: load.data.data,
           navigate: (route) => navigation.navigate(route),
-          lower,
           term,
+          isField: isFieldProgram(profile),
         });
   return (
     <HomePage
@@ -252,7 +249,7 @@ const TodayPage = (): ReactElement => {
                     ]),
               ],
               meta: workOrderMeta(row),
-              status: workOrderStatus(row.status, term),
+              status: workOrderStatus(row.status, term, row.flow),
               onOpen: () =>
                 navigation.navigate({ view: "work-order", id: row.id }),
             }))
@@ -280,19 +277,31 @@ const TodayPage = (): ReactElement => {
             ),
           }
         : {})}
-      {...(tipSeen.isSeen !== false
-        ? {}
-        : {
+      {...((load.data?.earlier ?? null) !== null && earlierSeen.isSeen === false
+        ? {
+            // Said before any other tip: where the records of the earlier version are.
             tip: (
               <ContextualTip
-                title="Kutulara tıklayın"
-                onDismiss={() => void tipSeen.markSeen()}
+                title="Program yeni sürümde temiz bir dosyayla açıldı"
+                onDismiss={() => void earlierSeen.markSeen()}
               >
-                {/* A tile counts calls, jobs, reminders or sets: each opens its own list. */}
-                Her kutu saydığı listeyi açar.
+                {`Önceki sürümün kayıtları yeni sürüme taşınmaz; dosyası silinmedi, şurada duruyor: ${load.data?.earlier as string}`}
               </ContextualTip>
             ),
-          })}
+          }
+        : tipSeen.isSeen !== false
+          ? {}
+          : {
+              tip: (
+                <ContextualTip
+                  title="Kutulara tıklayın"
+                  onDismiss={() => void tipSeen.markSeen()}
+                >
+                  {/* A tile counts calls, jobs, reminders or sets: each opens its own list. */}
+                  Her kutu saydığı listeyi açar.
+                </ContextualTip>
+              ),
+            })}
       isLoading={load.isLoading}
       error={load.error}
       onRetry={load.reload}

@@ -102,7 +102,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
   };
   const dayOf = (instant: string): string =>
     instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;
-  const { workOrders, workflow, product } = world.services;
+  const { workOrders, workflow, product, stock } = world.services;
   const db = world.engine.context.db;
   const actor = (): string => world.actor() ?? SYSTEM_ACTOR;
 
@@ -320,24 +320,27 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     };
   };
   type LineInput = {
-    product?: string | undefined;
+    product?: string | null | undefined;
     description?: string | undefined;
     unitPrice?: number | undefined;
     warehouse?: string | null | undefined;
   } & Record<string, unknown>;
   /**
    * A line's fields for the package: a card's defaults under what was given. A new part line of
-   * a stocked card naming no warehouse comes out of the main one (`parts`, when it is on).
+   * a stocked card naming no warehouse comes out of the main one (`parts`, when it is on), and
+   * so does a written part changed to such a card; a card changed to a written part leaves the
+   * stock alone.
    */
   const lineFieldsOf = (
     { product: card, warehouse: givenWarehouse, ...given }: LineInput,
-    isNewPart = false
+    isNewPart = false,
+    hasWarehouse = false
   ) => {
-    const fromCard = card === undefined ? null : cardOf(card);
+    const fromCard = card === undefined || card === null ? null : cardOf(card);
     const defaultWarehouse = world.registry.stock.defaultWarehouse;
     const warehouse =
       givenWarehouse === undefined &&
-      isNewPart &&
+      !hasWarehouse &&
       fromCard?.stocked === true &&
       defaultWarehouse !== null
         ? defaultWarehouse()
@@ -353,7 +356,12 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             unitPrice: given.unitPrice ?? fromCard.unitPrice ?? undefined,
             vatRate: fromCard.vatRate,
           }),
-      ...(fromCard === null && isNewPart ? { vatRate: LABOUR_VAT } : {}),
+      ...(card === null
+        ? { itemType: null, itemId: null, warehouseId: null }
+        : {}),
+      ...(card === null || (fromCard === null && isNewPart)
+        ? { vatRate: LABOUR_VAT }
+        : {}),
       ...(warehouse === undefined ? {} : { warehouseId: warehouse }),
     };
   };
@@ -685,23 +693,37 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         requiredOrder(workOrder);
         // A part line names its card too: its name opens the part page (TASARIM §6, engine 8.1).
         const productOf = db.prepare(
-          "SELECT product_id AS id FROM product_variant WHERE id = ?"
+          `SELECT p.id AS id, p.tracking AS tracking
+             FROM product_variant v JOIN product_product p ON p.id = v.product_id
+            WHERE v.id = ?`
         );
         const listed = workOrders.listLines({
           workOrderId: workOrder,
         }) as readonly LineView[];
         const included = packages().included(listed.map((line) => line.id));
         return {
-          lines: listed.map((line) => ({
-            ...line,
-            // What its montaj paketi includes of a part line (`Qty4`); null for a line of none.
-            included: included.get(line.id) ?? null,
-            productId:
-              // A variant row is never removed, its card only marked.
+          lines: listed.map((line) => {
+            // A variant row is never removed, its card only marked.
+            const card =
               line.itemType === "product.variant" && line.itemId !== null
-                ? (productOf.get(line.itemId) as { id: string }).id
-                : null,
-          })),
+                ? (productOf.get(line.itemId) as {
+                    id: string;
+                    tracking: string;
+                  })
+                : null;
+            return {
+              ...line,
+              // What its montaj paketi includes of a part line (`Qty4`); null for a line of none.
+              included: included.get(line.id) ?? null,
+              productId: card?.id ?? null,
+              isSerial: card?.tracking === "serial",
+            };
+          }),
+          // Where a part can leave from; the kept goods' own store gives none.
+          warehouses: stock.warehouses
+            .list()
+            .filter((row) => row.code !== "EMANET")
+            .map((row) => ({ id: row.id as string, name: row.name })),
           // The one Toplam under the job: its prices as they are typed.
           total: listed.reduce((sum, line) => sum + line.net, 0),
         };
@@ -848,11 +870,21 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         id,
         version,
         ...LINE_FIELDS,
+        /** Null: a part of no card, as it is written. */
+        product: id.nullable().optional(),
       }),
       undo: "Parça değiştirildi",
       run: ({ id: lineId, version: seen, ...input }) =>
         past.change(orderOfLine(lineId), () => {
-          const fields = lineFieldsOf(input);
+          const fields = lineFieldsOf(
+            input,
+            false,
+            (
+              workOrders.listLines({
+                workOrderId: orderOfLine(lineId),
+              }) as readonly LineView[]
+            ).find((line) => line.id === lineId)?.warehouseId != null
+          );
           if (fields.description !== undefined)
             requireDescription(fields.description);
           const updated = workOrders.updateLine({
@@ -934,7 +966,18 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     "workorder.timeline": operation({
       input: z.object({ id }),
       run: ({ id: subjectId }) => {
-        requiredOrder(subjectId);
+        const { typeId } = requiredOrder(subjectId);
+        // The steps the engine takes itself are not told: a workshop's job is under way as it is
+        // opened, a field job is open until it is done, and what ends a job is its handing over.
+        const isUnseen = (row: {
+          transition: string | null;
+          toState: string;
+        }) =>
+          row.transition === "complete" ||
+          row.transition === "close" ||
+          (workOrders.getType({ id: typeId })?.workshop === true
+            ? row.toState === "open"
+            : row.transition === "start");
         const steps = workflow.history(actor(), {
           subjectType: WORK_ORDER_TYPE,
           subjectId,
@@ -955,14 +998,16 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           startedAt: first("start"),
           completedAt: first("complete"),
           deliveredAt: first("deliver"),
-          history: history.map((row) => ({
-            transition: row.transition,
-            from: row.fromState,
-            to: row.toState,
-            at: row.occurredAt,
-            actor: row.actorId,
-            reason: row.reason,
-          })),
+          history: history
+            .filter((row) => !isUnseen(row))
+            .map((row) => ({
+              transition: row.transition,
+              from: row.fromState,
+              to: row.toState,
+              at: row.occurredAt,
+              actor: row.actorId,
+              reason: row.reason,
+            })),
         };
       },
     }),

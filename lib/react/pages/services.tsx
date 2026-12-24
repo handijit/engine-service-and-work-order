@@ -114,7 +114,7 @@ const ServicesPage = (): ReactElement => {
         onClearFilter={() => setSearch("")}
         empty={{
           title: "Henüz hizmet yok.",
-          description: `Sık yaptığınız işleri fiyatı, süresi ve parçalarıyla ekleyin; ${lower("workOrder.dat")} kalem eklerken listeden seçilir.`,
+          description: `Sık yaptığınız işleri fiyatı, süresi ve parçalarıyla ekleyin; ${lower("workOrder.dat")} listeden seçilir; ücreti işçiliğe, parçaları tabloya eklenir.`,
           action: { label: "Yeni hizmet", onClick: () => setAdding(true) },
         }}
         testId="services"
@@ -154,7 +154,7 @@ const ServicesPage = (): ReactElement => {
             },
             {
               key: "price",
-              label: "Fiyat (KDV dahil)",
+              label: "Fiyat",
               isNumeric: true,
               isMoney: true,
               render: (row) => formatMoney(toKurus(row.price)),
@@ -223,7 +223,7 @@ const ServicePage = ({
         {...(service === null
           ? {}
           : {
-              meta: `${formatMoney(toKurus(service.price))} (KDV dahil)`,
+              meta: formatMoney(toKurus(service.price)),
               nextStep: {
                 label: "Düzenle",
                 onClick: () => setDialog("edit"),
@@ -273,7 +273,7 @@ const ServicePage = ({
                   </FormGridItem>
                   <FormGridItem span={4}>
                     <ReadOnlyValue
-                      label="Fiyat (KDV dahil)"
+                      label="Fiyat"
                       value={formatMoney(toKurus(service.price))}
                     />
                   </FormGridItem>
@@ -361,7 +361,7 @@ const ServicePage = ({
 type PartRow = { readonly product: string | null; readonly quantity: string };
 
 /**
- * Yeni hizmet / Düzenle (FormDialog 640): ad, iş türü, fiyat (KDV dahil), KDV oranı, yapılan
+ * Yeni hizmet / Düzenle (FormDialog 640): ad, iş türü, fiyat, KDV oranı, yapılan
  * işler, süre (tam saat) and the parts it brings along (a part from the stock list and its
  * quantity; no price is kept on the service). Paket ekle (`isPackage`): a montaj paketi, whose
  * price includes those quantities of its parts.
@@ -560,7 +560,7 @@ const ServiceDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="Fiyat (KDV dahil)" error={errors.price} isRequired>
+          <Field label="Fiyat" error={errors.price} isRequired>
             {(props) => (
               <MoneyInput
                 {...props}
@@ -583,7 +583,7 @@ const ServiceDialog = ({
         <FormGridItem span={12}>
           <Field
             label="Yapılan işler"
-            hint="İşçilik kaleminin açıklaması olarak gelir."
+            hint="İşin Yapılan işler alanına yazılır."
           >
             {(props) => (
               <Textarea
@@ -601,7 +601,7 @@ const ServiceDialog = ({
             error={errors.parts}
             hint={
               isPackage
-                ? "Fiyat bu miktarları kapsar. Fazlası kullanılırsa kalemlere “Paket aşımı” ek ücreti parçanın fiyatıyla eklenir."
+                ? "Fiyat bu miktarları kapsar. Fazlası kullanılırsa parçanın fiyatıyla İşçilik tutarına eklenir."
                 : `Hizmet seçilince bu parçalar ${lower("workOrder.dat")} eklenir.`
             }
           >
@@ -725,7 +725,7 @@ const PackageTable = ({
         },
         {
           key: "price",
-          label: "Fiyat (KDV dahil)",
+          label: "Fiyat",
           isNumeric: true,
           isMoney: true,
           render: (row) => formatMoney(toKurus(row.price)),

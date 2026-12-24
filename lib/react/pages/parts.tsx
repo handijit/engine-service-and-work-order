@@ -468,7 +468,7 @@ const PartsPage = ({
             ? {
                 title: "Henüz montaj paketi yok.",
                 description:
-                  "Montajı fiyatına dahil parçaları ve miktarlarıyla tanımlayın; kalem eklerken listeden seçilir, fazlası ek ücret olur.",
+                  "Montajı fiyatına dahil parçaları ve miktarlarıyla tanımlayın; işte Hizmet listesinden seçilir, fazlası İşçilik tutarına eklenir.",
                 action: {
                   label: "Paket ekle",
                   onClick: () => setDialog({ kind: "package" }),
@@ -478,7 +478,7 @@ const PartsPage = ({
               ? {
                   title: "Henüz model fiyatı yok.",
                   description:
-                    "Onarımların fiyatını modele ve parça kalitesine göre ekleyin; kalem eklerken cihazın modelinin fiyatları önce gelir.",
+                    "Onarımların fiyatını modele ve parça kalitesine göre ekleyin; işte listeden seçerken cihazın modelinin fiyatları önce gelir.",
                   action: {
                     label: "Model fiyatı ekle",
                     onClick: () => setDialog({ kind: "model-price" }),
@@ -510,7 +510,7 @@ const PartsPage = ({
                       : {
                           title: "Henüz parça yok.",
                           description:
-                            "Sattığınız parça ve hizmetleri ekleyin; kalem eklerken listeden seçilir.",
+                            "Sattığınız parça ve hizmetleri ekleyin; işe listeden eklenir.",
                           action: {
                             label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
                             onClick: () => setDialog({ kind: "product" }),

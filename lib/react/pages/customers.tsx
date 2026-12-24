@@ -57,7 +57,6 @@ import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { FaultCodesSection } from "./faults";
 import type { ServiceRoute } from "../routes";
-import { ObjectDeferredWork, useObjectDeferred } from "./deferred-work";
 import { SupportPeriodFields } from "./support-period";
 
 /** An object's support period in a list (`warranty.supportPeriod.list`). */
@@ -102,7 +101,7 @@ type Recall = {
   readonly customer: string;
   readonly plate: string;
   readonly object_name: string;
-  /** Why it is on the list: `maintenance`, `deferred` or `season`. */
+  /** Why it is on the list: `maintenance` or `season`. */
   readonly reason: string;
   readonly title: string;
   readonly due_on: string | null;
@@ -440,12 +439,12 @@ const CustomersPage = ({
           tab === "debtors"
             ? {
                 title: "Borçlu müşteri yok.",
-                description: `${sentenceOf(lower("workOrder.dat"))} eklenen her kalem müşterinin borcudur; ödenmeyen borçlar burada listelenir.`,
+                description: `${sentenceOf(lower("workOrder.dat"))} yazılan tutar müşterinin borcudur; ödenmeyen borçlar burada listelenir.`,
               }
             : tab === "recalls"
               ? {
                   title: "Aranacak kimse yok.",
-                  description: `Bakımı yaklaşan ${lower("object.plural")} ve ertelenen işler burada listelenir.`,
+                  description: `Bakımı yaklaşan ${lower("object.plural")} burada listelenir.`,
                 }
               : tab === "objects"
                 ? profile.intake === undefined
@@ -1264,8 +1263,6 @@ const ObjectPage = ({
   // A tyre hotel takes a set in with its wizard (Takım kabul), the vehicle's plate filled in.
   const store = (code: string): void =>
     navigation.navigate({ view: "intake", code });
-  // The work its customer put off (ux/oto-servis.md 1.2: "Ertelenen işler" on its page).
-  const deferred = useObjectDeferred(id);
   // A program without an intake keeps its devices' cards here: their type and own fields.
   const isDevice = profile.intake === undefined;
   const device = useDevice(isDevice ? id : null, round);
@@ -1500,12 +1497,6 @@ const ObjectPage = ({
                 columns={orderColumns}
               />
             ),
-          },
-          {
-            id: "deferred",
-            label: "Ertelenen işler",
-            count: deferred.rows.length,
-            content: <ObjectDeferredWork rows={deferred.rows} />,
           },
           // A device's measurements over its visits (its type's forms).
           ...(isDevice

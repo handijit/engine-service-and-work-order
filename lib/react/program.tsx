@@ -462,9 +462,8 @@ const serviceHelp = (
   // in a program whose job starts with a call.
   const workIntake = profile.workOrderIntake ?? profile.intake;
   const isTyreHotel = profile.intake?.receives === "tyre-set";
-  const steps = hasModule(profile, "approval")
-    ? "Kalem ekle, Onaya gönder, Onayı kaydet, Tamamla, Fatura kes, Teslim et, Tahsil et"
-    : "Kalem ekle, İşe başla, Tamamla, Fatura kes, Teslim et, Tahsil et";
+  const isField = profile.intake === undefined;
+  const end = isField ? "İşi bitir" : "Teslim et";
   return [
     ...storageHelp(profile, term),
     ...(workIntake === undefined
@@ -506,18 +505,21 @@ const serviceHelp = (
         ] satisfies HelpArticle<ServiceRoute>[])),
     {
       id: "next-step",
-      title: `${term("workOrder")} ilerletmek`,
-      summary: "Sağ üstteki mavi düğme sıradaki adımı yapar.",
+      title: `${term("workOrder")} doldurmak ve bitirmek`,
+      summary: `Parçaları ve işçiliği yazın; iş bitince ${end}.`,
       body: (
         <p>
-          {term("workOrder")} sayfasında sağ üstteki düğme sıradaki adımı
-          söyler: {steps}. İşçilik ve parçalar Kalemler sekmesinde listenin
-          altındaki satırdan eklenir: seçin ya da yazın, Enter&apos;a basın.
-          Fotoğraf, fatura ve geçmiş Bilgiler sekmesindedir. Planlama, yazdırma
-          ve iptal Diğer işlemler&apos;dedir.
+          Parça ekle her basışta tabloya boş bir satır ekler; parça seçilip
+          satırdan çıkılınca kendiliğinden kaydedilir. Tablodaki değeri
+          değiştirmek için üstüne basın. İşçilik tutarı, işi yapan ve yapılan
+          işler tablonun altındadır; Hizmet listesinden seçilen hizmetin ücreti
+          işçiliğe, parçaları tabloya eklenir. Parça beklerken Parça
+          bekliyor&apos;a basın. İş bitince {end} düğmesine basın: tahsilat ve
+          fatura aynı penceredir; parçalar stoktan düşer. Fotoğraf, fatura ve
+          geçmiş Bilgiler sekmesindedir.
         </p>
       ),
-      keywords: ["tamamla", "fatura", "tahsil", "teslim"],
+      keywords: ["parça ekle", "işçilik", "fatura", "tahsil", "teslim"],
       screens: ["work-orders"],
       route: { view: "work-orders" },
     },
@@ -633,12 +635,11 @@ const serviceHelp = (
             summary: "Personel > ⋯ > Ayın primini hesapla: ay, prim, onay.",
             body: (
               <p>
-                Prim, ayda tamamlanan işlerin işi yapanı yazılmış işçilik
-                kalemlerinden, Personel&apos;in Kurallar sekmesindeki prim
-                kuralıyla hesaplanır. Ayı seçin, kişi başına primi ve dayandığı
-                işleri görün, onaylayın: prim kişinin hesabına alacak olarak
-                geçer ve ay kilitlenir. Ödeme Personel&apos;den Ödeme yap ile
-                yapılır.
+                Prim, ayda biten işlerin ustası seçilmiş işçilik tutarından,
+                Personel&apos;in Kurallar sekmesindeki prim kuralıyla
+                hesaplanır. Ayı seçin, kişi başına primi ve dayandığı işleri
+                görün, onaylayın: prim kişinin hesabına alacak olarak geçer ve
+                ay kilitlenir. Ödeme Personel&apos;den Ödeme yap ile yapılır.
               </p>
             ),
             keywords: [

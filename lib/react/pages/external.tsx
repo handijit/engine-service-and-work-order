@@ -11,7 +11,6 @@ import {
   FormGridItem,
   formatDate,
   Input,
-  MoneyInput,
   StatusBadge,
   Textarea,
   toast,
@@ -44,7 +43,6 @@ type External = {
   readonly expectedOn: string | null;
   readonly returnedOn: string | null;
   readonly packageNo: string;
-  readonly cost: number | null;
   readonly status: string;
   readonly isLate: boolean;
 };
@@ -180,7 +178,7 @@ const ExternalSendDialog = ({
   );
 };
 
-/** "Dış servisten döndü" (FormDialog 480): the day, the cost, and what the customer pays for it. */
+/** "Dış servisten döndü" (FormDialog 480): its day. */
 const ExternalReturnDialog = ({
   job,
   onClose,
@@ -192,8 +190,6 @@ const ExternalReturnDialog = ({
 }): ReactElement => {
   const { call, term } = useService();
   const [returnedOn, setReturnedOn] = useState(todayIso);
-  const [cost, setCost] = useState<number | null>(null);
-  const [price, setPrice] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const submit = async (): Promise<void> => {
@@ -203,8 +199,6 @@ const ExternalReturnDialog = ({
         id: job.id,
         version: job.version,
         returnedOn,
-        ...(cost === null ? {} : { cost }),
-        ...(price === null ? {} : { price }),
       });
       toast.success(
         `${job.dispatchNo} döndü; iş ${term("workOrder.inProgress").toLocaleLowerCase("tr-TR")}.`
@@ -228,42 +222,17 @@ const ExternalReturnDialog = ({
     >
       <FormGrid>
         <FormGridItem span={12}>
-          <Field label="Dönüş günü" isRequired>
+          <Field
+            label="Dönüş günü"
+            isRequired
+            hint="Müşteriden alınacak ücreti işin İşçilik tutarına ekleyin."
+          >
             {(props) => (
               <Input
                 {...props}
                 type="date"
                 value={returnedOn}
                 onChange={(event) => setReturnedOn(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={12}>
-          <Field label="Dış servisin ücreti (maliyet)">
-            {(props) => (
-              <MoneyInput
-                {...props}
-                minorDigits={2}
-                currency="TL"
-                value={cost}
-                onChange={setCost}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={12}>
-          <Field
-            label="Müşteriye yansıyan (KDV hariç)"
-            hint={`Yazarsanız ${term("workOrder.dat").toLocaleLowerCase("tr-TR")} dış servis kalemi olarak eklenir.`}
-          >
-            {(props) => (
-              <MoneyInput
-                {...props}
-                minorDigits={2}
-                currency="TL"
-                value={price}
-                onChange={setPrice}
               />
             )}
           </Field>

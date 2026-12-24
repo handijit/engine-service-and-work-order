@@ -14,14 +14,14 @@ import { useState } from "react";
 import { useLoad, useService } from "../kit";
 import { MeasurementDialog } from "./measurements";
 import type { OrderForms } from "./measurements";
-import { LineDialog } from "./work-order-lines";
+import { JobPartsDialog } from "./work-order-lines";
 
 type Form = OrderForms["forms"][number];
 
 /**
  * Saha dönüşü's Ölçüm ve parça (the `measurements` module; kombi servis K3): on an open job's row,
  * "Ölçüm" fills its device's measurement form (a device with several forms asks which first) and
- * "Parça" adds a part line to its work order, as Kalem ekle does.
+ * "Parça" opens the job's parts, typed as on the work order.
  */
 const FieldReturnExtras = ({
   workOrder,
@@ -86,11 +86,7 @@ const FieldReturnExtras = ({
         />
       ) : null}
       {dialog?.kind === "part" ? (
-        <LineDialog
-          workOrder={workOrder}
-          kind="part"
-          onClose={() => setDialog(null)}
-        />
+        <JobPartsDialog workOrder={workOrder} onClose={() => setDialog(null)} />
       ) : null}
     </span>
   );

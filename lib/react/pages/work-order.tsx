@@ -3,7 +3,6 @@ import {
   RecordPage,
   TableCard,
   useNavigation,
-  WriteButton,
 } from "@handijitcom/app-kit/react";
 import { createAttachmentClient } from "@handijitcom/domain-attachment";
 import {
@@ -13,12 +12,12 @@ import {
 import {
   COVERAGE_TYPE_OPTIONS,
   invoiceStatus,
-  lineApprovalStatus,
   objectIdentity,
   workOrderStatus,
 } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
+  ConfirmDialog,
   DataTable,
   formatDate,
   formatDateTime,
@@ -50,16 +49,12 @@ import { WorkOrderFault } from "./faults";
 import { MeasurementsTab, useMeasurementFormCount } from "./measurements";
 import type { AccountStateRow } from "./account";
 import {
-  ApprovalAnswerDialog,
-  ApprovalRequestDialog,
   DeliveryDialog,
   PlanDialog,
   SummaryDialog,
 } from "./work-order-dialogs";
-import type { Line, Request } from "./work-order-dialogs";
-import { WorkOrderLines } from "./work-order-lines";
-import type { Totals } from "./work-order-lines";
-import { StageWorkDialog } from "./stage-work-dialog";
+import type { Delivery } from "./work-order-dialogs";
+import { useJobWork, WorkOrderLines } from "./work-order-lines";
 
 type Order = {
   readonly id: string;
@@ -128,36 +123,21 @@ type Step = {
   readonly reason: string | null;
 };
 
-type Queued = { readonly id: string; readonly status: string };
-
 /**
- * The record's stages: the shop's day, whatever the sector's own stage names; the first step and
- * the work's in the sector's words (`workOrder.intakeStage`, a call-led program's "Açık";
- * `workOrder.workStage`, a tyre hotel's "Montaj").
+ * The two stages of a job: under way in the sector's word (`workOrder.inProgress`, "Onarımda"; a
+ * tyre hotel's "Montajda") and handed over; a job at the customer's is open, then done.
  */
-const STAGES = [
-  { id: "intake", label: "Kabul" },
-  { id: "approval", label: "Onay" },
-  { id: "repair", label: "Onarım" },
-  { id: "ready", label: "Hazır" },
-  { id: "delivered", label: "Teslim" },
+const WORKSHOP_END = { id: "over", label: "Teslim" };
+const FIELD_STAGES = [
+  { id: "work", label: "Açık" },
+  { id: "over", label: "Bitti" },
 ];
-const STAGE_OF: Readonly<Record<string, string>> = {
-  open: "intake",
-  planned: "intake",
-  awaiting_approval: "approval",
-  in_progress: "repair",
-  awaiting_parts: "repair",
-  at_external_service: "repair",
-  en_route: "repair",
-  completed: "ready",
-  delivered: "delivered",
-  closed: "delivered",
-};
 
-/** Lines the customer can still be asked about. */
-const isAskable = (line: Line): boolean =>
-  line.approvalStatus === "not_required" || line.approvalStatus === "pending";
+/** The coverages under which the customer pays nothing. */
+const FREE: readonly string[] = ["warranty", "contract", "free_revisit"];
+
+/** The states of a job that is over. */
+const OVER = ["delivered", "closed"];
 
 /** The issued invoices (a draft or a cancelled one is not). */
 const isIssued = (invoice: Invoice): boolean =>
@@ -170,10 +150,10 @@ const meterText = (meter: Head["meter"]): string =>
     : `${new Intl.NumberFormat("tr-TR").format(meter.value)} ${meter.unit === "hour" ? "saat" : "km"}`;
 
 /**
- * A work order (RecordPage): its header with the stage bar, the one next step its state decides
- * (Kalem ekle → Onaya gönder → Onayı kaydet → Tamamla → Fatura kes → Teslim et → Tahsil et),
- * every other step in Diğer işlemler, and its two tabs: Kalemler, the work itself, and Bilgiler,
- * everything told of it (the vehicle, the photos, the invoices, the customer's answer, its past).
+ * A work order (RecordPage): its two stages, the one step that ends it (Teslim et, "İşi bitir" at
+ * the customer's), every other step in Diğer işlemler, and its two tabs: İş, its parts, its labour
+ * and its total, and Bilgiler, everything told of it (the vehicle, the photos, the invoices, its
+ * past).
  */
 const WorkOrderPage = ({
   id,
@@ -184,24 +164,19 @@ const WorkOrderPage = ({
 }): ReactElement => {
   const { call, bridge, term, lower, profile, print, printAll, has } =
     useService();
-  // A program without the customer's approval (kombi, lastik oteli) never asks for it: no
-  // Onaya gönder, no Müşteri onayı tab, no Onay stage or column.
-  const hasApproval = has("approval");
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(
     initialTab === undefined || initialTab === "lines" ? "lines" : "info"
   );
-  // Kalem ekle as the next step: the row under the lines takes the focus.
-  const [isLineAsked, setLineAsked] = useState(false);
+  // `round` reads everything again; a part written reads the page around the parts again.
   const [round, setRound] = useState(0);
+  const [pageRound, setPageRound] = useState(0);
   const [dialog, setDialog] = useState<
-    | { kind: "approval" }
-    | { kind: "answer"; request: Request }
     | { kind: "collect" }
-    | { kind: "delivery" }
+    | { kind: "waiting" }
+    | { kind: "delivery"; delivery: Delivery }
     | { kind: "plan" }
-    | { kind: "stage-work" }
     | { kind: "summary" }
     | { kind: "reason"; transition: "reopen" | "cancel" }
     | { kind: "external-send" }
@@ -213,27 +188,18 @@ const WorkOrderPage = ({
   const [isBusy, setBusy] = useState(false);
   const load = useLoad(async () => {
     const order = await call<Order>("workorder.work-order:get", id);
-    const [head, lines, timeline, invoices, pending, type, proformas, papers] =
+    const [head, timeline, invoices, type, proformas, papers] =
       await Promise.all([
         call<Head>("workorder.head", { id }),
-        call<{ lines: readonly Line[]; total: Totals }>("workorder.line.list", {
-          workOrder: id,
-        }),
         call<{ history: readonly Step[] }>("workorder.timeline", { id }),
         call<Page<Invoice>>("billing.invoice:list", {
           filters: { "work-order": [id] },
           limit: 20,
         }).catch(() => ({ rows: [] as Invoice[], total: 0 })),
-        hasApproval
-          ? call<Page<Queued>>("approval.queue", {
-              workOrder: id,
-              status: "pending",
-              limit: 5,
-            }).catch(() => ({ rows: [] as Queued[], total: 0 }))
-          : Promise.resolve({ rows: [] as Queued[], total: 0 }),
-        call<{ name: string }>("workorder.type:get", order.type).catch(() => ({
-          name: "",
-        })),
+        call<{ name: string; flow: string }>(
+          "workorder.type:get",
+          order.type
+        ).catch(() => ({ name: "", flow: "workshop" })),
         call<readonly Proforma[]>("billing.proforma.list", {
           workOrder: id,
         }).catch(() => [] as readonly Proforma[]),
@@ -243,27 +209,6 @@ const WorkOrderPage = ({
           { workOrder: id }
         ).catch(() => ({ fieldForm: false, installationReport: false })),
       ]);
-    // The stages an active prim rule shares (aşama payı): only then the page asks who worked each.
-    const sharedStages = has("commission")
-      ? await call<
-          Page<{
-            active: boolean;
-            stage_shares: readonly { stage: string }[];
-          }>
-        >("commission.rule:list", {
-          filters: { method: ["stage_share"] },
-          limit: 200,
-        }).then(
-          (page) => [
-            ...new Set(
-              page.rows
-                .filter((rule) => rule.active)
-                .flatMap((rule) => rule.stage_shares.map((row) => row.stage))
-            ),
-          ],
-          () => [] as string[]
-        )
-      : [];
     // The program's own intake fields (a phone's screen lock), shown on Özet.
     const fields =
       (profile.intake?.fields ?? []).length === 0
@@ -281,32 +226,36 @@ const WorkOrderPage = ({
     return {
       order,
       head,
-      lines,
       timeline,
       invoices: invoices.rows,
-      pending: pending.rows,
       type,
       account,
       proformas,
       papers,
-      sharedStages,
       fields,
       // The moment the page was read: a planned start after it is still ahead.
       readAt: Date.now(),
     };
-  }, [id, round]);
+  }, [id, round, pageRound]);
   const reload = (): void => {
     setDialog(null);
-    setLineAsked(false);
     setRound((value) => value + 1);
   };
+  const work = useJobWork(id, round, () => setPageRound((value) => value + 1));
   const data = load.data;
   const order = data?.order ?? null;
-  const lines = data?.lines.lines ?? [];
+  const { parts } = work;
+  const hasWork = parts.length > 0 || work.labour !== undefined;
+  const isField = data?.type.flow === "field";
+  // Who pays is not the customer: a warranty, a contract, a free return.
+  const free = FREE.includes(order?.coverage_type ?? "")
+    ? (COVERAGE_TYPE_OPTIONS.find((each) => each.value === order?.coverage_type)
+        ?.label ?? null)
+    : null;
+  const isFree = free !== null;
+  const isOver = order !== null && OVER.includes(order.status);
   const issued = (data?.invoices ?? []).filter(isIssued);
   const proformas = data?.proformas ?? [];
-  const openInvoice = issued.find((invoice) => invoice.open_amount > 0);
-  const askable = hasApproval ? lines.filter(isAskable) : [];
 
   /** A step of the flow; a refusal is said, the page is read again either way. */
   const transit = async (
@@ -377,15 +326,31 @@ const WorkOrderPage = ({
     setRound((value) => value + 1);
   };
 
-  const answer = async (): Promise<void> => {
-    const first = data?.pending[0];
-    if (first === undefined) return;
+  /** Parça bekliyor: the mark on the job, put and taken by the same button. */
+  const setWaiting = async (waiting: boolean): Promise<boolean> => {
     try {
-      const request = await call<Request>("approval.get", { id: first.id });
-      setDialog({ kind: "answer", request });
-    } catch (error) {
-      toast.error(sayError(error));
+      await call("workorder.partsWaiting.set", { workOrder: id, waiting });
+      reload();
+      return true;
+    } catch (cause) {
+      toast.error(sayError(cause));
+      return false;
     }
+  };
+
+  /** Teslim et: the window once everything typed on the page is saved. */
+  const openDelivery = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await work.settled();
+      const delivery = await call<Delivery>("workorder.delivery", {
+        workOrder: id,
+      });
+      setDialog({ kind: "delivery", delivery });
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    setBusy(false);
   };
 
   const isMaintenance = useIsMaintenanceType(order?.type ?? null);
@@ -400,34 +365,23 @@ const WorkOrderPage = ({
     });
     switch (order.status) {
       case "open":
-      case "planned":
-        if (lines.length === 0)
-          return step("Kalem ekle", () => {
-            setTab("lines");
-            setLineAsked(true);
-          });
-        return askable.length > 0
-          ? step("Onaya gönder", () => setDialog({ kind: "approval" }))
-          : step("İşe başla", () => void transit("start"));
       case "in_progress":
-        return step("Tamamla", () => void transit("complete"));
-      case "awaiting_approval":
-        return step("Onayı kaydet", () => void answer());
-      // ux/oto-servis.md 1.7: the user takes the order out of waiting for its parts.
+        return step(
+          isField ? "İşi bitir" : "Teslim et",
+          () => void openDelivery()
+        );
       case "awaiting_parts":
-        return step("Parça geldi, devam", () => void transit("resume"));
-      // S37: the device comes back with its return (the day, the cost), never by a bare resume.
+        return step(isField ? "İşi bitir" : "Teslim et", () =>
+          setDialog({ kind: "waiting" })
+        );
+      // S37: the device comes back with its return and its day.
       case "at_external_service":
         return step("Dış servisten döndü", () => void bringBack());
-      case "completed":
-        if (issued.length === 0)
-          return step("Fatura kes", () => void invoice());
-        // The delivery asks for what is unpaid (ORTAK §17): it collects or leaves it on credit.
-        return step("Teslim et", () => setDialog({ kind: "delivery" }));
       case "delivered":
-        if (openInvoice !== undefined)
-          return step("Tahsil et", () => setDialog({ kind: "collect" }));
-        return step("İşi kapat", () => void transit("close"));
+      case "closed":
+        return (data?.account?.balance ?? 0) > 0
+          ? step("Tahsil et", () => setDialog({ kind: "collect" }))
+          : undefined;
       default:
         return undefined;
     }
@@ -457,12 +411,7 @@ const WorkOrderPage = ({
         { tab: "sent", workOrder: id }
       );
       const job = out.rows[0];
-      if (job === undefined) {
-        // An older file's order sent out before the dispatch existed: it goes on as before.
-        await transit("resume");
-        return;
-      }
-      setDialog({ kind: "external-return", job });
+      if (job !== undefined) setDialog({ kind: "external-return", job });
     } catch (cause) {
       toast.error(sayError(cause));
     }
@@ -475,12 +424,8 @@ const WorkOrderPage = ({
       : [head.vehicle.make, head.vehicle.model, head.vehicle.year]
           .filter(Boolean)
           .join(" ");
-  // "WhatsApp'ı metinle aç" (ORTAK §13): the ready texts that fit the job as it stands, the
-  // appointment's while it is planned ahead, Hazır once done, the lines awaiting the customer's
-  // answer while asked. No payment reminder.
-  const pendingLines = hasApproval
-    ? lines.filter((line) => line.approvalStatus === "pending")
-    : [];
+  // "WhatsApp'ı metinle aç" (ORTAK §13): the appointment's texts while the job is planned ahead. No
+  // payment reminder.
   const messageValues = {
     iş: order?.code ?? "",
     ...objectValues(head?.object?.code, objectName),
@@ -490,43 +435,18 @@ const WorkOrderPage = ({
     order.planned_start !== null &&
     data !== null &&
     Date.parse(order.planned_start) > data.readAt &&
-    !["completed", "delivered", "closed", "cancelled"].includes(order.status);
+    !isOver &&
+    order.status !== "cancelled";
   const messageAsks: readonly MessageAsk[] =
-    order === null || head === null || head.customer.id === ""
+    !isPlannedAhead || head === null || head.customer.id === ""
       ? []
-      : [
-          ...(isPlannedAhead
-            ? (["appointment", "appointmentReminder"] as const).map((kind) => ({
-                kind,
-                values: {
-                  ...messageValues,
-                  ...momentValues(order.planned_start as string),
-                },
-              }))
-            : []),
-          ...(order.status === "completed"
-            ? [{ kind: "ready" as const, values: messageValues }]
-            : []),
-          ...(pendingLines.length > 0
-            ? [
-                {
-                  kind: "approval" as const,
-                  values: {
-                    ...messageValues,
-                    kalemler: pendingLines
-                      .map(
-                        (line) =>
-                          `• ${line.description}: ${formatMoney(line.net)}`
-                      )
-                      .join("\n"),
-                    toplam: formatMoney(
-                      pendingLines.reduce((sum, line) => sum + line.net, 0)
-                    ),
-                  },
-                },
-              ]
-            : []),
-        ];
+      : (["appointment", "appointmentReminder"] as const).map((kind) => ({
+          kind,
+          values: {
+            ...messageValues,
+            ...momentValues(order.planned_start as string),
+          },
+        }));
 
   const actions: MenuItem[] =
     order === null
@@ -535,7 +455,8 @@ const WorkOrderPage = ({
           // The papers of a field job: its form while it is to be done, an installation's
           // report once it is done; first, so they stand visible beside the next step (TASARIM §6).
           ...(data?.papers.fieldForm === true &&
-          ["open", "planned", "en_route", "in_progress"].includes(order.status)
+          !isOver &&
+          order.status !== "cancelled"
             ? [
                 {
                   id: "field-form",
@@ -545,8 +466,7 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          ...(data?.papers.installationReport === true &&
-          ["completed", "delivered", "closed"].includes(order.status)
+          ...(data?.papers.installationReport === true && isOver
             ? [
                 {
                   id: "installation-report",
@@ -564,7 +484,7 @@ const WorkOrderPage = ({
           // device has no maintenance card.
           ...(isMaintenance &&
           objectIdentity(profile).isVehicle &&
-          ["delivered", "closed"].includes(order.status) &&
+          isOver &&
           data?.head?.object !== null &&
           data?.head?.object !== undefined
             ? [
@@ -576,42 +496,22 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          ...(order.status === "open" || order.status === "planned"
+          ...(["open", "in_progress", "awaiting_parts"].includes(order.status)
             ? [
                 {
                   id: "plan",
                   label: "Planla",
                   onSelect: () => setDialog({ kind: "plan" }),
                 },
-                ...(lines.length > 0 && askable.length > 0
-                  ? [
-                      {
-                        id: "start",
-                        label: "İşe başla",
-                        onSelect: () => void transit("start"),
-                      },
-                    ]
-                  : []),
               ]
             : []),
-          ...((data?.sharedStages.length ?? 0) > 0 &&
-          order.status !== "cancelled"
+          // A job handed over without its invoice can still have it.
+          ...(isOver && !isFree && issued.length === 0 && hasWork
             ? [
                 {
-                  id: "stage-work",
-                  label: "Aşamalarda çalışanlar",
-                  onSelect: () => setDialog({ kind: "stage-work" }),
-                },
-              ]
-            : []),
-          // ORTAK §17: the work is owed with or without its invoice; a done job is handed over
-          // before its invoice too (the delivery asks for what is unpaid).
-          ...(order.status === "completed" && issued.length === 0
-            ? [
-                {
-                  id: "deliver",
-                  label: "Teslim et",
-                  onSelect: () => setDialog({ kind: "delivery" }),
+                  id: "invoice",
+                  label: "Fatura kes",
+                  onSelect: () => void invoice(),
                 },
               ]
             : []),
@@ -626,22 +526,8 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          ...(order.status === "in_progress"
+          ...(!isField && ["open", "in_progress"].includes(order.status)
             ? [
-                {
-                  id: "parts",
-                  label: "Parça bekliyor",
-                  onSelect: () => void transit("await_parts"),
-                },
-                ...(askable.length > 0
-                  ? [
-                      {
-                        id: "approval",
-                        label: "Onaya gönder",
-                        onSelect: () => setDialog({ kind: "approval" }),
-                      },
-                    ]
-                  : []),
                 {
                   id: "external",
                   label: "Dış servise gönder",
@@ -657,8 +543,7 @@ const WorkOrderPage = ({
           },
           // Visible beside the work order's own printout (ux/oto-servis.md 1.2; TASARIM §6 keeps
           // two prints in view, the first two of this list): while there is work to offer.
-          ...(lines.length > 0 &&
-          !["closed", "cancelled"].includes(order.status)
+          ...(hasWork && !isOver && order.status !== "cancelled"
             ? [
                 {
                   id: "proforma",
@@ -684,7 +569,7 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          ...(["completed", "delivered", "closed"].includes(order.status)
+          ...(isOver
             ? [
                 {
                   id: "report",
@@ -694,8 +579,7 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          ...(profile.intake !== undefined &&
-          ["delivered", "closed"].includes(order.status)
+          ...(profile.intake !== undefined && isOver
             ? [
                 {
                   id: "delivery-receipt",
@@ -718,10 +602,7 @@ const WorkOrderPage = ({
                 },
               ]),
           // Garantili (the warranty module's): while the job is still open.
-          ...(has("warranty") &&
-          !["completed", "delivered", "closed", "cancelled"].includes(
-            order.status
-          )
+          ...(has("warranty") && !isOver && order.status !== "cancelled"
             ? [
                 order.coverage_type === "warranty"
                   ? {
@@ -736,7 +617,7 @@ const WorkOrderPage = ({
                     },
               ]
             : []),
-          ...(["completed", "delivered", "closed"].includes(order.status)
+          ...(isOver
             ? [
                 {
                   id: "reopen",
@@ -746,9 +627,7 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          ...(["completed", "delivered", "closed", "cancelled"].includes(
-            order.status
-          )
+          ...(isOver || order.status === "cancelled"
             ? []
             : [
                 {
@@ -769,13 +648,9 @@ const WorkOrderPage = ({
           .join(" · ") || order.code;
   // A past day's job entered as handed over takes its lines afterwards, until its invoice.
   const isPastOpen =
-    (head?.past?.deliveredOn ?? null) !== null &&
-    order?.status === "delivered" &&
-    issued.length === 0;
+    (head?.past?.deliveredOn ?? null) !== null && isOver && issued.length === 0;
   const isLocked =
-    order !== null &&
-    !isPastOpen &&
-    ["completed", "delivered", "closed", "cancelled"].includes(order.status);
+    order !== null && !isPastOpen && (isOver || order.status === "cancelled");
 
   const measurementForms = useMeasurementFormCount(order?.id ?? null);
 
@@ -819,7 +694,13 @@ const WorkOrderPage = ({
         title={title}
         {...(order === null
           ? {}
-          : { status: workOrderStatus(order.status, term) })}
+          : {
+              status: workOrderStatus(
+                order.status,
+                term,
+                isField ? "field" : "workshop"
+              ),
+            })}
         {...(order === null || head === null
           ? {}
           : {
@@ -846,18 +727,17 @@ const WorkOrderPage = ({
               ),
               reference: order.code,
             })}
-        stages={STAGES.filter(
-          (stage) => hasApproval || stage.id !== "approval"
-        ).map((stage) =>
-          stage.id === "repair"
-            ? { ...stage, label: term("workOrder.workStage") }
-            : stage.id === "intake"
-              ? { ...stage, label: term("workOrder.intakeStage") }
-              : stage
-        )}
-        {...(order === null || STAGE_OF[order.status] === undefined
+        stages={
+          isField
+            ? FIELD_STAGES
+            : [
+                { id: "work", label: term("workOrder.inProgress") },
+                WORKSHOP_END,
+              ]
+        }
+        {...(order === null || order.status === "cancelled"
           ? {}
-          : { currentStageId: STAGE_OF[order.status] as string })}
+          : { currentStageId: isOver ? "over" : "work" })}
         back={{
           label: term("workOrder.plural"),
           onClick: () => navigation.navigate({ view: "work-orders" }),
@@ -873,40 +753,22 @@ const WorkOrderPage = ({
         tabs={[
           {
             id: "lines",
-            label: "Kalemler",
-            count: lines.length,
+            label: "İş",
+            count: parts.length,
             frame: "cards",
             content:
-              order === null ? null : (
+              order === null || work.data === null ? null : (
                 <WorkOrderLines
                   workOrder={order.id}
+                  workDone={order.work_done ?? ""}
                   device={objectName}
-                  lines={lines}
-                  total={
-                    data?.lines.total ?? {
-                      net: 0,
-                      vat: 0,
-                      gross: 0,
-                      pendingNet: 0,
-                    }
-                  }
-                  hasApproval={hasApproval}
+                  work={work}
                   isLocked={isLocked}
-                  isAsked={isLineAsked}
-                  // ux/oto-servis.md 1.7: the job waits for its parts only by this button.
-                  {...(order.status === "in_progress"
-                    ? {
-                        toolbar: (
-                          <WriteButton
-                            variant={UIVariant.SECONDARY}
-                            onClick={() => void transit("await_parts")}
-                          >
-                            Parça bekliyor
-                          </WriteButton>
-                        ),
-                      }
-                    : {})}
-                  onChanged={reload}
+                  isWaiting={order.status === "awaiting_parts"}
+                  // A device that is out at another service waits for its return.
+                  {...(isOver || order.status === "at_external_service"
+                    ? {}
+                    : { onWaiting: (waiting) => void setWaiting(waiting) })}
                 />
               ),
           },
@@ -926,7 +788,7 @@ const WorkOrderPage = ({
                             actions: (
                               <Button
                                 variant={UIVariant.SECONDARY}
-                                aria-label="Şikâyeti ve yapılanı düzenle"
+                                aria-label="Şikâyeti ve tespiti düzenle"
                                 onClick={() => setDialog({ kind: "summary" })}
                               >
                                 Düzenle
@@ -994,16 +856,10 @@ const WorkOrderPage = ({
                             value={order.complaint ?? "Yazılmadı."}
                           />
                         </FormGridItem>
-                        <FormGridItem span={6}>
+                        <FormGridItem span={12}>
                           <ReadOnlyValue
                             label="Tespit"
                             value={order.finding ?? "Yazılmadı."}
-                          />
-                        </FormGridItem>
-                        <FormGridItem span={6}>
-                          <ReadOnlyValue
-                            label="Yapılan işlem"
-                            value={order.work_done ?? "Yazılmadı."}
                           />
                         </FormGridItem>
                         {/* The fault code library on the job (the `faults` module). */}
@@ -1024,7 +880,7 @@ const WorkOrderPage = ({
                     {issued.length + proformas.length === 0 ? (
                       <ContentCard title="Fatura ve tahsilat">
                         <p className="hd-service-line__note">
-                          {`Henüz fatura yok. ${term("workOrder")} tamamlanınca Fatura kes ile kesilir; öncesinde Proforma yazdır ile teklif verilir.`}
+                          {`Henüz fatura yok. ${isField ? "İşi bitir" : "Teslim et"} penceresinde Fatura kes işaretlenince kesilir; öncesinde Proforma yazdır ile teklif verilir.`}
                         </p>
                       </ContentCard>
                     ) : (
@@ -1048,7 +904,7 @@ const WorkOrderPage = ({
                         {proformas.length === 0 ? null : (
                           <TableCard
                             title="Proformalar"
-                            footer="Proforma fatura değildir ve borç yazmaz; borç işin kalemlerinden doğar."
+                            footer="Proforma fatura değildir ve borç yazmaz; borç işin tutarından doğar."
                           >
                             <DataTable<Proforma>
                               label="Proformalar"
@@ -1083,7 +939,7 @@ const WorkOrderPage = ({
                                 },
                                 {
                                   key: "payable",
-                                  label: "Tutar (KDV dahil)",
+                                  label: "Tutar",
                                   isMoney: true,
                                   isAlwaysVisible: true,
                                   render: (row) => formatMoney(row.payable),
@@ -1094,21 +950,6 @@ const WorkOrderPage = ({
                         )}
                       </>
                     )}
-                    {hasApproval ? (
-                      <ApprovalTab
-                        lines={lines}
-                        pending={(data?.pending.length ?? 0) > 0}
-                        onAnswer={() => void answer()}
-                        onPrint={() => {
-                          const request = data?.pending[0];
-                          if (request !== undefined)
-                            void print({
-                              output: "approval-list",
-                              record: request.id,
-                            });
-                        }}
-                      />
-                    ) : null}
                   </div>
                   <div className="hd-service-info__column">
                     <PhotosTab workOrder={order.id} bridge={bridge} />
@@ -1122,7 +963,11 @@ const WorkOrderPage = ({
                           )
                           .map((step, index) => ({
                             id: `${String(index)}:${step.at}`,
-                            title: workOrderStatus(step.to, term).label,
+                            title: workOrderStatus(
+                              step.to,
+                              term,
+                              isField ? "field" : "workshop"
+                            ).label,
                             time: formatDateTime(step.at),
                             ...(step.reason === null
                               ? {}
@@ -1139,26 +984,6 @@ const WorkOrderPage = ({
       />
       {order === null ? null : (
         <>
-          {dialog?.kind === "approval" ? (
-            <ApprovalRequestDialog
-              workOrder={order.id}
-              lines={askable}
-              isOpenOrder={
-                order.status === "open" || order.status === "planned"
-              }
-              version={order.version}
-              onClose={() => setDialog(null)}
-              onSent={reload}
-            />
-          ) : null}
-          {dialog?.kind === "answer" ? (
-            <ApprovalAnswerDialog
-              request={dialog.request}
-              customer={head?.customer.name ?? ""}
-              onClose={() => setDialog(null)}
-              onSaved={reload}
-            />
-          ) : null}
           {dialog?.kind === "collect" && head !== null ? (
             <CollectFor
               target={{ workOrder: order.id }}
@@ -1171,9 +996,10 @@ const WorkOrderPage = ({
           {dialog?.kind === "delivery" ? (
             <DeliveryDialog
               workOrder={order.id}
-              version={order.version}
-              code={order.code}
-              customer={head?.customer.name ?? ""}
+              delivery={dialog.delivery}
+              isField={isField}
+              free={free}
+              isInvoiced={issued.length > 0}
               onClose={() => setDialog(null)}
               onDelivered={reload}
             />
@@ -1183,14 +1009,6 @@ const WorkOrderPage = ({
               workOrder={order.id}
               onClose={() => setDialog(null)}
               onPlanned={reload}
-            />
-          ) : null}
-          {dialog?.kind === "stage-work" ? (
-            <StageWorkDialog
-              workOrder={order.id}
-              shared={data?.sharedStages ?? []}
-              onClose={() => setDialog(null)}
-              onSaved={reload}
             />
           ) : null}
           {dialog?.kind === "message" && head !== null ? (
@@ -1234,6 +1052,21 @@ const WorkOrderPage = ({
               onSaved={reload}
             />
           ) : null}
+          <ConfirmDialog
+            isOpen={dialog?.kind === "waiting"}
+            title={
+              isField
+                ? "Bu iş parça bekliyor, yine de bitirilsin mi?"
+                : "Bu iş parça bekliyor, yine de teslim edilsin mi?"
+            }
+            description="Parça bekliyor işareti kalkar."
+            confirmLabel={isField ? "İşi bitir" : "Teslim et"}
+            kind="warning"
+            onClose={() => setDialog(null)}
+            onConfirm={async () => {
+              if (await setWaiting(false)) await openDelivery();
+            }}
+          />
           <PromptDialog
             isOpen={dialog?.kind === "reason"}
             title={
@@ -1254,7 +1087,7 @@ const WorkOrderPage = ({
             dialog.transition === "reopen" &&
             issued.length > 0
               ? {
-                  description: `Bu ${lower("workOrder")} için kesilmiş fatura var. Kalemleri değiştirirseniz farkı iade ya da fark faturasıyla kapatın.`,
+                  description: `Bu ${lower("workOrder")} için kesilmiş fatura var. Parçaları ya da işçiliği değiştirirseniz farkı iade ya da fark faturasıyla kapatın.`,
                 }
               : {})}
             onClose={() => setDialog(null)}
@@ -1266,79 +1099,6 @@ const WorkOrderPage = ({
         </>
       )}
     </>
-  );
-};
-
-/** Müşteri onayı: each line's answer, and the way to record the customer's reply. */
-const ApprovalTab = ({
-  lines,
-  pending,
-  onAnswer,
-  onPrint,
-}: {
-  readonly lines: readonly Line[];
-  readonly pending: boolean;
-  readonly onAnswer: () => void;
-  readonly onPrint: () => void;
-}): ReactElement => {
-  const asked = lines.filter((line) => line.approvalStatus !== "not_required");
-  if (asked.length === 0)
-    return (
-      <ContentCard title="Müşteri onayı">
-        <p className="hd-service-line__note">
-          Müşteriye henüz sorulmadı. Kalemleri yazdıktan sonra Onaya gönder ile
-          müşterinin onayını isteyin.
-        </p>
-      </ContentCard>
-    );
-  return (
-    <TableCard
-      title="Müşteri onayı"
-      {...(pending
-        ? {
-            toolbar: (
-              <>
-                <Button variant={UIVariant.SECONDARY} onClick={onAnswer}>
-                  Müşterinin yanıtını gir
-                </Button>
-                <Button variant={UIVariant.SECONDARY} onClick={onPrint}>
-                  Onay listesini yazdır
-                </Button>
-              </>
-            ),
-          }
-        : {})}
-    >
-      <DataTable<Line>
-        label="Onay durumu"
-        rows={asked}
-        getRowKey={(line) => line.id}
-        columns={[
-          {
-            key: "description",
-            label: "Kalem",
-            isAlwaysVisible: true,
-            render: (line) => line.description,
-          },
-          {
-            key: "status",
-            label: "Yanıt",
-            render: (line) => {
-              const status = lineApprovalStatus(line.approvalStatus);
-              return (
-                <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-              );
-            },
-          },
-          {
-            key: "net",
-            label: "Tutar",
-            isMoney: true,
-            render: (line) => formatMoney(line.net),
-          },
-        ]}
-      />
-    </TableCard>
   );
 };
 

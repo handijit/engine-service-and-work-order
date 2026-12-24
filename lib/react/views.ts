@@ -1,12 +1,5 @@
-import {
-  DEFAULT_WORK_ORDER_TABS,
-  workOrderStatus,
-  workOrderTabId,
-} from "@handijitcom/engine-service-and-work-order";
-import type {
-  ServiceProgramProfile,
-  WorkOrderTabId,
-} from "@handijitcom/engine-service-and-work-order";
+import { workOrderStatus } from "@handijitcom/engine-service-and-work-order";
+import type { ServiceProgramProfile } from "@handijitcom/engine-service-and-work-order";
 import { formatMoney, formatPhone } from "@handijitcom/ui";
 
 import type { Service } from "./kit";
@@ -17,9 +10,12 @@ type WorkOrderRow = {
   readonly version: number;
   readonly code: string;
   readonly status: string;
-  readonly stage: string | null;
+  /** Where the job is done: in the workshop, or at the customer's. */
+  readonly flow: "workshop" | "field";
   readonly openedOn: string;
   readonly plannedStart: string | null;
+  /** Who does it. */
+  readonly staff: string;
   readonly total: number;
   readonly customerId: string | null;
   readonly customer: string;
@@ -44,52 +40,49 @@ type ObjectRow = {
   readonly lastVisit: string | null;
 };
 
-/** The states of a work order that is still in the shop. */
+/** The states of a job that is not over. */
 const OPEN_STATES = [
   "open",
-  "planned",
-  "en_route",
   "in_progress",
-  "awaiting_approval",
   "awaiting_parts",
   "at_external_service",
 ] as const;
 
-/** A work order tab: its name and the states it holds. */
-type WorkOrderTabSpec = {
-  readonly id: WorkOrderTabId;
+/** A work order tab: its name and the states it holds (none: every job). */
+type WorkOrderTab = {
+  readonly id: "open" | "over" | "all";
   readonly label: string;
   readonly states?: readonly string[];
-  /** The work orders with a part that has arrived for them. */
-  readonly partsArrived?: true;
 };
 
-/** Every work order tab the engine draws, by id; a profile picks and orders them. */
-const WORK_ORDER_TAB_SPECS: Readonly<
-  Record<WorkOrderTabId, Omit<WorkOrderTabSpec, "id">>
-> = {
-  open: { label: "İçeride", states: OPEN_STATES },
-  approval: { label: "Onay bekleyen", states: ["awaiting_approval"] },
-  parts: { label: "Parça bekleyen", states: ["awaiting_parts"] },
-  arrived: { label: "Parçası gelen", partsArrived: true },
-  external: { label: "Dış serviste", states: ["at_external_service"] },
-  ready: { label: "Hazır", states: ["completed"] },
-  deferred: { label: "Ertelenen" },
-  all: { label: "Tümü" },
-};
+/** Whether the program's jobs are done at the customers' (it takes nothing in). */
+const isFieldProgram = (
+  profile: Pick<ServiceProgramProfile, "intake">
+): boolean => profile.intake === undefined;
 
-/** The program's work order tabs (`profile.workOrderTabs`, the oto servis tabs by default). */
+/**
+ * The list's tabs: a workshop's jobs are under way ("Onarımda", in the sector's word) or handed
+ * over, a field program's open or done.
+ */
 const workOrderTabsOf = (
-  profile: Pick<ServiceProgramProfile, "workOrderTabs">
-): readonly WorkOrderTabSpec[] =>
-  (profile.workOrderTabs ?? DEFAULT_WORK_ORDER_TABS).map((tab) => {
-    const id = workOrderTabId(tab);
-    return {
-      id,
-      ...WORK_ORDER_TAB_SPECS[id],
-      ...(typeof tab === "string" ? {} : { label: tab.label }),
-    };
-  });
+  profile: Pick<ServiceProgramProfile, "intake">,
+  term: (key: string) => string
+): readonly WorkOrderTab[] => {
+  const isField = isFieldProgram(profile);
+  return [
+    {
+      id: "open",
+      label: isField ? "Açık" : term("workOrder.inProgress"),
+      states: OPEN_STATES,
+    },
+    {
+      id: "over",
+      label: isField ? "Biten" : "Teslim edilen",
+      states: ["delivered", "closed"],
+    },
+    { id: "all", label: "Tümü" },
+  ];
+};
 
 const countOf = (
   counts: Readonly<Record<string, number>>,
@@ -100,7 +93,6 @@ const listWorkOrders = (
   call: Service["call"],
   query: {
     readonly statuses?: readonly string[];
-    readonly partsArrived?: boolean;
     readonly search?: string;
     readonly account?: string;
     readonly object?: string;
@@ -112,7 +104,6 @@ const listWorkOrders = (
 }> =>
   call("workorder.view.list", {
     ...(query.statuses === undefined ? {} : { statuses: query.statuses }),
-    ...(query.partsArrived === true ? { partsArrived: true } : {}),
     ...(query.search === undefined || query.search === ""
       ? {}
       : { search: query.search }),
@@ -134,9 +125,10 @@ const workOrderMeta = (row: WorkOrderRow): string =>
     .filter((part) => part !== "")
     .join(" · ");
 
-export type { ObjectRow, WorkOrderRow, WorkOrderTabSpec };
+export type { ObjectRow, WorkOrderRow };
 export {
   countOf,
+  isFieldProgram,
   listWorkOrders,
   objectText,
   OPEN_STATES,

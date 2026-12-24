@@ -24,10 +24,9 @@ const WorkTypesSection = (): ReactElement => {
     () => call<Page<WorkType>>("workorder.type:list", { limit: 200 }),
     [round]
   );
-  // A new type takes the sector's flow and stage set (a kombi's field jobs, a workshop's).
+  // A new type takes the sector's flow (a kombi's field jobs, a workshop's).
   const defaults = useLoad(
-    () =>
-      call<{ flow: string; stageSet: string }>("workorder.type.defaults", {}),
+    () => call<{ flow: string }>("workorder.type.defaults", {}),
     []
   );
   return (
@@ -58,7 +57,6 @@ const WorkTypesSection = (): ReactElement => {
           {...(dialog.row === undefined ? {} : { row: dialog.row })}
           initial={{
             flow: defaults.data?.flow ?? "workshop",
-            stage_set: defaults.data?.stageSet ?? "",
           }}
           title={dialog.row === undefined ? "Yeni iş türü" : dialog.row.name}
           onClose={() => setDialog(null)}

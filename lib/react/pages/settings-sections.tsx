@@ -12,7 +12,6 @@ import {
   FormGrid,
   FormGridItem,
   Input,
-  MoneyInput,
   ScaledInput,
   Textarea,
   toast,
@@ -502,8 +501,7 @@ const marksText = (marks: readonly string[]): string => {
 /**
  * Ayarlar > Mesaj metinleri (every program, ORTAK §13): the ready texts WhatsApp opens with or the
  * user copies, each with the marks it fills in the program's words: the appointment's
- * confirmation and reminder, the job that is ready, the lines awaiting approval (with the approval
- * module), the maintenance that is due (with Bakımı gelenler or Hatırlatmalar), and a tyre
+ * confirmation and reminder, the maintenance that is due (with Bakımı gelenler or Hatırlatmalar), and a tyre
  * hotel's season invitation and uncollected set's notice. No payment reminder.
  */
 const useTextsSection = (): SavedSection => {
@@ -514,9 +512,7 @@ const useTextsSection = (): SavedSection => {
     (profile.customerTabs ?? []).includes("recalls");
   const fields: readonly TextField[] = [
     ...MESSAGE_TEXTS.filter(
-      (text) =>
-        (text.kind !== "approval" || has("approval")) &&
-        (text.kind !== "maintenance" || hasRecalls)
+      (text) => text.kind !== "maintenance" || hasRecalls
     ).map((text) => ({
       setting: text.setting,
       label: text.label,
@@ -573,7 +569,7 @@ const useTextsSection = (): SavedSection => {
                 {(props) => (
                   <Textarea
                     {...props}
-                    rows={field.setting === "messaging.text.approval" ? 6 : 3}
+                    rows={3}
                     value={form[field.setting] ?? ""}
                     onChange={(event) =>
                       setForm({ ...form, [field.setting]: event.target.value })
@@ -670,67 +666,8 @@ const useQualityClassesSection = (): SavedSection => {
   };
 };
 
-/**
- * İş emirleri › Kurallar (engine document section 5.2 approval, `approval.autoThreshold`): lines
- * sent for approval whose total with VAT is below it are approved without asking the customer;
- * empty or 0 is off.
- */
-const useApprovalThresholdSection = (): SavedSection => {
-  const { call } = useService();
-  const [stored, setStored] = useState<number>(0);
-  const [amount, setAmount] = useState<number | null>(null);
-  const [isSaving, setSaving] = useState(false);
-  useEffect(() => {
-    void readSetting<number>(call, "approval.autoThreshold").then(
-      (value) => {
-        setStored(value ?? 0);
-        setAmount(value === null || value === 0 ? null : value);
-      },
-      () => setStored(0)
-    );
-  }, [call]);
-  const isDirty = (amount ?? 0) !== stored;
-  const onSave = async (): Promise<void> => {
-    setSaving(true);
-    try {
-      await saveSetting(call, "approval.autoThreshold", amount ?? 0);
-      setStored(amount ?? 0);
-      toast.success("Onay eşiği kaydedildi.");
-    } catch (error) {
-      toast.error(sayError(error));
-    }
-    setSaving(false);
-  };
-  return {
-    content: (
-      <FormGrid>
-        <FormGridItem span={6}>
-          <Field
-            label="Onay eşiği (KDV dahil)"
-            hint="Onaya gönderilen kalemlerin toplamı bunun altındaysa müşteriye sorulmadan onaylanır. Boş bırakılırsa her kalem müşteriye sorulur."
-          >
-            {(props) => (
-              <MoneyInput
-                {...props}
-                minorDigits={2}
-                currency="TL"
-                value={amount}
-                onChange={setAmount}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-      </FormGrid>
-    ),
-    onSave,
-    isDirty,
-    isSaving,
-  };
-};
-
 export {
   RacksSection,
-  useApprovalThresholdSection,
   useQualityClassesSection,
   useSeasonSection,
   useTextsSection,

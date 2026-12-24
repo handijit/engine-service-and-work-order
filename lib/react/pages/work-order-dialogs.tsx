@@ -1,495 +1,313 @@
 import { WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   Alert,
-  ChipGroup,
+  Checkbox,
   DateField,
   Field,
   FormGrid,
   FormGridItem,
   formatMoney,
   Input,
+  MoneyInput,
   SegmentedControl,
   Select,
   Textarea,
   toast,
+  TotalsList,
 } from "@handijitcom/ui";
 import type { IntakeField } from "@handijitcom/engine-service-and-work-order";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import { sayError, todayIso, useService, WholeNumberInput } from "../kit";
-import { CollectFor } from "./account";
 
-/** A work order line as `workorder.line.list` answers it. */
-type Line = {
-  readonly id: string;
-  readonly version: number;
-  readonly kind: string;
-  readonly description: string;
-  readonly itemId: string | null;
-  /** The part's card (its page); null for labour and free text. */
-  readonly productId: string | null;
-  /** Set on a part line of a card that keeps stock. */
-  readonly warehouseId: string | null;
-  /** "Stoktan düş" (ux/oto-servis.md 1.4). */
-  readonly deductStock: boolean;
-  readonly employeeId: string | null;
-  readonly quantity: number;
-  readonly unitPrice: number;
-  readonly vatRate: number;
-  readonly approvalStatus: string;
+/** What a job comes to in one of its two ways (`workorder.delivery`), in kuruş. */
+type JobAmount = {
   readonly net: number;
-  /** What its montaj paketi includes of a part line (`Qty4`); null for a line of none. */
-  readonly included?: number | null;
+  readonly vat: number;
+  readonly gross: number;
+  /** What the customer still owes of it. */
+  readonly due: number;
 };
 
-/**
- * Onaya gönder (FormDialog 480): the lines the customer has not answered, asked without a code
- * (no "Nasıl soruldu", ux/oto-servis.md 1.6); the answer is entered with Onayı kaydet. Under the
- * program's threshold the lines are approved without asking (the answer says so).
- */
-const ApprovalRequestDialog = ({
-  workOrder,
-  lines,
-  isOpenOrder,
-  version,
-  onClose,
-  onSent,
-}: {
-  readonly workOrder: string;
-  readonly lines: readonly Line[];
-  /** Not started yet: the job starts as the customer is asked. */
-  readonly isOpenOrder: boolean;
+/** What Teslim et asks and shows (`workorder.delivery`). */
+type Delivery = {
   readonly version: number;
-  readonly onClose: () => void;
-  readonly onSent: () => void;
-}): ReactElement => {
-  const { call } = useService();
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setSaving] = useState(false);
-  const total = lines.reduce((sum, line) => sum + line.net, 0);
-  const submit = async (): Promise<void> => {
-    setSaving(true);
-    try {
-      if (isOpenOrder)
-        await call("workorder.transition", {
-          id: workOrder,
-          version,
-          transition: "start",
-        });
-      const sent = await call<{ code: string | null; autoApproved?: boolean }>(
-        "approval.request",
-        {
-          workOrder,
-          lines: lines.map((line) => line.id),
-          mode: "codeless",
-          channel: "phone",
-        }
-      );
-      toast.success(
-        sent.autoApproved === true
-          ? "Tutar onay sınırının altında; kalemler onaylandı."
-          : sent.code === null
-            ? "Onay istendi. Müşterinin yanıtını Onayı kaydet ile girin."
-            : `Onay kodu ${sent.code} gönderildi.`
-      );
-      onSent();
-    } catch (cause) {
-      setError(sayError(cause));
-      setSaving(false);
-    }
-  };
-  return (
-    <WriteFormDialog
-      isOpen
-      onClose={onClose}
-      title="Müşteriye onaya gönder"
-      description={`${String(lines.length)} kalem, ${formatMoney(total)} (KDV hariç).`}
-      submitLabel="Onaya gönder"
-      onSubmit={submit}
-      isSubmitting={isSaving}
-      error={error}
-      size="compact"
-      testId="approval-request"
-    >
-      <FormGrid>
-        <FormGridItem span={12}>
-          <ul className="hd-service-lines">
-            {lines.map((line) => (
-              <li key={line.id}>
-                {line.description} · {formatMoney(line.net)}
-              </li>
-            ))}
-          </ul>
-        </FormGridItem>
-      </FormGrid>
-    </WriteFormDialog>
-  );
+  readonly isVatIncluded: boolean;
+  readonly vatIncluded: JobAmount;
+  readonly vatOnTop: JobAmount;
+  readonly dueOn: string | null;
+  readonly isWaitingForParts: boolean;
+  /** The labels of the goods kept for the job (a tyre set). */
+  readonly kept: readonly string[];
 };
 
-/** A request as `approval.get` answers it. */
-type Request = {
-  readonly id: string;
-  readonly mode: "code" | "codeless";
-  readonly channel: string;
-  readonly lines: readonly {
-    readonly lineId: string;
-    readonly label: string;
-    readonly amount: number;
-  }[];
-};
-
-const OUTCOMES = [
-  { value: "approved", label: "Onay" },
-  { value: "rejected", label: "Ret" },
-  { value: "deferred", label: "Ertele" },
-] as const;
+const METHODS = [
+  { value: "cash", label: "Nakit" },
+  { value: "card", label: "Kart" },
+  { value: "wire_transfer", label: "Havale" },
+];
 
 /**
- * Onayı kaydet (FormDialog 640): the customer's answer line by line (approved by default), who
- * answered and, for a coded request, the code; a deferred line keeps its day for the reminder.
- */
-const ApprovalAnswerDialog = ({
-  request,
-  customer,
-  onClose,
-  onSaved,
-}: {
-  readonly request: Request;
-  /** Who usually answers: the customer (changed when someone else does). */
-  readonly customer: string;
-  readonly onClose: () => void;
-  readonly onSaved: () => void;
-}): ReactElement => {
-  const { call } = useService();
-  const [outcomes, setOutcomes] = useState<Readonly<Record<string, string>>>(
-    () =>
-      Object.fromEntries(request.lines.map((line) => [line.lineId, "approved"]))
-  );
-  const [responder, setResponder] = useState(customer);
-  const [code, setCode] = useState("");
-  const [until, setUntil] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setSaving] = useState(false);
-  const isDeferring = Object.values(outcomes).includes("deferred");
-  const submit = async (): Promise<void> => {
-    if (responder.trim() === "") {
-      setError("Yanıt verenin adını yazın.");
-      return;
-    }
-    if (request.mode === "code" && code.trim() === "") {
-      setError("Müşterinin söylediği onay kodunu yazın.");
-      return;
-    }
-    if (isDeferring && until === "") {
-      setError("Ertelenen kalemlerin ne zaman yapılacağını seçin.");
-      return;
-    }
-    setSaving(true);
-    try {
-      const answer = await call<{ status: string; message?: string }>(
-        "approval.answer",
-        {
-          request: request.id,
-          replyChannel: request.channel,
-          ...(responder.trim() === "" ? {} : { responder: responder.trim() }),
-          ...(request.mode === "code" ? { code: code.trim() } : {}),
-          lines: request.lines.map((line) => {
-            const outcome = outcomes[line.lineId] ?? "approved";
-            return {
-              line: line.lineId,
-              outcome,
-              ...(outcome === "deferred" ? { urgency: "soon", until } : {}),
-            };
-          }),
-        }
-      );
-      if (answer.status === "wrong-code") {
-        setError(answer.message ?? "Kod yanlış. Müşteriye yeniden sorun.");
-        setSaving(false);
-        return;
-      }
-      toast.success("Müşterinin yanıtı kaydedildi.");
-      onSaved();
-    } catch (cause) {
-      setError(sayError(cause));
-      setSaving(false);
-    }
-  };
-  return (
-    <WriteFormDialog
-      isOpen
-      onClose={onClose}
-      title="Müşterinin yanıtı"
-      submitLabel="Yanıtı kaydet"
-      onSubmit={submit}
-      isSubmitting={isSaving}
-      error={error}
-      size="standard"
-      testId="approval-answer"
-    >
-      <FormGrid>
-        {request.lines.map((line) => (
-          <FormGridItem span={12} key={line.lineId}>
-            <Field label={`${line.label} · ${formatMoney(line.amount)}`}>
-              {(props) => (
-                <ChipGroup<string>
-                  id={props.id}
-                  label={line.label}
-                  options={OUTCOMES.map((each) => ({
-                    value: each.value,
-                    label: each.label,
-                  }))}
-                  value={outcomes[line.lineId] ?? "approved"}
-                  onChange={(value) =>
-                    setOutcomes({
-                      ...outcomes,
-                      [line.lineId]: value ?? "approved",
-                    })
-                  }
-                />
-              )}
-            </Field>
-          </FormGridItem>
-        ))}
-        {isDeferring ? (
-          <FormGridItem span={6}>
-            <Field label="Ertelenenler ne zaman yapılacak" isRequired>
-              {(props) => (
-                <DateField
-                  {...props}
-                  min={todayIso()}
-                  value={until}
-                  onChange={(event) => setUntil(event.target.value)}
-                />
-              )}
-            </Field>
-          </FormGridItem>
-        ) : null}
-        <FormGridItem span={6}>
-          <Field label="Yanıt veren" isRequired>
-            {(props) => (
-              <Input
-                {...props}
-                value={responder}
-                onChange={(event) => setResponder(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        {request.mode === "code" ? (
-          <FormGridItem span={6}>
-            <Field label="Onay kodu" isRequired>
-              {(props) => (
-                <Input
-                  {...props}
-                  inputMode="numeric"
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                />
-              )}
-            </Field>
-          </FormGridItem>
-        ) : null}
-      </FormGrid>
-    </WriteFormDialog>
-  );
-};
-
-/** What is unpaid of the work at the delivery (`intake.delivery.find`). */
-type Due = { readonly due: number };
-
-/**
- * Teslim et (FormDialog 480): the label scanned or typed (a wrong one is refused, nothing is
- * written), who takes it; the delivery slip is printed. When the work has an unpaid part
- * (ORTAK §17) it says so, "Bu işin X TL'si ödenmedi.", and asks: "Şimdi tahsil et" (Tahsil et,
- * then the delivery) or "Veresiye bırak" with its required payment day (vade).
+ * Teslim et (ux/oto-servis.md 1.6), "İşi bitir" at the customer's: the one step that ends a job.
+ * "KDV dahil" says whether the VAT is in the job's prices or comes on top, for what is paid and for
+ * the invoice alike. What is unpaid is collected now or left on credit with its payment day; the
+ * invoice is issued when asked.
  */
 const DeliveryDialog = ({
   workOrder,
-  version,
-  code,
-  customer,
+  delivery,
+  isField,
+  free,
+  isInvoiced,
   onClose,
   onDelivered,
 }: {
   readonly workOrder: string;
-  readonly version: number;
-  readonly code: string;
-  readonly customer: string;
+  readonly delivery: Delivery;
+  /** Done at the customer's: nothing is handed over. */
+  readonly isField: boolean;
+  /** The coverage the customer pays nothing under ("Garantili"); null for a paid job. */
+  readonly free: string | null;
+  /** Its invoice is already issued (a job that was opened again). */
+  readonly isInvoiced: boolean;
   readonly onClose: () => void;
   readonly onDelivered: () => void;
 }): ReactElement => {
-  const { call, term, lower, printAll } = useService();
-  const [scan, setScan] = useState("");
-  const [handedTo, setHandedTo] = useState("");
-  const [due, setDue] = useState(0);
+  const { call, printAll } = useService();
+  const [isVatIncluded, setVatIncluded] = useState(delivery.isVatIncluded);
+  const amount = isVatIncluded ? delivery.vatIncluded : delivery.vatOnTop;
+  const { due } = amount;
   const [choice, setChoice] = useState<"collect" | "credit">("collect");
-  const [dueOn, setDueOn] = useState("");
-  const [isCollecting, setCollecting] = useState(false);
+  // The whole of what is owed, until another amount is typed.
+  const [typed, setTyped] = useState<{ readonly value: number | null } | null>(
+    null
+  );
+  const paid = typed === null ? due : typed.value;
+  const [method, setMethod] = useState("cash");
+  const [dueOn, setDueOn] = useState(delivery.dueOn ?? "");
+  const [isInvoice, setInvoice] = useState(false);
+  const [handedTo, setHandedTo] = useState("");
+  const [label, setLabel] = useState("");
+  const [missing, setMissing] = useState<{
+    readonly paid?: string;
+    readonly dueOn?: string;
+  }>({});
   const [error, setError] = useState<string | null>(null);
-  const [dueError, setDueError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
-  useEffect(() => {
-    void call<Due | null>("intake.delivery.find", { number: code }).then(
-      (found) => setDue(found?.due ?? 0),
-      () => setDue(0)
-    );
-  }, [call, code]);
-  const deliver = async (credit: boolean): Promise<void> => {
-    const done = await call<{
-      status: string;
-      prints: { output: string; record: string }[];
-    }>("intake.delivery.complete", {
-      workOrder,
-      version,
-      scan: scan.trim(),
-      ...(handedTo.trim() === "" ? {} : { handedTo: handedTo.trim() }),
-      ...(credit ? { dueOn } : {}),
-    });
-    await printAll(done.prints);
-    toast.success(
-      done.status === "closed"
-        ? `Teslim edildi, ${lower("workOrder")} kapandı.`
-        : "Teslim edildi."
-    );
-    onDelivered();
-  };
+  const isCollecting = due > 0 && choice === "collect";
+  const rest = isCollecting ? Math.max(0, due - (paid ?? 0)) : due;
+  const isOnCredit = rest > 0 && (!isCollecting || (paid ?? 0) > 0);
   const submit = async (): Promise<void> => {
-    if (scan.trim() === "") {
-      setError("Etiketi okutun ya da numarayı yazın.");
-      return;
-    }
-    const isCredit = due > 0 && choice === "credit";
-    if (isCredit && dueOn === "") {
-      setDueError("Veresiye bırakmak için ödeme tarihini seçin.");
-      return;
-    }
+    const problems = {
+      ...(isCollecting && (paid === null || paid <= 0)
+        ? { paid: "Tahsil edilen tutarı yazın." }
+        : isCollecting && (paid as number) > due
+          ? { paid: `En çok ${formatMoney(due)} tahsil edilir.` }
+          : {}),
+      ...(isOnCredit && dueOn === ""
+        ? { dueOn: "Veresiye bırakmak için ödeme tarihini seçin." }
+        : {}),
+    };
+    setMissing(problems);
+    if (Object.keys(problems).length > 0) return;
     setSaving(true);
     try {
-      // The label first: a wrong one is refused before any money is taken.
-      const checked = await call<{ match: boolean }>("intake.delivery.verify", {
+      const done = await call<{
+        kept: readonly string[];
+        warnings: readonly string[];
+        prints: { output: string; record: string }[];
+      }>("workorder.deliver", {
         workOrder,
-        scan: scan.trim(),
+        version: delivery.version,
+        vatIncluded: isVatIncluded,
+        invoice: isInvoice,
+        ...(isCollecting ? { payment: { amount: paid, method } } : {}),
+        ...(isOnCredit ? { dueOn } : {}),
+        ...(handedTo.trim() === "" ? {} : { handedTo: handedTo.trim() }),
+        ...(label.trim() === "" ? {} : { labels: [label.trim()] }),
       });
-      if (!checked.match) {
-        setError(
-          `Okutulan etiket bu ${lower("workOrder.gen")} değil; doğru etiketi okutun.`
-        );
-        setSaving(false);
-        return;
-      }
-      if (due > 0 && choice === "collect") {
-        setCollecting(true);
-        setSaving(false);
-        return;
-      }
-      await deliver(isCredit);
+      for (const warning of done.warnings) toast.warning(warning);
+      toast.success(
+        isField
+          ? "İş bitirildi."
+          : done.kept.length === 0
+            ? "Teslim edildi."
+            : `Teslim edildi; emanette kalan: ${done.kept.join(", ")}.`
+      );
+      onDelivered();
+      await printAll(done.prints);
     } catch (cause) {
       setError(sayError(cause));
       setSaving(false);
     }
   };
-  if (isCollecting)
-    return (
-      <CollectFor
-        target={{ workOrder }}
-        suggested={due}
-        title={`Tahsil et · ${customer}`}
-        onClose={() => setCollecting(false)}
-        onCollected={() =>
-          void deliver(false).catch((cause: unknown) => {
-            setError(sayError(cause));
-            setCollecting(false);
-          })
-        }
-      />
-    );
+  const title = isField ? "İşi bitir" : "Teslim et";
   return (
     <WriteFormDialog
       isOpen
       onClose={onClose}
-      title="Teslim et"
-      description={`Etiketi okutun ya da ${lower("workOrder")} numarasını (${code}) yazın.`}
-      submitLabel={
-        due > 0 && choice === "collect" ? "Tahsil et ve teslim et" : "Teslim et"
-      }
+      title={title}
+      submitLabel={title}
       onSubmit={submit}
       isSubmitting={isSaving}
+      isDirty={typed !== null || handedTo !== "" || label !== ""}
       error={error}
       size="compact"
       testId="delivery-dialog"
     >
       <FormGrid>
-        <FormGridItem span={12}>
-          <Field
-            label="Etiket"
-            isRequired
-            hint={`${term("workOrder")}, ${lower("object")} ya da raf etiketi`}
-          >
-            {(props) => (
-              <Input
-                {...props}
-                autoFocus
-                autoComplete="off"
-                value={scan}
-                onChange={(event) => setScan(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={12}>
-          <Field label="Teslim alan">
-            {(props) => (
-              <Input
-                {...props}
-                value={handedTo}
-                onChange={(event) => setHandedTo(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        {due > 0 ? (
+        {free !== null ? (
+          <FormGridItem span={12}>
+            <Alert tone="info">{`${free} iş: müşteriden ücret alınmaz.`}</Alert>
+          </FormGridItem>
+        ) : (
           <>
+            {isInvoiced ? null : (
+              <FormGridItem span={12}>
+                <Checkbox
+                  label="KDV dahil"
+                  checked={isVatIncluded}
+                  onChange={(event) => setVatIncluded(event.target.checked)}
+                  testId="delivery-vat-included"
+                />
+              </FormGridItem>
+            )}
             <FormGridItem span={12}>
-              <Alert tone="warning" testId="delivery-due">
-                {`Bu işin ${formatMoney(due)}'si ödenmedi.`}
-              </Alert>
-            </FormGridItem>
-            <FormGridItem span={12}>
-              <SegmentedControl
-                label="Ödenmeyen tutar"
-                value={choice}
-                onChange={(value) => setChoice(value as "collect" | "credit")}
-                options={[
-                  { value: "collect", label: "Şimdi tahsil et" },
-                  { value: "credit", label: "Veresiye bırak" },
+              <TotalsList
+                items={[
+                  {
+                    term: "KDV hariç tutar",
+                    description: formatMoney(amount.net),
+                  },
+                  { term: "KDV", description: formatMoney(amount.vat) },
+                  ...(due === amount.gross
+                    ? []
+                    : [
+                        {
+                          term: "Toplam",
+                          description: formatMoney(amount.gross),
+                        },
+                        {
+                          term: "Önceden ödenen",
+                          description: formatMoney(amount.gross - due),
+                        },
+                      ]),
+                  { term: "Ödenecek", description: formatMoney(due) },
                 ]}
               />
             </FormGridItem>
-            {choice === "credit" ? (
-              <FormGridItem span={12}>
-                <Field
-                  label="Ödeme tarihi"
-                  isRequired
-                  {...(dueError === null ? {} : { error: dueError })}
-                >
-                  {(props) => (
-                    <DateField
-                      {...props}
-                      min={todayIso()}
-                      value={dueOn}
-                      onChange={(event) => {
-                        setDueOn(event.target.value);
-                        setDueError(null);
-                      }}
-                    />
-                  )}
-                </Field>
-              </FormGridItem>
-            ) : null}
+          </>
+        )}
+        {due > 0 ? (
+          <FormGridItem span={12}>
+            <SegmentedControl<"collect" | "credit">
+              label="Ödeme"
+              value={choice}
+              onChange={setChoice}
+              options={[
+                { value: "collect", label: "Şimdi tahsil et" },
+                { value: "credit", label: "Veresiye bırak" },
+              ]}
+            />
+          </FormGridItem>
+        ) : null}
+        {isCollecting ? (
+          <>
+            <FormGridItem span={6}>
+              <Field
+                label="Tahsil edilen"
+                isRequired
+                {...(missing.paid === undefined ? {} : { error: missing.paid })}
+              >
+                {(props) => (
+                  <MoneyInput
+                    {...props}
+                    minorDigits={2}
+                    currency="TL"
+                    value={paid}
+                    onChange={(value) => setTyped({ value })}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            <FormGridItem span={6}>
+              <Field label="Ödeme şekli">
+                {(props) => (
+                  <Select<string>
+                    id={props.id}
+                    label="Ödeme şekli"
+                    options={METHODS}
+                    value={method}
+                    onChange={(value) => setMethod(value ?? "cash")}
+                  />
+                )}
+              </Field>
+            </FormGridItem>
           </>
         ) : null}
+        {isOnCredit ? (
+          <FormGridItem span={12}>
+            <Field
+              label={
+                isCollecting
+                  ? `Kalan ${formatMoney(rest)} için ödeme tarihi`
+                  : "Ödeme tarihi"
+              }
+              isRequired
+              {...(missing.dueOn === undefined ? {} : { error: missing.dueOn })}
+            >
+              {(props) => (
+                <DateField
+                  {...props}
+                  min={todayIso()}
+                  value={dueOn}
+                  onChange={(event) => setDueOn(event.target.value)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        ) : null}
+        {delivery.kept.length === 0 ? null : (
+          <FormGridItem span={12}>
+            <Field
+              label="Geri verilen takımın etiketi"
+              hint={`Emanette: ${delivery.kept.join(", ")}. Serviste kalıyorsa boş bırakın.`}
+            >
+              {(props) => (
+                <Input
+                  {...props}
+                  autoComplete="off"
+                  value={label}
+                  onChange={(event) => setLabel(event.target.value)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        )}
+        {isField ? null : (
+          <FormGridItem span={12}>
+            <Field label="Teslim alan">
+              {(props) => (
+                <Input
+                  {...props}
+                  value={handedTo}
+                  onChange={(event) => setHandedTo(event.target.value)}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        )}
+        {free !== null || isInvoiced ? null : (
+          <FormGridItem span={12}>
+            <Checkbox
+              label="Fatura kes"
+              checked={isInvoice}
+              onChange={(event) => setInvoice(event.target.checked)}
+              testId="delivery-invoice"
+            />
+          </FormGridItem>
+        )}
       </FormGrid>
     </WriteFormDialog>
   );
@@ -506,10 +324,6 @@ const wallText = (wall: string): string => {
   return `${day.split("-").reverse().join(".")} ${time}`;
 };
 
-/**
- * Planla (FormDialog 640): the usta the job goes to and when (7.0: the plan books staff only); the
- * usta with the fewest open jobs is offered, from the time they come free.
- */
 /**
  * A wall time on its hour ("2026-12-18T09:40" → "2026-12-18T10:00"): İş planla works in whole
  * hours on hour slots (ux/oto-servis.md 1.6); a time past the hour moves to the next one.
@@ -529,6 +343,10 @@ const onTheHour = (wall: string): string => {
   return `${next.toISOString().slice(0, 13)}:00`;
 };
 
+/**
+ * Planla (FormDialog 640): the usta the job goes to and when (the plan books staff only); the usta
+ * with the fewest open jobs is offered, from the time they come free.
+ */
 const PlanDialog = ({
   workOrder,
   onClose,
@@ -667,7 +485,7 @@ const PlanDialog = ({
 };
 
 /**
- * Özeti düzenle (FormDialog 640): what the customer said, what was found and what was done.
+ * Özeti düzenle (FormDialog 640): what the customer said and what was found.
  */
 const SummaryDialog = ({
   order,
@@ -681,7 +499,6 @@ const SummaryDialog = ({
     readonly version: number;
     readonly complaint: string | null;
     readonly finding: string | null;
-    readonly work_done: string | null;
   };
   /** The program's own intake fields (a phone's screen lock) and their values. */
   readonly fields?: readonly IntakeField[];
@@ -692,7 +509,6 @@ const SummaryDialog = ({
   const { call } = useService();
   const [complaint, setComplaint] = useState(order.complaint ?? "");
   const [finding, setFinding] = useState(order.finding ?? "");
-  const [workDone, setWorkDone] = useState(order.work_done ?? "");
   const [extra, setExtra] = useState<Readonly<Record<string, string>>>(values);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -707,7 +523,6 @@ const SummaryDialog = ({
         version: order.version,
         complaint: complaint.trim() === "" ? null : complaint.trim(),
         finding: finding.trim() === "" ? null : finding.trim(),
-        work_done: workDone.trim() === "" ? null : workDone.trim(),
       });
       if (isExtraDirty)
         await call("workorder.fields.save", {
@@ -741,14 +556,13 @@ const SummaryDialog = ({
     <WriteFormDialog
       isOpen
       onClose={onClose}
-      title="Şikâyet ve yapılan iş"
+      title="Şikâyet ve tespit"
       submitLabel="Kaydet"
       onSubmit={submit}
       isSubmitting={isSaving}
       isDirty={
         complaint !== (order.complaint ?? "") ||
         finding !== (order.finding ?? "") ||
-        workDone !== (order.work_done ?? "") ||
         isExtraDirty
       }
       error={error}
@@ -777,17 +591,10 @@ const SummaryDialog = ({
           </FormGridItem>
         ))}
         {area("Tespit", finding, setFinding)}
-        {area("Yapılan işlem", workDone, setWorkDone)}
       </FormGrid>
     </WriteFormDialog>
   );
 };
 
-export type { Line, Request };
-export {
-  ApprovalAnswerDialog,
-  ApprovalRequestDialog,
-  DeliveryDialog,
-  PlanDialog,
-  SummaryDialog,
-};
+export type { Delivery };
+export { DeliveryDialog, PlanDialog, SummaryDialog };

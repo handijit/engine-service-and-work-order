@@ -80,7 +80,7 @@ const OUTCOMES: readonly { readonly value: Outcome; readonly label: string }[] =
   ];
 
 /** The states of a job still to be returned. */
-const OPEN = ["open", "planned", "en_route", "in_progress"];
+const OPEN = ["open", "in_progress"];
 
 const TABS = [
   { id: "calendar", label: "Takvim" },
@@ -411,7 +411,8 @@ const DayPlanPage = ({
                     if (!OPEN.includes(row.workOrder.status)) {
                       const status = workOrderStatus(
                         row.workOrder.status,
-                        term
+                        term,
+                        "field"
                       );
                       return (
                         <StatusBadge tone={status.tone}>
