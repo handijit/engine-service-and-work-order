@@ -149,6 +149,7 @@ const MessageButton = ({
   readonly onClick: () => void;
 }): ReactElement => (
   <Button
+    type="button"
     variant={UIVariant.GHOST}
     size={UISize.XSMALL}
     startIcon={<Whatsapp aria-hidden="true" />}

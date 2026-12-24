@@ -121,7 +121,12 @@ const staffOperations = (world: ServiceWorld): ModuleOps => {
         ? (filters.skills as string[])
         : [];
       const page = employees.staff.list({
-        status: "all",
+        status:
+          typeof filters.active === "boolean"
+            ? filters.active
+              ? "active"
+              : "left"
+            : "all",
         ...(search === "" ? {} : { search }),
         ...(wanted.length === 0 ? {} : { skills: skillCodes(wanted) }),
         offset,

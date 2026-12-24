@@ -246,7 +246,8 @@ const partPageOperations = (
                 )
                 .get(card.id) as { missing: number }
             ).missing === 1,
-          vatRate: card.vatRate,
+          /** What it sells with: its own rate, its group's or the company's (`vatText`). */
+          vat: card.vat.sale,
           barcode: card.barcodes[0]?.code ?? null,
           oem: codeCount(card, "oem"),
           equivalent: codeCount(card, "equivalent"),

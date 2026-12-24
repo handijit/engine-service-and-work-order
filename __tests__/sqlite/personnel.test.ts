@@ -105,6 +105,65 @@ const movements = (world: TestWorld) =>
 
 describe("personnel: the staff ledger (tek hesap)", () => {
   it(
+    "takes an advance of a closed till day back today; that day stays as counted",
+    () => {
+      let now = Date.parse("2026-12-23T09:00:00.000Z");
+      const world = createTestWorld({ now: () => now });
+      try {
+        const usta = create(world);
+        const customer = save(world, "party.account", { name: "Müşteri" });
+        valueOf(
+          world.call("billing.payment.collect", {
+            account: customer.id,
+            amount: tl(10_000),
+            method: "cash",
+          })
+        );
+        valueOf(
+          world.call("personnel.payment.record", {
+            staff: usta,
+            kind: "advance",
+            amount: tl(2_000),
+            date: "2026-12-23",
+            method: "cash",
+          })
+        );
+        valueOf(
+          world.call("billing.cashSession.close", {
+            session: valueOf<{ session: { id: string } }>(
+              world.call("billing.cashSession.current", {})
+            ).session.id,
+            counted: tl(8_000),
+          })
+        );
+        now = Date.parse("2026-12-24T09:00:00.000Z");
+        const { rows } = valueOf<Ledger>(
+          world.call("personnel.ledger", { staff: usta, month: "2026-12" })
+        );
+        const advance = rows.find(({ kind }) => kind === "advance");
+        valueOf(
+          world.call("personnel.entry.remove", {
+            id: advance?.id,
+            version: advance?.version,
+          })
+        );
+        expect(
+          world.read(
+            `SELECT date, SUM(amount) AS net
+               FROM treasury_movement WHERE deleted_at IS NULL GROUP BY date ORDER BY date`
+          )
+        ).toEqual([
+          { date: "2026-12-23", net: tl(8_000) },
+          { date: "2026-12-24", net: tl(2_000) },
+        ]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
     "S34: salary, prim, advance, own and business expenses, salary payment by transfer",
     () => {
       let now = Date.parse("2026-12-01T09:00:00.000Z");

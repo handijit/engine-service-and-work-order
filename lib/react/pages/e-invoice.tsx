@@ -208,6 +208,7 @@ const EArchivePortalDialog = ({
       footer={
         <>
           <Button
+            type="button"
             variant={UIVariant.SECONDARY}
             size={UISize.MEDIUM}
             onClick={onClose}
@@ -215,6 +216,7 @@ const EArchivePortalDialog = ({
             Kapat
           </Button>
           <Button
+            type="button"
             ref={writeRef}
             variant={UIVariant.PRIMARY}
             size={UISize.MEDIUM}
@@ -361,6 +363,7 @@ const useEInvoice = (
               // what is looked for stands in view).
               actions: (
                 <Button
+                  type="button"
                   variant={UIVariant.SECONDARY}
                   size={UISize.MEDIUM}
                   onClick={() => setPortal(true)}

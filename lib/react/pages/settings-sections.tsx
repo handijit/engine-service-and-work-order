@@ -104,6 +104,7 @@ const RacksSection = (): ReactElement => {
               isPrintHidden: true,
               render: (row) => (
                 <Button
+                  type="button"
                   variant={UIVariant.SECONDARY}
                   size={UISize.SMALL}
                   disabled={row.occupied > 0}

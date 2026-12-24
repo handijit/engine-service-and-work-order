@@ -249,6 +249,7 @@ const ContractsTab = ({
         }}
         actions={
           <Button
+            type="button"
             variant={UIVariant.SECONDARY}
             onClick={() => setDialog("accrual")}
           >
@@ -1058,6 +1059,7 @@ const ContractPage = ({
                         nextStep?.label !==
                           `Kapsama ${lower("object")} ekle` ? (
                           <Button
+                            type="button"
                             variant={UIVariant.SECONDARY}
                             onClick={() => setDialog("scope")}
                           >
@@ -1120,6 +1122,7 @@ const ContractPage = ({
                                     row: ContractDetail["scope"][number]
                                   ) => (
                                     <Button
+                                      type="button"
                                       variant={UIVariant.SECONDARY}
                                       size={UISize.SMALL}
                                       onClick={() =>

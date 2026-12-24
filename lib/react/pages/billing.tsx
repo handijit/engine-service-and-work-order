@@ -230,7 +230,7 @@ const BillingPage = ({
       <ListPage
         title="Kasa ve faturalar"
         primaryAction={{
-          label: "Gün sonu kasa kapanışı",
+          label: "Gün sonu",
           // A route of its own: the menu's "Kasa ve faturalar" leads back to the list.
           onClick: () =>
             navigation.replace({ view: "billing", tab: "cash", from: tab }),
@@ -424,6 +424,7 @@ const BillingPage = ({
                     "–"
                   ) : (
                     <Button
+                      type="button"
                       variant={UIVariant.SECONDARY}
                       size={UISize.SMALL}
                       onClick={() => setCancelling(row)}
@@ -818,7 +819,7 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
 };
 
 /**
- * Gün sonu kasa kapanışı (Wizard, a route of its own; it ends on the list tab it was opened
+ * Gün sonu (Wizard, a route of its own; it ends on the list tab it was opened
  * from): the till's day (opening, cash in and out, expected), the count
  * and the difference with its reason, then the close and its report saved as a PDF. A till that
  * is not open is opened first with today's count.
@@ -858,7 +859,7 @@ const CashCloseWizard = ({
       : countedKurus - session.expected;
   return (
     <Wizard
-      title="Gün sonu kasa kapanışı"
+      title="Gün sonu"
       finishLabel="Kasayı kapat"
       isLoading={load.isLoading && load.data === null}
       error={load.error}

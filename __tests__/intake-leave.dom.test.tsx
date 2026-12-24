@@ -94,11 +94,13 @@ const show = async (
             ? { name: "Program", version: "1.0.0", readOnly: false }
             : channel === "encryption:state"
               ? { status: "off" }
-              : channel === "attachments:photos"
-                ? photosFail
-                  ? Promise.reject(new Error("cut"))
-                  : { outcomes: [{ status: "added" }] }
-                : []
+              : channel === "outputs:render"
+                ? { document: null, error: "Yazıcı yok." }
+                : channel === "attachments:photos"
+                  ? photosFail
+                    ? Promise.reject(new Error("cut"))
+                    : { outcomes: [{ status: "added" }] }
+                  : []
       ),
   };
   const Intake = receives === "tyre-set" ? TyreIntakeWizard : IntakeWizard;
@@ -211,8 +213,7 @@ describe("leaving an intake", () => {
         "Fren sesi"
       );
       screen.getByRole("img", { name: "on.jpg" });
-      await press("Kabul et");
-      await screen.findByRole("heading", { name: "Özet" });
+      // No summary: the button opens the work order and its page.
       await press("Bitir");
       await leavesUnasked("work-order");
     },
@@ -230,11 +231,11 @@ describe("leaving an intake", () => {
       await show("work-order");
       await register();
       await dropPhoto();
-      await press("Kabul et");
+      await press("Bitir");
       await screen.findByText(/Fotoğraflar eklenemedi/);
       photosFail = false;
-      await press("Kabul et");
-      await screen.findByRole("heading", { name: "Özet" });
+      await press("Bitir");
+      await leavesUnasked("work-order");
       expect(count("workorder_work_order")).toBe(1);
       expect(count("party_account")).toBe(1);
       expect(count("asset_object")).toBe(1);
@@ -251,7 +252,7 @@ describe("leaving an intake", () => {
       });
       await show("work-order");
       await type(/^Plaka/, "34 KYP 103");
-      await press("Kabul et");
+      await press("Bitir");
       await screen.findByText(/Bu plaka kayıtlı değil/);
       expect(count("asset_object")).toBe(0);
     },
@@ -268,23 +269,17 @@ describe("leaving an intake", () => {
       expect(screen.getByLabelText<HTMLInputElement>(/^Ebat/).value).toBe(
         "205/55 R16"
       );
+      // Taken in, its photos cut: what is changed since is asked about too.
+      photosFail = true;
       await dropPhoto();
-      await press("Kabul et");
-      await screen.findByRole("heading", { name: "Göz ve etiket" });
-      await settle(() =>
-        fireEvent.click(
-          within(screen.getByTestId("tyre-intake")).getByRole("button", {
-            name: "Geri",
-          })
-        )
-      );
+      await press("Bitir");
+      await screen.findByText(/Fotoğraflar eklenemedi/);
       await type(/^Ebat/, "195/65 R15");
       await staysAsked("Kabul");
-      await press("Kabul et");
-      await screen.findByRole("heading", { name: "Göz ve etiket" });
-      // The change is written, the photo attached: nothing is left to lose.
-      await toMenu();
-      await leavesUnasked("reports");
+      photosFail = false;
+      await press("Bitir");
+      await leavesUnasked("storage-item");
+      expect(count("safekeeping_item")).toBe(1);
     },
     SLOW
   );
@@ -304,12 +299,65 @@ describe("leaving an intake", () => {
         fireEvent.click(screen.getByLabelText("Bu iş teslim edildi"))
       );
       await type(/^Teslim tarihi/, "2026-12-03");
-      await press("Kabul et");
-      await screen.findByRole("heading", { name: "Özet" });
-      screen.getByText(/03\.12\.2026 tarihinde teslim edildi/);
+      await press("Bitir");
+      await leavesUnasked("work-order");
       expect(
         world.read("SELECT received_on, delivered_on FROM service_past_job")
       ).toEqual([{ received_on: "2026-12-01", delivered_on: "2026-12-03" }]);
+    },
+    SLOW
+  );
+
+  it(
+    "names the customer whose phone is typed for a new vehicle and takes them",
+    async () => {
+      save(world, "workorder.type", { code: "B", name: "Bakım" });
+      const veli = save(world, "party.account", {
+        name: "Veli Can",
+        kind: "individual",
+        phone: "0532 111 22 33",
+      });
+      await show("work-order");
+      await type(/^Plaka/, "34 KYP 104");
+      await type(await ownerField(), "Veli Can");
+      await screen.findByText("Bu bilgilerle bir kayıt var");
+      await settle(() =>
+        fireEvent.click(
+          within(screen.getByTestId("intake-duplicates")).getByRole("button", {
+            name: "Bunu kullan: Veli Can",
+          })
+        )
+      );
+      await screen.findByText("Kayıtlı müşteri: Veli Can");
+      await press("Bitir");
+      await leavesUnasked("work-order");
+      expect(count("party_account")).toBe(1);
+      expect(
+        world.read(
+          "SELECT customer_account_id AS account FROM workorder_work_order"
+        )
+      ).toEqual([{ account: veli.id }]);
+    },
+    SLOW
+  );
+
+  it(
+    "marks the work type still missing and opens nothing",
+    async () => {
+      for (const [code, name] of [
+        ["B", "Bakım"],
+        ["F", "Fren"],
+      ])
+        save(world, "workorder.type", { code, name });
+      await show("work-order");
+      await register();
+      await press("Bitir");
+      await waitFor(() => {
+        const field = screen.getByRole("combobox", { name: /^İş türü/ });
+        expect(field.getAttribute("aria-invalid")).toBe("true");
+        expect(document.activeElement).toBe(field);
+      });
+      expect(count("workorder_work_order")).toBe(0);
     },
     SLOW
   );

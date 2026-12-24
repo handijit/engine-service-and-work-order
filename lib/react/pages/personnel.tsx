@@ -1401,6 +1401,7 @@ const PersonPage = ({
                   render: (row) =>
                     row.isRemovable ? (
                       <Button
+                        type="button"
                         variant={UIVariant.SECONDARY}
                         size={UISize.SMALL}
                         onClick={() => setDialog({ kind: "remove", row })}
@@ -1754,7 +1755,7 @@ const ActionButton = ({
   readonly onClick: () => void;
 }): ReactElement => {
   return (
-    <Button variant={UIVariant.SECONDARY} onClick={onClick}>
+    <Button type="button" variant={UIVariant.SECONDARY} onClick={onClick}>
       {label}
     </Button>
   );
@@ -2008,6 +2009,7 @@ const CommissionMonthWizard = (): ReactElement => {
               <FormGridItem span={6}>
                 {result?.period === null || result === null ? null : (
                   <Button
+                    type="button"
                     variant={UIVariant.SECONDARY}
                     onClick={() =>
                       void print({

@@ -53,6 +53,7 @@ import {
   useService,
 } from "../kit";
 import type { Page } from "../kit";
+import { MergeDialog, useDuplicateWarning } from "./duplicates";
 import { RemovalDialog } from "./removal";
 import { MessageButton, MessageDialog, objectValues } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
@@ -239,6 +240,7 @@ const CustomersPage = ({
   const panel = panels.find((each) => each.id === tab);
   const [search, setSearch] = useState("");
   const [isAdding, setAdding] = useState(false);
+  const warnDuplicate = useDuplicateWarning();
   const [isAddingObject, setAddingObject] = useState(false);
   // A maintenance reminder's "Bakım zamanı" message (WhatsApp'ı metinle aç, ORTAK §13).
   const [writing, setWriting] = useState<Recall | null>(null);
@@ -786,6 +788,7 @@ const CustomersPage = ({
                 render: (row) =>
                   row.status === "listed" ? (
                     <Button
+                      type="button"
                       variant={UIVariant.SECONDARY}
                       size={UISize.SMALL}
                       onClick={() => void markInvited(row)}
@@ -834,6 +837,7 @@ const CustomersPage = ({
           onClose={() => setAdding(false)}
           onSaved={(row) => {
             setAdding(false);
+            warnDuplicate(row);
             land({ view: "customer", id: row.id });
           }}
         />
@@ -886,7 +890,7 @@ const CustomerPage = ({
   const land = useLanding<ServiceRoute>();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [dialog, setDialog] = useState<
-    "edit" | "invoice" | "collect" | "object" | "remove" | null
+    "edit" | "invoice" | "collect" | "object" | "merge" | "remove" | null
   >(null);
   const [round, setRound] = useState(0);
   const [range, setRange] = useState<StatementRange>(statementRange);
@@ -1040,6 +1044,12 @@ const CustomerPage = ({
                 record: id,
                 params: monthOf(),
               }),
+          },
+          {
+            id: "merge",
+            label: "Başka bir müşteriyle birleştir",
+            isWrite: true,
+            onSelect: () => setDialog("merge"),
           },
           {
             id: "remove",
@@ -1231,6 +1241,16 @@ const CustomerPage = ({
           title="Müşteriyi düzenle"
           onClose={() => setDialog(null)}
           onSaved={reload}
+        />
+      ) : null}
+      {dialog === "merge" && account !== null ? (
+        <MergeDialog
+          keep={account}
+          onClose={() => setDialog(null)}
+          onMerged={() => {
+            setDialog(null);
+            reload();
+          }}
         />
       ) : null}
       {dialog === "remove" ? (
@@ -1611,6 +1631,7 @@ const ObjectPage = ({
                         ? {
                             toolbar: (
                               <Button
+                                type="button"
                                 variant={UIVariant.SECONDARY}
                                 onClick={() => store(object.code)}
                               >

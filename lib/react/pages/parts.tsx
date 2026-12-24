@@ -1,4 +1,5 @@
 import { formatQuantity, parseQuantity } from "@handijitcom/app-kit";
+import { useVatRateHint } from "@handijitcom/app-kit/program-react";
 import {
   ListPage,
   RulesPanel,
@@ -125,8 +126,8 @@ const PRODUCT_FIELDS = [
   "unit",
   "purchase_price",
   "sale_price",
-  "vat_rate",
   "barcode",
+  "vat_rate",
 ] as const;
 
 type Movement = {
@@ -205,6 +206,7 @@ const PartsPage = ({
   readonly tab?: string;
 }): ReactElement => {
   const { call, term, profile } = useService();
+  const vatHint = useVatRateHint();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
@@ -456,6 +458,7 @@ const PartsPage = ({
           ? {
               actions: (
                 <Button
+                  type="button"
                   variant={UIVariant.SECONDARY}
                   onClick={() => setCostMissing(!costMissing)}
                 >
@@ -767,6 +770,8 @@ const PartsPage = ({
           fields={
             hasQuality ? [...PRODUCT_FIELDS, ...QUALITY_FIELDS] : PRODUCT_FIELDS
           }
+          more={["vat_rate"]}
+          hints={{ vat_rate: vatHint }}
           title={`Yeni ${term("part").toLocaleLowerCase("tr-TR")}`}
           onClose={() => setDialog(null)}
           onSaved={reload}
@@ -1058,6 +1063,7 @@ const ReceiveDialog = ({
         ))}
         <FormGridItem span={12}>
           <Button
+            type="button"
             variant={UIVariant.SECONDARY}
             onClick={() =>
               void print({ output: "purchase-order", record: order.id })
@@ -1066,6 +1072,7 @@ const ReceiveDialog = ({
             Siparişi yazdır
           </Button>{" "}
           <Button
+            type="button"
             variant={UIVariant.SECONDARY}
             onClick={() =>
               void excel({ output: "purchase-order", record: order.id })

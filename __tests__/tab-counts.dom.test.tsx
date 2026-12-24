@@ -205,9 +205,7 @@ describe("the day's close", () => {
           />
         )
       );
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Gün sonu kasa kapanışı" })
-      );
+      fireEvent.click(await screen.findByRole("button", { name: "Gün sonu" }));
       fireEvent.click(await screen.findByRole("button", { name: "Vazgeç" }));
       const tab = await screen.findByRole("tab", { name: /Tahsilatlar/ });
       expect(tab.getAttribute("aria-selected")).toBe("true");

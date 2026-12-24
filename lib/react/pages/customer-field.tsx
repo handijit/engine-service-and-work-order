@@ -42,22 +42,28 @@ const CustomerField = ({
   value,
   selectedName,
   onChange,
+  exclude,
   error,
 }: {
   readonly label?: string;
   /** The chosen one's name, shown while it is not among the names found. */
-  readonly selectedName?: string;
+  readonly selectedName?: string | undefined;
   readonly value: string | null;
   readonly onChange: (value: string | null) => void;
+  /** A customer not offered (the one another is merged into). */
+  readonly exclude?: string;
   readonly error?: string | null | undefined;
 }): ReactElement => {
   const customers = useCustomerSearch();
+  const offered = customers.options.filter(
+    (option) => option.value !== exclude
+  );
   const options =
     value === null ||
     selectedName === undefined ||
-    customers.options.some((option) => option.value === value)
-      ? [...customers.options]
-      : [{ value, label: selectedName }, ...customers.options];
+    offered.some((option) => option.value === value)
+      ? offered
+      : [{ value, label: selectedName }, ...offered];
   return (
     <Field label={label} isRequired error={error ?? undefined}>
       {(props) => (

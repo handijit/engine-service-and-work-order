@@ -7,9 +7,6 @@ import type { ServiceWorld } from "./world";
 /** One of something (`Qty4`). */
 const ONE = 10_000;
 
-/** The VAT rate of a labour (`Pct2`): the program's; a part's is its card's. */
-const LABOUR_VAT = 2_000;
-
 /** What a job's labour is set to; what is left out stays as it is. */
 type LabourChange = {
   readonly unitPrice?: number | undefined;
@@ -67,7 +64,8 @@ const labourOf = (world: ServiceWorld): Labour => {
     }
     const fields = {
       unitPrice,
-      vatRate: LABOUR_VAT,
+      // The company's rate as the labour is first written; it stays the line's own.
+      vatRate: line?.vatRate ?? world.vatRate(),
       employeeId,
       ...(change.partClass === undefined
         ? {}
@@ -103,4 +101,4 @@ const labourOf = (world: ServiceWorld): Labour => {
 };
 
 export type { Labour, LabourChange };
-export { LABOUR_VAT, labourOf };
+export { labourOf };

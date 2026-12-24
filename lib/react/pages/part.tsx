@@ -1,4 +1,7 @@
-import { formatPct, formatQuantity, parseQuantity } from "@handijitcom/app-kit";
+import { formatQuantity, parseQuantity } from "@handijitcom/app-kit";
+import { useVatRateHint } from "@handijitcom/app-kit/program-react";
+import { vatText } from "@handijitcom/domain-product";
+import type { ProductVat } from "@handijitcom/domain-product";
 import {
   ContentCard,
   RecordPage,
@@ -61,7 +64,7 @@ type PartView = {
   readonly purchasePrice: number | null;
   /** A stocked part without a purchase price, or whose stock on hand has no cost. */
   readonly costMissing: boolean;
-  readonly vatRate: number;
+  readonly vat: ProductVat;
   readonly barcode: string | null;
   readonly oem: readonly string[];
   readonly equivalent: readonly string[];
@@ -145,10 +148,10 @@ const PART_FIELDS = [
   "unit",
   "purchase_price",
   "sale_price",
-  "vat_rate",
   "barcode",
   "oem_code",
   "equivalent_code",
+  "vat_rate",
 ] as const;
 
 /** A part's quality class and its own support days (`profile.qualityClasses`). */
@@ -425,6 +428,7 @@ const EditPartDialog = ({
   readonly onSaved: () => void;
 }): ReactElement | null => {
   const { call, profile } = useService();
+  const vatHint = useVatRateHint(part.vat);
   const [row, setRow] = useState<
     (Record<string, unknown> & { id: string; version: number }) | null
   >(null);
@@ -445,6 +449,8 @@ const EditPartDialog = ({
           ? [...PART_FIELDS, ...QUALITY_FIELDS]
           : PART_FIELDS
       }
+      more={["vat_rate"]}
+      hints={{ vat_rate: vatHint }}
       row={row}
       title={part.name}
       onClose={onClose}
@@ -478,6 +484,7 @@ const PartSummary = ({
             testId="part-cost-missing"
             action={
               <Button
+                type="button"
                 variant={UIVariant.SECONDARY}
                 size={UISize.SMALL}
                 onClick={onEdit}
@@ -537,7 +544,7 @@ const PartSummary = ({
       <ReadOnlyValue label="Satış fiyatı" value={priceText(part.salePrice)} />
     </FormGridItem>
     <FormGridItem span={4}>
-      <ReadOnlyValue label="KDV" value={formatPct(part.vatRate as never)} />
+      <ReadOnlyValue label="KDV" value={vatText(part.vat)} />
     </FormGridItem>
     {classes === null ? null : (
       <>

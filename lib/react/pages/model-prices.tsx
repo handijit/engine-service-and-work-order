@@ -14,10 +14,11 @@ import { numberCell, selectCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { DecimalField, sayError, useService, WholeNumberInput } from "../kit";
+import { sayError, useService, WholeNumberInput } from "../kit";
 import { classLabel, supportDaysOf, supportDaysText } from "../quality";
 import type { Service } from "./services";
 import { priceColumn, toKurus, toPrice4, useServiceSave } from "./services";
+import { rateOf, rateText, VAT_PROBLEM, VatField } from "./vat-field";
 
 /**
  * A model price (Model fiyatları, `ux/service-and-work-order.md` section 1.3): a repair priced for
@@ -115,7 +116,8 @@ const ModelPricesTable = ({
 
 /**
  * Model fiyatı ekle / a model price (FormDialog 640): the model, the repair, its part's quality
- * class (chips), the price with VAT, the VAT rate and the support period (empty: the class's).
+ * class (chips), the price with VAT, the support period (empty: the class's) and the VAT rate
+ * under Diğer bilgiler.
  */
 const ModelPriceDialog = ({
   price,
@@ -137,9 +139,7 @@ const ModelPriceDialog = ({
   const [amount, setAmount] = useState<number | null>(
     price === undefined ? null : toKurus(price.price)
   );
-  const [vat, setVat] = useState(
-    price === undefined ? "20" : String(price.vatRate / 100)
-  );
+  const [vat, setVat] = useState(rateText(price?.vatRate));
   const [days, setDays] = useState(
     price?.supportDays === null || price?.supportDays === undefined
       ? ""
@@ -151,7 +151,7 @@ const ModelPriceDialog = ({
   const classDays =
     classes.find((each) => each.code === qualityClass)?.supportDays ?? null;
   const submit = async (): Promise<void> => {
-    const vatRate = Number(vat.replace(",", "."));
+    const vatRate = rateOf(vat);
     const found = {
       ...(model.trim() === ""
         ? { model: "Modeli yazın (ör. iPhone 13)." }
@@ -160,9 +160,7 @@ const ModelPriceDialog = ({
         ? { name: "Onarımı yazın (ör. Ekran değişimi)." }
         : {}),
       ...(amount === null ? { price: "Fiyatı yazın." } : {}),
-      ...(Number.isFinite(vatRate) && vatRate >= 0 && vatRate <= 100
-        ? {}
-        : { vat: "KDV oranını 0 ile 100 arasında yazın." }),
+      ...(vatRate === undefined ? { vat: VAT_PROBLEM } : {}),
     };
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -177,7 +175,7 @@ const ModelPriceDialog = ({
         qualityClass,
         supportDays: days.trim() === "" ? null : Number(days.trim()),
         price: toPrice4(amount as number),
-        vatRate: Math.round(vatRate * 100),
+        vatRate,
         // A price keeps what the card had besides (its work type, hours, parts and words).
         ...(price === undefined
           ? {}
@@ -280,14 +278,6 @@ const ModelPriceDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <DecimalField
-            label="KDV oranı (%)"
-            error={errors.vat}
-            value={vat}
-            onChange={setVat}
-          />
-        </FormGridItem>
-        <FormGridItem span={6}>
           <Field
             label="Destek süresi (gün)"
             hint={
@@ -300,6 +290,14 @@ const ModelPriceDialog = ({
               <WholeNumberInput {...props} value={days} onChange={setDays} />
             )}
           </Field>
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <VatField
+            value={vat}
+            onChange={setVat}
+            taken={price?.vat}
+            error={errors.vat}
+          />
         </FormGridItem>
       </FormGrid>
     </WriteFormDialog>

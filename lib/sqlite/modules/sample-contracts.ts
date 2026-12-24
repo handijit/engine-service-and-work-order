@@ -150,7 +150,6 @@ const packageSample = (
         call("catalog.service.save", {
           name: `${pack.name} (örnek)`,
           price: pack.lira * 10_000,
-          vatRate: 2000,
           description: pack.description,
           isPackage: true,
           parts: pack.parts.map((included) => ({

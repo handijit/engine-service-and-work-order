@@ -511,6 +511,36 @@ describe("billing: an invoice and a payment taken back", () => {
   );
 
   it(
+    "counts a deposit in the day's collections beside what is collected (Bugünkü tahsilat)",
+    () => {
+      const { account, order } = completedOrder();
+      const collected = () =>
+        valueOf<{
+          figures: { id: string; result: { rows: { values: object }[] } }[];
+        }>(world.call("dashboard.tiles")).figures.find(
+          ({ id }) => id === "billing.collected"
+        )?.result.rows[0]?.values;
+      valueOf(
+        world.call("billing.deposit.take", {
+          workOrder: order.id,
+          amount: 4_000,
+          method: "cash",
+        })
+      );
+      expect(collected()).toEqual({ amount: 4_000 });
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: account.id,
+          amount: 5_000,
+          method: "cash",
+        })
+      );
+      expect(collected()).toEqual({ amount: 9_000 });
+    },
+    SLOW
+  );
+
+  it(
     "gives a cancelled deposit's debt what the customer has over",
     () => {
       const { account, order } = completedOrder();

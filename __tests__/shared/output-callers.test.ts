@@ -13,9 +13,10 @@ const screens = readdirSync(REACT, { recursive: true })
   .map((file) => readFileSync(join(REACT, file), "utf8"))
   .join("\n");
 
-/** Whether a screen asks main for the output, or names it among the slips it prints. */
+/** Whether a screen asks main for the output, or names it among the slips or papers it prints. */
 const hasCaller = (code: string): boolean =>
   screens.includes(`output: "${code}"`) ||
+  new RegExp(`paper\\(\\s*"${code}"`).test(screens) ||
   new RegExp(`(^|\\s)("${code}"|${code}): \\{\\s*name:`, "m").test(screens);
 
 describe("the printed outputs (section 6.4)", () => {

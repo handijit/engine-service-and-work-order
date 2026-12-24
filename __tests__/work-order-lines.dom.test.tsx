@@ -9,11 +9,13 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ServiceProvider } from "../lib/react/kit";
+import { CustomerPage } from "../lib/react/pages/customers";
 import { WorkOrderPage } from "../lib/react/pages/work-order";
 import { orderSetup, partCard, partLine } from "./support/parts";
 import { deliver, save, SLOW, valueOf } from "./support/world";
@@ -263,6 +265,70 @@ describe("a work order's parts and labour", () => {
       screen.getByRole("heading", { name: "Fatura ve tahsilat" });
       screen.getByRole("heading", { name: "Geçmiş" });
       expect(screen.getAllByRole("tab")).toHaveLength(2);
+    },
+    SLOW
+  );
+});
+
+describe("a job's papers and its customer", () => {
+  const menu = async (item: string): Promise<void> => {
+    const more = await screen.findByRole("button", { name: "Diğer işlemler" });
+    await settle(() => fireEvent.click(more));
+    const row = await screen.findByRole("menuitem", { name: item });
+    await settle(() => fireEvent.click(row));
+  };
+  const papers = async (): Promise<(string | null)[]> => {
+    await menu("Belgeler");
+    return within(screen.getByTestId("papers-dialog"))
+      .getAllByRole("button", { hidden: true })
+      .map((button) => button.textContent)
+      .filter((text) => text !== "");
+  };
+
+  it(
+    "gathers every paper under Belgeler, as the job stands",
+    async () => {
+      partLine(world, order, part, 10_000);
+      show(<WorkOrderPage id={order} />);
+      expect(await papers()).toEqual(["Proforma hazırla"]);
+      cleanup();
+      deliver(world, order);
+      show(<WorkOrderPage id={order} />);
+      expect(await papers()).toEqual(["Servis raporu"]);
+    },
+    SLOW
+  );
+
+  it(
+    "merges a customer that is the same person into the open one",
+    async () => {
+      const [keep, gone] = ["Veli Can", "Veli C."].map(
+        (name) =>
+          save(world, "party.account", {
+            name,
+            kind: "individual",
+            phone: "0532 111 22 33",
+          }).id
+      ) as [string, string];
+      show(<CustomerPage id={keep} />);
+      await menu("Başka bir müşteriyle birleştir");
+      const use = await screen.findByRole("button", {
+        name: "Bunu kullan: Veli C.",
+        hidden: true,
+      });
+      screen.getByText(/Bu işlem geri alınamaz/);
+      await settle(() => fireEvent.click(use));
+      await settle(() =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Birleştir", hidden: true })
+        )
+      );
+      await waitFor(() =>
+        expect(world.call("party.account:get", gone)).toMatchObject({
+          ok: false,
+        })
+      );
+      expect(world.call("party.account:get", keep)).toMatchObject({ ok: true });
     },
     SLOW
   );

@@ -57,6 +57,8 @@ import {
   PlanDialog,
   SummaryDialog,
 } from "./work-order-dialogs";
+import { PapersDialog } from "./papers-dialog";
+import type { Paper } from "./papers-dialog";
 import type { Delivery } from "./work-order-dialogs";
 import { useJobWork, WorkOrderLines } from "./work-order-lines";
 
@@ -194,6 +196,7 @@ const WorkOrderPage = ({
     | { kind: "delivery"; delivery: Delivery }
     | { kind: "plan" }
     | { kind: "summary" }
+    | { kind: "papers" }
     | { kind: "reason"; transition: "reopen" | "cancel" }
     | { kind: "external-send" }
     | { kind: "warranty" }
@@ -451,55 +454,90 @@ const WorkOrderPage = ({
           },
         }));
 
+  /** A paper of the job opened to be printed. */
+  const paper = (output: string, label: string, isOn = true): Paper[] =>
+    order === null || !isOn
+      ? []
+      : [
+          {
+            id: output,
+            label,
+            open: () => void print({ output, record: order.id }),
+          },
+        ];
+  const isCancelled = order?.status === "cancelled";
+  // The intake's slip and label and the delivery's slip are the intake module's: a program without
+  // it (kombi) has none.
+  const hasIntake = profile.intake !== undefined;
+  const maintained =
+    isMaintenance && objectIdentity(profile).isVehicle && isOver
+      ? (data?.head?.object ?? null)
+      : null;
+  const papers: readonly Paper[] =
+    order === null
+      ? []
+      : [
+          ...paper("intake-receipt", "Kabul fişi", hasIntake),
+          ...(hasIntake
+            ? [
+                {
+                  id: "intake-label",
+                  label: "Kabul etiketi",
+                  open: () =>
+                    void print({
+                      output: "label",
+                      record: order.id,
+                      params: { kind: "workOrder" },
+                    }),
+                },
+              ]
+            : []),
+          // A field job: its form while it is to be done, an installation's report once it is.
+          ...paper(
+            "field-form",
+            "Saha formu",
+            data?.papers.fieldForm === true && !isOver && !isCancelled
+          ),
+          // While there is work to offer (ux/oto-servis.md 1.2).
+          ...(hasWork && !isOver && !isCancelled
+            ? [
+                {
+                  id: "proforma",
+                  label: "Proforma hazırla",
+                  open: () => void proforma(),
+                },
+              ]
+            : []),
+          ...paper("delivery-receipt", "Teslim fişi", hasIntake && isOver),
+          ...paper("service-report", "Servis raporu", isOver),
+          ...paper(
+            "installation-report",
+            "Kurulum tutanağı",
+            data?.papers.installationReport === true && isOver
+          ),
+          // ux/oto-servis.md 1.10: a vehicle's periodic maintenance job handed over.
+          ...(maintained === null
+            ? []
+            : [
+                {
+                  id: "maintenance-card",
+                  label: "Bakım kartı",
+                  open: () => void printCard(maintained.id),
+                },
+              ]),
+          ...paper(
+            "comparison",
+            "Öncesi ve sonrası",
+            (hasPairs ?? data?.isCompared) === true
+          ),
+        ];
+
   const actions: MenuItem[] =
     order === null
       ? []
       : [
           // One printout stands beside the next step whatever the job's state, the work order's
-          // own; every other paper is shown from Diğer işlemler.
-          // The papers of a field job: its form while it is to be done, an installation's
-          // report once it is done.
-          ...(data?.papers.fieldForm === true &&
-          !isOver &&
-          order.status !== "cancelled"
-            ? [
-                {
-                  id: "field-form",
-                  label: "Saha formunu göster",
-                  onSelect: () =>
-                    void print({ output: "field-form", record: order.id }),
-                },
-              ]
-            : []),
-          ...(data?.papers.installationReport === true && isOver
-            ? [
-                {
-                  id: "installation-report",
-                  label: "Kurulum tutanağını göster",
-                  onSelect: () =>
-                    void print({
-                      output: "installation-report",
-                      record: order.id,
-                    }),
-                },
-              ]
-            : []),
-          // ux/oto-servis.md 1.10: after a vehicle's periodic maintenance job is handed over, its
-          // card is offered first; a device has no maintenance card.
-          ...(isMaintenance &&
-          objectIdentity(profile).isVehicle &&
-          isOver &&
-          data?.head?.object !== null &&
-          data?.head?.object !== undefined
-            ? [
-                {
-                  id: "maintenance-card",
-                  label: "Bakım kartını göster",
-                  onSelect: () =>
-                    void printCard((data.head.object as { id: string }).id),
-                },
-              ]
-            : []),
+          // own; every other paper is under Belgeler.
           ...(["open", "in_progress", "awaiting_parts"].includes(order.status)
             ? [
                 {
@@ -545,60 +583,15 @@ const WorkOrderPage = ({
             onSelect: () =>
               void print({ output: "work-order", record: order.id }),
           },
-          // While there is work to offer (ux/oto-servis.md 1.2).
-          ...(hasWork && !isOver && order.status !== "cancelled"
-            ? [
+          ...(papers.length === 0
+            ? []
+            : [
                 {
-                  id: "proforma",
-                  label: "Proforma hazırla",
-                  onSelect: () => void proforma(),
+                  id: "papers",
+                  label: "Belgeler",
+                  onSelect: () => setDialog({ kind: "papers" }),
                 },
-              ]
-            : []),
-          ...((hasPairs ?? data?.isCompared) === true
-            ? [
-                {
-                  id: "comparison",
-                  label: "Öncesi ve sonrasını göster",
-                  onSelect: () =>
-                    void print({ output: "comparison", record: order.id }),
-                },
-              ]
-            : []),
-          // The two slips are the intake module's: a program without it (kombi) has none.
-          ...(profile.intake !== undefined
-            ? [
-                {
-                  id: "intake-receipt",
-                  label: "Kabul fişini göster",
-                  onSelect: () =>
-                    void print({ output: "intake-receipt", record: order.id }),
-                },
-              ]
-            : []),
-          ...(isOver
-            ? [
-                {
-                  id: "report",
-                  label: "Servis raporunu göster",
-                  onSelect: () =>
-                    void print({ output: "service-report", record: order.id }),
-                },
-              ]
-            : []),
-          ...(profile.intake !== undefined && isOver
-            ? [
-                {
-                  id: "delivery-receipt",
-                  label: "Teslim fişini göster",
-                  onSelect: () =>
-                    void print({
-                      output: "delivery-receipt",
-                      record: order.id,
-                    }),
-                },
-              ]
-            : []),
+              ]),
           ...(messageAsks.length === 0
             ? []
             : [
@@ -804,6 +797,7 @@ const WorkOrderPage = ({
                         : {
                             actions: (
                               <Button
+                                type="button"
                                 variant={UIVariant.SECONDARY}
                                 aria-label="Şikâyeti ve tespiti düzenle"
                                 onClick={() => setDialog({ kind: "summary" })}
@@ -1078,6 +1072,11 @@ const WorkOrderPage = ({
               onReturned={reload}
             />
           ) : null}
+          <PapersDialog
+            isOpen={dialog?.kind === "papers"}
+            papers={papers}
+            onClose={() => setDialog(null)}
+          />
           {dialog?.kind === "summary" ? (
             <SummaryDialog
               order={order}

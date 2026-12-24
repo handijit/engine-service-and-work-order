@@ -144,6 +144,7 @@ const TransferSection = (): ReactElement => {
           hint="Müşteri ve parça gibi listelerinizi bir Excel dosyasından alın; yazılmadan önce denetlenir."
         >
           <Button
+            type="button"
             variant={UIVariant.SECONDARY}
             onClick={() => navigation.navigate({ view: "import" })}
           >
@@ -157,6 +158,7 @@ const TransferSection = (): ReactElement => {
           hint="Müşteriler, parçalar ve işler tek bir Excel dosyasına yazılır; her liste ayrı bir sayfadadır."
         >
           <Button
+            type="button"
             variant={UIVariant.SECONDARY}
             isLoading={isBusy}
             // The operating system's save dialog answers the click.
@@ -206,6 +208,7 @@ const SampleSection = (): ReactElement => {
         }
       >
         <Button
+          type="button"
           variant={UIVariant.SECONDARY}
           disabled={rows === 0}
           disabledReason="Silinecek örnek kayıt yok."

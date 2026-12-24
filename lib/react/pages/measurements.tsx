@@ -198,6 +198,7 @@ const MeasurementsTab = ({
               : {
                   actions: (
                     <Button
+                      type="button"
                       variant={UIVariant.SECONDARY}
                       onClick={() => setFilling(form)}
                     >

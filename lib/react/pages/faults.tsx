@@ -154,6 +154,7 @@ const FaultCodesSection = (): ReactElement => {
           title="Arıza kodları"
           toolbar={
             <Button
+              type="button"
               variant={UIVariant.SECONDARY}
               onClick={() => setFaultDialog({})}
             >
@@ -276,6 +277,7 @@ const WorkOrderFault = ({
       {isLocked ? null : (
         <FormGridItem span={12}>
           <Button
+            type="button"
             variant={UIVariant.SECONDARY}
             onClick={() => setChoosing(true)}
           >

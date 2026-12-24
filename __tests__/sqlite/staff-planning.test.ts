@@ -307,11 +307,16 @@ describe("staff and planning: people, resources, the day plan and the board", ()
       expect(
         world.call("planning.appointment:save", {
           starts_at: "2026-11-20T09:00",
-          ends_at: "2026-11-30T09:00",
+          ends_at: "2027-11-30T09:00",
           resources: [technician.id],
         })
       ).toMatchObject({
-        fields: [{ field: "ends_at", message: "Süre en çok 7 gün olabilir." }],
+        fields: [
+          {
+            field: "ends_at",
+            message: "Başlangıçla bitiş arası en çok 366 gün olabilir.",
+          },
+        ],
       });
       expect(world.call("planning.appointment:get", MISSING)).toMatchObject({
         ok: false,

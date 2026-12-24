@@ -1,29 +1,25 @@
 import type { ServiceIntake } from "@handijitcom/engine-service-and-work-order";
-import { useLanding, useNavigation, Wizard } from "@handijitcom/app-kit/react";
+import {
+  useLanding,
+  useNavigation,
+  NewRecordPage,
+} from "@handijitcom/app-kit/react";
 import {
   Alert,
-  Button,
   Checkbox,
   Field,
-  FormGrid,
-  FormGridItem,
-  formatDate,
-  formatPhone,
   Input,
-  ReadOnlyValue,
   Select,
   Textarea,
   toast,
-  UIVariant,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   fieldError,
   readSetting,
   sayError,
-  useOpen,
   useService,
   WholeNumberInput,
 } from "../kit";
@@ -45,6 +41,8 @@ type Finished = {
     params?: Record<string, unknown>;
   }[];
 };
+const TYPE_PROBLEM = "İş türünü seçin.";
+
 /** A complaint category of the setting's list (`intake.complaintCategories`). */
 type Category = { readonly code: string; readonly label: string };
 
@@ -55,10 +53,10 @@ type WorkType = {
 };
 
 /**
- * Araç kabul / Cihaz kabul (Wizard, two steps; ux/oto-servis.md 1.5): everything the counter asks on
- * one screen (the plate or code, a new object's owner, İş türü, Kilometre, the complaint, the
- * program's own fields, the free return and the photos), then the summary with
- * the slip and the label. The first step opens the work order and attaches its photos.
+ * Araç kabul / Cihaz kabul (one screen; ux/oto-servis.md 1.5): the plate or code, a new object's
+ * owner, İş türü, Kilometre, the complaint, the program's own fields, the free return and the
+ * photos. Its button opens the work order, attaches the photos and shows its page; the slip and the
+ * label are offered with the word that it is open.
  */
 const IntakeWizard = ({
   code: initialCode,
@@ -68,10 +66,9 @@ const IntakeWizard = ({
   /** The intake drawn (İş emirleri's "Yeni …" of a tyre hotel); default the profile's. */
   readonly intake?: ServiceIntake;
 }): ReactElement => {
-  const { call, term, profile, print } = useService();
+  const { call, term, profile, printAll } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
-  const openRecord = useOpen();
   // The route draws the wizard only for a profile with an intake (`screenOf`).
   const intake = given ?? (profile.intake as ServiceIntake);
   const [types, setTypes] = useState<readonly WorkType[]>([]);
@@ -85,6 +82,8 @@ const IntakeWizard = ({
   const [categories, setCategories] = useState<readonly Category[]>([]);
   const [category, setCategory] = useState<string | null>(null);
   const [finished, setFinished] = useState<Finished | null>(null);
+  // The finish runs right after the write, before the page is drawn with it.
+  const written = useRef<Finished | null>(null);
   const [error, setError] = useState<unknown>(null);
   const photos = useIntakePhotos("workorder.work_order", "intake-photos");
   const isOpen = finished !== null;
@@ -95,7 +94,9 @@ const IntakeWizard = ({
     isReadOnly: isOpen,
     error,
   });
-  const { found, owner, isTouched, cells, notices, resolve } = useIntakeObject(
+  // Save was pressed: a work type still missing is said on its field too.
+  const [isTypeAsked, setTypeAsked] = useState(false);
+  const { found, isTouched, cells, notices, resolve } = useIntakeObject(
     intake,
     initialCode,
     {
@@ -137,8 +138,8 @@ const IntakeWizard = ({
   const isSupportReturn = support !== null && returnOf === support.workOrder.id;
   const fields = intake.fields ?? [];
   /**
-   * The first step's check: the object found or registered, the work order opened, its photos
-   * attached. Each is done once: after a cut save the step goes on from where it stopped.
+   * The check of the button: the object found or registered, the work order opened, its photos
+   * attached. Each is done once: after a cut save it goes on from where it stopped.
    */
   const accept = async (): Promise<string | null> => {
     if (finished !== null) return photos.save(finished.workOrder.id);
@@ -148,7 +149,8 @@ const IntakeWizard = ({
       !/^\d+$/.test(meter.replace(/\./g, ""))
     )
       return "Kilometreyi yalnız rakamla yazın (ör. 48.250).";
-    if (type === null) return "İş türünü seçin.";
+    setTypeAsked(true);
+    if (type === null) return TYPE_PROBLEM;
     if (past.problem !== null) return past.problem;
     const object = await resolve();
     if (typeof object === "string") return object;
@@ -166,6 +168,7 @@ const IntakeWizard = ({
         ...past.days,
       });
       setFinished(opened);
+      written.current = opened;
       if (opened.warning !== null) toast.warning(opened.warning);
       return await photos.save(opened.workOrder.id);
     } catch (cause) {
@@ -175,18 +178,27 @@ const IntakeWizard = ({
   };
 
   const done = async (): Promise<void> => {
-    if (finished === null) return;
-    toast.success(`${term("workOrder")} ${finished.workOrder.code} açıldı.`);
-    land({ view: "work-order", id: finished.workOrder.id }, "replace");
+    const { prints, workOrder } = written.current as Finished;
+    toast.success(`${term("workOrder")} ${workOrder.code} açıldı.`, {
+      ...(prints.length === 0
+        ? {}
+        : {
+            action: {
+              label: prints.some(({ output }) => output === "label")
+                ? "Fişi ve etiketi yazdır"
+                : "Fişi yazdır",
+              onClick: () => void printAll(prints),
+            },
+          }),
+    });
+    land({ view: "work-order", id: workOrder.id }, "replace");
   };
 
-  const typeName = types.find((each) => each.id === type)?.name ?? "–";
-  const categoryName =
-    categories.find((each) => each.code === category)?.label ?? "–";
   return (
-    <Wizard
+    <NewRecordPage
       title={intake.title}
-      finishLabel={intake.finishLabel}
+      saveLabel={intake.finishLabel}
+      validate={accept}
       // After the record is open only a photo not yet attached is left to lose.
       isDirty={
         photos.isUnsaved ||
@@ -200,7 +212,7 @@ const IntakeWizard = ({
               ...Object.values(extra),
             ].some(Boolean)))
       }
-      onFinish={done}
+      onSave={done}
       onCancel={() =>
         finished === null
           ? navigation.back()
@@ -209,286 +221,161 @@ const IntakeWizard = ({
               id: finished.workOrder.id,
             })
       }
-      canJump={!isOpen}
       testId="intake"
-      steps={[
-        {
-          id: "intake",
-          label: intake.title,
-          nextLabel: "Kabul et",
-          isWrite: true,
-          validate: accept,
-          render: () => (
-            <div className="hd-service-fields">
-              <IntakeCells
-                cells={[
-                  ...cells,
-                  ...(intake.isVehicle
-                    ? [
-                        {
-                          key: "meter",
-                          node: (
-                            <Field
-                              label="Kilometre"
-                              error={fieldError(error, "meter")}
-                            >
-                              {(props) => (
-                                <WholeNumberInput
-                                  {...props}
-                                  unit="km"
-                                  value={meter}
-                                  onChange={setMeter}
-                                  readOnly={isOpen}
-                                />
-                              )}
-                            </Field>
-                          ),
-                        },
-                      ]
-                    : []),
+      more={past.fields}
+      hasMoreProblem={
+        past.problem !== null ||
+        fieldError(error, "receivedOn") !== undefined ||
+        fieldError(error, "deliveredOn") !== undefined
+      }
+    >
+      <div className="hd-service-fields">
+        <IntakeCells
+          cells={[
+            ...cells,
+            ...(intake.isVehicle
+              ? [
                   {
-                    key: "work-type",
+                    key: "meter",
                     node: (
                       <Field
-                        label="İş türü"
-                        isRequired
-                        {...(isSupportReturn
-                          ? {
-                              hint: `Garantili dönüş ${support.workOrder.code} onarımının iş türüyle açılır.`,
-                            }
-                          : {})}
+                        label="Kilometre"
+                        error={fieldError(error, "meter")}
                       >
                         {(props) => (
-                          <Select<string>
-                            id={props.id}
-                            label="İş türü"
-                            placeholder="Seçin"
-                            options={types.map((each) => ({
-                              value: each.id,
-                              label: each.name,
-                            }))}
-                            value={type}
-                            onChange={setType}
-                            isDisabled={isOpen || isSupportReturn}
-                          />
-                        )}
-                      </Field>
-                    ),
-                  },
-                  ...(categories.length === 0
-                    ? []
-                    : [
-                        {
-                          key: "category",
-                          node: (
-                            <Field label="Şikâyet kategorisi">
-                              {(props) => (
-                                <Select<string>
-                                  id={props.id}
-                                  label="Şikâyet kategorisi"
-                                  placeholder="Seçin"
-                                  options={categories.map((each) => ({
-                                    value: each.code,
-                                    label: each.label,
-                                  }))}
-                                  value={category}
-                                  onChange={setCategory}
-                                  isDisabled={isOpen}
-                                />
-                              )}
-                            </Field>
-                          ),
-                        },
-                      ]),
-                  ...fields.map((each) => ({
-                    key: `field-${each.key}`,
-                    node: (
-                      <Field
-                        label={each.label}
-                        error={fieldError(error, `fields.${each.key}`)}
-                      >
-                        {(props) => (
-                          <Input
+                          <WholeNumberInput
                             {...props}
-                            autoComplete="off"
-                            {...(each.placeholder === undefined
-                              ? {}
-                              : { placeholder: each.placeholder })}
-                            value={extra[each.key] ?? ""}
-                            onChange={(event) =>
-                              setExtra({
-                                ...extra,
-                                [each.key]: event.target.value,
-                              })
-                            }
+                            unit="km"
+                            value={meter}
+                            onChange={setMeter}
                             readOnly={isOpen}
                           />
                         )}
                       </Field>
                     ),
-                  })),
-                ]}
-              />
-              {notices}
-              <div className="hd-service-wide">
-                <Field label="Şikâyet">
+                  },
+                ]
+              : []),
+            {
+              key: "work-type",
+              node: (
+                <Field
+                  label="İş türü"
+                  isRequired
+                  error={
+                    isTypeAsked && type === null ? TYPE_PROBLEM : undefined
+                  }
+                  {...(isSupportReturn
+                    ? {
+                        hint: `Garantili dönüş ${support.workOrder.code} onarımının iş türüyle açılır.`,
+                      }
+                    : {})}
+                >
                   {(props) => (
-                    <Textarea
+                    <Select<string>
                       {...props}
-                      rows={3}
-                      value={complaint}
-                      onChange={(event) => setComplaint(event.target.value)}
+                      label="İş türü"
+                      placeholder="Seçin"
+                      options={types.map((each) => ({
+                        value: each.id,
+                        label: each.name,
+                      }))}
+                      value={type}
+                      onChange={setType}
+                      isDisabled={isOpen || isSupportReturn}
+                    />
+                  )}
+                </Field>
+              ),
+            },
+            ...(categories.length === 0
+              ? []
+              : [
+                  {
+                    key: "category",
+                    node: (
+                      <Field label="Şikâyet kategorisi">
+                        {(props) => (
+                          <Select<string>
+                            id={props.id}
+                            label="Şikâyet kategorisi"
+                            placeholder="Seçin"
+                            options={categories.map((each) => ({
+                              value: each.code,
+                              label: each.label,
+                            }))}
+                            value={category}
+                            onChange={setCategory}
+                            isDisabled={isOpen}
+                          />
+                        )}
+                      </Field>
+                    ),
+                  },
+                ]),
+            ...fields.map((each) => ({
+              key: `field-${each.key}`,
+              node: (
+                <Field
+                  label={each.label}
+                  error={fieldError(error, `fields.${each.key}`)}
+                >
+                  {(props) => (
+                    <Input
+                      {...props}
+                      autoComplete="off"
+                      {...(each.placeholder === undefined
+                        ? {}
+                        : { placeholder: each.placeholder })}
+                      value={extra[each.key] ?? ""}
+                      onChange={(event) =>
+                        setExtra({
+                          ...extra,
+                          [each.key]: event.target.value,
+                        })
+                      }
                       readOnly={isOpen}
                     />
                   )}
                 </Field>
-              </div>
-              {support === null ? null : (
-                <div className="hd-service-wide">
-                  <Checkbox
-                    label={`Garantili dönüş: ${support.workOrder.code} için ücret alınmaz`}
-                    checked={isSupportReturn}
-                    onChange={(event) => {
-                      setReturnOf(
-                        event.target.checked ? support.workOrder.id : null
-                      );
-                      // A free return takes its repair's work type.
-                      if (event.target.checked) {
-                        setType(support.workOrder.type);
-                      }
-                    }}
-                    disabled={isOpen}
-                    testId="intake-support-return"
-                  />
-                </div>
-              )}
-              {past.fields}
-              {photos.zone}
-            </div>
-          ),
-        },
-        {
-          id: "summary",
-          label: "Özet",
-          render: () => (
-            <FormGrid>
-              <FormGridItem span={6}>
-                <ReadOnlyValue
-                  label={term("workOrder")}
-                  value={finished?.workOrder.code ?? "–"}
-                  onOpen={openRecord("work-order", finished?.workOrder.id)}
-                />
-              </FormGridItem>
-              <FormGridItem span={6}>
-                <ReadOnlyValue
-                  label={term("object")}
-                  value={
-                    [found?.object.code, found?.object.name]
-                      .filter(Boolean)
-                      .join(" · ") || "–"
-                  }
-                  onOpen={openRecord("object", found?.object.id)}
-                />
-              </FormGridItem>
-              <FormGridItem span={6}>
-                <ReadOnlyValue
-                  label="Müşteri"
-                  onOpen={openRecord("customer", found?.object.owner)}
-                  value={
-                    found?.ownerName ??
-                    (owner.name ||
-                      (owner.phone === "" ? "–" : formatPhone(owner.phone)))
-                  }
-                />
-              </FormGridItem>
-              <FormGridItem span={6}>
-                <ReadOnlyValue label="İş türü" value={typeName} />
-              </FormGridItem>
-              {past.days.receivedOn !== undefined ? (
-                <FormGridItem span={6}>
-                  <ReadOnlyValue
-                    label="Kabul tarihi"
-                    value={[
-                      formatDate(past.days.receivedOn),
-                      past.days.deliveredOn === undefined
-                        ? null
-                        : `${formatDate(past.days.deliveredOn)} tarihinde teslim edildi`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  />
-                </FormGridItem>
-              ) : null}
-              {intake.isVehicle ? (
-                <FormGridItem span={6}>
-                  <ReadOnlyValue
-                    label="Kilometre"
-                    value={
-                      meter === ""
-                        ? "–"
-                        : `${Number(meter.replace(/\./g, "")).toLocaleString("tr-TR")} km`
-                    }
-                  />
-                </FormGridItem>
-              ) : null}
-              {categories.length === 0 ? null : (
-                <FormGridItem span={6}>
-                  <ReadOnlyValue
-                    label="Şikâyet kategorisi"
-                    value={categoryName}
-                  />
-                </FormGridItem>
-              )}
-              <FormGridItem span={12}>
-                <ReadOnlyValue
-                  label="Şikâyet"
-                  value={complaint.trim() === "" ? "Yazılmadı." : complaint}
-                />
-              </FormGridItem>
-              {fields.map((each) => (
-                <FormGridItem key={each.key} span={6}>
-                  <ReadOnlyValue
-                    label={each.label}
-                    value={(extra[each.key] ?? "").trim() || "–"}
-                  />
-                </FormGridItem>
-              ))}
-              {photos.count === 0 ? null : (
-                <FormGridItem span={6}>
-                  <ReadOnlyValue
-                    label="Fotoğraf"
-                    value={String(photos.count)}
-                  />
-                </FormGridItem>
-              )}
-              {support !== null && isSupportReturn ? (
-                <FormGridItem span={6}>
-                  <ReadOnlyValue
-                    label="Ödeme"
-                    value={`Garantili dönüş (${support.workOrder.code}): ücret alınmaz`}
-                  />
-                </FormGridItem>
-              ) : null}
-              <FormGridItem span={12}>
-                <div className="hd-service-actions">
-                  {(finished?.prints ?? []).map((item) => (
-                    <Button
-                      key={`${item.output}:${item.record}`}
-                      variant={UIVariant.SECONDARY}
-                      onClick={() => void print(item)}
-                    >
-                      {item.output === "label"
-                        ? `${intake.title} etiketini yazdır`
-                        : `${intake.title} fişini yazdır`}
-                    </Button>
-                  ))}
-                </div>
-              </FormGridItem>
-            </FormGrid>
-          ),
-        },
-      ]}
-    />
+              ),
+            })),
+          ]}
+        />
+        {notices}
+        <div className="hd-service-wide">
+          <Field label="Şikâyet">
+            {(props) => (
+              <Textarea
+                {...props}
+                rows={3}
+                value={complaint}
+                onChange={(event) => setComplaint(event.target.value)}
+                readOnly={isOpen}
+              />
+            )}
+          </Field>
+        </div>
+        {support === null ? null : (
+          <div className="hd-service-wide">
+            <Checkbox
+              label={`Garantili dönüş: ${support.workOrder.code} için ücret alınmaz`}
+              checked={isSupportReturn}
+              onChange={(event) => {
+                setReturnOf(event.target.checked ? support.workOrder.id : null);
+                // A free return takes its repair's work type.
+                if (event.target.checked) {
+                  setType(support.workOrder.type);
+                }
+              }}
+              disabled={isOpen}
+              testId="intake-support-return"
+            />
+          </div>
+        )}
+        {photos.zone}
+      </div>
+    </NewRecordPage>
   );
 };
 

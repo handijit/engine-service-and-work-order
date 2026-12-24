@@ -548,8 +548,8 @@ const serviceHelp = (
     },
     {
       id: "cash",
-      title: "Gün sonu kasa kapanışı",
-      summary: "Kasa ve faturalar > Gün sonu kasa kapanışı.",
+      title: "Gün sonu",
+      summary: "Kasa ve faturalar > Gün sonu.",
       body: (
         <p>
           Kasadaki parayı sayıp tutarı yazın; fark varsa nedenini yazın. Kapanış

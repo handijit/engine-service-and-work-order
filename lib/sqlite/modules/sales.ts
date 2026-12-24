@@ -22,7 +22,6 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
-import { LABOUR_VAT } from "../labour";
 
 /** domain-commercial-document's quote type: the engine keeps no quote table of its own. */
 const QUOTE = "quote";
@@ -501,11 +500,17 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             ],
             details: { reason: "quoteLinePrice" },
           });
-        if (
-          lineId !== undefined &&
-          !quote.lines.some((line) => line.id === lineId)
-        )
+        const before = quote.lines.find((line) => line.id === lineId);
+        if (lineId !== undefined && before === undefined)
           notFound(world, "line", "quoteLineNotFound");
+        // A line keeps its rate while it is of the same card, or of none.
+        const vatRate =
+          before !== undefined &&
+          (before.item?.id ?? null) === (card?.id ?? null)
+            ? before.vatRate
+            : card === null
+              ? world.vatRate()
+              : card.vat.sale.rate;
         const changed: LineInput = {
           ...(lineId === undefined ? {} : { id: lineId }),
           item: card === null ? null : { type: PRODUCT, id: card.id as string },
@@ -514,7 +519,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           quantity: given.quantity as never,
           unitCode: given.kind === "labour" ? HOURS : PIECE,
           unitPrice: unitPrice as never,
-          vatRate: (card?.vatRate ?? LABOUR_VAT) as never,
+          vatRate: vatRate as never,
           option: given.option,
         };
         const lines = quote.lines.map((line) =>

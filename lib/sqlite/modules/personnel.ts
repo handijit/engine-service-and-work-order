@@ -72,6 +72,10 @@ type StaffLedgerRow = {
   readonly isRemovable: boolean;
 };
 
+/** What an entry is; the shop writes no chair rent and no tip (domain-employee's other kinds). */
+const kindOf = ({ kind }: LedgerEntry): StaffEntryKind =>
+  kind as StaffEntryKind;
+
 /**
  * Personel (`personnel`, 7.0; program-docs `ux/oto-servis.md` section 1.1): each person's one
  * account over domain-employee's ledger. The month's net salary is accrued (never entered); an
@@ -80,7 +84,7 @@ type StaffLedgerRow = {
  * the business pays goes out of the till (Nakit, in its open session) or the single "Banka"
  * account (Havale) through billing's `moneyAccount`, as a domain-treasury `expense` movement
  * whose id the entry keeps; the person's own expense moves no money. Removing an entry reverses
- * its movement with a counter-movement (domain-treasury's `reverseMovement`); an entry is never
+ * its movement with a counter-movement (domain-treasury's `takeBack`: one of a closed till day comes back today); an entry is never
  * edited in place (Düzelt is its own signed entry). A prim entry is the approved period's, posted
  * once per person and period (`ledgerSourceTaken`), and removed only with its period, which
  * domain-commission locks once approved.
@@ -165,8 +169,8 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
       .map((entry) => ({
         id: entry.id,
         version: entry.version,
-        kind: entry.kind,
-        kindLabel: STAFF_ENTRY_LABELS[entry.kind],
+        kind: kindOf(entry),
+        kindLabel: STAFF_ENTRY_LABELS[kindOf(entry)],
         date: entry.date,
         month: entry.month,
         description: entry.description,
@@ -230,7 +234,7 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
    */
   const postMovement = (entry: LedgerEntry): string => {
     const paid = entry.paymentMethod === "cash" ? "cash" : "wire_transfer";
-    const label = STAFF_ENTRY_LABELS[entry.kind];
+    const label = STAFF_ENTRY_LABELS[kindOf(entry)];
     return treasury.recordMovement({
       accountId: moneyAccount(world, paid),
       kind: "expense",
@@ -268,7 +272,8 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
   };
 
   /**
-   * Takes an entry's movement back with a counter-movement today (a till's in its session). An
+   * Takes an entry's movement back with a counter-movement (a till's in its session); one of a day
+   * whose till was closed is corrected today, the closed day staying as it was counted. An
    * entry goes with its movement, so a movement is reversed once.
    */
   const reverseMovementOf = (entry: LedgerEntry): void => {
@@ -276,8 +281,8 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
     const movement = treasury.getMovement(entry.cashMovementId as never);
     const account = treasury.getAccount(movement.accountId);
     if (account.kind === "cash") moneyAccount(world, "cash", account.id);
-    treasury.reverseMovement(movement.id, {
-      reason: `${STAFF_ENTRY_LABELS[entry.kind]} silindi · ${entry.staffName}`,
+    treasury.takeBack(movement.id, {
+      reason: `${STAFF_ENTRY_LABELS[kindOf(entry)]} silindi · ${entry.staffName}`,
     });
   };
 

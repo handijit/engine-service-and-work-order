@@ -144,6 +144,7 @@ const useBrandClaims = ({
         toolbar={
           <>
             <Button
+              type="button"
               variant={UIVariant.SECONDARY}
               disabled={shown === null}
               disabledReason="Bu ay hakedişi olan marka yok."
@@ -159,6 +160,7 @@ const useBrandClaims = ({
               Dökümü yazdır
             </Button>
             <Button
+              type="button"
               variant={UIVariant.SECONDARY}
               disabled={shown === null}
               disabledReason="Bu ay hakedişi olan marka yok."
@@ -174,6 +176,7 @@ const useBrandClaims = ({
               Excel&apos;e aktar
             </Button>
             <Button
+              type="button"
               variant={UIVariant.SECONDARY}
               disabled={ready.length === 0}
               disabledReason="Bildirime hazır iş yok."

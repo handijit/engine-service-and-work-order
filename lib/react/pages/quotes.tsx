@@ -1323,6 +1323,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
           ) : null}
           {isDraft ? (
             <Button
+              type="button"
               variant={UIVariant.SECONDARY}
               onClick={() => setDialog({ kind: "line", option: option.key })}
             >
@@ -1334,6 +1335,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
           quote !== null &&
           quote.options.length > 1 ? (
             <Button
+              type="button"
               variant={UIVariant.SECONDARY}
               onClick={() => void discussed(option)}
             >
@@ -1343,12 +1345,14 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
           {isDraft && quote !== null && quote.options.length > 1 ? (
             <>
               <Button
+                type="button"
                 variant={UIVariant.SECONDARY}
                 onClick={() => setDialog({ kind: "option", option })}
               >
                 Adını değiştir
               </Button>
               <Button
+                type="button"
                 variant={UIVariant.SECONDARY}
                 onClick={() => setDialog({ kind: "removeOption", option })}
               >

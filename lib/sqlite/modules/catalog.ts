@@ -114,6 +114,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       sale_price: variant?.salePrice ?? null,
       purchase_price: variant?.purchasePrice ?? null,
       vat_rate: card.vatRate,
+      vat: card.vat,
       brand: card.brand === "" ? null : card.brand,
       tracking: card.tracking,
       quality_class: card.qualityClass,

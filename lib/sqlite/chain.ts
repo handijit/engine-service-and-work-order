@@ -14,7 +14,10 @@ import { EMPLOYEE_MODULE } from "@handijitcom/domain-employee/sqlite";
 import { FIELD_VISIT_MODULE } from "@handijitcom/domain-field-visit/sqlite";
 import { OPPORTUNITY_MODULE } from "@handijitcom/domain-opportunity/sqlite";
 import { PARTY_MODULE } from "@handijitcom/domain-party/sqlite";
-import { PRODUCT_MODULE } from "@handijitcom/domain-product/sqlite";
+import {
+  dropInheritedVatRates,
+  PRODUCT_MODULE,
+} from "@handijitcom/domain-product/sqlite";
 import { REMINDER_MODULE } from "@handijitcom/domain-reminder/sqlite";
 import { SAFEKEEPING_MODULE } from "@handijitcom/domain-safekeeping/sqlite";
 import { SCHEDULING_MODULE } from "@handijitcom/domain-scheduling/sqlite";
@@ -24,6 +27,9 @@ import { TAX_MODULE } from "@handijitcom/domain-tax/sqlite";
 import { TREASURY_MODULE } from "@handijitcom/domain-treasury/sqlite";
 import { VEHICLE_MODULE } from "@handijitcom/domain-vehicle/sqlite";
 import { WORK_ORDER_MODULE } from "@handijitcom/domain-work-order/sqlite";
+import { VAT_RATE_SETTING } from "@handijitcom/app-kit";
+import type { Pct2 } from "@handijitcom/decimal";
+import { SERVICE_SETTINGS } from "@handijitcom/engine-service-and-work-order";
 import { defineEngineModule } from "@handijitcom/engine-kit/sqlite";
 import type {
   EngineModule,
@@ -44,7 +50,16 @@ const SERVICE_MODULE: EngineModule = defineEngineModule({
   name: "service",
   layer: "engine",
   tables: SERVICE_TABLES,
-  steps: [SERVICE_SCHEMA_SQL, SERVICE_SCHEMA_STEP_2_SQL],
+  steps: [
+    SERVICE_SCHEMA_SQL,
+    SERVICE_SCHEMA_STEP_2_SQL,
+    // Every card had to have a rate until now; one that is the company's is the company's to change.
+    (db) => {
+      dropInheritedVatRates(db, {
+        companyRate: () => SERVICE_SETTINGS[VAT_RATE_SETTING] as Pct2,
+      });
+    },
+  ],
   after: [
     "access",
     "party",

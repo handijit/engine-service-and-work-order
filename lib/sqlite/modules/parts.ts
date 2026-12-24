@@ -563,7 +563,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
               quantity,
               unitCode: line?.unitCode ?? "C62",
               unitPrice: item.unitPrice ?? variant.purchasePrice ?? 0,
-              vatRate: card.vatRate,
+              vatRate: card.vat.purchase.rate as never,
               tracksStock: true,
               warehouse: {
                 type: WAREHOUSE_TYPE,

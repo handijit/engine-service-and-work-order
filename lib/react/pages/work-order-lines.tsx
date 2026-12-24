@@ -663,14 +663,25 @@ const LabourFields = ({
   const save = (fields: Readonly<Record<string, unknown>>) =>
     write(() => call("workorder.labour.save", { workOrder, ...fields }));
   const [staff, setStaff] = useState<
-    readonly { readonly value: string; readonly label: string }[]
+    readonly {
+      readonly value: string;
+      readonly label: string;
+      readonly isActive: boolean;
+    }[]
   >([]);
   useEffect(() => {
-    void call<Page<{ id: string; name: string }>>("staff.employee:list", {
-      limit: 200,
-    }).then(
+    void call<Page<{ id: string; name: string; active: boolean }>>(
+      "staff.employee:list",
+      { limit: 200 }
+    ).then(
       (page) =>
-        setStaff(page.rows.map((row) => ({ value: row.id, label: row.name }))),
+        setStaff(
+          page.rows.map((row) => ({
+            value: row.id,
+            label: row.name,
+            isActive: row.active,
+          }))
+        ),
       () => setStaff([])
     );
   }, [call]);
@@ -724,8 +735,15 @@ const LabourFields = ({
           <Select<string>
             id={props.id}
             label={term("resource")}
-            // "Seçilmedi" takes the choice back.
-            options={[{ value: NOBODY, label: "Seçilmedi" }, ...staff]}
+            // "Seçilmedi" takes the choice back; who left stays only where they are written.
+            options={[
+              { value: NOBODY, label: "Seçilmedi" },
+              ...staff
+                .filter(
+                  (each) => each.isActive || each.value === employee.value
+                )
+                .map(({ value, label }) => ({ value, label })),
+            ]}
             value={employee.value ?? NOBODY}
             onChange={(id) => employee.pick(id === NOBODY ? null : id)}
           />
@@ -792,6 +810,7 @@ const WorkOrderLines = ({
               <>
                 {onWaiting === undefined ? null : (
                   <WriteButton
+                    type="button"
                     variant={UIVariant.SECONDARY}
                     aria-pressed={isWaiting}
                     onClick={() => onWaiting(!isWaiting)}
@@ -800,6 +819,7 @@ const WorkOrderLines = ({
                   </WriteButton>
                 )}
                 <WriteButton
+                  type="button"
                   variant={UIVariant.SECONDARY}
                   onClick={drafts.add}
                   data-testid="add-part"
@@ -911,10 +931,16 @@ const JobPartsDialog = ({
       size="lg"
       footer={
         <>
-          <WriteButton variant={UIVariant.SECONDARY} onClick={drafts.add}>
+          <WriteButton
+            type="button"
+            variant={UIVariant.SECONDARY}
+            onClick={drafts.add}
+          >
             Parça ekle
           </WriteButton>
-          <Button onClick={onClose}>Kapat</Button>
+          <Button type="button" onClick={onClose}>
+            Kapat
+          </Button>
         </>
       }
     >

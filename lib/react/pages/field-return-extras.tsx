@@ -53,6 +53,7 @@ const FieldReturnExtras = ({
     <span className="hd-service-actions hd-service-nowrap">
       {forms.length === 0 ? null : (
         <Button
+          type="button"
           size={UISize.SMALL}
           variant={UIVariant.SECONDARY}
           onClick={measure}
@@ -61,6 +62,7 @@ const FieldReturnExtras = ({
         </Button>
       )}
       <Button
+        type="button"
         size={UISize.SMALL}
         variant={UIVariant.SECONDARY}
         onClick={() => setDialog({ kind: "part" })}

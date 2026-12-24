@@ -13,10 +13,16 @@ import {
   serviceRecord,
   termLookupOf,
 } from "@handijitcom/engine-service-and-work-order";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { useMemo } from "react";
 
 import { useService } from "./kit";
+
+/** What a reference offers in every form: who left is not chosen again; a kept one keeps its name. */
+const OFFERED: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  employee: { active: true },
+  resource: { status: ["in_service"] },
+};
 
 type Row = RecordRow & { readonly id: string; readonly version: number };
 
@@ -34,6 +40,8 @@ const ServiceRecordDialog = ({
   initial,
   shape,
   filters,
+  more,
+  hints,
   onClose,
   onSaved,
 }: {
@@ -56,7 +64,10 @@ const ServiceRecordDialog = ({
   >;
   readonly onClose: () => void;
   readonly onSaved: (row: Row) => void;
-}): ReactElement => {
+} & Pick<ComponentProps<typeof RecordFormDialog>, "more"> & {
+    /** A field's line in this form; one still being read is left out. */
+    readonly hints?: Readonly<Record<string, string | undefined>>;
+  }): ReactElement => {
   const { bridge, profile } = useService();
   const definition = useMemo(() => {
     const own = serviceRecord(record) as AnyRecordDefinition;
@@ -83,9 +94,7 @@ const ServiceRecordDialog = ({
       const page = (await createRecordClient(named, invoke).list({
         search,
         limit: 20,
-        ...(filters?.[target] === undefined
-          ? {}
-          : { filters: filters[target] }),
+        filters: { ...OFFERED[target], ...filters?.[target] },
       } as never)) as {
         rows?: readonly (Readonly<Record<string, unknown>> & { id: string })[];
       };
@@ -128,6 +137,12 @@ const ServiceRecordDialog = ({
       {...(initial === undefined ? {} : { initial })}
       title={title}
       submitLabel={submitLabel}
+      {...(more === undefined ? {} : { more })}
+      hints={Object.fromEntries(
+        Object.entries(hints ?? {}).flatMap(([field, hint]) =>
+          hint === undefined ? [] : [[field, hint]]
+        )
+      )}
       options={options}
       refLabels={refLabels}
       onSaved={(saved) => onSaved(saved as Row)}

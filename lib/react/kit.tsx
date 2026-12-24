@@ -303,6 +303,7 @@ type TypedField = {
   readonly onChange: (value: string) => void;
   readonly isRequired?: boolean;
   readonly error?: ComponentProps<typeof Field>["error"];
+  readonly hint?: ComponentProps<typeof Field>["hint"];
   /** Shown, not changed. */
   readonly readOnly?: boolean;
 };
@@ -398,6 +399,7 @@ const useRows = <Row, Answer extends Page<Row> = Page<Row>>(
                 "Ötekileri arama kutusundan bulun."
               ) : (
                 <Button
+                  type="button"
                   variant={UIVariant.SECONDARY}
                   onClick={() => setGrown({ asked, limit: limit + LIST_STEP })}
                 >

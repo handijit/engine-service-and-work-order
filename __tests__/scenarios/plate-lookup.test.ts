@@ -105,7 +105,7 @@ describe("plate → vehicle → account", () => {
         expect(
           refusalOf(world.call("vehicle.profile:save", { plate: "34-ABC-123" }))
             .code
-        ).toBe("INVALID");
+        ).toBe("CONFLICT");
 
         for (const typed of ["34ABC123", "34 abc 123", "34abc 123"]) {
           const [found] = valueOf<{ id: string; owner: string }[]>(

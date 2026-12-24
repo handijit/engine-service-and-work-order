@@ -431,14 +431,12 @@ const storageOperations = (
     "safekeeping.bins.free": operation({
       input: z.object({ item: id.optional() }),
       run: ({ item }) => {
-        const suggested =
-          item === undefined
-            ? []
-            : safekeeping.suggestBins({
-                warehouseId: warehouse() as never,
-                itemId: required(item).id,
-                limit: 1,
-              });
+        // A set not taken in yet has no last bin: the first free one in pick order.
+        const suggested = safekeeping.suggestBins({
+          warehouseId: warehouse() as never,
+          ...(item === undefined ? {} : { itemId: required(item).id }),
+          limit: 1,
+        });
         const grid = safekeeping.binGrid(warehouse() as never);
         const free = grid.cells
           .filter((cell) => cell.item === null && cell.status === "active")

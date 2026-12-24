@@ -1,18 +1,14 @@
-import { useLanding, useNavigation, Wizard } from "@handijitcom/app-kit/react";
-import { intakeOf } from "@handijitcom/engine-service-and-work-order";
 import {
-  Alert,
-  Field,
-  FormGrid,
-  FormGridItem,
-  ReadOnlyValue,
-  Combobox,
-  toast,
-} from "@handijitcom/ui";
+  useLanding,
+  useNavigation,
+  NewRecordPage,
+} from "@handijitcom/app-kit/react";
+import { intakeOf } from "@handijitcom/engine-service-and-work-order";
+import { Alert, Field, Combobox, toast } from "@handijitcom/ui";
 import type { ReactElement, ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
+import { fieldError, sayError, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { IntakeCells } from "./intake-cells";
@@ -47,11 +43,11 @@ const KeptNotice = ({ object }: { readonly object: string }): ReactNode => {
 };
 
 /**
- * Takım kabul (Wizard, two steps; ux/service-and-work-order.md 1.1): on one screen the vehicle and
+ * Takım kabul (one screen; ux/service-and-work-order.md 1.1): the vehicle and
  * its owner (found by the plate or registered on the spot; the sets it already keeps are said), the
- * set (its size with its load index, brand, season, count, DOT week, tread, rims) and its photos;
- * then the bin (the first free one suggested) and its label: "Takımı rafa koy" places it and prints
- * the label. No work order is opened; the set's page opens.
+ * set (its size with its load index, brand, season, count, DOT week, tread, rims), its bin (the first
+ * free one suggested) and its photos: "Takımı rafa koy" takes it in on its bin in one write and prints
+ * the label; with no bin free it is kept off the shelves. No work order is opened; the set's page opens.
  */
 const TyreIntakeWizard = ({
   code: initialCode,
@@ -70,6 +66,8 @@ const TyreIntakeWizard = ({
     readonly id: string;
     readonly label: string;
   } | null>(null);
+  // The finish runs right after the write, before the page is drawn with it.
+  const written = useRef<{ id: string; label: string } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const past = usePastDays({
     label: "Kabul tarihi",
@@ -108,10 +106,12 @@ const TyreIntakeWizard = ({
             pieces: Number(fields.pieces),
             description: [tire.size, tire.brand].filter(Boolean).join(" "),
             tire,
+            ...(bin === null ? {} : { bin }),
             ...past.days,
           }
         );
         setReceived(taken);
+        written.current = taken;
         setKept(fields);
         return await photos.save(taken.id);
       }
@@ -139,52 +139,38 @@ const TyreIntakeWizard = ({
     }
   };
 
-  // The bins free for the set, its own suggestion first, once it is taken in.
-  const receivedId = received?.id ?? null;
+  // The free bins, the first in pick order suggested.
   useEffect(() => {
-    if (receivedId === null) return;
-    void call<{ id: string; code: string }[]>("safekeeping.bins.free", {
-      item: receivedId,
-    }).then(
+    void call<{ id: string; code: string }[]>("safekeeping.bins.free", {}).then(
       (free) => {
         setBins(free);
         setBin(free[0]?.id ?? null);
       },
       () => setBins([])
     );
-  }, [call, receivedId]);
+  }, [call]);
 
-  const place = async (): Promise<void> => {
-    if (received === null) return;
-    if (bin === null) {
-      toast.error(
-        bins.length === 0
-          ? "Boş göz yok. Raf düzeni sekmesinden yeni blok ekleyin; takım rafa konmadan kaydedildi."
-          : "Bir göz seçin."
-      );
-      return;
-    }
-    try {
-      const placed = await call<{ bin: string }>("safekeeping.move", {
-        item: received.id,
-        bin,
-      });
-      toast.success(`${received.label} ${placed.bin} gözüne kondu.`);
-      await print({
-        output: "label",
-        record: received.id,
-        params: { kind: "item" },
-      });
-      land({ view: "storage-item", id: received.id }, "replace");
-    } catch (cause) {
-      toast.error(sayError(cause));
-    }
+  const done = async (): Promise<void> => {
+    const set = written.current as { id: string; label: string };
+    const code = bins.find((each) => each.id === bin)?.code;
+    toast.success(
+      code === undefined
+        ? `${set.label} kaydedildi; boş göz olmadığından rafa konmadı.`
+        : `${set.label} ${code} gözüne kondu.`
+    );
+    await print({
+      output: "label",
+      record: set.id,
+      params: { kind: "item" },
+    });
+    land({ view: "storage-item", id: set.id }, "replace");
   };
 
   return (
-    <Wizard
+    <NewRecordPage
       title={intake.title}
-      finishLabel={intake.finishLabel}
+      saveLabel={intake.finishLabel}
+      validate={receive}
       // After the set is taken in only what is not written yet is left to lose.
       isDirty={
         photos.isUnsaved ||
@@ -192,47 +178,34 @@ const TyreIntakeWizard = ({
           ? isTouched || past.isTouched || fields !== blank
           : fields !== kept)
       }
-      onFinish={place}
+      onSave={done}
       onCancel={() =>
         received === null
           ? navigation.back()
           : navigation.replace({ view: "storage-item", id: received.id })
       }
-      canJump={received === null}
       testId="tyre-intake"
-      steps={[
-        {
-          id: "intake",
-          label: intake.title,
-          nextLabel: "Kabul et",
-          isWrite: true,
-          validate: receive,
-          render: () => (
-            <div className="hd-service-fields">
-              <IntakeCells
-                cells={[
-                  ...cells,
-                  ...setCells({ fields, onChange: setFields, error }),
-                ]}
-              />
-              {notices}
-              {past.fields}
-              {photos.zone}
-            </div>
-          ),
-        },
-        {
-          id: "bin",
-          label: "Göz ve etiket",
-          description:
-            "Program ilk uygun boş gözü önerir; başka göz seçebilirsiniz. Etiket rafa koyunca yazdırılır.",
-          render: () => (
-            <FormGrid>
-              <FormGridItem span={6}>
-                <ReadOnlyValue label="Etiket" value={received?.label ?? "–"} />
-              </FormGridItem>
-              <FormGridItem span={6}>
-                <Field label="Göz" isRequired>
+      more={past.fields}
+      hasMoreProblem={
+        past.problem !== null || fieldError(error, "receivedOn") !== undefined
+      }
+    >
+      <div className="hd-service-fields">
+        <IntakeCells
+          cells={[
+            ...cells,
+            ...setCells({ fields, onChange: setFields, error }),
+            {
+              key: "bin",
+              node: (
+                <Field
+                  label="Göz"
+                  {...(bins.length === 0
+                    ? {
+                        hint: "Boş göz yok: takım rafa konmadan kaydedilir.",
+                      }
+                    : {})}
+                >
                   {(props) => (
                     <Combobox<string>
                       id={props.id}
@@ -243,6 +216,7 @@ const TyreIntakeWizard = ({
                       }))}
                       value={bin}
                       onChange={setBin}
+                      isDisabled={received !== null}
                       labels={{
                         placeholder:
                           bins.length === 0 ? "Boş göz yok" : "Seçin",
@@ -253,23 +227,14 @@ const TyreIntakeWizard = ({
                     />
                   )}
                 </Field>
-              </FormGridItem>
-              <FormGridItem span={12}>
-                <ReadOnlyValue
-                  label={term("custody")}
-                  value={setText({
-                    size: tireOf(fields).size,
-                    brand: fields.brand.trim() || null,
-                    season: fields.season,
-                    description: "",
-                  } as StoredItem)}
-                />
-              </FormGridItem>
-            </FormGrid>
-          ),
-        },
-      ]}
-    />
+              ),
+            },
+          ]}
+        />
+        {notices}
+        {photos.zone}
+      </div>
+    </NewRecordPage>
   );
 };
 

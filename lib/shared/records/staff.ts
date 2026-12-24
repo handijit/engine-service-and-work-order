@@ -67,6 +67,7 @@ const EMPLOYEE = defineRecord({
     defaultSort: { field: "name", direction: "asc" },
     filters: [
       { id: "skills", label: "Uzmanlık", field: "skills", kind: "ref" },
+      { id: "active", label: "Çalışıyor", field: "active", kind: "boolean" },
     ],
   },
   import: false,

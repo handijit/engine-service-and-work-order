@@ -35,7 +35,7 @@ import {
 import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
 import { jobAddress } from "../job-address";
-import { LABOUR_VAT, labourOf } from "../labour";
+import { labourOf } from "../labour";
 import { orderAmounts } from "../order-amount";
 import { orderFlow } from "../order-flow";
 import { pastJobs } from "../past-jobs";
@@ -316,7 +316,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       itemId: variant.id,
       description: card.name,
       unitPrice: variant.salePrice,
-      vatRate: card.vatRate,
+      vatRate: card.vat.sale.rate,
       stocked: card.trackStock,
     };
   };
@@ -335,13 +335,13 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
   const lineFieldsOf = (
     { product: card, warehouse: givenWarehouse, ...given }: LineInput,
     isNewPart = false,
-    hasWarehouse = false
+    line?: Pick<LineView, "itemId" | "warehouseId">
   ) => {
     const fromCard = card === undefined || card === null ? null : cardOf(card);
     const defaultWarehouse = world.registry.stock.defaultWarehouse;
     const warehouse =
       givenWarehouse === undefined &&
-      !hasWarehouse &&
+      line?.warehouseId == null &&
       fromCard?.stocked === true &&
       defaultWarehouse !== null
         ? defaultWarehouse()
@@ -355,13 +355,17 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             itemId: fromCard.itemId,
             description: given.description ?? fromCard.description,
             unitPrice: given.unitPrice ?? fromCard.unitPrice ?? undefined,
-            vatRate: fromCard.vatRate,
+            // The same card again (another price): the line keeps the rate it was written with.
+            ...(fromCard.itemId === line?.itemId
+              ? {}
+              : { vatRate: fromCard.vatRate }),
           }),
       ...(card === null
         ? { itemType: null, itemId: null, warehouseId: null }
         : {}),
-      ...(card === null || (fromCard === null && isNewPart)
-        ? { vatRate: LABOUR_VAT }
+      ...((card === null && line?.itemId !== null) ||
+      (fromCard === null && isNewPart)
+        ? { vatRate: world.vatRate() }
         : {}),
       ...(warehouse === undefined ? {} : { warehouseId: warehouse }),
     };
@@ -886,7 +890,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
               workOrders.listLines({
                 workOrderId: orderOfLine(lineId),
               }) as readonly LineView[]
-            ).find((line) => line.id === lineId)?.warehouseId != null
+            ).find((line) => line.id === lineId)
           );
           if (fields.description !== undefined)
             requireDescription(fields.description);

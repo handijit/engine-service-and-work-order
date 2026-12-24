@@ -396,6 +396,7 @@ const StoragePage = ({
           ? {
               actions: (
                 <Button
+                  type="button"
                   variant={UIVariant.SECONDARY}
                   onClick={() =>
                     setNoticeFor(
@@ -513,6 +514,7 @@ const StoragePage = ({
                 render: (row) => (
                   <div className="hd-service-actions hd-service-nowrap">
                     <Button
+                      type="button"
                       variant={UIVariant.SECONDARY}
                       size={UISize.SMALL}
                       onClick={() => setInviting(row)}
@@ -521,6 +523,7 @@ const StoragePage = ({
                     </Button>
                     {row.status === "listed" ? (
                       <Button
+                        type="button"
                         variant={UIVariant.SECONDARY}
                         size={UISize.SMALL}
                         onClick={() => void called(row)}
@@ -530,6 +533,7 @@ const StoragePage = ({
                     ) : null}
                     {row.status === "booked" ? null : (
                       <Button
+                        type="button"
                         variant={UIVariant.SECONDARY}
                         size={UISize.SMALL}
                         onClick={() => void book(row)}
@@ -645,6 +649,7 @@ const StoragePage = ({
                 isPrintHidden: true,
                 render: (row) => (
                   <Button
+                    type="button"
                     variant={UIVariant.SECONDARY}
                     size={UISize.SMALL}
                     onClick={() => setNoticeFor([row])}

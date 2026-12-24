@@ -1,13 +1,23 @@
+import { DuplicateNotice, useNavigation } from "@handijitcom/app-kit/react";
 import { inSentence } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceIntake } from "@handijitcom/engine-service-and-work-order";
 import { isImei, isLicensePlate } from "@handijitcom/tr";
-import { Alert, Field, formatDate, Input, Select } from "@handijitcom/ui";
+import {
+  Alert,
+  Field,
+  formatDate,
+  formatPhone,
+  Input,
+  Select,
+} from "@handijitcom/ui";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import { fieldError, readSetting, sayError, useService } from "../kit";
 import type { Page } from "../kit";
 import { typedPlate } from "../plate";
+import type { ServiceRoute } from "../routes";
+import { candidatesOf, useDuplicates } from "./duplicates";
 import type { IntakeCell } from "./intake-cells";
 import type { IntakeSupport } from "./support-period";
 
@@ -30,8 +40,6 @@ type FoundObject = {
 /** The object of an intake: found by its code, or registered with its owner. */
 type IntakeObject = {
   readonly found: FoundObject | null;
-  /** The owner as typed for a new object (the summary names them). */
-  readonly owner: { readonly name: string; readonly phone: string };
   /** Something was typed here. */
   readonly isTouched: boolean;
   /** The code, then a new object's owner and card: the first cells of the intake's form. */
@@ -68,10 +76,13 @@ const useIntakeObject = (
   }
 ): IntakeObject => {
   const { call, term, lower } = useService();
+  const navigation = useNavigation<ServiceRoute>();
   const [code, setCode] = useState(initialCode ?? "");
   const [found, setFound] = useState<FoundObject | null>(null);
   const [isUnknown, setUnknown] = useState(false);
   const [owner, setOwner] = useState({ name: "", phone: "" });
+  /** A customer found while the owner is typed and taken instead of a new one. */
+  const [taken, setTaken] = useState<{ id: string; name: string } | null>(null);
   const [card, setCard] = useState({ make: "", model: "", name: "" });
   const [types, setTypes] = useState<
     readonly { id: string; name: string; code: string }[]
@@ -143,6 +154,7 @@ const useIntakeObject = (
 
   /** The owner's account: the one the phone finds, else a new one. */
   const accountOf = async (): Promise<string> => {
+    if (taken !== null) return taken.id;
     const phone = owner.phone.trim();
     const key = `${owner.name.trim()}\n${phone}`;
     if (registered.current?.owner === key) return registered.current.account;
@@ -199,7 +211,11 @@ const useIntakeObject = (
           : known;
       }
       setUnknown(true);
-      if (owner.name.trim() === "" && owner.phone.trim() === "") {
+      if (
+        taken === null &&
+        owner.name.trim() === "" &&
+        owner.phone.trim() === ""
+      ) {
         setMissing({ owner: "Ad ya da telefon yazın." });
         return `Bu ${inSentence(intake.codeLabel)} kayıtlı değil. Müşterinin adını ya da telefonunu yazın.`;
       }
@@ -244,6 +260,12 @@ const useIntakeObject = (
   });
 
   const isNew = isUnknown && found === null;
+  const twins = useDuplicates(owner.name, owner.phone, isNew && taken === null);
+  /** Typed anew, the owner is somebody else's again. */
+  const typeOwner = (next: typeof owner): void => {
+    setTaken(null);
+    setOwner(next);
+  };
   // Beside a tyre set's own brand the vehicle's is named as the vehicle's.
   const isWithSet = intake.receives === "tyre-set";
   const cells: readonly IntakeCell[] = [
@@ -288,14 +310,14 @@ const useIntakeObject = (
           text(
             "Sahibinin adı",
             owner.name,
-            (name) => setOwner({ ...owner, name }),
+            (name) => typeOwner({ ...owner, name }),
             {},
             missing.owner
           ),
           text(
             "Telefon",
             owner.phone,
-            (phone) => setOwner({ ...owner, phone }),
+            (phone) => typeOwner({ ...owner, phone }),
             { type: "tel", placeholder: "0532 123 45 67" }
           ),
           ...(intake.isVehicle
@@ -343,7 +365,31 @@ const useIntakeObject = (
       : []),
   ];
   const notices =
-    found === null ? null : (
+    found === null ? (
+      // Nothing to say, no empty row between the fields.
+      isNew && (taken !== null || twins.length > 0) ? (
+        <div className="hd-service-wide">
+          {taken === null ? (
+            <DuplicateNotice
+              candidates={candidatesOf(twins)}
+              onOpen={(id) => navigation.navigate({ view: "customer", id })}
+              onUse={(id) => {
+                const row = twins.find((each) => each.id === id);
+                if (row === undefined) return;
+                setTaken({ id, name: row.name });
+                setOwner({
+                  name: row.name,
+                  phone: row.phone === null ? "" : formatPhone(row.phone),
+                });
+              }}
+              testId="intake-duplicates"
+            />
+          ) : (
+            <Alert tone="info">{`Kayıtlı müşteri: ${taken.name}`}</Alert>
+          )}
+        </div>
+      ) : null
+    ) : (
       <>
         <div className="hd-service-wide">
           <Alert tone="info">
@@ -367,7 +413,6 @@ const useIntakeObject = (
     );
   return {
     found,
-    owner,
     isTouched:
       code !== (initialCode ?? "") ||
       [...Object.values(owner), ...Object.values(card)].some(Boolean),

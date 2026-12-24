@@ -141,6 +141,7 @@ const MaintenancePage = (): ReactElement => {
   const [usta, setUsta] = useState<string | null>(null);
   useEffect(() => {
     void call<{ rows: { id: string }[] }>("planning.resource:list", {
+      filters: { status: ["in_service"] },
       limit: 1,
     }).then(
       (page) => setUsta(page.rows[0]?.id ?? null),
@@ -280,6 +281,7 @@ const MaintenancePage = (): ReactElement => {
               render: (row) => (
                 <div className="hd-service-actions hd-service-nowrap">
                   <Button
+                    type="button"
                     variant={UIVariant.SECONDARY}
                     size={UISize.SMALL}
                     onClick={() => setBooking(row)}
@@ -287,6 +289,7 @@ const MaintenancePage = (): ReactElement => {
                     Randevu ver
                   </Button>
                   <Button
+                    type="button"
                     variant={UIVariant.SECONDARY}
                     size={UISize.SMALL}
                     onClick={() => void called(row)}
@@ -294,6 +297,7 @@ const MaintenancePage = (): ReactElement => {
                     Aradım
                   </Button>
                   <Button
+                    type="button"
                     variant={UIVariant.SECONDARY}
                     size={UISize.SMALL}
                     onClick={() => setPostponing(row)}
@@ -488,6 +492,7 @@ const VehicleMaintenance = ({
         </FormGridItem>
         <FormGridItem span={12}>
           <Button
+            type="button"
             variant={UIVariant.SECONDARY}
             onClick={() => setEditing(true)}
           >

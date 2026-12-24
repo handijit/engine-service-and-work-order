@@ -1,5 +1,5 @@
 import { findsText } from "@handijitcom/engine-service-and-work-order";
-import type { ProductDetail } from "@handijitcom/domain-product";
+import type { ProductDetail, ProductVat } from "@handijitcom/domain-product";
 import { systemUnitId } from "@handijitcom/domain-product/sqlite";
 import { createStore } from "@handijitcom/data/sqlite";
 import {
@@ -27,7 +27,10 @@ type ServiceView = {
   readonly workTypeName: string | null;
   /** The price with VAT (`Price4`). */
   readonly price: number;
-  readonly vatRate: number;
+  /** The card's own rate (`Pct2`); null takes the company's. */
+  readonly vatRate: number | null;
+  /** The rate it sells with and where that comes from. */
+  readonly vat: ProductVat;
   /** "Yapılan işler": the labour line's description by default. */
   readonly description: string;
   readonly workHours: number | null;
@@ -101,6 +104,7 @@ const serviceOperations = (
     // A service's one variant always carries its price (`catalog.service.save`).
     price: (card.variants[0] as { salePrice: number }).salePrice,
     vatRate: card.vatRate,
+    vat: card.vat.sale,
     description: card.description,
     workHours: card.workHours,
     model:
@@ -205,7 +209,7 @@ const serviceOperations = (
         name: z.string().trim().min(1, "Hizmetin adını yazın.").optional(),
         workType: z.string().nullable().optional(),
         price: z.number().int().min(0).optional(),
-        vatRate: z.number().int().min(0).max(10_000).optional(),
+        vatRate: z.number().int().min(0).max(10_000).nullable().optional(),
         description: z.string().optional(),
         workHours: z.number().int().min(1).max(999).nullable().optional(),
         parts: z
@@ -228,11 +232,11 @@ const serviceOperations = (
         const before = input.id === undefined ? null : serviceOf(input.id);
         const { name, vatRate, price } = {
           name: before?.name,
-          vatRate: before?.vatRate,
+          vatRate: before?.vatRate ?? null,
           price: before?.variants[0]?.salePrice,
           ...input,
         };
-        if (name === undefined || vatRate === undefined || price === undefined)
+        if (name === undefined || price === undefined)
           throw serviceError("INVALID", world.texts.serviceIncomplete, {
             details: { reason: "serviceIncomplete" },
           });

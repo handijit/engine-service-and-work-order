@@ -1,3 +1,5 @@
+import { vatText } from "@handijitcom/domain-product";
+import type { ProductVat } from "@handijitcom/domain-product";
 import {
   ListPage,
   RecordPage,
@@ -28,7 +30,6 @@ import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import {
-  DecimalField,
   saveCell,
   sayError,
   useLoad,
@@ -37,6 +38,7 @@ import {
 } from "../kit";
 import { useSearch } from "../use-search";
 import type { Page } from "../kit";
+import { rateOf, rateText, VAT_PROBLEM, VatField } from "./vat-field";
 import type { ServiceRoute } from "../routes";
 
 /** A service as `catalog.service.get` and its list answer it. */
@@ -49,7 +51,9 @@ type Service = {
   readonly workTypeName: string | null;
   /** With VAT (`Price4`). */
   readonly price: number;
-  readonly vatRate: number;
+  /** Its own rate; null takes the company's (`vat`). */
+  readonly vatRate: number | null;
+  readonly vat: ProductVat;
   readonly description: string;
   readonly workHours: number | null;
   /** A montaj paketi: its price includes its parts up to their quantities. */
@@ -341,7 +345,7 @@ const ServicePage = ({
                   <FormGridItem span={4}>
                     <ReadOnlyValue
                       label="KDV oranı"
-                      value={`%${String(service.vatRate / 100)}`}
+                      value={vatText(service.vat)}
                     />
                   </FormGridItem>
                   <FormGridItem span={12}>
@@ -439,8 +443,8 @@ const ServicePage = ({
 type PartRow = { readonly product: string | null; readonly quantity: string };
 
 /**
- * Yeni hizmet / Düzenle (FormDialog 640): ad, iş türü, fiyat, KDV oranı, yapılan
- * işler, süre (tam saat) and the parts it brings along (a part from the stock list and its
+ * Yeni hizmet / Düzenle (FormDialog 640): ad, iş türü, fiyat, yapılan işler, süre
+ * (tam saat), the VAT rate under Diğer bilgiler and the parts it brings along (a part from the stock list and its
  * quantity; no price is kept on the service). Paket ekle (`isPackage`): a montaj paketi, whose
  * price includes those quantities of its parts.
  */
@@ -464,9 +468,7 @@ const ServiceDialog = ({
   const [price, setPrice] = useState<number | null>(
     service === undefined ? null : toKurus(service.price)
   );
-  const [vat, setVat] = useState(
-    service === undefined ? "20" : String(service.vatRate / 100)
-  );
+  const [vat, setVat] = useState(rateText(service?.vatRate));
   const [description, setDescription] = useState(service?.description ?? "");
   const [hours, setHours] = useState(
     service?.workHours === null || service?.workHours === undefined
@@ -515,7 +517,7 @@ const ServiceDialog = ({
   };
   useEffect(() => searchParts(""), []); // eslint-disable-line react-hooks/exhaustive-deps -- once
   const submit = async (): Promise<void> => {
-    const vatRate = Number(vat.replace(",", "."));
+    const vatRate = rateOf(vat);
     const workHours = hours.trim() === "" ? null : Number(hours.trim());
     const rows = parts.filter((row) => row.product !== null);
     const found = {
@@ -523,9 +525,7 @@ const ServiceDialog = ({
         ? { name: isPackage ? "Paketin adını yazın." : "Hizmetin adını yazın." }
         : {}),
       ...(price === null ? { price: "Fiyatı yazın." } : {}),
-      ...(Number.isFinite(vatRate) && vatRate >= 0 && vatRate <= 100
-        ? {}
-        : { vat: "KDV oranını 0 ile 100 arasında yazın." }),
+      ...(vatRate === undefined ? { vat: VAT_PROBLEM } : {}),
       ...(workHours === null ||
       (Number.isInteger(workHours) && workHours >= 1 && workHours <= 999)
         ? {}
@@ -552,7 +552,7 @@ const ServiceDialog = ({
         name: name.trim(),
         workType,
         price: toPrice4(price as number),
-        vatRate: Math.round(vatRate * 100),
+        vatRate,
         description: description.trim(),
         workHours,
         parts: rows.map((row) => ({
@@ -636,14 +636,6 @@ const ServiceDialog = ({
               />
             )}
           </Field>
-        </FormGridItem>
-        <FormGridItem span={6}>
-          <DecimalField
-            label="KDV oranı (%)"
-            error={errors.vat}
-            value={vat}
-            onChange={setVat}
-          />
         </FormGridItem>
         <FormGridItem span={12}>
           <Field
@@ -747,6 +739,14 @@ const ServiceDialog = ({
               </div>
             )}
           </Field>
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <VatField
+            value={vat}
+            onChange={setVat}
+            taken={service?.vat}
+            error={errors.vat}
+          />
         </FormGridItem>
       </FormGrid>
     </WriteFormDialog>

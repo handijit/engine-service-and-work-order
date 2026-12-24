@@ -84,6 +84,9 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "records.removal.read": op("party", "read"),
     "records.removal.run": op("party", "write"),
     "party.caller.lookup": op("party", "read"),
+    // Two cards of one customer: the ones that look alike, and the merge that cannot be undone.
+    "party.duplicates.find": op("party", "read"),
+    "party.duplicates.merge": op("party", "write"),
     "attachments.compare": op("attachments", "read"),
     "catalog.faultCode.lookup": op("catalog", "read"),
     "catalog.faultCode.search": op("catalog", "read"),

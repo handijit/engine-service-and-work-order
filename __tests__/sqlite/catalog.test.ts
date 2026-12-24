@@ -55,7 +55,8 @@ describe("catalog: products", () => {
       expect(oil).toMatchObject({
         unit: "adet",
         sale_price: null,
-        vat_rate: 2000,
+        // Left empty, the company's rate is its rate.
+        vat_rate: null,
         brand: null,
       });
       save(world, "catalog.product", {
@@ -112,7 +113,9 @@ describe("catalog: products", () => {
     () => {
       // A card made by another screen of the program (domain-product's own), changed here.
       const db = writer(world);
-      const service = createProductService(createDataContext(db));
+      const service = createProductService(createDataContext(db), {
+        companyRate: () => 2_000 as never,
+      });
       const id = service.products.save({
         id: null,
         code: "LS-1",

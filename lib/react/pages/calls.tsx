@@ -748,6 +748,7 @@ const ConvertDialog = ({
   );
   useEffect(() => {
     void call<Page<Technician>>("planning.resource:list", {
+      filters: { status: ["in_service"] },
       limit: 200,
     }).then(
       (people) => {

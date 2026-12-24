@@ -103,9 +103,9 @@ describe("every reference is a link", () => {
     const order = screen("pages/work-order.tsx");
     expect(order).toMatch(/open\("customer", head\.customer\.id\)/u);
     expect(order).toMatch(/open\("object", head\.object\?\.id\)/u);
-    // Invoices and collections, the invoice's Özet (Müşteri, İş emri).
+    // Invoices and collections, the invoice's Özet (Müşteri, İşin ödeyeni, İş emri).
     const billing = screen("pages/billing.tsx");
-    expect(billing.match(/open\("customer", /gu)).toHaveLength(3);
+    expect(billing.match(/open\("customer", /gu)).toHaveLength(4);
     expect(billing).toMatch(/open\("work-order", invoice\.work_order\)/u);
     // The vehicles' customer, a customer's work orders' vehicle, the vehicle's customer.
     const customers = screen("pages/customers.tsx");

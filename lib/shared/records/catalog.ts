@@ -86,9 +86,8 @@ const PRODUCT = defineRecord({
     vat_rate: {
       kind: "number",
       label: "KDV oranı",
+      // Empty takes the group's, else Ayarlar › Firma's; 0 is a rate.
       scale: "pct2",
-      required: true,
-      default: 2000,
       min: 0,
       max: 10_000,
     },

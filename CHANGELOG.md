@@ -24,9 +24,25 @@ All notable changes to this package are documented here. The format follows
 - Edited in their cells: a device's name, the phones of the call lists, a call's phone and complaint, a draft quote's
   subject, validity and line descriptions, a part's code, an appointment's subject, a staff member's duty, plan place
   and state.
+- Two cards of one customer: a new customer that looks like a kept one (phone, tax number, name) is said, at the intake
+  while the owner is typed as well ("Bunu kullan"); "Başka bir müşteriyle birleştir" on the customer's page moves every
+  record of the other card to this one in one transaction (`party.duplicates.find`, `party.duplicates.merge`).
+
+### Changed
+
+- The intake is one screen (app-kit's `NewRecordPage`): saving opens the work order at once, its toast prints the slip and
+  the label, the day of an earlier job is in "Diğer bilgiler". Takım kabul asks the bin on the same screen and takes the
+  set in on it in one write; with no bin free the set is kept off the shelves.
+- A job's papers are one row of Diğer işlemler, "Belgeler", which opens the ones the job has.
+- The VAT rate is the card's, else its group's, else Ayarlar › Firma's; a labour takes the company's. A card's own rate
+  is optional, in "Diğer bilgiler". A line keeps the rate it was written with.
+- "Bugünkü tahsilat" counts the deposits too. The screen that closes the day is "Gün sonu".
+- A staff member who left is no longer offered; the name stays on the records that have it.
+- Needs app-kit 8.21, domain-product 4 and domain-party 1.19.
 
 ### Fixed
 
+- A staff payment of a closed till day, removed, goes back into today's till; the closed day's count stays as it was.
 - A cancelled invoice counts in no report and in no comparison with the job's amount.
 
 - A part without a price shows "–" in its price cell; the part search says the stock before the code; the labour's

@@ -1,6 +1,8 @@
 import { mergePermissions } from "@handijitcom/access";
+import { companyVatRate } from "@handijitcom/app-kit";
 import { createAccessStore } from "@handijitcom/access/sqlite";
 import type { AccessStore } from "@handijitcom/access/sqlite";
+import type { Pct2 } from "@handijitcom/decimal";
 import { instantToZonedTime, zonedTimeToInstant } from "@handijitcom/date";
 import { createDocTemplateStore } from "@handijitcom/doc-template/sqlite";
 import type {
@@ -15,8 +17,10 @@ import type { AttachmentStore } from "@handijitcom/domain-attachment/sqlite";
 import { BILLING_SCHEDULE_MOVEMENT_KINDS } from "@handijitcom/domain-billing-schedule";
 import { createBillingScheduleService } from "@handijitcom/domain-billing-schedule/sqlite";
 import type { BillingScheduleService } from "@handijitcom/domain-billing-schedule/sqlite";
+import { createCaseFileService } from "@handijitcom/domain-case-file/sqlite";
 import { createCommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
 import type { CommercialDocumentService } from "@handijitcom/domain-commercial-document/sqlite";
+import { createCommissionService } from "@handijitcom/domain-commission/sqlite";
 import type { RecipientInput } from "@handijitcom/domain-communication";
 import { createContractService } from "@handijitcom/domain-contract/sqlite";
 import type { ContractService } from "@handijitcom/domain-contract";
@@ -31,10 +35,14 @@ import type {
   Contact,
   LedgerService,
 } from "@handijitcom/domain-party";
+import { createOpportunityService } from "@handijitcom/domain-opportunity/sqlite";
 import { createPartyStore } from "@handijitcom/domain-party/sqlite";
 import { createProductService } from "@handijitcom/domain-product/sqlite";
 import type { ProductService } from "@handijitcom/domain-product/sqlite";
-import { createSqliteReminderStore } from "@handijitcom/domain-reminder/sqlite";
+import {
+  createFollowupService,
+  createSqliteReminderStore,
+} from "@handijitcom/domain-reminder/sqlite";
 import { createSafekeepingService } from "@handijitcom/domain-safekeeping/sqlite";
 import type { SafekeepingService } from "@handijitcom/domain-safekeeping/sqlite";
 import { createSchedulingService } from "@handijitcom/domain-scheduling/sqlite";
@@ -75,7 +83,10 @@ import type { Debts } from "./debt";
 import type { PackagePort } from "./modules/packages";
 import type { SectorReport } from "./modules/reports";
 
+import { createCardMove } from "./merge";
+import type { CardMovers, SubjectMover } from "./merge";
 import type { OperationWorld } from "./operation";
+import { SERVICE_TABLES } from "./schema";
 import type { SlipOf } from "./slips";
 import { safekeepingTexts } from "./safekeeping-texts";
 
@@ -87,8 +98,8 @@ type ServiceServices = {
   readonly product: ProductService;
   readonly stock: StockService;
   readonly forms: DynamicFormService;
-  readonly attachments: AttachmentStore;
-  readonly communication: CommunicationService;
+  readonly attachments: AttachmentStore & SubjectMover;
+  readonly communication: CommunicationService & SubjectMover;
   readonly reminders: ReturnType<typeof createSqliteReminderStore>;
   readonly workOrders: WorkOrderService;
   readonly workflow: WorkflowEngine;
@@ -98,9 +109,9 @@ type ServiceServices = {
   readonly access: AccessStore;
   readonly employees: ReturnType<typeof createEmployeeService>;
   readonly scheduling: ReturnType<typeof createSchedulingService>;
-  readonly safekeeping: SafekeepingService;
+  readonly safekeeping: SafekeepingService & SubjectMover;
   /** The contracts, their scope and their visits (`contract`, domain-contract). */
-  readonly contracts: ContractService;
+  readonly contracts: ContractService & SubjectMover;
   /** A contract's periodic fee and its accrual lines on the customer's ledger (`contract`). */
   readonly billingSchedule: BillingScheduleService;
 };
@@ -395,6 +406,11 @@ type ServiceWorld = OperationWorld & {
   readonly actor: () => string | null;
   /** A setting's value (`service_setting`), else the sector's default, else the engine's. */
   readonly setting: (key: string) => JsonValue;
+  /**
+   * The company's VAT rate now (Ayarlar › Firma): the labour's, a written part's and that of a card
+   * without a rate of its own or of its group. A line keeps the rate it was written with.
+   */
+  readonly vatRate: () => Pct2;
   /** The document stylesheet (`@handijitcom/print/node`'s `readDocumentCss()`, given by main). */
   readonly stylesheet: string;
   /** The flow a new work type takes when none is named (kombi servis: the field flow). */
@@ -524,11 +540,26 @@ const createServiceWorld = (
   // intake) read the company's moment as their clock.
   const facts = { ...data, now: moment };
 
+  const setting = (key: string): JsonValue => {
+    const row = context.db
+      .prepare(
+        "SELECT value_json FROM service_setting WHERE key = ? AND deleted_at IS NULL"
+      )
+      .get(key) as { value_json: string } | undefined;
+    return row === undefined
+      ? // Every key the engine reads has its default.
+        (settings[key] ??
+          ((SERVICE_SETTINGS as Record<string, JsonValue>)[key] as JsonValue))
+      : (JSON.parse(row.value_json) as JsonValue);
+  };
+  // The engine gives the rate a default, so there always is one.
+  const vatRate = (): Pct2 => companyVatRate({ read: setting }) as Pct2;
+
   const asset = createAssetService(data, { timeZone });
   // The goods kept (domain-safekeeping) guard a contact, a bin and a warehouse they stand on.
-  const kept: { service?: SafekeepingService } = {};
-  const safekeeping = (): SafekeepingService =>
-    kept.service as SafekeepingService;
+  const kept: { service?: SafekeepingService & SubjectMover } = {};
+  const safekeeping = (): SafekeepingService & SubjectMover =>
+    kept.service as SafekeepingService & SubjectMover;
   const stock = createStockService(data, {
     negativeStock: () => "warn",
     timeZone,
@@ -537,6 +568,7 @@ const createServiceWorld = (
     },
   });
   const product = createProductService(data, {
+    companyRate: vatRate,
     // A card's device model (a phone repair's model price, `catalog.service.save`) is one of its
     // codes; the sector's quality classes join domain-product's (`catalog.qualityClasses`).
     codeKinds: [MODEL_CODE_KIND],
@@ -548,12 +580,20 @@ const createServiceWorld = (
   const link: { ledger?: LedgerService } = {};
   const ledger = (): LedgerService => link.ledger as LedgerService;
   const treasury = createTreasuryService(data, { ledger, timeZone });
+  const linked: { movers?: CardMovers } = {};
+  const moveCard = createCardMove(
+    data,
+    SERVICE_TABLES,
+    () => linked.movers as CardMovers
+  );
   const party = createPartyStore(data, {
     timeZone,
     // A contract's fee posts its accrual lines on the ledger (domain-billing-schedule's kinds).
     kinds: BILLING_SCHEDULE_MOVEMENT_KINDS,
     cash: treasury.cashBridge,
     isContactInUse: (contactId) => safekeeping().contactInUse(contactId),
+    onContactMerge: (from, to) => moveCard("party.contact", from, to),
+    onAccountMerge: (from, to) => moveCard("party.account", from, to),
   });
   link.ledger = party.ledger;
   kept.service = createSafekeepingService(facts, {
@@ -755,8 +795,6 @@ const createServiceWorld = (
       // Section 4.2: the plan books staff only, scheduling's person (7.0: no lift, team or
       // vehicle kind of the engine's own).
       timeZone,
-      // Days, as people say it: the package's sentence counts minutes.
-      texts: { fields: { tooLongDuration: "Süre en çok 7 gün olabilir." } },
     }),
     safekeeping: safekeeping(),
     // No message port: a code request answers its code once, for the screen and the printed
@@ -765,6 +803,29 @@ const createServiceWorld = (
     // post on the customer's ledger (ORTAK §17: the contract's fee is a debt like a work order's).
     contracts: createContractService(facts, { timeZone }),
     billingSchedule: createBillingScheduleService(facts, { ledger, timeZone }),
+  };
+
+  // Packages with tables in the chain and no screen here are asked too: their rows may name a card.
+  const caseFiles = createCaseFileService(data, { workflow: () => workflow });
+  linked.movers = {
+    subjects: [
+      asset,
+      stock,
+      product,
+      workOrders,
+      services.attachments,
+      services.communication,
+      services.employees,
+      services.scheduling,
+      services.safekeeping,
+      services.contracts,
+      forms,
+      createFollowupService({ context: data, triggers: [] }),
+      createCommissionService(data, { staff: services.employees.staff }),
+      caseFiles,
+      createOpportunityService(data, { caseFiles }),
+    ],
+    accounts: [documents, treasury, services.billingSchedule],
   };
 
   const track = <T>(label: string, work: () => T): T => undo.track(label, work);
@@ -789,18 +850,8 @@ const createServiceWorld = (
     onDay,
     isPastDelivered,
     actor: () => context.actor(),
-    setting: (key) => {
-      const row = context.db
-        .prepare(
-          "SELECT value_json FROM service_setting WHERE key = ? AND deleted_at IS NULL"
-        )
-        .get(key) as { value_json: string } | undefined;
-      return row === undefined
-        ? // Every key the engine reads has its default.
-          (settings[key] ??
-            ((SERVICE_SETTINGS as Record<string, JsonValue>)[key] as JsonValue))
-        : (JSON.parse(row.value_json) as JsonValue);
-    },
+    setting,
+    vatRate,
     bridge: (definition, service) => {
       recordServices.set(definition.id, service);
       return serviceRecordOps(definition, service, {

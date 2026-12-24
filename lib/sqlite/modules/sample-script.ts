@@ -358,7 +358,6 @@ const workshopSampleScript =
               brand,
               sale_price: lira * 10_000,
               purchase_price: lira * 6_000,
-              vat_rate: 2000,
               // The part page's codes (8.1): a barcode and the maker's OEM no.
               barcode: `8690000${String(round * data.parts.length + index + 1).padStart(6, "0")}`,
               oem_code: `OE${String((round * data.parts.length + index + 1) * 7919).padStart(7, "0")}`,
@@ -376,7 +375,6 @@ const workshopSampleScript =
             unit: unit ?? "adet",
             sale_price: lira * 10_000,
             purchase_price: lira * 6_000,
-            vat_rate: 2000,
           }).id
       );
       // The stock: ten of each card (a material its own), ordered from the supplier and received.
@@ -891,7 +889,6 @@ const workshopSampleScript =
                   quantity: (line.quantity ?? 1) * PIECE,
                   // Price4: a lira is 10 000.
                   unitPrice: line.lira * 10_000,
-                  vatRate: 2000,
                 });
             });
             if (quote.state === "draft") return;

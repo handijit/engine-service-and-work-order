@@ -1,4 +1,5 @@
 import { PARTY_RECORD_TYPES } from "@handijitcom/domain-party";
+import type { ContactId } from "@handijitcom/domain-party";
 import { normalizePhone } from "@handijitcom/tr";
 import {
   ACCOUNT,
@@ -165,7 +166,6 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
   };
   const optionalContactOf = (accountId: unknown): string | null =>
     typeof accountId === "string" ? contactOf(accountId) : null;
-  /** The account id of a contact (its main one). */
   /** The account id of a contact (none for a card with no account in the company's currency). */
   const accountOf = (contactId: string): string | undefined =>
     (
@@ -431,6 +431,64 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     };
   };
   const handwritten = operationTable(world, "party", {
+    "party.duplicates.find": operation({
+      input: z.object({
+        name: z.string().optional(),
+        phone: z.string().optional(),
+        taxNumber: z.string().optional(),
+        /** The card being edited or kept, by its account id. */
+        exclude: z.string().min(1).optional(),
+      }),
+      run: ({ exclude, name, phone, taxNumber }) =>
+        party.contacts
+          .suggestDuplicates({
+            order: "priority",
+            ...(name === undefined ? {} : { name }),
+            ...(phone === undefined ? {} : { phone }),
+            ...(taxNumber === undefined ? {} : { taxNumber }),
+            ...(exclude === undefined
+              ? {}
+              : { excludeId: contactOf(exclude) as ContactId }),
+          })
+          .filter(({ contact }) => contact.kind !== "employee")
+          .flatMap(({ contact, reasons }) => {
+            const account = accountOf(contact.id);
+            const row = account === undefined ? null : getAccount(account);
+            return row === null
+              ? []
+              : [
+                  {
+                    id: row.id,
+                    version: row.version,
+                    name: row.name,
+                    phone: row.phone,
+                    reasons,
+                  },
+                ];
+          }),
+    }),
+    "party.duplicates.merge": operation({
+      input: z.object({
+        keep: z.string().min(1),
+        merge: z.string().min(1),
+        /** The version read of the card that goes. */
+        version: z.number().int().min(1),
+      }),
+      write: true,
+      run: ({ keep, merge, version }) => {
+        if (keep === merge)
+          throw serviceError("INVALID", world.texts.mergeSameCard, {
+            fields: [{ field: "merge", message: world.texts.mergeSameCard }],
+            details: { reason: "mergeSameCard" },
+          });
+        party.contacts.merge({
+          keepId: contactOf(keep) as ContactId,
+          mergeId: contactOf(merge) as ContactId,
+          mergeVersion: version,
+        });
+        return getAccount(keep) as RecordServiceRow;
+      },
+    }),
     "party.caller.lookup": operation({
       input: z.object({ phone: z.string().min(1) }),
       run: ({ phone }) => {

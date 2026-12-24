@@ -12,10 +12,11 @@ const SERVICE_TEXTS = Object.freeze({
     "Kayıt siz açtıktan sonra değişmiş; yeniden açıp değişikliğinizi tekrar yapın.",
   personEnded:
     "Görevi biten ilgili kişi silinmez; geçmiş kayıtlarda adı görünmeye devam eder.",
+  mergeSameCard: "İki ayrı müşteri seçin.",
   phoneUnreadable: "Bu telefon numarası okunamadı.",
   formTemplateUnknown: "Bu kayıt için uygun form şablonu yok.",
   causeTooMany: "En çok 50 olası neden yazılabilir.",
-  serviceIncomplete: "Hizmetin adını, fiyatını ve KDV oranını yazın.",
+  serviceIncomplete: "Hizmetin adını ve fiyatını yazın.",
   formIncomplete: "Formun zorunlu alanları boş: {fields}.",
   typeFixed: "{term:workOrder} türü açıldıktan sonra değişmez.",
   lineDescription: "Kalemin açıklamasını yazın.",

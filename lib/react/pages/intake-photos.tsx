@@ -26,7 +26,6 @@ const useIntakePhotos = (
 ): {
   /** The drop zone, a cell of the intake's form. */
   readonly zone: ReactNode;
-  readonly count: number;
   /** Photos are here that are not on a record yet. */
   readonly isUnsaved: boolean;
   /** Attaches the new ones to the record: null, or the sentence that says what is missing. */
@@ -58,7 +57,6 @@ const useIntakePhotos = (
     }
   };
   return {
-    count: photos.length,
     isUnsaved: fresh.length > 0,
     save,
     zone: (
