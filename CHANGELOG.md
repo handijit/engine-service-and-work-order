@@ -39,7 +39,7 @@ program opens clean and Bugün says where the earlier file is (`core.earlierFile
 - İş emri yazdır and Teslim et stand on every job, the other papers in Diğer işlemler; Tahsil et stands first only while
   the job itself is unpaid. A plate or a number in İş emirleri and Bugün opens the work order.
 - The delivery slip prints "Destek (gün)" only when a line has one.
-- Needs app-kit ^8.20.0, print ^1.6.0 and ui ^4.24.1.
+- Needs app-kit ^8.20.1, print ^1.6.0 and ui ^4.24.1.
 - A part line's `product: null` makes it a written part; `workorder.line.list` names the warehouses and the
   serial-tracked parts.
 
