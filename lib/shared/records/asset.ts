@@ -57,7 +57,8 @@ const OBJECT_STATUS_OPTIONS = Object.freeze([
 /**
  * Nesne (`asset.object`): domain-asset's object with its owner (`asset_ownership`, role owner,
  * the party an account). The identity rule of the type (a plate, a chassis number) is the type's;
- * a vehicle's own fields are the `vehicle` module's record.
+ * a vehicle's own fields are the `vehicle` module's record. The sector's
+ * fields of a device (marka, model, seri no) are its type's own (`asset.device.save`).
  */
 const ASSET_OBJECT = defineRecord({
   id: "asset_object",
@@ -92,6 +93,7 @@ const ASSET_OBJECT = defineRecord({
       table: "party_account",
     },
     in_service_on: { kind: "date", label: "Kurulum tarihi" },
+    warranty_ends_on: { kind: "date", label: "Garanti bitişi" },
     label_code: { kind: "text", label: "Etiket kodu", readOnly: true },
     note: { kind: "text", label: "Konum notu", multiline: true },
     parent: {
@@ -101,9 +103,6 @@ const ASSET_OBJECT = defineRecord({
       display: "code",
       table: "asset_object",
     },
-    // TODO(owner): the document's "marka, model, seri no, güvence bitişi" and the sector fields
-    // are the type's custom fields (section 8 `assetTypes`); their form waits for the field
-    // editor of the settings screen.
   },
   title: "code",
   children: [
@@ -122,8 +121,22 @@ const ASSET_OBJECT = defineRecord({
       { id: "status", label: "Durum", field: "status", kind: "choice" },
     ],
   },
-  import: false,
-  export: false,
+  import: { key: "code" },
+  // Every field the import takes, under the import's headers: the file reads back in the import.
+  export: {
+    columns: [
+      "type",
+      "code",
+      "second_code",
+      "name",
+      "status",
+      "owner",
+      "in_service_on",
+      "warranty_ends_on",
+      "note",
+      "parent",
+    ],
+  },
   print: false,
   permissions: modulePermissions("asset"),
 });

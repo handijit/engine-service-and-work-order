@@ -3,6 +3,7 @@ import type { TypeSchema } from "@handijitcom/domain-asset";
 import type { CustomFieldDefinition } from "@handijitcom/domain-custom-field";
 import { z } from "zod";
 
+import { objectWarranties } from "../object-warranty";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { ownerSetter } from "../ownership";
@@ -94,6 +95,7 @@ const deviceOperations = (
   const { asset, party } = world.services;
   for (const type of types) asset.objectTypes.define(type.code, type.schema);
   const setOwner = ownerSetter(world);
+  const warranties = objectWarranties(world);
   const db = world.engine.context.db;
 
   /** The maintenance default of an object type, if the sector gives one. */
@@ -226,6 +228,7 @@ const deviceOperations = (
                   >
                 ).name,
           inServiceOn: object.inServiceOn,
+          warrantyEndsOn: warranties.endsOn(object.id),
           note: object.note,
           custom: object.custom,
         };
@@ -260,6 +263,7 @@ const deviceOperations = (
         code: z.string().trim().min(1),
         name: z.string().trim().max(200).optional(),
         inServiceOn: day.nullable().optional(),
+        warrantyEndsOn: day.nullable().optional(),
         note: z.string().max(2000).optional(),
         custom: z.record(z.string(), value).optional(),
       }),
@@ -279,6 +283,8 @@ const deviceOperations = (
           ...(input.custom === undefined ? {} : { custom: input.custom }),
         } as never);
         if (input.owner !== undefined) setOwner(saved, input.owner);
+        if (input.warrantyEndsOn !== undefined)
+          warranties.set(saved, input.warrantyEndsOn);
         // A new device of a type with a maintenance default gets its plan at once.
         if (input.id === undefined) ensurePlans();
         return { id: saved };

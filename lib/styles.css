@@ -206,14 +206,6 @@ td:last-child > .hd-service-actions {
   gap: 2px;
 }
 
-/* A phone and its "Mesaj yaz" under it: the column keeps the phone's width. */
-.hd-service-phone {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--hd-space-1);
-}
-
 .hd-service-sub {
   color: var(--hd-text-2);
   font-size: var(--hd-type-small-size);

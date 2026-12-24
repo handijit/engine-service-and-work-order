@@ -13,6 +13,7 @@ import {
   Button,
   DateField,
   Field,
+  formatPhone,
   Input,
   RecordLink,
   ScaledInput,
@@ -445,6 +446,39 @@ const useCellSave = (record: string, reload: () => void) => {
     });
 };
 
+/**
+ * A customer's phone typed in a table of other records (a call list): written on the customer's
+ * card, unless it was changed there since the table was read.
+ */
+const usePhoneSave = (reload: () => void) => {
+  const { call } = useService();
+  return async (
+    account: string,
+    shown: string | null,
+    phone: string
+  ): Promise<string | null> => {
+    try {
+      const card = await call<{
+        readonly version: number;
+        readonly phone: string | null;
+      }>("party.account:get", account);
+      if (formatPhone(card.phone ?? "") !== formatPhone(shown ?? "")) {
+        reload();
+        return "Bu telefon başka yerde değişti; yenisi gösteriliyor.";
+      }
+      await call("party.account:save", {
+        id: account,
+        version: card.version,
+        phone: phone === "" ? null : phone,
+      });
+      reload();
+      return null;
+    } catch (cause) {
+      return sayError(cause);
+    }
+  };
+};
+
 export {
   DayField,
   DecimalField,
@@ -462,6 +496,7 @@ export {
   useCellSave,
   useLoad,
   useOpen,
+  usePhoneSave,
   useRows,
   useService,
 };

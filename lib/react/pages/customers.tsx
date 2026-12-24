@@ -36,7 +36,7 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { DataTableColumn, MenuItem } from "@handijitcom/ui";
-import { textCell } from "@handijitcom/ui/table-cells";
+import { dateCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
@@ -48,12 +48,13 @@ import {
   useCellSave,
   useLoad,
   useOpen,
+  usePhoneSave,
   useRows,
   useService,
 } from "../kit";
 import type { Page } from "../kit";
 import { RemovalDialog } from "./removal";
-import { MessageDialog, objectValues, PhoneWithMessage } from "../messages";
+import { MessageButton, MessageDialog, objectValues } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
@@ -110,6 +111,14 @@ type Recall = {
   readonly status: string;
   readonly phone: string | null;
 };
+
+/** A device's name typed in a list of objects; a vehicle's belongs to its card. */
+const deviceNameCell = (save: ReturnType<typeof useCellSave>) =>
+  textCell<ObjectRow>({
+    placeholder: "Ad yazın",
+    value: (row) => row.name,
+    onSave: (row, name) => save(row, { name: name || null }),
+  });
 
 /** A row of the statement (`billing.statement`): its document and amounts. */
 type StatementLine = {
@@ -286,6 +295,7 @@ const CustomersPage = ({
   );
   const saveCustomer = useCellSave("party.account", accounts.reload);
   const saveOwner = useCellSave("party.account", objects.reload);
+  const saveObject = useCellSave("asset.object", objects.reload);
   // Each object's support period (a phone repair's Cihazlar: "destek süresi").
   const supports = useLoad(
     () =>
@@ -311,6 +321,7 @@ const CustomersPage = ({
       : null,
     [round]
   );
+  const saveRecallPhone = usePhoneSave(recalls.reload);
   const current =
     tab === "customers"
       ? accounts
@@ -618,7 +629,11 @@ const CustomersPage = ({
               {
                 key: "name",
                 label: intakeNameLabel(identity.isVehicle),
-                render: (row) => row.name || "–",
+                // A vehicle's make and model are its card's fields, changed on its page.
+                ...(identity.isVehicle
+                  ? { readOnly: "page" as const }
+                  : { edit: deviceNameCell(saveObject) }),
+                render: (row) => row.name,
               },
               ...(addsObjects
                 ? [
@@ -626,6 +641,19 @@ const CustomersPage = ({
                       key: "type",
                       label: "Tür",
                       render: (row: ObjectRow) => row.type,
+                    },
+                    {
+                      key: "warranty",
+                      label: "Garanti bitişi",
+                      render: (row: ObjectRow) =>
+                        row.warrantyEndsOn === null
+                          ? null
+                          : formatDate(row.warrantyEndsOn),
+                      edit: dateCell<ObjectRow>({
+                        value: (row) => row.warrantyEndsOn,
+                        onSave: (row, day) =>
+                          saveObject(row, { warranty_ends_on: day }),
+                      }),
                     },
                   ]
                 : []),
@@ -710,15 +738,25 @@ const CustomersPage = ({
                 key: "phone",
                 label: "Telefon",
                 render: (row) =>
-                  row.phone === null ? (
+                  row.phone === null ? null : formatPhone(row.phone),
+                edit: textCell({
+                  type: "tel",
+                  placeholder: "Telefon ekleyin",
+                  value: (row) => row.phone ?? "",
+                  canEdit: (row) => row.account !== null,
+                  onSave: (row, phone) =>
+                    saveRecallPhone(row.account as string, row.phone, phone),
+                }),
+              },
+              {
+                key: "message",
+                label: "Mesaj",
+                isPrintHidden: true,
+                render: (row) =>
+                  row.phone === null || row.reason !== "maintenance" ? (
                     "–"
-                  ) : row.reason === "maintenance" ? (
-                    <PhoneWithMessage
-                      phone={row.phone}
-                      onWrite={() => setWriting(row)}
-                    />
                   ) : (
-                    formatPhone(row.phone)
+                    <MessageButton onClick={() => setWriting(row)} />
                   ),
               },
               {
@@ -866,6 +904,7 @@ const CustomerPage = ({
     ]);
     return { account, objects: objects.rows, orders: orders.rows, state };
   }, [id, round]);
+  const saveObject = useCellSave("asset.object", load.reload);
   const statement = useLoad(
     () =>
       tab === "account"
@@ -1117,7 +1156,11 @@ const CustomerPage = ({
                   {
                     key: "name",
                     label: intakeNameLabel(identity.isVehicle),
-                    render: (row) => row.name || "–",
+                    // A vehicle's make and model are its card's fields, changed on its page.
+                    ...(identity.isVehicle
+                      ? { readOnly: "page" as const }
+                      : { edit: deviceNameCell(saveObject) }),
+                    render: (row) => row.name,
                   },
                   {
                     key: "last",
@@ -1501,6 +1544,16 @@ const ObjectPage = ({
                             device.data.inServiceOn === null
                               ? "–"
                               : formatDate(device.data.inServiceOn)
+                          }
+                        />
+                      </FormGridItem>
+                      <FormGridItem span={4}>
+                        <ReadOnlyValue
+                          label="Garanti bitişi"
+                          value={
+                            device.data.warrantyEndsOn === null
+                              ? "–"
+                              : formatDate(device.data.warrantyEndsOn)
                           }
                         />
                       </FormGridItem>

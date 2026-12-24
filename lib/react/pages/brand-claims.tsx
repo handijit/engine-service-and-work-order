@@ -261,6 +261,8 @@ type Suggestion = {
   } | null;
   readonly since: string | null;
   readonly endsOn: string | null;
+  /** The day is written on the device's card. */
+  readonly isWritten: boolean;
   readonly isCovered: boolean;
 };
 
@@ -294,13 +296,17 @@ const WarrantyDialog = ({
   const [brands, suggestion] = load.data ?? [null, null];
   const chosen = brand ?? suggestion?.brand?.id ?? null;
   const hint =
-    suggestion === null || suggestion.brand === null
-      ? "Cihazın markası listede yok; markayı seçin."
-      : suggestion.endsOn === null
-        ? `${suggestion.brand.name} garantisi ${String(suggestion.brand.months)} aydır; cihazın kurulum ya da satış günü yazılı değil.`
-        : suggestion.isCovered
-          ? `Garanti ${formatDate(suggestion.endsOn)} gününe kadar sürüyor (${suggestion.brand.name}, ${String(suggestion.brand.months)} ay).`
-          : `Garanti ${formatDate(suggestion.endsOn)} günü bitti (${suggestion.brand.name}, ${String(suggestion.brand.months)} ay).`;
+    suggestion !== null && suggestion.isWritten && suggestion.endsOn !== null
+      ? suggestion.isCovered
+        ? `Garanti ${formatDate(suggestion.endsOn)} gününe kadar sürüyor (cihaz kartında yazılı).`
+        : `Garanti ${formatDate(suggestion.endsOn)} günü bitti (cihaz kartında yazılı).`
+      : suggestion === null || suggestion.brand === null
+        ? "Cihazın markası listede yok; markayı seçin."
+        : suggestion.endsOn === null
+          ? `${suggestion.brand.name} garantisi ${String(suggestion.brand.months)} aydır; cihazın kurulum ya da satış günü yazılı değil.`
+          : suggestion.isCovered
+            ? `Garanti ${formatDate(suggestion.endsOn)} gününe kadar sürüyor (${suggestion.brand.name}, ${String(suggestion.brand.months)} ay).`
+            : `Garanti ${formatDate(suggestion.endsOn)} günü bitti (${suggestion.brand.name}, ${String(suggestion.brand.months)} ay).`;
   const submit = async (): Promise<void> => {
     if (chosen === null) {
       setError("Bir marka seçin.");

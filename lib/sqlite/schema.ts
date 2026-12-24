@@ -246,6 +246,28 @@ ${liveUniqueIndexSql("service_past_job_request_idx", "service_past_job", ["reque
 ${liveUniqueIndexSql("service_past_job_item_idx", "service_past_job", ["item_id"])};
 `;
 
+/**
+ * Step 2: who pays an invoice made out to somebody else, and the day a device's guarantee ends
+ * when it is known.
+ */
+const SERVICE_SCHEMA_STEP_2_SQL = `
+CREATE TABLE service_invoice_payer (
+  ${COMMON_COLUMNS_SQL},
+  document_id TEXT NOT NULL REFERENCES commercialdocument_document (id),
+  account_id TEXT NOT NULL REFERENCES party_account (id)
+);
+${liveUniqueIndexSql("service_invoice_payer_document_idx", "service_invoice_payer", ["document_id"])};
+CREATE INDEX service_invoice_payer_account_idx
+  ON service_invoice_payer (account_id) WHERE deleted_at IS NULL;
+
+CREATE TABLE service_object_warranty (
+  ${COMMON_COLUMNS_SQL},
+  object_id TEXT NOT NULL REFERENCES asset_object (id),
+  ends_on TEXT NOT NULL
+);
+${liveUniqueIndexSql("service_object_warranty_object_idx", "service_object_warranty", ["object_id"])};
+`;
+
 const table = (
   name: string,
   spec: Omit<Parameters<typeof defineTable>[0], "name" | "prefix">
@@ -497,6 +519,24 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     description:
       "A job, a call or a kept set entered after its day: the day it was received and handed over (intake).",
   }),
+  table("service_invoice_payer", {
+    class: "main",
+    columns: {
+      document_id: requiredRef("commercialdocument_document"),
+      account_id: requiredRef("party_account"),
+    },
+    description:
+      "An invoice made out to somebody other than the one who pays the job: the payer, whose account has the debt (billing).",
+  }),
+  table("service_object_warranty", {
+    class: "main",
+    columns: {
+      object_id: requiredRef("asset_object"),
+      ends_on: { type: "date" },
+    },
+    description:
+      "The day a device's guarantee ends, when it is known; else it is worked out from its installation day (asset).",
+  }),
 ]);
 
 /** The declarations of the engine's tables by name. */
@@ -518,7 +558,9 @@ type ServiceTableName =
   | "service_work_order_amount"
   | "service_package"
   | "service_package_use"
-  | "service_past_job";
+  | "service_past_job"
+  | "service_invoice_payer"
+  | "service_object_warranty";
 
 const SERVICE_TABLE = Object.freeze(
   Object.fromEntries(
@@ -527,4 +569,9 @@ const SERVICE_TABLE = Object.freeze(
 ) as Readonly<Record<ServiceTableName, TableDefinition>>;
 
 export type { ServiceTableName };
-export { SERVICE_SCHEMA_SQL, SERVICE_TABLE, SERVICE_TABLES };
+export {
+  SERVICE_SCHEMA_SQL,
+  SERVICE_SCHEMA_STEP_2_SQL,
+  SERVICE_TABLE,
+  SERVICE_TABLES,
+};

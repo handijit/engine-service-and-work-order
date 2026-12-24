@@ -36,6 +36,7 @@ import {
 import { readReport, runReport } from "@handijitcom/report/sqlite";
 import { z } from "zod";
 
+import { REFUNDED_SQL, STANDS_SQL } from "../documents";
 import { operation } from "../operation";
 import { PLAN_KIND_OPTIONS } from "./maintenance";
 import type { OperationSpec } from "../operation";
@@ -80,6 +81,7 @@ const CASH_KIND_OPTIONS = [
   { value: "collection", label: "Tahsilat" },
   { value: "down_payment", label: "Kapora" },
   { value: "cheque_collection", label: "Çek tahsili" },
+  { value: "refund", label: "Ödeme iptali" },
 ] as const;
 /** The rows of R37: what each row is. */
 const STOCK_ROW_OPTIONS = [
@@ -1095,11 +1097,12 @@ const serviceReports = ({
               FROM treasury_movement m
               LEFT JOIN party_open_item oi ON oi.movement_id = m.party_movement_id
               WHERE m.deleted_at IS NULL AND m.kind = 'down_payment' AND m.reversed_by IS NULL
+                AND NOT ${REFUNDED_SQL}
                 AND m.reversal_of IS NULL AND m.source_type = ?
               GROUP BY m.source_id),
             inv AS (SELECT d.origin_id AS wo, SUM(d.payable_amount) AS invoiced
               FROM commercialdocument_document d
-              WHERE d.deleted_at IS NULL AND d.status = 'final' AND d.direction = 'sales'
+              WHERE ${STANDS_SQL} AND d.direction = 'sales'
                 AND d.origin_type = ?
               GROUP BY d.origin_id),
             debt AS (SELECT m.source_id AS wo, SUM(COALESCE(oi.open_amount, 0)) AS open
@@ -1151,7 +1154,7 @@ const serviceReports = ({
           m.amount AS amount, m.currency AS currency, 1 AS count
         FROM treasury_movement m JOIN treasury_account acc ON acc.id = m.account_id
         LEFT JOIN party_account pa ON pa.id = m.party_account_id
-        WHERE m.deleted_at IS NULL AND m.kind IN ('collection', 'down_payment', 'cheque_collection')
+        WHERE m.deleted_at IS NULL AND m.kind IN ('collection', 'down_payment', 'cheque_collection', 'refund')
           AND m.reversed_by IS NULL AND m.reversal_of IS NULL`,
       rowKey: "id",
       columns: [
@@ -1203,7 +1206,7 @@ const serviceReports = ({
           CASE WHEN l.item_type = 'product.variant' THEN l.item_id END,
           CASE WHEN wl.item_type = 'product.variant' THEN wl.item_id END)
         LEFT JOIN product_product p ON p.id = v.product_id
-        WHERE l.deleted_at IS NULL AND d.deleted_at IS NULL AND d.status = 'final'
+        WHERE l.deleted_at IS NULL AND ${STANDS_SQL}
           AND d.direction = 'sales'`,
       rowKey: "id",
       columns: [

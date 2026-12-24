@@ -102,8 +102,33 @@ describe("the warranty module", () => {
         brand: { id: arcelik.id, name: "Arçelik", months: 24 },
         since: "2025-06-01",
         endsOn: "2027-06-01",
+        isWritten: false,
         isCovered: true,
       });
+      // The day written on the card stands before the one worked out, with a brand or without.
+      const written = device("Arçelik 9130 XL", "2025-06-01");
+      const card = rowOf(world.call("asset.object:get", written));
+      const endsOn = (day: string | null, version: number): number =>
+        rowOf(
+          world.call("asset.object:save", {
+            id: written,
+            version,
+            warranty_ends_on: day,
+          })
+        ).version;
+      const writtenOrder = order(written);
+      const next = endsOn("2026-01-31", card.version);
+      expect(
+        valueOf(world.call("warranty.suggest", { workOrder: writtenOrder }))
+      ).toMatchObject({ endsOn: "2026-01-31", isWritten: true });
+      const last = endsOn("2029-01-31", next);
+      expect(
+        valueOf(world.call("warranty.suggest", { workOrder: writtenOrder }))
+      ).toMatchObject({ endsOn: "2029-01-31", isCovered: true });
+      endsOn(null, last);
+      expect(
+        valueOf(world.call("warranty.suggest", { workOrder: writtenOrder }))
+      ).toMatchObject({ endsOn: "2027-06-01", isWritten: false });
       // Out of its warranty; no day known; no brand of the device.
       expect(
         valueOf<{ isCovered: boolean }>(

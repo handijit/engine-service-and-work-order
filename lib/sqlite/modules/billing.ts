@@ -1,3 +1,4 @@
+import { createStore } from "@handijitcom/data/sqlite";
 import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { addDays } from "@handijitcom/date";
 import { formatLira } from "@handijitcom/tr";
@@ -58,7 +59,8 @@ import {
   requiredDocument,
 } from "../documents";
 import { createDebts, SALES_INVOICE } from "../debt";
-import { operation, operationTable } from "../operation";
+import { operation, operationTable, RECIPIENTS } from "../operation";
+import { SERVICE_TABLE } from "../schema";
 import type { ModuleOps } from "../operation";
 import { orderAmounts } from "../order-amount";
 import { splitPayers } from "../payer-split";
@@ -78,7 +80,7 @@ import {
   WORK_ORDER,
 } from "./reports";
 import { notFound } from "../world";
-import type { ServiceWorld } from "../world";
+import type { InvoiceRecipient, ServiceWorld } from "../world";
 import { pastJobs } from "../past-jobs";
 
 const id = z.string().min(1);
@@ -122,6 +124,9 @@ const lineKey = (line: {
 
 /** The payment methods a collection takes (section 5.2: nakit, kart, havale). */
 const COLLECT_METHODS = ["cash", "card", "wire_transfer"] as const;
+
+/** The movements that are a customer's payment: a collection and a deposit. */
+const PAYMENT_KINDS = ["collection", "down_payment"] as const;
 
 /**
  * The till money goes to or from when none is named: the oldest active one, made once. The list
@@ -329,6 +334,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     e_document_uuid: invoice.eDocumentUuid,
     work_order:
       invoice.origin?.type === WORK_ORDER_TYPE ? invoice.origin.id : null,
+    payer: debts.payerOf(invoice),
     // ORTAK §17: the invoice posts no debt; what is unpaid of it is its work orders' open debt.
     open_amount: debts.invoiceOpen({
       id: invoice.id,
@@ -776,18 +782,25 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   if (world.isModuleOn("billing")) {
     world.registry.debts.port = debts;
   }
-  /** Whether the account has a live invoice of the order already. */
-  const isInvoiced = (orderId: string, account: string): boolean =>
+  /** Whether the payer's part of the order has a live invoice already, whoever it is made out to. */
+  const isInvoiced = (orderId: string, payer: string): boolean =>
     documents
       .list({
         types: [SALES_INVOICE],
         origin: { type: WORK_ORDER_TYPE, id: orderId },
-        accountId: account,
       })
       .rows.some(
         (invoice) =>
-          invoice.status !== "cancelled" && invoice.status !== "rejected"
+          invoice.status !== "cancelled" &&
+          invoice.status !== "rejected" &&
+          debts.payerOf(invoice) === payer
       );
+  const payers = createStore<{
+    id: string;
+    version: number;
+    document_id: string;
+    account_id: string;
+  }>(world.engine.context.data, SERVICE_TABLE.service_invoice_payer);
 
   world.registry.invoices.has = (orderId) =>
     documents
@@ -800,7 +813,10 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       );
 
   /** A finished work order's invoice drafts by its payers, those it has not been invoiced to. */
-  const draftInvoices = (orderId: string): string[] => {
+  const draftInvoices = (
+    orderId: string,
+    recipients: readonly InvoiceRecipient[] = []
+  ): string[] => {
     const order = requiredOrder(orderId);
     // Its lines no longer change; a deposit is taken before (`billing.deposit`).
     if (!(INVOICED_STATES as readonly string[]).includes(order.status))
@@ -814,18 +830,26 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       throw serviceError("CONFLICT", world.texts.invoiceExists, {
         details: { reason: "invoiceExists" },
       });
-    return open.map(
-      ({ account, plan }) =>
-        documents.createDraft({
-          type: SALES_INVOICE,
-          date: world.today(),
-          accountId: account,
-          origin: { type: WORK_ORDER_TYPE, id: order.id },
-          note: orderNote(order),
-          pricesIncludeVat: amounts.isVatIncluded(order.id),
-          lines: plan.lines.map((line) => invoiceLine(order, line)),
-        }).id
-    );
+    return open.map(({ account: payer, plan }) => {
+      const account =
+        recipients.find((asked) => asked.payer === payer)?.account ?? payer;
+      const isOther = account !== payer;
+      if (isOther) customerOf(account);
+      const draft = documents.createDraft({
+        type: SALES_INVOICE,
+        date: world.today(),
+        accountId: account,
+        origin: { type: WORK_ORDER_TYPE, id: order.id },
+        note: isOther
+          ? `${orderNote(order)} · ${world.texts.invoicePayer.replace("{name}", customerOf(payer).name)}`
+          : orderNote(order),
+        pricesIncludeVat: amounts.isVatIncluded(order.id),
+        lines: plan.lines.map((line) => invoiceLine(order, line)),
+      }).id;
+      // The debt and what is paid stay with the payer: the invoice is a paper for the other.
+      if (isOther) payers.insert({ document_id: draft, account_id: payer });
+      return draft;
+    });
   };
   /** e-Fatura or e-Arşiv by the customer, each from its own series (ORTAK §13). */
   const issueDraft = (draft: { id: string; version: number }) => {
@@ -833,17 +857,42 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     return documents.finalize(draft.id, numberLikeItsCustomer(world, draft));
   };
   // Teslim et issues the job's invoice within its own transaction (`delivery.ts`).
-  world.registry.invoices.issue = (orderId) =>
-    draftInvoices(orderId).map(
-      (draft) =>
-        issueDraft({ id: draft, version: requiredInvoice(draft).version }).id
+  const issueOrder = (
+    orderId: string,
+    recipients?: readonly InvoiceRecipient[]
+  ) =>
+    draftInvoices(orderId, recipients).map((draft) =>
+      issueDraft({ id: draft, version: requiredInvoice(draft).version })
     );
+  world.registry.invoices.issue = (orderId, recipients) =>
+    issueOrder(orderId, recipients).map((invoice) => invoice.id);
 
   const handwritten = operationTable(world, "billing", {
     "billing.invoice.fromWorkOrder": operation({
       input: z.object({ workOrder: id }),
       undo: "Fatura taslağı hazırlandı",
       run: ({ workOrder: orderId }) => draftInvoices(orderId),
+    }),
+    // Fatura kes: the job's invoices, one a payer, made out to the payer or to who is chosen; all of
+    // them or none.
+    "billing.invoice.issueWorkOrder": operation({
+      input: z.object({ workOrder: id, recipients: RECIPIENTS }),
+      write: true,
+      run: ({ workOrder: orderId, recipients }) =>
+        issueOrder(orderId, recipients).map((invoice) => ({
+          id: invoice.id,
+          number: invoice.number,
+        })),
+    }),
+    // Who the job's invoices still to be issued are for: the choice's defaults.
+    "billing.invoice.payers": operation({
+      input: z.object({ workOrder: id }),
+      run: ({ workOrder: orderId }) => {
+        const order = requiredOrder(orderId);
+        return [...new Set(plansOf(order).map(({ account }) => account))]
+          .filter((account) => !isInvoiced(order.id, account))
+          .map((account) => ({ account, name: customerOf(account).name }));
+      },
     }),
     // Proforma yazdır (ux/oto-servis.md 1.2): the work order's counted lines as a proforma per
     // payer, final at once; the one made before is printed again while it still says the same
@@ -932,6 +981,55 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           };
         }),
     }),
+    // The invoice alone is taken back (its number is never given again): the work stays handed
+    // over, its debt and the money taken for it stay as they are, and it can be invoiced again.
+    "billing.invoice.cancel": operation({
+      input: z.object({ invoice: id }),
+      write: true,
+      run: ({ invoice: invoiceId }) => {
+        const invoice = requiredInvoice(invoiceId);
+        if (invoice.status === "cancelled")
+          throw serviceError("CONFLICT", world.texts.invoiceCancelled, {
+            details: { reason: "invoiceCancelled" },
+          });
+        const cancelled = documents.cancel(invoice.id, {
+          reason: world.texts.invoiceCancelReason,
+          // An invoice dated ahead is taken back on its own day.
+          date: invoice.date > world.today() ? invoice.date : world.today(),
+        });
+        return { id: cancelled.id, number: cancelled.number };
+      },
+    }),
+    // A payment taken by mistake: the money goes back out of where it came into and the debt it
+    // closed is open again. One of a closed till day goes out today, so that day stays as counted.
+    "billing.payment.cancel": operation({
+      input: z.object({ payment: id }),
+      write: true,
+      run: ({ payment }) => {
+        const movement = treasury.getMovement(payment as never);
+        if (
+          !(PAYMENT_KINDS as readonly string[]).includes(movement.kind) ||
+          movement.reversalOf !== null
+        )
+          throw serviceError("INVALID", world.texts.notPayment, {
+            details: { reason: "notPayment" },
+          });
+        treasury.takeBack(movement.id, {
+          reason: world.texts.paymentCancelReason.replace(
+            "{number}",
+            movement.number ?? ""
+          ),
+        });
+        const order =
+          movement.sourceType === WORK_ORDER_TYPE
+            ? workOrders.getWorkOrder({ id: movement.sourceId as string })
+            : null;
+        // The debt open again takes what the customer has over from other payments.
+        if (order !== null) debts.settleOwn(order);
+        else party.ledger.settle(movement.partyAccountId as never);
+        return { id: movement.id, number: movement.number };
+      },
+    }),
     "billing.payment.collect": operation({
       input: z.object({
         account: id.optional(),
@@ -961,7 +1059,10 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           invoiceId === undefined ? null : requiredInvoice(invoiceId);
         const order = orderId === undefined ? null : requiredOrder(orderId);
         const accountId =
-          invoice?.accountId ?? order?.customerAccountId ?? account ?? null;
+          (invoice === null ? null : debts.payerOf(invoice)) ??
+          order?.customerAccountId ??
+          account ??
+          null;
         if (accountId === null)
           throw serviceError("INVALID", world.texts.collectAccount, {
             fields: [{ field: "account", message: world.texts.collectAccount }],
@@ -1065,9 +1166,14 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         const accountIds = (
           db
             .prepare(
-              `SELECT DISTINCT m.account_id AS id
-               FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
-               WHERE m.side = 'debit' AND o.open_amount > 0`
+              `WITH owing AS (
+                 SELECT DISTINCT m.account_id AS id
+                 FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
+                 WHERE m.side = 'debit' AND o.open_amount > 0)
+               SELECT id FROM owing
+               UNION SELECT d.account_id FROM service_invoice_payer p
+                 JOIN commercialdocument_document d ON d.id = p.document_id
+                 WHERE p.deleted_at IS NULL AND p.account_id IN (SELECT id FROM owing)`
             )
             .all() as { id: string }[]
         ).map((row) => row.id);

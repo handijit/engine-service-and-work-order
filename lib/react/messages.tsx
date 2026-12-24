@@ -162,20 +162,6 @@ const MessageButton = ({
   </Button>
 );
 
-/** A phone with its "Mesaj yaz" under it. */
-const PhoneWithMessage = ({
-  phone,
-  onWrite,
-}: {
-  readonly phone: string;
-  readonly onWrite: () => void;
-}): ReactElement => (
-  <span className="hd-service-phone">
-    <span className="hd-service-nowrap">{formatPhone(phone)}</span>
-    <MessageButton onClick={onWrite} />
-  </span>
-);
-
 export type { MessageAsk, MessageRecipient };
 export {
   MessageButton,
@@ -183,5 +169,4 @@ export {
   momentValues,
   objectMarkOf,
   objectValues,
-  PhoneWithMessage,
 };

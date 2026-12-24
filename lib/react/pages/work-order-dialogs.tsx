@@ -20,6 +20,7 @@ import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import { sayError, todayIso, useService, WholeNumberInput } from "../kit";
+import { useInvoiceRecipients } from "./invoice-recipients";
 
 /** What a job comes to in one of its two ways (`workorder.delivery`), in kuruş. */
 type JobAmount = {
@@ -87,6 +88,7 @@ const DeliveryDialog = ({
   const [method, setMethod] = useState("cash");
   const [dueOn, setDueOn] = useState(delivery.dueOn ?? "");
   const [isInvoice, setInvoice] = useState(false);
+  const invoiced = useInvoiceRecipients(workOrder, isInvoice);
   const [handedTo, setHandedTo] = useState("");
   const [label, setLabel] = useState("");
   const [missing, setMissing] = useState<{
@@ -122,6 +124,7 @@ const DeliveryDialog = ({
         version: delivery.version,
         vatIncluded: isVatIncluded,
         invoice: isInvoice,
+        ...(isInvoice ? { recipients: invoiced.recipients } : {}),
         ...(isCollecting ? { payment: { amount: paid, method } } : {}),
         ...(isOnCredit ? { dueOn } : {}),
         ...(handedTo.trim() === "" ? {} : { handedTo: handedTo.trim() }),
@@ -312,6 +315,7 @@ const DeliveryDialog = ({
             />
           </FormGridItem>
         )}
+        {invoiced.fields}
       </FormGrid>
     </WriteFormDialog>
   );

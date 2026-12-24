@@ -168,6 +168,69 @@ describe("transfer: the Excel export and the import's dry run", () => {
   );
 
   it(
+    "takes the devices in and out with their guarantee's day",
+    () => {
+      const world = createTestWorld({
+        modules: [
+          "core",
+          "party",
+          "attachments",
+          "outputs",
+          "asset",
+          "transfer",
+        ],
+      });
+      try {
+        save(world, "asset.type", { code: "K", name: "Kombi" });
+        save(world, "party.account", {
+          name: "Ayşe Yılmaz",
+          kind: "individual",
+        });
+        const row = [
+          "Kombi",
+          "KMB-1",
+          "Demirdöküm",
+          "Ayşe Yılmaz",
+          "31.01.2029",
+        ];
+        const mapping = {
+          type: 0,
+          code: 1,
+          name: 2,
+          owner: 3,
+          warranty_ends_on: 4,
+        };
+        const commit = (rows: string[][]) =>
+          world.call("asset.object:import-commit", {
+            fileName: "cihazlar.xlsx",
+            rows,
+            mapping,
+          });
+        expect(commit([row])).toMatchObject({ ok: true });
+        const exported = (): Record<string, unknown> => {
+          const [table] = valueOf<Table[]>(
+            world.call("transfer.export.tables", { kinds: ["asset.object"] })
+          ) as [Table];
+          return Object.fromEntries(
+            table.columns.map(({ header }, index) => [
+              header,
+              table.rows[0]?.[index],
+            ])
+          );
+        };
+        expect(exported()).toMatchObject({ Ad: "Demirdöküm" });
+        expect(
+          world.read("SELECT ends_on FROM service_object_warranty")
+        ).toEqual([{ ends_on: "2029-01-31" }]);
+        expect(exported()["Garanti bitişi"]).toBeTruthy();
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
     "verifies the journal; a module off has no kinds",
     () => {
       const world = createTestWorld({
@@ -194,12 +257,17 @@ describe("transfer: the Excel export and the import's dry run", () => {
           valueOf<{ kind: string }[]>(world.call("transfer.import.kinds")).map(
             (kind) => kind.kind
           )
-        ).toEqual(["party.account", "catalog.product"]);
+        ).toEqual(["party.account", "catalog.product", "asset.object"]);
         expect(
           valueOf<Table[]>(world.call("transfer.export.tables")).map(
             (table) => table.name
           )
-        ).toEqual(["Müşteriler", "Ürünler ve hizmetler", "İş emirleri"]);
+        ).toEqual([
+          "Müşteriler",
+          "Ürünler ve hizmetler",
+          "Cihazlar",
+          "İş emirleri",
+        ]);
         expect(
           rowOf(
             world.call("party.account:save", { name: "A", kind: "individual" })

@@ -39,7 +39,12 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { MenuItem } from "@handijitcom/ui";
-import { moneyCell, numberCell } from "@handijitcom/ui/table-cells";
+import {
+  dateCell,
+  moneyCell,
+  numberCell,
+  textCell,
+} from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
@@ -48,6 +53,7 @@ import {
   Reference,
   saveCell,
   sayError,
+  useCellSave,
   useLoad,
   useOpen,
   useRows,
@@ -110,6 +116,7 @@ type Quote = {
 
 type QuoteRow = {
   readonly id: string;
+  readonly version: number;
   readonly number: string | null;
   readonly revision: number;
   readonly date: string;
@@ -182,6 +189,7 @@ const QuotesTab = ({
   const [search, setSearch] = useState("");
   const [isNew, setNew] = useState(false);
   const list = useRows<QuoteRow>("sales.quote.list", { search });
+  const saveQuote = useCellSave("sales.quote", list.reload);
   const { rows } = list;
   return (
     <>
@@ -237,7 +245,15 @@ const QuotesTab = ({
             {
               key: "subject",
               label: "Konu",
-              render: (row) => (row.subject === "" ? "–" : row.subject),
+              render: (row) => row.subject,
+              // A quote given to the customer changes only by a new revision.
+              edit: textCell({
+                placeholder: "Konu yazın",
+                maxLength: 500,
+                value: (row) => row.subject,
+                canEdit: (row) => row.state === "draft",
+                onSave: (row, subject) => saveQuote(row, { subject }),
+              }),
             },
             {
               key: "date",
@@ -249,6 +265,14 @@ const QuotesTab = ({
               label: "Geçerlilik",
               render: (row) =>
                 row.validUntil === null ? "–" : formatDate(row.validUntil),
+              edit: dateCell({
+                value: (row) => row.validUntil,
+                canEdit: (row) => row.state === "draft",
+                onSave: (row, validUntil) =>
+                  validUntil === null
+                    ? "Geçerlilik gününü yazın."
+                    : saveQuote(row, { validUntil }),
+              }),
             },
             {
               key: "total",
@@ -1268,7 +1292,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
   const saveLine = (
     option: Option,
     line: QuoteLine,
-    fields: Partial<Pick<QuoteLine, "quantity" | "unitPrice">>
+    fields: Partial<Pick<QuoteLine, "description" | "quantity" | "unitPrice">>
   ): Promise<string | null> =>
     saveCell(async () => {
       await call("sales.quote.line.save", {
@@ -1364,6 +1388,18 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
             label: "Açıklama",
             isAlwaysVisible: true,
             render: (row) => row.description,
+            ...(isDraft
+              ? {
+                  edit: textCell<QuoteLine>({
+                    maxLength: 500,
+                    value: (row) => row.description,
+                    onSave: (row, description) =>
+                      description === ""
+                        ? "Açıklamayı yazın."
+                        : saveLine(option, row, { description }),
+                  }),
+                }
+              : {}),
           },
           {
             key: "kind",

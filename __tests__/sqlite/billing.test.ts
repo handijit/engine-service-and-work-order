@@ -388,3 +388,215 @@ describe("billing: collections", () => {
     SLOW
   );
 });
+
+describe("billing: an invoice and a payment taken back", () => {
+  /** An invoiced job of 120,00 TL paid in cash. */
+  const paidOrder = () => {
+    const { account, order } = completedOrder();
+    const draft = draftOf(order.id);
+    valueOf(
+      world.call("billing.invoice.issue", {
+        invoices: [{ id: draft.id, version: draft.version }],
+      })
+    );
+    const payment = valueOf<{ id: string }>(
+      world.call("billing.payment.collect", {
+        workOrder: order.id,
+        amount: 12_000,
+        method: "cash",
+      })
+    );
+    return { account, order, invoice: draft, payment };
+  };
+  const balanceOf = (account: string): unknown =>
+    rowOf(world.call("party.account:get", account)).balance;
+  const tillHolds = (): number =>
+    world.read<{ sum: number }>(
+      `SELECT COALESCE(SUM(m.amount), 0) AS sum FROM treasury_movement m
+       JOIN treasury_account a ON a.id = m.account_id WHERE a.kind = 'cash'`
+    )[0]?.sum ?? 0;
+  const collections = () =>
+    valueOf<Page>(world.call("workorder.view.collections", {})).rows;
+
+  it(
+    "cancels the invoice alone: the job, its debt and its payment stay, and it is invoiced again",
+    () => {
+      const { account, order, invoice } = paidOrder();
+      const before = rowOf(world.call("workorder.work-order:get", order.id));
+      valueOf(world.call("billing.invoice.cancel", { invoice: invoice.id }));
+      expect(
+        rowOf(world.call("billing.invoice:get", invoice.id))
+      ).toMatchObject({ status: "cancelled", open_amount: null });
+      expect(
+        rowOf(world.call("workorder.work-order:get", order.id)).status
+      ).toBe(before.status);
+      expect(balanceOf(account.id)).toBe(0);
+      expect(tillHolds()).toBe(12_000);
+      expect(
+        refusalOf(world.call("billing.invoice.cancel", { invoice: invoice.id }))
+          .code
+      ).toBe("CONFLICT");
+      const again = draftOf(order.id);
+      const [made] = valueOf<{ number: string }[]>(
+        world.call("billing.invoice.issue", {
+          invoices: [{ id: again.id, version: again.version }],
+        })
+      );
+      expect(made?.number).not.toBe(
+        rowOf(world.call("billing.invoice:get", invoice.id)).number
+      );
+      // Both stay in the list; the cancelled one is in no report.
+      expect(
+        (world.call("billing.invoice:list", {}) as Page).rows.map(
+          ({ status }) => status
+        )
+      ).toHaveLength(2);
+      expect(
+        valueOf<{ rows: Row[] }>(
+          world.call("dashboard.report.page", {
+            id: "service.r26",
+            request: { filters: {} },
+          })
+        ).rows
+      ).toMatchObject([{ values: { invoiced: 12_000 } }]);
+      expect(balanceOf(account.id)).toBe(0);
+    },
+    SLOW
+  );
+
+  it(
+    "cancels a payment: out of the till, back on the customer's debt, the invoice unpaid",
+    () => {
+      const { account, invoice, payment } = paidOrder();
+      valueOf(world.call("billing.payment.cancel", { payment: payment.id }));
+      expect(balanceOf(account.id)).toBe(12_000);
+      expect(tillHolds()).toBe(0);
+      expect(
+        rowOf(world.call("billing.invoice:get", invoice.id))
+      ).toMatchObject({ open_amount: 12_000 });
+      expect(collections()).toMatchObject([
+        { id: payment.id, amount: 12_000, isCancelled: 1 },
+      ]);
+      expect(
+        world.call("billing.payment.cancel", { payment: payment.id })
+      ).toMatchObject({ ok: false });
+      const reversal = world.read<{ id: string }>(
+        "SELECT id FROM treasury_movement WHERE reversal_of IS NOT NULL"
+      )[0] as { id: string };
+      expect(
+        world.call("billing.payment.cancel", { payment: reversal.id })
+      ).toMatchObject({ ok: false });
+    },
+    SLOW
+  );
+
+  it(
+    "cancels a payment of a closed till day by money out today; that day stays as counted",
+    () => {
+      const { account, payment } = paidOrder();
+      valueOf(
+        world.call("billing.cashSession.close", {
+          session: valueOf<{ session: { id: string } }>(
+            world.call("billing.cashSession.current", {})
+          ).session.id,
+          counted: 12_000,
+        })
+      );
+      valueOf(world.call("billing.payment.cancel", { payment: payment.id }));
+      expect(balanceOf(account.id)).toBe(12_000);
+      expect(tillHolds()).toBe(0);
+      expect(collections()).toMatchObject([{ id: payment.id, isCancelled: 1 }]);
+    },
+    SLOW
+  );
+
+  it(
+    "gives a cancelled deposit's debt what the customer has over",
+    () => {
+      const { account, order } = completedOrder();
+      const deposit = valueOf<{ id: string }>(
+        world.call("billing.deposit.take", {
+          workOrder: order.id,
+          amount: 12_000,
+          method: "card",
+        })
+      );
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: account.id,
+          amount: 5_000,
+          method: "cash",
+        })
+      );
+      valueOf(world.call("billing.payment.cancel", { payment: deposit.id }));
+      expect(balanceOf(account.id)).toBe(7_000);
+      expect(
+        valueOf<{ delivered: number }>(
+          world.call("billing.account.state", { account: account.id })
+        ).delivered
+      ).toBe(7_000);
+    },
+    SLOW
+  );
+
+  it(
+    "is made out to somebody else: the debt and the payment stay with the job's payer",
+    () => {
+      const { account, order, invoice } = paidOrder();
+      const right = save(world, "party.account", {
+        name: "Ayşe Demir",
+        kind: "individual",
+      });
+      valueOf(world.call("billing.invoice.cancel", { invoice: invoice.id }));
+      expect(
+        valueOf(world.call("billing.invoice.payers", { workOrder: order.id }))
+      ).toEqual([{ account: account.id, name: "Mert Kaya" }]);
+      const [made] = valueOf<{ id: string }[]>(
+        world.call("billing.invoice.issueWorkOrder", {
+          workOrder: order.id,
+          recipients: [{ payer: account.id, account: right.id }],
+        })
+      ) as [{ id: string }];
+      const row = () => rowOf(world.call("billing.invoice:get", made.id));
+      expect(row()).toMatchObject({
+        account: right.id,
+        payer: account.id,
+        party_name: "Ayşe Demir",
+        open_amount: 0,
+      });
+      expect(String(row().note)).toContain("İşin ödeyeni: Mert Kaya");
+      expect(balanceOf(account.id)).toBe(0);
+      expect(balanceOf(right.id)).toBe(0);
+      // The job is invoiced: not once more to its payer.
+      expect(
+        refusalOf(
+          world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
+        ).code
+      ).toBe("CONFLICT");
+      // The paper says nothing of an account the recipient does not have.
+      expect(
+        valueOf<{ html: string }>(
+          world.call("outputs.render", { output: "invoice", record: made.id })
+        ).html
+      ).not.toContain("Toplam borcunuz");
+      // Unpaid again, it is asked of the payer.
+      const payment = collections().find((each) => each.isCancelled !== 1);
+      valueOf(world.call("billing.payment.cancel", { payment: payment?.id }));
+      expect(balanceOf(account.id)).toBe(12_000);
+      expect(balanceOf(right.id)).toBe(0);
+      expect(
+        valueOf<Page>(world.call("billing.invoice.unpaid", {})).rows
+      ).toMatchObject([{ id: made.id, open_amount: 12_000 }]);
+      valueOf(
+        world.call("billing.payment.collect", {
+          invoice: made.id,
+          amount: 12_000,
+          method: "cash",
+        })
+      );
+      expect(balanceOf(account.id)).toBe(0);
+      expect(balanceOf(right.id)).toBe(0);
+    },
+    SLOW
+  );
+});

@@ -390,10 +390,12 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
           })
           .map((row) => {
             const figures = figuresOf(row.staffId, at);
+            const card = cards.get(row.staffId) as StaffRow;
             return {
               id: row.staffId,
+              version: card.version,
               name: row.name,
-              title: (cards.get(row.staffId) as StaffRow).title,
+              title: card.title,
               monthlySalary: row.monthlySalary,
               entitlement: figures.entitlement,
               paid: figures.paid,

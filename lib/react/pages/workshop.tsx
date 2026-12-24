@@ -8,7 +8,7 @@ import {
   findsText,
 } from "@handijitcom/engine-service-and-work-order";
 import { DataTable, formatDateTime, StatusBadge, toast } from "@handijitcom/ui";
-import { dateCell } from "@handijitcom/ui/table-cells";
+import { dateCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
@@ -193,7 +193,13 @@ const WorkshopPage = ({
               {
                 key: "title",
                 label: "Konu",
-                render: (row) => row.title ?? "–",
+                render: (row) => row.title,
+                edit: textCell({
+                  placeholder: "Konu yazın",
+                  value: (row) => row.title ?? "",
+                  canEdit: (row) => row.status === "booked",
+                  onSave: (row, title) => save(row, { title: title || null }),
+                }),
               },
               {
                 key: "status",

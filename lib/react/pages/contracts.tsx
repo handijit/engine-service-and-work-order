@@ -21,7 +21,6 @@ import {
   Button,
   Checkbox,
   ChipGroup,
-  Combobox,
   ConfirmDialog,
   DataTable,
   DateField,
@@ -55,7 +54,7 @@ import {
   useOpen,
   useService,
 } from "../kit";
-import { useSearch } from "../use-search";
+import { CustomerField } from "./customer-field";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 
@@ -394,70 +393,6 @@ const useSuppliers = (): readonly { value: string; label: string }[] => {
     value: row.id,
     label: row.name,
   }));
-};
-
-/** The customers to choose from, searched by name or phone as the user types. */
-const useCustomerSearch = (): {
-  readonly options: readonly { value: string; label: string }[];
-  readonly search: (text: string) => void;
-  readonly isLoading: boolean;
-} => {
-  const { call } = useService();
-  const [options, setOptions] = useState<
-    readonly { value: string; label: string }[]
-  >([]);
-  const asking = useSearch<Page<{ id: string; name: string }>>();
-  const search = (text: string): void => {
-    asking.run(
-      call<Page<{ id: string; name: string }>>("party.account:list", {
-        ...(text.trim() === "" ? {} : { search: text.trim() }),
-        limit: 50,
-      }),
-      (page) =>
-        setOptions(
-          (page?.rows ?? []).map((row) => ({ value: row.id, label: row.name }))
-        )
-    );
-  };
-  useEffect(() => {
-    search("");
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the first list once
-  }, []);
-  return { options, search, isLoading: asking.isLoading };
-};
-
-/** Müşteri, chosen by typing a name or a phone. */
-const CustomerField = ({
-  value,
-  onChange,
-  error,
-}: {
-  readonly value: string | null;
-  readonly onChange: (value: string | null) => void;
-  readonly error?: string | null | undefined;
-}): ReactElement => {
-  const customers = useCustomerSearch();
-  return (
-    <Field label="Müşteri" isRequired error={error ?? undefined}>
-      {(props) => (
-        <Combobox<string>
-          id={props.id}
-          label="Müşteri"
-          options={[...customers.options]}
-          value={value}
-          onChange={onChange}
-          onSearch={customers.search}
-          isLoading={customers.isLoading}
-          labels={{
-            placeholder: "Müşteri seçin",
-            searchPlaceholder: "Ad ya da telefonla arayın",
-            emptyMessage: "Bulunamadı.",
-            clearLabel: "Seçimi kaldır",
-          }}
-        />
-      )}
-    </Field>
-  );
 };
 
 /** One of a few choices as chips; one is always chosen. */

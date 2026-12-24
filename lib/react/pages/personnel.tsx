@@ -38,6 +38,7 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { StatusTone } from "@handijitcom/ui";
+import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { Fragment, useState } from "react";
 
@@ -46,6 +47,7 @@ import {
   Reference,
   sayError,
   todayIso,
+  useCellSave,
   useLoad,
   useOpen,
   useService,
@@ -59,6 +61,7 @@ import type { ServiceRoute } from "../routes";
 /** A row of the list, `personnel.summary`'s. */
 type StaffRow = {
   readonly id: string;
+  readonly version: number;
   readonly name: string;
   readonly title: string;
   readonly monthlySalary: number | null;
@@ -259,6 +262,7 @@ const PersonnelPage = ({
     [month, tab, search, round]
   );
   const rows = load.data?.rows ?? [];
+  const save = useCellSave("staff.employee", load.reload);
   const saved = (): void => {
     setDialog(null);
     setRound((value) => value + 1);
@@ -383,11 +387,17 @@ const PersonnelPage = ({
             {
               key: "title",
               label: "Görev",
-              render: (row) => row.title || "–",
+              render: (row) => row.title,
+              edit: textCell({
+                placeholder: "Görev yazın",
+                value: (row) => row.title,
+                onSave: (row, title) => save(row, { title: title || null }),
+              }),
             },
             {
               key: "salary",
               label: "Aylık net maaş",
+              // A salary has the month it begins in: it is changed on the person's page.
               // "–" without a salary: a numeric column, not a bare amount (qa format.money).
               isNumeric: true,
               readOnly: "page",

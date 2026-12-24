@@ -23,6 +23,7 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { DataTableColumn, MenuItem } from "@handijitcom/ui";
+import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
 
@@ -32,6 +33,7 @@ import {
   todayIso,
   useLoad,
   useOpen,
+  usePhoneSave,
   useRows,
   useService,
 } from "../kit";
@@ -231,6 +233,8 @@ const StoragePage = ({
         : Promise.resolve([] as readonly UncollectedRow[]),
     [tab, round]
   );
+  const saveSeasonPhone = usePhoneSave(season.reload);
+  const saveOwnerPhone = usePhoneSave(uncollected.reload);
 
   const intake = (): void => navigation.navigate({ view: "intake" });
   const openSet = (id: string): void =>
@@ -456,23 +460,28 @@ const StoragePage = ({
             onRowActivate={(row) => openSet(row.source)}
             columns={[
               {
-                // The number to call under the name: a call list's two facts in one place.
                 key: "customer",
-                label: "Müşteri ve telefon",
+                label: "Müşteri",
                 isAlwaysVisible: true,
                 render: (row) => (
-                  <span className="hd-service-stack">
-                    <Reference
-                      text={row.customer}
-                      onOpen={open("customer", row.account)}
-                    />
-                    <span className="hd-service-sub">
-                      {row.phone === null
-                        ? "–"
-                        : (formatPhone(row.phone) ?? row.phone)}
-                    </span>
-                  </span>
+                  <Reference
+                    text={row.customer}
+                    onOpen={open("customer", row.account)}
+                  />
                 ),
+              },
+              {
+                key: "phone",
+                label: "Telefon",
+                render: (row) =>
+                  row.phone === null ? null : formatPhone(row.phone),
+                edit: textCell({
+                  type: "tel",
+                  placeholder: "Telefon ekleyin",
+                  value: (row) => row.phone ?? "",
+                  onSave: (row, phone) =>
+                    saveSeasonPhone(row.account, row.phone, phone),
+                }),
               },
               {
                 key: "plate",
@@ -596,9 +605,15 @@ const StoragePage = ({
               {
                 key: "phone",
                 label: "Telefon",
-                render: (row) => (
-                  <span className="hd-service-nowrap">{row.phone ?? "–"}</span>
-                ),
+                render: (row) =>
+                  row.phone === null ? null : formatPhone(row.phone),
+                edit: textCell({
+                  type: "tel",
+                  placeholder: "Telefon ekleyin",
+                  value: (row) => row.phone ?? "",
+                  onSave: (row, phone) =>
+                    saveOwnerPhone(row.item.account, row.phone, phone),
+                }),
               },
               {
                 key: "waiting",

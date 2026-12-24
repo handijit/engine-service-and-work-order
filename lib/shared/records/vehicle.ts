@@ -6,10 +6,6 @@ import { modulePermissions } from "../permissions";
  * Araç (`vehicle.profile`): domain-vehicle's card on its asset object (plate, chassis number,
  * the inspection and insurance end days of section 2), with its owner. The plate and the chassis
  * number are checked by `vehicle.validate`'s rules (`@handijitcom/tr`, domain-vehicle).
- *
- * TODO(owner): the engine document has no record of its own for the vehicle (section 4.2 lists
- * `asset.object`, section 6.2 maps oto servis's "Araç kartı" to `objects`); this record is the
- * vehicle fields' form until that is decided.
  */
 const VEHICLE = defineRecord({
   id: "vehicle",

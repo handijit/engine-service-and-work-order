@@ -9,6 +9,8 @@ import {
 import { formatCashDifference } from "@handijitcom/domain-treasury";
 import { invoiceStatus } from "@handijitcom/engine-service-and-work-order";
 import {
+  Button,
+  ConfirmDialog,
   DataTable,
   Field,
   FormGrid,
@@ -22,6 +24,8 @@ import {
   StatusBadge,
   toast,
   TotalsList,
+  UISize,
+  UIVariant,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
@@ -52,6 +56,8 @@ type Invoice = {
   readonly open_amount: number;
   readonly note: string | null;
   readonly work_order: string | null;
+  /** Whose debt it is of; another than `account` when it was made out to somebody else. */
+  readonly payer: string | null;
   readonly subtotal?: number;
   readonly vat_total?: number;
   /** The e-document recorded for it (ORTAK §13). */
@@ -66,6 +72,9 @@ type Collection = {
   readonly customerId: string | null;
   readonly customer: string;
   readonly description: string | null;
+  /** `collection` or `down_payment`. */
+  readonly kind: string;
+  readonly isCancelled: number;
 };
 
 type Session = {
@@ -114,6 +123,7 @@ type ClosedDay = {
 const MONEY_KINDS: Readonly<Record<string, string>> = {
   collection: "Tahsilat",
   down_payment: "Kapora",
+  refund: "Ödeme iptali",
   expense: "Personel",
   payment: "Ödeme",
   income: "Gelir",
@@ -160,11 +170,12 @@ const BillingPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { print, has, lower, profile } = useService();
+  const { call, print, has, lower, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "invoices");
   const [isListingClosed, setListingClosed] = useState(false);
+  const [cancelling, setCancelling] = useState<Collection | null>(null);
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
   const asked = { search };
@@ -204,6 +215,16 @@ const BillingPage = ({
           : tab === "unpaid"
             ? unpaid
             : invoices;
+  const cancelPayment = async (payment: Collection): Promise<void> => {
+    try {
+      await call("billing.payment.cancel", { payment: payment.id });
+      toast.success(`${formatMoney(payment.amount)} ödeme iptal edildi.`);
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    setCancelling(null);
+    setRound((value) => value + 1);
+  };
   return (
     <>
       <ListPage
@@ -372,12 +393,44 @@ const BillingPage = ({
                 render: (row) => METHODS[row.method ?? ""] ?? "–",
               },
               {
+                key: "kind",
+                label: "Tür",
+                render: (row) => MONEY_KINDS[row.kind],
+              },
+              {
+                key: "status",
+                label: "Durum",
+                render: (row) =>
+                  row.isCancelled === 1 ? (
+                    <StatusBadge tone="neutral">İptal</StatusBadge>
+                  ) : (
+                    <StatusBadge tone="success">Alındı</StatusBadge>
+                  ),
+              },
+              {
                 key: "amount",
                 label: "Tutar",
                 isMoney: true,
                 readOnly: "final" as const,
                 isAlwaysVisible: true,
                 render: (row) => formatMoney(row.amount),
+              },
+              {
+                key: "actions",
+                srLabel: "İşlemler",
+                isPrintHidden: true,
+                render: (row) =>
+                  row.isCancelled === 1 ? (
+                    "–"
+                  ) : (
+                    <Button
+                      variant={UIVariant.SECONDARY}
+                      size={UISize.SMALL}
+                      onClick={() => setCancelling(row)}
+                    >
+                      Ödemeyi iptal et
+                    </Button>
+                  ),
               },
             ]}
           />
@@ -448,6 +501,17 @@ const BillingPage = ({
       {isListingClosed ? (
         <ClosedDaysDialog onClose={() => setListingClosed(false)} />
       ) : null}
+      {cancelling === null ? null : (
+        <ConfirmDialog
+          isOpen
+          title="Ödeme iptal edilsin mi?"
+          description={`${cancelling.customer} · ${formatMoney(cancelling.amount)}. Tutar kasadan ya da bankadan düşer, müşterinin borcuna geri yazılır. Kesilmiş fatura değişmez.`}
+          confirmLabel="Ödemeyi iptal et"
+          variant="destructive"
+          onClose={() => setCancelling(null)}
+          onConfirm={() => cancelPayment(cancelling)}
+        />
+      )}
     </>
   );
 };
@@ -529,6 +593,7 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [isPaying, setPaying] = useState(false);
+  const [isCancelling, setCancelling] = useState(false);
   const [round, setRound] = useState(0);
   const load = useLoad(async () => {
     const invoice = await call<Invoice>("billing.invoice:get", id);
@@ -541,14 +606,19 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
           ).catch(() => null);
     // Tahsil et offers the customer's Güncel borç (ORTAK §17).
     const account =
-      invoice.account === null
+      invoice.payer === null
         ? null
         : await call<AccountStateRow>("billing.account.state", {
-            account: invoice.account,
+            account: invoice.payer,
           }).catch(() => null);
+    const payer =
+      invoice.payer === null || invoice.payer === invoice.account
+        ? null
+        : await call<{ name: string }>("party.account:get", invoice.payer);
     return {
       ...invoice,
       workOrderCode: order?.code ?? null,
+      payerName: payer?.name ?? null,
       owed: account?.balance ?? invoice.open_amount,
     };
   }, [id, round]);
@@ -558,16 +628,22 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
     invoice.open_amount > 0 &&
     invoice.status !== "draft" &&
     invoice.status !== "cancelled";
-  // ORTAK §13: an issued invoice's e-Belge part (the file, the recorded e-document).
-  const eInvoice = useEInvoice(
-    id,
+  const isStanding =
     invoice !== null &&
-      invoice.number !== null &&
-      invoice.status !== "draft" &&
-      invoice.status !== "cancelled" &&
-      invoice.status !== "rejected",
-    invoice?.number ?? ""
-  );
+    invoice.number !== null &&
+    !["draft", "cancelled", "rejected"].includes(invoice.status);
+  const cancel = async (): Promise<void> => {
+    try {
+      await call("billing.invoice.cancel", { invoice: id });
+      toast.success("Fatura iptal edildi.");
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    setCancelling(false);
+    setRound((value) => value + 1);
+  };
+  // ORTAK §13: an issued invoice's e-Belge part (the file, the recorded e-document).
+  const eInvoice = useEInvoice(id, isStanding, invoice?.number ?? "");
   return (
     <>
       <RecordPage
@@ -613,6 +689,15 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
                     }),
                 },
               ]),
+          ...(isStanding
+            ? [
+                {
+                  id: "cancel",
+                  label: "Faturayı iptal et",
+                  onSelect: () => setCancelling(true),
+                },
+              ]
+            : []),
         ]}
         isLoading={load.isLoading && invoice === null}
         error={load.error}
@@ -631,11 +716,24 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
                     <FormGrid>
                       <FormGridItem span={4}>
                         <ReadOnlyValue
-                          label="Müşteri"
+                          label={
+                            invoice.payerName === null
+                              ? "Müşteri"
+                              : "Fatura alıcısı"
+                          }
                           value={invoice.party_name}
                           onOpen={open("customer", invoice.account)}
                         />
                       </FormGridItem>
+                      {invoice.payerName === null ? null : (
+                        <FormGridItem span={4}>
+                          <ReadOnlyValue
+                            label="İşin ödeyeni"
+                            value={invoice.payerName}
+                            onOpen={open("customer", invoice.payer)}
+                          />
+                        </FormGridItem>
+                      )}
                       {invoice.work_order === null ? null : (
                         <FormGridItem span={4}>
                           <ReadOnlyValue
@@ -688,11 +786,26 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
         ]}
       />
       {eInvoice.dialog}
+      {isCancelling && invoice !== null ? (
+        <ConfirmDialog
+          isOpen
+          title="Fatura iptal edilsin mi?"
+          description={`${invoice.number ?? ""} listede "İptal" yazısıyla kalır. İş ve alınan ödeme değişmez; fatura yeniden kesilebilir.${
+            (invoice.e_document_number ?? "") === ""
+              ? ""
+              : ` ${invoice.e_document_number ?? ""} numaralı e-belge burada iptal edilmez, kesildiği yerde ayrıca iptal edin.`
+          }`}
+          confirmLabel="Faturayı iptal et"
+          variant="destructive"
+          onClose={() => setCancelling(false)}
+          onConfirm={cancel}
+        />
+      ) : null}
       {isPaying && invoice !== null ? (
         <CollectFor
           target={{ invoice: invoice.id }}
           suggested={invoice.owed}
-          title={`Tahsil et · ${invoice.party_name}`}
+          title={`Tahsil et · ${invoice.payerName ?? invoice.party_name}`}
           onClose={() => setPaying(false)}
           onCollected={() => {
             setPaying(false);

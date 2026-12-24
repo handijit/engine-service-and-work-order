@@ -132,6 +132,7 @@ describe("devices", () => {
           type: klima.id,
           code: "MSZ-001",
           inServiceOn: "2024-05-02",
+          warrantyEndsOn: "2027-05-02",
           note: "Salon",
         })
       );
@@ -140,6 +141,7 @@ describe("devices", () => {
       ).toMatchObject({
         name: "Mitsubishi Electric MSZ-HR35",
         inServiceOn: "2024-05-02",
+        warrantyEndsOn: "2027-05-02",
         note: "Salon",
         custom: { unite: "ic" },
       });

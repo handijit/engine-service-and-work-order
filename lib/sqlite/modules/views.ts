@@ -1,6 +1,8 @@
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import { z } from "zod";
 
+import { REFUNDED_SQL } from "../documents";
+import { WARRANTY_ENDS_SQL } from "../object-warranty";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import {
@@ -51,6 +53,7 @@ type WorkOrderView = {
 /** An object (a vehicle, a device) as a list shows it, with its owner. */
 type ObjectView = {
   readonly id: string;
+  readonly version: number;
   readonly code: string;
   readonly name: string;
   /** The object type's name. */
@@ -60,6 +63,7 @@ type ObjectView = {
   readonly owner: string;
   readonly phone: string;
   readonly lastVisit: string | null;
+  readonly warrantyEndsOn: string | null;
 };
 
 /** The search over a customer's name, phone and an object's code (each word starts a word). */
@@ -188,7 +192,7 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           AND s.role = 'owner' AND s.to_date IS NULL AND s.deleted_at IS NULL
           ORDER BY s.from_date DESC LIMIT 1)`;
         return readPage<ObjectView>(db, {
-          select: `o.id AS id, COALESCE(service_object_code(o.id, o.code), o.code) AS code,
+          select: `o.id AS id, o.version AS version, ${WARRANTY_ENDS_SQL} AS warrantyEndsOn, COALESCE(service_object_code(o.id, o.code), o.code) AS code,
             COALESCE(${vehicle.name}, NULLIF(o.name, ''), '') AS name,
             (SELECT t.name FROM asset_type t WHERE t.id = o.type_id) AS type, a.id AS ownerId,
             COALESCE(a.version, 0) AS ownerVersion, COALESCE(a.name, '') AS owner, COALESCE(c.phone, '') AS phone,
@@ -268,14 +272,17 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           customerId: string | null;
           customer: string;
           description: string | null;
+          kind: string;
+          isCancelled: number;
         }>(db, {
-          select: `m.id AS id, m.date AS date, m.amount AS amount, m.method AS method,
+          select: `m.id AS id, m.date AS date, m.amount AS amount, m.method AS method, m.kind AS kind,
+                (m.reversed_by IS NOT NULL OR ${REFUNDED_SQL}) AS isCancelled,
                 a.id AS customerId, COALESCE(a.name, m.party_name, '') AS customer,
                 m.description AS description`,
           from: "treasury_movement m LEFT JOIN party_account a ON a.id = m.party_account_id",
           where: allOf([
             {
-              sql: "m.deleted_at IS NULL AND m.kind = 'collection' AND m.reversed_by IS NULL",
+              sql: "m.deleted_at IS NULL AND m.kind IN ('collection', 'down_payment') AND m.reversal_of IS NULL",
               params: [],
             },
             search === undefined || search.trim() === ""

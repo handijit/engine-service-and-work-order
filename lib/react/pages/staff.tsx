@@ -11,11 +11,11 @@ import {
   StatusBadge,
   toast,
 } from "@handijitcom/ui";
-import { textCell } from "@handijitcom/ui/table-cells";
+import { checkCell, selectCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useCellSave, useLoad, useService } from "../kit";
+import { saveCell, sayError, useCellSave, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
 
 type Employee = {
@@ -128,6 +128,20 @@ const StaffPage = (): ReactElement => {
               label: "Takvimde",
               render: (row) =>
                 resourceOf(row.id) === undefined ? "Hayır" : "Evet",
+              // Its place in the plan is made once and stays with its past.
+              edit: checkCell({
+                value: (row) => resourceOf(row.id) !== undefined,
+                canEdit: (row) => resourceOf(row.id) === undefined,
+                onSave: (row) =>
+                  saveCell(async () => {
+                    await call("planning.resource:save", {
+                      name: row.name,
+                      employee: row.id,
+                      ...(row.phone === null ? {} : { phone: row.phone }),
+                    });
+                    staff.reload();
+                  }),
+              }),
             },
             {
               key: "active",
@@ -138,6 +152,15 @@ const StaffPage = (): ReactElement => {
                 ) : (
                   <StatusBadge tone="neutral">Ayrıldı</StatusBadge>
                 ),
+              edit: selectCell<Employee, "working" | "left">({
+                options: [
+                  { value: "working", label: "Çalışıyor" },
+                  { value: "left", label: "Ayrıldı" },
+                ],
+                value: (row) => (row.active ? "working" : "left"),
+                canEdit: (row) => resourceOf(row.id) !== undefined,
+                onSave: (row, state) => save(row, { active: state !== "left" }),
+              }),
             },
           ]}
         />

@@ -55,6 +55,11 @@ const SERVICE_TEXTS = Object.freeze({
     "Bu işin kesilmiş faturası {invoice}, iş şimdi {total}. Kesilmiş fatura değişmez.",
   negativeStock: "{product} stoğu eksiye düştü: {quantity}.",
   notInvoice: "Bu belge bir satış faturası değil.",
+  invoicePayer: "İşin ödeyeni: {name}",
+  invoiceCancelled: "Bu fatura zaten iptal edilmiş.",
+  invoiceCancelReason: "Fatura iptal edildi",
+  notPayment: "Bu hareket bir müşteri ödemesi değil.",
+  paymentCancelReason: "{number} ödemesi iptal edildi",
   collectAccount:
     "Tahsilat için bir müşteri, {lower:workOrder} ya da fatura seçin.",
   dueBeforeToday: "Ödeme tarihi bugünden önce olamaz.",

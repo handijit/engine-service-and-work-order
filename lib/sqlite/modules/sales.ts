@@ -303,6 +303,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         const state = stateOf(row);
         return {
           id: row.id,
+          version: row.version,
           number: row.number,
           revision: row.revisionNo + 1,
           date: row.date,

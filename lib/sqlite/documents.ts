@@ -13,6 +13,16 @@ import type { ServiceWorld } from "./world";
 /** A document's polymorphic type (its movements', links' and stock movements' source). */
 const DOCUMENT_TYPE = "commercialdocument.document";
 
+/** Whether the document `d` of a query stands: final, neither cancelled nor rejected. */
+const STANDS_SQL = `d.status = 'final' AND d.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM commercialdocument_event taken
+    WHERE taken.document_id = d.id AND taken.kind IN ('cancelled', 'rejected'))`;
+
+/** Whether the payment `m` of a query was taken back after its till day closed (a refund). */
+const REFUNDED_SQL = `EXISTS (SELECT 1 FROM treasury_movement back
+  WHERE back.document_ref_type = 'treasury.movement' AND back.document_ref_id = m.id
+    AND back.kind = 'refund')`;
+
 /** A document's header and amounts as a document record's row (an invoice, a purchase order). */
 type DocumentRow = (
   document: Omit<CommercialDocument, "lines" | "taxes">
@@ -152,5 +162,7 @@ export {
   documentRecordOps,
   documentRow,
   ensureSeries,
+  REFUNDED_SQL,
   requiredDocument,
+  STANDS_SQL,
 };

@@ -564,7 +564,16 @@ const PartsPage = ({
               navigation.navigate({ view: "part", id: row.id })
             }
             columns={[
-              { key: "code", label: "Kod", render: (row) => row.code },
+              {
+                key: "code",
+                label: "Kod",
+                render: (row) => row.code,
+                edit: textCell({
+                  value: (row) => row.code,
+                  onSave: (row, code) =>
+                    code === "" ? "Kodu yazın." : save(row, { code }),
+                }),
+              },
               {
                 key: "name",
                 label: "Ad",

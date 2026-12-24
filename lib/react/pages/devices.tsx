@@ -51,6 +51,7 @@ type Device = {
   readonly owner: string | null;
   readonly ownerName: string;
   readonly inServiceOn: string | null;
+  readonly warrantyEndsOn: string | null;
   readonly note: string;
   readonly custom: Readonly<Record<string, unknown>>;
 };
@@ -136,6 +137,9 @@ const DeviceDialog = ({
   const [code, setCode] = useState(device?.code ?? "");
   const [name, setName] = useState(device?.name ?? "");
   const [inServiceOn, setInServiceOn] = useState(device?.inServiceOn ?? "");
+  const [warrantyEndsOn, setWarrantyEndsOn] = useState(
+    device?.warrantyEndsOn ?? ""
+  );
   const [custom, setCustom] = useState<Record<string, string>>(() =>
     device === undefined
       ? {}
@@ -191,6 +195,9 @@ const DeviceDialog = ({
         ...(device === undefined
           ? {}
           : { inServiceOn: inServiceOn === "" ? null : inServiceOn }),
+        ...(device === undefined && warrantyEndsOn === ""
+          ? {}
+          : { warrantyEndsOn: warrantyEndsOn === "" ? null : warrantyEndsOn }),
         custom: values,
       });
       toast.success(
@@ -286,6 +293,13 @@ const DeviceDialog = ({
             />
           </FormGridItem>
         )}
+        <FormGridItem span={6}>
+          <DayField
+            label="Garanti bitişi"
+            value={warrantyEndsOn}
+            onChange={setWarrantyEndsOn}
+          />
+        </FormGridItem>
         {(type?.fields ?? []).map((field) => (
           <FormGridItem key={field.key} span={6}>
             <Field

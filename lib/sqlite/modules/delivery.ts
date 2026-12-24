@@ -6,7 +6,8 @@ import { z } from "zod";
 
 import { lira, SALES_INVOICE } from "../debt";
 import type { Debts } from "../debt";
-import { operation, operationTable } from "../operation";
+import { STANDS_SQL } from "../documents";
+import { operation, operationTable, RECIPIENTS } from "../operation";
 import type { ModuleOps } from "../operation";
 import { orderAmounts } from "../order-amount";
 import { orderFlow } from "../order-flow";
@@ -62,9 +63,8 @@ const deliveryOperations = (
   /** A job opened again and changed after its invoice: an issued invoice stays as it is. */
   const invoiceDiffers = (orderId: string): string[] => {
     const { invoiced } = world.engine.db.all<{ invoiced: number | null }>(
-      `SELECT SUM(payable_amount) AS invoiced FROM commercialdocument_document
-        WHERE origin_type = ? AND origin_id = ? AND type = ?
-          AND status = 'final' AND deleted_at IS NULL`,
+      `SELECT SUM(d.payable_amount) AS invoiced FROM commercialdocument_document d
+        WHERE d.origin_type = ? AND d.origin_id = ? AND d.type = ? AND ${STANDS_SQL}`,
       WORK_ORDER_TYPE,
       orderId,
       SALES_INVOICE
@@ -142,6 +142,7 @@ const deliveryOperations = (
         /** "KDV dahil": the VAT is in the job's prices; else it comes on top. */
         vatIncluded: z.boolean().default(true),
         invoice: z.boolean().default(false),
+        recipients: RECIPIENTS,
         handedTo: z.string().trim().min(1).optional(),
         /** The labels of the kept goods handed back with it. */
         labels: z.array(z.string().min(1)).default([]),
@@ -154,6 +155,7 @@ const deliveryOperations = (
         dueOn,
         vatIncluded,
         invoice,
+        recipients,
         handedTo,
         labels,
       }) => {
@@ -181,7 +183,7 @@ const deliveryOperations = (
               world.registry.invoices.issue as NonNullable<
                 typeof world.registry.invoices.issue
               >
-            )(order.id)
+            )(order.id, recipients)
           : [];
         const receipt =
           payment === undefined

@@ -165,7 +165,15 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
       "write",
       "service.billing.issue"
     ),
+    "billing.invoice.payers": op("billing", "read"),
+    "billing.invoice.issueWorkOrder": op(
+      "billing",
+      "write",
+      "service.billing.issue"
+    ),
+    "billing.invoice.cancel": op("billing", "write", "service.billing.issue"),
     "billing.payment.collect": op("billing", "write", COLLECT),
+    "billing.payment.cancel": op("billing", "write", COLLECT),
     "billing.deposit.take": op("billing", "write", COLLECT),
     "billing.cashSession.open": op("billing", "write", COLLECT),
     "billing.cashSession.current": op("billing", "read"),

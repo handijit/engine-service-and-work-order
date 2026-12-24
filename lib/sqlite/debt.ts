@@ -141,6 +141,11 @@ type Debts = {
     status: string;
     payable: number;
   }) => number | null;
+  /** Whose debt an invoice is of: its payer, else who it is made out to. */
+  readonly payerOf: (invoice: {
+    id: string;
+    accountId: string | null;
+  }) => string | null;
   readonly state: (accountId: string) => AccountState;
   readonly statement: (
     accountId: string,
@@ -156,7 +161,7 @@ type Debts = {
     id: string;
     accountId: string;
     payable: number;
-  }) => AccountLine;
+  }) => AccountLine | null;
   readonly statementData: (
     accountId: string,
     customer: { name: string; phone: string | null },
@@ -284,7 +289,8 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
                AND a.reversed_by IS NULL), 0) AS here
          FROM treasury_movement t JOIN party_movement p ON p.id = t.party_movement_id
          WHERE t.source_type = ? AND t.source_id = ? AND t.deleted_at IS NULL
-           AND t.reversal_of IS NULL AND t.reversed_by IS NULL AND p.account_id = ?
+           AND t.reversal_of IS NULL AND t.reversed_by IS NULL AND p.reversed_by IS NULL
+           AND p.account_id = ?
          ORDER BY p.created_at, p.id`
       )
       .all(debt, WORK_ORDER_TYPE, order.id, order.customerAccountId) as {
@@ -322,8 +328,18 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     });
   };
 
+  const payerRow = db.prepare(
+    "SELECT account_id AS id FROM service_invoice_payer WHERE document_id = ? AND deleted_at IS NULL"
+  );
+  const payerOf = (invoice: {
+    id: string;
+    accountId: string | null;
+  }): string | null =>
+    (payerRow.get(invoice.id) as { id: string } | undefined)?.id ??
+    invoice.accountId;
+
   /**
-   * What is unpaid of an issued invoice: its work orders' debts on its account that are still
+   * What is unpaid of an issued invoice: its work orders' debts on its payer's account that are still
    * open, never more than it asks. Null for a draft or a cancelled invoice.
    */
   const invoiceOpen = (invoice: {
@@ -347,7 +363,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
            AND m.source_id IN (${INVOICE_ORDERS_SQL})`
       )
       .get(
-        invoice.accountId,
+        payerOf(invoice),
         WORK_ORDER_TYPE,
         ...invoiceOrdersParams(invoice.id)
       ) as { open: number };
@@ -666,16 +682,21 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       order.id,
     ]);
 
-  /** An invoice's line: its work orders' debt (or its own, a sale's) on its account. */
+  /**
+   * An invoice's line: its work orders' debt (or its own, a sale's) on its account; none on one made
+   * out to somebody who owes nothing for it.
+   */
   const invoiceLine = (invoice: {
     id: string;
     accountId: string;
     payable: number;
-  }): AccountLine =>
-    accountLine(invoice.accountId, invoice.payable, [
-      invoice.id,
-      ...invoiceOrders(invoice.id),
-    ]);
+  }): AccountLine | null =>
+    payerOf(invoice) === invoice.accountId
+      ? accountLine(invoice.accountId, invoice.payable, [
+          invoice.id,
+          ...invoiceOrders(invoice.id),
+        ])
+      : null;
 
   return {
     accountLine,
@@ -691,6 +712,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       0,
     setDue,
     invoiceOpen,
+    payerOf,
     state,
     statement,
   };

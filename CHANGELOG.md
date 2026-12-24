@@ -7,9 +7,27 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
-## [15.0.2] - 2026-12-24
+## [15.1.0] - 2026-12-24
+
+### Added
+
+- `billing.invoice.cancel` ("Faturayı iptal et" on the invoice's page): the invoice stays in the lists as "İptal"; the
+  job, its debt and its payment stay as they are and the job can be invoiced again.
+- `billing.payment.cancel` ("Ödemeyi iptal et" in Tahsilatlar): the money goes back out of its till or bank and the debt
+  is open again; one of a closed till day goes out today. Tahsilatlar lists the deposits and the cancelled payments too.
+- "Fatura kes" asks who the invoice is made out to (`recipients`, `billing.invoice.payers`,
+  `billing.invoice.issueWorkOrder`): the payer unless another customer is chosen. The debt and the payments stay with
+  the payer; the job, the invoice's page and its note say who pays (`service_invoice_payer`, migration step 2).
+- "Garanti bitişi" on a device's card (`warranty_ends_on`, `service_object_warranty`), in the list, the import and the
+  export (`asset.object`, where the objects are not vehicles): "Garantili yap" suggests by it, else by the installation
+  day as before.
+- Edited in their cells: a device's name, the phones of the call lists, a call's phone and complaint, a draft quote's
+  subject, validity and line descriptions, a part's code, an appointment's subject, a staff member's duty, plan place
+  and state.
 
 ### Fixed
+
+- A cancelled invoice counts in no report and in no comparison with the job's amount.
 
 - A part without a price shows "–" in its price cell; the part search says the stock before the code; the labour's
   fields and "Yapılan işler" stand as far apart as the page's other blocks.

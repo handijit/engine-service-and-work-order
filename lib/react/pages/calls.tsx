@@ -36,6 +36,7 @@ import {
   Textarea,
   toast,
 } from "@handijitcom/ui";
+import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useEffect, useRef, useState } from "react";
 
@@ -46,6 +47,7 @@ import {
   sayError,
   sentenceOf,
   todayIso,
+  useCellSave,
   useLoad,
   useOpen,
   useRows,
@@ -221,6 +223,7 @@ const CallsPage = ({
     [round]
   );
   const { rows } = queue;
+  const save = useCellSave("request.request", queue.reload);
   return (
     <>
       <ListPage
@@ -301,7 +304,14 @@ const CallsPage = ({
               key: "phone",
               label: "Telefon",
               render: (row) =>
-                row.phone === "" ? "–" : formatPhone(row.phone),
+                row.phone === "" ? null : formatPhone(row.phone),
+              edit: textCell({
+                type: "tel",
+                placeholder: "Telefon ekleyin",
+                value: (row) => row.phone,
+                canEdit: (row) => isOpen(row.status),
+                onSave: (row, phone) => save(row, { phone: phone || null }),
+              }),
             },
             {
               key: "device",
@@ -324,6 +334,17 @@ const CallsPage = ({
               key: "description",
               label: "Şikâyet",
               render: (row) => row.description,
+              edit: textCell({
+                maxLength: 2000,
+                value: (row) => row.description,
+                // A complaint of several lines is edited on the call's page.
+                canEdit: (row) =>
+                  isOpen(row.status) && !row.description.includes("\n"),
+                onSave: (row, description) =>
+                  description === ""
+                    ? "Şikâyeti yazın."
+                    : save(row, { description }),
+              }),
             },
             {
               key: "waited",

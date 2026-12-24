@@ -45,6 +45,15 @@ const INVOICE = defineRecord({
       readOnly: true,
     },
     party_name: { kind: "text", label: "Ünvan", readOnly: true, search: true },
+    // Whose debt it is of: who it is made out to, unless somebody else was chosen for it.
+    payer: {
+      kind: "ref",
+      label: "Ödeyen",
+      record: "account",
+      display: "name",
+      table: "party_account",
+      readOnly: true,
+    },
     work_order: {
       kind: "ref",
       label: { term: "workOrder" },

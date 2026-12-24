@@ -19,6 +19,7 @@ const EXPORT_KINDS = Object.freeze([
   "party.account",
   "catalog.product",
   "vehicle.profile",
+  "asset.object",
   "workorder.work-order",
 ]);
 
@@ -30,6 +31,7 @@ const IMPORT_KINDS = Object.freeze([
   "party.account",
   "catalog.product",
   "vehicle.profile",
+  "asset.object",
 ]);
 
 const definitionOf = (channel: string): RecordDefinition =>
@@ -50,7 +52,9 @@ const transferOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const call = (channel: string, input?: unknown): unknown =>
     (ops[channel] as (input?: unknown) => unknown)(input);
   const isKindOn = (channel: string): boolean =>
-    world.isModuleOn(definitionOf(channel).module);
+    world.isModuleOn(definitionOf(channel).module) &&
+    // Where the objects are vehicles, their card is the vehicle's.
+    (channel !== "asset.object" || !world.isModuleOn("vehicle"));
   const text = (ref: TextRef): string =>
     typeof ref === "string" ? ref : world.term(ref.term);
   const kindOf = (kind: string): string => {

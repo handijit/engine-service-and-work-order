@@ -46,6 +46,8 @@ const PARTS: readonly (readonly [table: string, column: string])[] = [
   ["safekeeping_custody", "item_id"],
   ["safekeeping_period", "item_id"],
   ["scheduling_allocation", "owner_id"],
+  ["service_invoice_payer", "document_id"],
+  ["service_object_warranty", "object_id"],
   ["service_work_order_fault", "work_order_id"],
   ["service_work_order_field", "work_order_id"],
   ["stock_movement", "variant_id"],

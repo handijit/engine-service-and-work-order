@@ -30,6 +30,7 @@ type WorkOrderRow = {
 /** An object as `workorder.view.objects` answers it. */
 type ObjectRow = {
   readonly id: string;
+  readonly version: number;
   readonly code: string;
   readonly name: string;
   /** The object type's name (Kombi, Klima ünitesi). */
@@ -40,6 +41,7 @@ type ObjectRow = {
   readonly owner: string;
   readonly phone: string;
   readonly lastVisit: string | null;
+  readonly warrantyEndsOn: string | null;
 };
 
 /** The states of a job that is not over. */

@@ -49,6 +49,7 @@ import { WarrantyDialog } from "./brand-claims";
 import { ExternalReturnDialog, ExternalSendDialog } from "./external";
 import type { External } from "./external";
 import { WorkOrderFault } from "./faults";
+import { InvoiceDialog } from "./invoice-recipients";
 import { MeasurementsTab, useMeasurementFormCount } from "./measurements";
 import type { AccountStateRow } from "./account";
 import {
@@ -107,6 +108,10 @@ type Invoice = {
   readonly status: string;
   readonly payable: number;
   readonly open_amount: number;
+  readonly account: string | null;
+  readonly party_name: string;
+  /** Whose debt it is of; another than `account` when it was made out to somebody else. */
+  readonly payer: string | null;
 };
 
 /** A proforma of the work order as `billing.proforma.list` answers it. */
@@ -184,6 +189,7 @@ const WorkOrderPage = ({
   const [pageRound, setPageRound] = useState(0);
   const [dialog, setDialog] = useState<
     | { kind: "collect" }
+    | { kind: "invoice" }
     | { kind: "waiting" }
     | { kind: "delivery"; delivery: Delivery }
     | { kind: "plan" }
@@ -271,6 +277,16 @@ const WorkOrderPage = ({
   const isFree = free !== null;
   const isOver = order !== null && OVER.includes(order.status);
   const issued = (data?.invoices ?? []).filter(isIssued);
+  // A cancelled invoice stays in the list; its customer can be invoiced again.
+  const listed = (data?.invoices ?? []).filter(
+    ({ status }) => status !== "draft"
+  );
+  const isUninvoiced =
+    issued.length === 0 ||
+    listed.some(
+      (row) =>
+        !isIssued(row) && !issued.some(({ payer }) => payer === row.payer)
+    );
   const proformas = data?.proformas ?? [];
 
   /** A step of the flow; a refusal is said, the page is read again either way. */
@@ -295,36 +311,6 @@ const WorkOrderPage = ({
       toast.error(sayError(error));
     }
     setBusy(false);
-    reload();
-  };
-
-  const invoice = async (): Promise<void> => {
-    if (order === null) return;
-    setBusy(true);
-    try {
-      const drafts = await call<string[]>("billing.invoice.fromWorkOrder", {
-        workOrder: order.id,
-      });
-      const rows = await Promise.all(
-        drafts.map((draft) => call<Invoice>("billing.invoice:get", draft))
-      );
-      const made = await call<{ number: string | null }[]>(
-        "billing.invoice.issue",
-        {
-          invoices: rows.map((row) => ({ id: row.id, version: row.version })),
-        }
-      );
-      toast.success(
-        `Fatura kesildi: ${made
-          .map((each) => each.number ?? "")
-          .filter(Boolean)
-          .join(", ")}.`
-      );
-    } catch (error) {
-      toast.error(sayError(error));
-    }
-    setBusy(false);
-    setTab("info");
     reload();
   };
 
@@ -524,12 +510,12 @@ const WorkOrderPage = ({
               ]
             : []),
           // A job handed over without its invoice can still have it.
-          ...(isOver && !isFree && issued.length === 0 && hasWork
+          ...(isOver && !isFree && isUninvoiced && hasWork
             ? [
                 {
                   id: "invoice",
                   label: "Fatura kes",
-                  onSelect: () => void invoice(),
+                  onSelect: () => setDialog({ kind: "invoice" }),
                 },
               ]
             : []),
@@ -681,6 +667,14 @@ const WorkOrderPage = ({
       label: "Fatura no",
       isAlwaysVisible: true,
       render: (row) => row.number ?? "Taslak",
+    },
+    {
+      key: "party",
+      label: "Alıcı",
+      render: (row) =>
+        row.payer === row.account
+          ? row.party_name
+          : `${row.party_name} (işin ödeyeninden farklı)`,
     },
     {
       key: "status",
@@ -900,7 +894,7 @@ const WorkOrderPage = ({
                         isLocked={order.status === "cancelled"}
                       />
                     ) : null}
-                    {issued.length + proformas.length === 0 ? (
+                    {listed.length + proformas.length === 0 ? (
                       <ContentCard title="Fatura ve tahsilat">
                         <p className="hd-service-line__note">
                           {`Henüz fatura yok. ${isField ? "İşi bitir" : "Teslim et"} penceresinde Fatura kes işaretlenince kesilir; öncesinde Proforma hazırla ile teklif verilir.`}
@@ -908,12 +902,12 @@ const WorkOrderPage = ({
                       </ContentCard>
                     ) : (
                       <>
-                        {issued.length === 0 ? null : (
+                        {listed.length === 0 ? null : (
                           <TableCard title="Faturalar">
                             <DataTable<Invoice>
                               label="Faturalar"
                               columns={invoiceColumns}
-                              rows={issued}
+                              rows={listed}
                               getRowKey={(row) => row.id}
                               onRowActivate={(row) =>
                                 navigation.navigate({
@@ -1021,6 +1015,17 @@ const WorkOrderPage = ({
               title={`Tahsil et · ${head.customer.name}`}
               onClose={() => setDialog(null)}
               onCollected={reload}
+            />
+          ) : null}
+          {dialog?.kind === "invoice" ? (
+            <InvoiceDialog
+              workOrder={order.id}
+              onClose={() => setDialog(null)}
+              onIssued={() => {
+                setDialog(null);
+                setTab("info");
+                reload();
+              }}
             />
           ) : null}
           {dialog?.kind === "delivery" ? (

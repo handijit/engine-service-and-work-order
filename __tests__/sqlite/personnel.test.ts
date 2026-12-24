@@ -258,6 +258,7 @@ describe("personnel: the staff ledger (tek hesap)", () => {
         expect(summary.rows).toEqual([
           {
             id: usta,
+            version: expect.any(Number) as number,
             name: "Cemal Usta",
             title: "Usta",
             monthlySalary: tl(30_000),

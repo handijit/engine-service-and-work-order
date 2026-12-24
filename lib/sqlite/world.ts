@@ -155,6 +155,9 @@ type WorkOrderSummaryQuery = {
  * Core's registration points (engine document section 2): an optional dependency's module
  * registers what it gives here, so the module that uses it never imports it.
  */
+/** Who a payer's invoice of a job is made out to, when it is not the payer. */
+type InvoiceRecipient = { readonly payer: string; readonly account: string };
+
 type ServiceRegistry = {
   readonly outputs: Map<string, OutputProvider>;
   /** A record's data for a message (`messaging.compose`), by its polymorphic type. */
@@ -192,7 +195,12 @@ type ServiceRegistry = {
   readonly invoices: {
     has: ((orderId: string) => boolean) | null;
     /** Issues a finished work order's invoices (one a payer) and answers their ids. */
-    issue: ((orderId: string) => readonly string[]) | null;
+    issue:
+      | ((
+          orderId: string,
+          recipients?: readonly InvoiceRecipient[]
+        ) => readonly string[])
+      | null;
   };
   /**
    * The installation packages (`packages.ts`): a package picked on a work order, the lines that
@@ -838,6 +846,7 @@ export type {
   OutputProvider,
   PlanAssignment,
   SafekeepingPort,
+  InvoiceRecipient,
   WorkOrderSummary,
   WorkOrderSummaryQuery,
   ServiceRegistry,

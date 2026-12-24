@@ -4,7 +4,7 @@ import {
   refusalOf,
 } from "@handijitcom/engine-kit";
 import type { Refusal } from "@handijitcom/engine-kit";
-import type { z } from "zod";
+import { z } from "zod";
 
 /**
  * A hand-written operation (engine document section 5.2): its input's Zod schema and its work.
@@ -17,6 +17,11 @@ type OperationSpec<S extends z.ZodType = z.ZodType> = {
   readonly write?: boolean;
   readonly run: (input: z.output<S>) => unknown;
 };
+
+/** Who a job's invoices are made out to, by their payer; the payer itself when not said. */
+const RECIPIENTS = z
+  .array(z.object({ payer: z.string().min(1), account: z.string().min(1) }))
+  .default([]);
 
 /** The answer of every hand-written operation: its value, or the refusal. */
 type OperationAnswer<T = unknown> =
@@ -82,4 +87,4 @@ const operationTable = (
   );
 
 export type { ModuleOps, OperationAnswer, OperationSpec, OperationWorld };
-export { operation, operationTable };
+export { operation, operationTable, RECIPIENTS };

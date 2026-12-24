@@ -6,6 +6,7 @@ import {
   Field,
   formatDate,
   formatDateTime,
+  formatPhone,
   FormGrid,
   FormGridItem,
   ReadOnlyValue,
@@ -14,6 +15,7 @@ import {
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
+import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
@@ -23,11 +25,12 @@ import {
   todayIso,
   useLoad,
   useOpen,
+  usePhoneSave,
   useService,
   WholeNumberInput,
 } from "../kit";
 import type { Page } from "../kit";
-import { MessageDialog, objectValues, PhoneWithMessage } from "../messages";
+import { MessageButton, MessageDialog, objectValues } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
 
 /** A row of Bakımı gelenler (`maintenance.due`). */
@@ -158,6 +161,7 @@ const MaintenancePage = (): ReactElement => {
       }),
     [search, round]
   );
+  const savePhone = usePhoneSave(due.reload);
   const called = async (row: DueRow): Promise<void> => {
     try {
       await call("maintenance.called", { plan: row.plan });
@@ -216,13 +220,24 @@ const MaintenancePage = (): ReactElement => {
               key: "phone",
               label: "Telefon",
               render: (row) =>
+                row.phone === null ? null : formatPhone(row.phone),
+              edit: textCell({
+                type: "tel",
+                placeholder: "Telefon ekleyin",
+                value: (row) => row.phone ?? "",
+                onSave: (row, phone) =>
+                  savePhone(row.account, row.phone, phone),
+              }),
+            },
+            {
+              key: "message",
+              label: "Mesaj",
+              isPrintHidden: true,
+              render: (row) =>
                 row.phone === null ? (
                   "–"
                 ) : (
-                  <PhoneWithMessage
-                    phone={row.phone}
-                    onWrite={() => setWriting(row)}
-                  />
+                  <MessageButton onClick={() => setWriting(row)} />
                 ),
             },
             {

@@ -12,6 +12,7 @@ import { z } from "zod";
 import { fieldOf, textOf as text } from "../values";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import { ownerSetter } from "../ownership";
+import { objectWarranties, WARRANTY_ENDS_SQL } from "../object-warranty";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import {
@@ -53,6 +54,7 @@ const OBJECT_SELECT = (today: string) => ({
     o.second_code AS second_code, NULLIF(o.name, '') AS name,
     o.status AS status,
     ${OWNER_SQL("o.id")} AS owner, o.in_service_on AS in_service_on,
+    ${WARRANTY_ENDS_SQL} AS warranty_ends_on,
     o.label_code AS label_code, NULLIF(o.note, '') AS note, o.parent_id AS parent`,
   params: [today, today],
 });
@@ -128,6 +130,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
   };
 
   const setOwner = ownerSetter(world);
+  const warranties = objectWarranties(world);
 
   /**
    * An object's code under its type's IMEI rule (`asset.imeiTypes`: a phone, a tablet): a code of
@@ -189,6 +192,8 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
         ...(has("note") ? { note: text(values.note) } : {}),
         ...(has("parent") ? { parentId: values.parent as string | null } : {}),
       });
+      if (has("warranty_ends_on"))
+        warranties.set(id, (values.warranty_ends_on as string | null) ?? null);
       if (has("owner")) setOwner(id, (values.owner as string | null) ?? null);
       return id;
     },

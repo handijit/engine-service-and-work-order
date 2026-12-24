@@ -53,11 +53,14 @@ const OWN_TABLES: Pick<
     ["service_past_job", "work_order_id"],
     ["service_past_job", "request_id"],
     ["service_past_job", "item_id"],
+    ["service_invoice_payer", "document_id"],
+    ["service_object_warranty", "object_id"],
   ],
   customer: [
     ["service_request", "account_id"],
     ["service_request", "contact_id"],
     ["service_recall", "account_id"],
+    ["service_invoice_payer", "account_id"],
   ],
   loose: ["service_recall.source_id"],
   roles: [

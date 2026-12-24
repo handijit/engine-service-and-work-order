@@ -11,6 +11,7 @@ import {
 import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { WARRANTY_ENDS_SQL } from "../object-warranty";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { orderAmounts } from "../order-amount";
@@ -293,16 +294,18 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       run: ({ workOrder }) => {
         const order = db
           .prepare(
-            `SELECT o.name AS name, o.in_service_on AS since FROM workorder_work_order w
+            `SELECT o.name AS name, o.in_service_on AS since, ${WARRANTY_ENDS_SQL} AS ends FROM workorder_work_order w
                LEFT JOIN asset_object o ON o.id = w.object_id WHERE w.id = ?`
           )
           .get(workOrder) as
-          { name: string | null; since: string | null } | undefined;
+          | { name: string | null; since: string | null; ends: string | null }
+          | undefined;
         if (order === undefined)
           notFound(world, "workOrder", "workOrderNotFound");
-        const { name, since } = order as {
+        const { name, since, ends } = order as {
           name: string | null;
           since: string | null;
+          ends: string | null;
         };
         // The brand whose name starts the device's ("Arçelik 9120 M" is an Arçelik).
         const key = uniqueKey(name ?? "");
@@ -314,10 +317,12 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
                 key === uniqueKey(each.name) ||
                 key.startsWith(`${uniqueKey(each.name)} `)
             ) ?? null;
+        // The day on the device's card stands; else the brand's months from the installation day.
         const endsOn =
-          brand === null || since === null
+          ends ??
+          (brand === null || since === null
             ? null
-            : addMonths(since, brand.warranty_months);
+            : addMonths(since, brand.warranty_months));
         return {
           brand:
             brand === null
@@ -329,6 +334,7 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
                 },
           since,
           endsOn,
+          isWritten: ends !== null,
           isCovered: endsOn !== null && world.today() <= endsOn,
         };
       },
