@@ -410,7 +410,7 @@ const INVARIANTS: readonly Invariant<World>[] = [
              COALESCE((SELECT SUM(amount) FROM party_movement
                 WHERE source_id = w.id AND side = 'debit' AND reversal_of IS NULL
                   AND reversed_by IS NULL), 0) AS debt,
-             (SELECT SUM(payable) FROM commercialdocument_document
+             (SELECT SUM(payable_base) FROM commercialdocument_document
                 WHERE origin_id = w.id AND type = 'sales_invoice'
                   AND status NOT IN ('draft', 'cancelled') AND deleted_at IS NULL) AS invoiced
            FROM workorder_work_order w

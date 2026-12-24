@@ -155,7 +155,7 @@ describe("S01: the workshop end to end", () => {
         // The photos, each with its tag (main stores the files).
         attach(world, order, [
           { tag: "intake", angle: "front", name: "on.jpg" },
-          { tag: "intake", angle: "rear", name: "arka.jpg" },
+          { tag: "intake", angle: "back", name: "arka.jpg" },
           { tag: "intake", angle: "left", name: "sol.jpg" },
           { tag: "intake", angle: "right", name: "sag.jpg" },
         ]);

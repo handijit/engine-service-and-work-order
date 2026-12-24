@@ -115,11 +115,6 @@ describe("S14: reservation and profitability", () => {
             ],
           }),
         ]);
-        // The part cost comes from the issues at the average cost (400,00 TL a unit).
-        const [profit] = valueOf<{ partCost: number }[]>(
-          world.call("workorder.profitability", { workOrders: [first] })
-        );
-        expect(profit?.partCost).toBe(120_000);
         // The same in R37: the short card, and its issues on the two orders.
         const short = reportPage(world, "R37");
         const quantities = (kind: string) =>
@@ -137,7 +132,7 @@ describe("S14: reservation and profitability", () => {
             .filter((row) => row.key.startsWith("u:"))
             .map((row) => row.values.kind_label)
         ).toContain("Eksik parçanın kullanıldığı iş emri");
-        // R16 reads the part cost of the order's lines.
+        // R16 reads the part cost from the issues at the average cost (400,00 TL a unit).
         const profitRows = reportRows(world, "R16");
         expect(
           profitRows.find(

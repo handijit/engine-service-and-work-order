@@ -169,10 +169,10 @@ describe("sample: measurements", () => {
                JOIN dynamicform_template t ON t.id = r.template_id WHERE t.code = ?`,
             code
           )[0]?.n as number;
-        // The 19 done kombi jobs fill it in turn, every third turn left out; the 17 done klima
+        // The 18 done kombi jobs fill it in turn, every third turn left out; the 16 done klima
         // jobs each a refill; a form the file lacks fills nothing.
         expect([count("YANMA"), count("GAZ"), count("YOK")]).toEqual([
-          13, 17, 0,
+          12, 16, 0,
         ]);
         const boilers = objects.filter((object) => object.type === "kombi");
         // Each on its job's day, not the load's: a device's two jobs 75 days apart.

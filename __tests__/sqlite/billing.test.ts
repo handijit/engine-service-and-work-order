@@ -85,7 +85,7 @@ describe("billing: the invoice names its work order, its object and its cards", 
       const card = save(world, "catalog.product", {
         code: "YF-01",
         name: "Yağ filtresi",
-        kind: "service",
+        kind: "stock",
         unit: "adet",
         sale_price: 6_000_000,
         vat_rate: 2000,
@@ -93,7 +93,6 @@ describe("billing: the invoice names its work order, its object and its cards", 
       valueOf(
         world.call("workorder.line.add", {
           workOrder: order.id,
-          kind: "service",
           product: card.id,
           quantity: 10_000,
         })
@@ -170,8 +169,8 @@ describe("billing: invoice drafts and their issue", () => {
       ).toMatchObject({ code: "NOT_FOUND", reason: "workOrderNotFound" });
       const { order } = completedOrder();
       const draft = draftOf(order.id);
-      // 100,00 less 10 % is 90,00; with 20 % VAT 108,00.
-      expect(draft).toMatchObject({ subtotal: 9_000, payable: 10_800 });
+      // 100,00 with 20 % VAT on top: 120,00.
+      expect(draft).toMatchObject({ subtotal: 10_000, payable: 12_000 });
       expect(
         refusalOf(
           world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
@@ -266,7 +265,7 @@ describe("billing: invoice drafts and their issue", () => {
       );
       expect(
         rowOf(world.call("billing.invoice:get", toInsurer as string))
-      ).toMatchObject({ account: insurer.id, subtotal: 9_000 });
+      ).toMatchObject({ account: insurer.id, subtotal: 10_000 });
       expect(
         refusalOf(
           world.call("billing.invoice.fromWorkOrder", { workOrder: insured.id })
@@ -360,17 +359,17 @@ describe("billing: collections", () => {
         })
       );
       expect(rowOf(world.call("party.account:get", account.id)).balance).toBe(
-        5_000
+        6_200
       );
-      // The 108,00 of the work less the 8,00 and the 50,00 paid: the invoice's unpaid part.
+      // The 120,00 of the work less the 8,00 and the 50,00 paid: the invoice's unpaid part.
       expect(
         rowOf(world.call("billing.invoice:get", draft.id)).open_amount
-      ).toBe(5_000);
+      ).toBe(6_200);
       // From the work order too: its customer's account, the rest of its debt.
       valueOf(
         world.call("billing.payment.collect", {
           workOrder: order.id,
-          amount: 5_000,
+          amount: 6_200,
           method: "cash",
         })
       );

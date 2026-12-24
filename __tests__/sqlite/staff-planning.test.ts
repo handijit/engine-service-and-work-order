@@ -379,11 +379,11 @@ describe("staff and planning: people, resources, the day plan and the board", ()
       expect(
         rowOf(world.call("workorder.work-order:get", first.id))
       ).toMatchObject({
-        status: "planned",
+        status: "in_progress",
         planned_start: "2026-11-12T10:00",
         planned_end: "2026-11-12T11:00",
       });
-      // Again: the same entry moves, the order stays planned.
+      // Again: the same entry moves, the order stays in work.
       const again = assign(first.id, ahmetResource, "2026-11-12T11:00");
       expect(assign(first.id, ahmetResource, "2026-11-12T11:00").plan).toBe(
         again.plan
@@ -615,8 +615,8 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         ?.result.rows.map((row) => [row.values.code, row.values.status]);
     expect(today()).toEqual(
       expect.arrayContaining([
-        [done.code, "Planlandı"],
-        [going.code, "Planlandı"],
+        [done.code, "Onarımda"],
+        [going.code, "Onarımda"],
       ])
     );
     valueOf(
@@ -629,6 +629,6 @@ describe("staff and planning: people, resources, the day plan and the board", ()
     );
     const left = today() ?? [];
     expect(left.map(([code]) => code)).not.toContain(done.code);
-    expect(left).toContainEqual([going.code, "Planlandı"]);
+    expect(left).toContainEqual([going.code, "Onarımda"]);
   });
 });

@@ -36,7 +36,7 @@ afterEach(() => {
 const orderOf = (
   account: string,
   coverage: object = {},
-  { covered = true, complete = true } = {}
+  { complete = true } = {}
 ): Row => {
   const order = save(world, "workorder.work-order", {
     type: type.id,
@@ -136,7 +136,7 @@ describe("billing: deposits, the till's session and the day end", () => {
       const invoice = valueOf<Printed>(
         world.call("outputs.render", { output: "invoice", record: draftId })
       ).html;
-      expect(invoice).toContain("Onarım");
+      expect(invoice).toContain("İşçilik");
       // Its deposits and the card collection are what was paid for it (ORTAK §17).
       expect(invoice).toContain(
         "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz"

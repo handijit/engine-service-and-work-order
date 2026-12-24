@@ -305,7 +305,8 @@ describe("the request module", () => {
       expect(order).toMatchObject({
         type: field.id,
         complaint: "Vestel çamaşır makinesi · Su boşaltmıyor",
-        status: "planned",
+        status: "open",
+        planned_start: "2026-12-19T10:00",
       });
       // The caller became a customer with the phone; the call names its service slip.
       expect(

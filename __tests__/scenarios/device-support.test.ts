@@ -357,7 +357,8 @@ describe("a phone repair's device, model prices and support periods", () => {
       // The delivery slip prints each class and its days.
       const slipOut = render("delivery-receipt", order);
       expect(slipOut).toContain("Kalite");
-      expect(slipOut).toContain("Ekran değişimi 1 Orijinal 180");
+      expect(slipOut).toContain("Ekran değişimi");
+      expect(slipOut).toContain("İşçilik 1 Orijinal 180");
       expect(slipOut).toContain("iPhone 13 batarya 1 Servis paketi 180");
       expect(
         valueOf<{ title: string }>(

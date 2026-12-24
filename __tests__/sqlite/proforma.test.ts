@@ -95,7 +95,7 @@ describe("billing: the proforma (ux/oto-servis.md 1.2)", () => {
           date: "2026-11-12",
           validUntil: "2026-11-27",
           party: "Ahmet Demir",
-          payable: 12_000,
+          payable: 10_000,
         },
       ]);
       // The same lines, still valid: the same proforma.
@@ -161,7 +161,7 @@ describe("billing: the proforma (ux/oto-servis.md 1.2)", () => {
         valueOf<{ html: string }>(
           world.call("outputs.render", { output: "proforma", record: bare })
         ).html
-      ).toContain("Arıza tespiti");
+      ).toContain("İşçilik");
       step(world, empty.id, "cancel", "Müşteri vazgeçti");
       expect(
         refusalOf(

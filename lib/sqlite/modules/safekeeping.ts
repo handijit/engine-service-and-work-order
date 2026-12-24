@@ -29,6 +29,7 @@ import {
   safekeepingUndoLabels,
 } from "../safekeeping-texts";
 import { storageOperations } from "./storage";
+import { orderFlow } from "../order-flow";
 import { pastDay, pastJobs } from "../past-jobs";
 import { notFound } from "../world";
 import { shownCode } from "../object-card";
@@ -65,6 +66,7 @@ const UNCOLLECTED_KIND = "safekeeping.uncollected";
 
 const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
   const { safekeeping, stock } = world.services;
+  const flow = orderFlow(world);
   const db = world.engine.context.db;
 
   /** The goods' warehouse, made the first time it is needed. */
@@ -145,8 +147,19 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
           loadIndex: textOf(value("load_index")),
         };
   };
-  /** A hand-back told on the engine's bus (a season's recall rows close on it). */
+  /**
+   * A hand-back told on the engine's bus (a season's recall rows close on it). A job handed over
+   * while its goods were kept closes with the last of them.
+   */
   const released = (itemId: string): string => {
+    const job = safekeeping.get(itemId as never)?.job;
+    if (
+      job?.type === WORK_ORDER_TYPE &&
+      world.services.workOrders.getWorkOrder({ id: job.id })?.status ===
+        "delivered" &&
+      port.openFor(job).length === 0
+    )
+      flow.step(job.id, "close");
     world.emit({ type: "safekeeping.item.released", id: itemId });
     return itemId;
   };

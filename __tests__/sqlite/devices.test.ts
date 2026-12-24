@@ -2,7 +2,6 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { step } from "../support/parts";
 import { deliver, refusalOf, save, SLOW, valueOf } from "../support/world";
 
 type DeviceType = {

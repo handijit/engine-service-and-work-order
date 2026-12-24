@@ -1,7 +1,7 @@
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { describe, expect, it } from "vitest";
 
-import { partLine, step } from "../support/parts";
+import { partLine } from "../support/parts";
 import {
   deliver,
   refusalOf,
@@ -133,9 +133,9 @@ describe("the sample beside the company's own money", () => {
           part.name
         );
         // The money taken against the job's debt is all that is on the account.
-        const total = valueOf<{ total: { gross: number } }>(
+        const { total } = valueOf<{ total: number }>(
           world.call("workorder.line.list", { workOrder: order.id })
-        ).total.gross;
+        );
         expect(
           valueOf(world.call("billing.account.state", { account: owner }))
         ).toMatchObject({ balance: total - 30_000 });

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { partCard } from "../support/parts";
 import {
-  deliver,
   refusalOf,
   save,
   setLabour,
@@ -332,17 +331,10 @@ describe("a job entered after its day", () => {
         }>(world.call("commission.period.compute", { startsOn, endsOn }))
           .period;
       const labour = (workOrder: string): void => {
-        valueOf(
-          world.call("workorder.line.add", {
-            workOrder,
-            kind: "labour",
-            description: "Bakım işçiliği",
-            unitPrice: 10_000_000,
-            vatRate: 2000,
-            quantity: 10_000,
-            employee: technician,
-          })
-        );
+        setLabour(world, workOrder, {
+          unitPrice: 10_000_000,
+          employee: technician,
+        });
       };
       labour(enter().id);
       const march = compute("2026-03-01", "2026-03-31");

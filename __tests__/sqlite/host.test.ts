@@ -10,7 +10,7 @@ import { SLOW } from "../support/world";
 
 describe("the data process over the same file again", () => {
   it(
-    "starts again without installing twice; a sector without flows has no stage set",
+    "starts again without installing twice; a program with no flow of its own takes a job in",
     () => {
       const directory = mkdtempSync(join(tmpdir(), "engine-service-host-"));
       const open = () => {
@@ -44,13 +44,12 @@ describe("the data process over the same file again", () => {
           name: "Ali",
           kind: "individual",
         });
-        // The type names a stage set no flow of this program has: the order cannot start.
         expect(
           op("workorder.work-order:save", {
             type: type.row.id,
             account: account.row.id,
           }).ok
-        ).toBe(false);
+        ).toBe(true);
         host.close();
       } finally {
         rmSync(directory, { recursive: true, force: true });

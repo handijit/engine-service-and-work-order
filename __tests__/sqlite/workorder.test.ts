@@ -204,12 +204,16 @@ describe("workorder: types and orders as records", () => {
           })
           .rows.map((row) => row.id)
       ).toEqual([order.id]);
-      rowOf(
+      const removal = () =>
         world.call("workorder.work-order:remove", {
           id: second.id,
-          version: second.version,
-        })
-      );
+          version: rowOf(world.call("workorder.work-order:get", second.id))
+            .version,
+        });
+      // A job in work is cancelled before it goes.
+      expect(refusalOf(removal()).code).toBe("WRONG_STATUS");
+      valueOf(move(second.id, "cancel", "Yanlış açıldı"));
+      rowOf(removal());
       expect(
         refusalOf(world.call("workorder.work-order:get", second.id)).code
       ).toBe("NOT_FOUND");
@@ -544,10 +548,8 @@ describe("workorder: parts, labour and the flow", () => {
       ]);
       const timeline = valueOf<{
         completedAt: string | null;
-        setOutAt: string | null;
         history: { transition: string | null }[];
       }>(world.call("workorder.timeline", { id: order.id }));
-      expect(timeline.setOutAt).toBeNull();
       expect(timeline.completedAt).not.toBeNull();
       expect(timeline.history.map((row) => row.transition)).toEqual([
         "start",
@@ -560,11 +562,6 @@ describe("workorder: parts, labour and the flow", () => {
       // Reopening needs a reason; with users off anyone may.
       expect(refusalOf(move(order.id, "reopen")).code).toBe("INVALID");
       valueOf(move(order.id, "reopen", "Eksik iş"));
-      expect(
-        valueOf<{ workOrderId: string; net: number }[]>(
-          world.call("workorder.profitability", { workOrders: [order.id] })
-        )
-      ).toMatchObject([{ workOrderId: order.id }]);
       expect(
         refusalOf(world.call("workorder.timeline", { id: GONE })).code
       ).toBe("NOT_FOUND");

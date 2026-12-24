@@ -29,7 +29,7 @@ describe("sample: the frame of a program's sample data", () => {
       try {
         const loaded = valueOf<{ rows: number }>(world.call("sample.load"));
         // The sample workshop (engine document section 10): 25 vehicles, 40 work orders, 4
-        // technicians (each an usta of the plan; 7.0: no lifts), 60 parts, 6 deferred jobs, 8 tyre
+        // technicians (each an usta of the plan; 7.0: no lifts), 60 parts, 8 tyre
         // sets, no satisfaction score.
         const count = (sql: string): number =>
           world.read<{ n: number }>(`SELECT COUNT(*) AS n FROM ${sql}`)[0]
@@ -43,7 +43,6 @@ describe("sample: the frame of a program's sample data", () => {
           scores: count("communication_satisfaction"),
           technicians: count("employee_staff"),
           parts: count("product_product WHERE kind = 'stock'"),
-          deferred: count("workorder_line WHERE deferred_outcome = 'open'"),
           tyreSets: count("safekeeping_item"),
         }).toEqual({
           vehicles: 25,
@@ -54,7 +53,6 @@ describe("sample: the frame of a program's sample data", () => {
           scores: 0,
           technicians: 4,
           parts: 60,
-          deferred: 6,
           tyreSets: 8,
         });
         // Section 10: the dates lie in the past and follow the day it is loaded on; a delivered
@@ -109,7 +107,7 @@ describe("sample: the frame of a program's sample data", () => {
         });
         // Audit N05: the past's moments are the past's too. The history, the tyre sets' intake,
         // the calls (none: no satisfaction call) and the reminders (a few due, not every plan overdue)
-        // follow the moment each was written at; the six deferred jobs are each their own.
+        // follow the moment each was written at.
         expect({
           historyToday: count(
             `workflow_transition WHERE occurred_at >= '${today}'`
@@ -126,9 +124,6 @@ describe("sample: the frame of a program's sample data", () => {
           ),
           calls: count("reminder_task WHERE kind = 'feedback.call'"),
           overdueRecalls: count(`service_recall WHERE due_on < '${today}'`),
-          deferredJobs: world.read<{ n: number }>(
-            "SELECT COUNT(DISTINCT description) AS n FROM workorder_line WHERE deferred_outcome = 'open'"
-          )[0]?.n,
         }).toEqual({
           historyToday: 0,
           deliveredDays: 34,
@@ -136,7 +131,6 @@ describe("sample: the frame of a program's sample data", () => {
           keptToday: 0,
           calls: 0,
           overdueRecalls: 1,
-          deferredJobs: 6,
         });
         expect(valueOf(world.call("sample.status"))).toEqual(loaded);
         expect(refusalOf(world.call("sample.load"))).toMatchObject({

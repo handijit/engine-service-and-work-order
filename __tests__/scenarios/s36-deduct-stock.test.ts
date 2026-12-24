@@ -111,11 +111,7 @@ describe("S36: a part line with Stoktan düş off", () => {
         });
         // The profit report reads the issue (one disc) and what the off line would have cost
         // when it is done (three discs at their average, ux/oto-servis.md 1.4).
-        const [profit] = valueOf<{ partCost: number; uncostedLines: number }[]>(
-          world.call("workorder.profitability", { workOrders: [order] })
-        );
-        expect(profit).toMatchObject({ partCost: 160_000, uncostedLines: 0 });
-        expect(reportRows(world, "R16")).toBeDefined();
+        expect(reportRows(world, "R16")).toMatchObject([{ cost: 160_000 }]);
       } finally {
         world.close();
       }
@@ -160,38 +156,7 @@ describe("S36: a part line with Stoktan düş off", () => {
         const unchecked = orderWith(false);
         for (const order of [checked, unchecked])
           deliver(world, order, { vatIncluded: false });
-        type Profit = {
-          workOrderId: string;
-          partCost: number;
-          cost: number;
-          margin: number;
-          uncostedLines: number;
-        };
-        const profits = valueOf<Profit[]>(
-          world.call("workorder.profitability", {
-            workOrders: [checked, unchecked],
-          })
-        );
-        const of = (order: string) => {
-          const found = profits.find(
-            (profit) => profit.workOrderId === order
-          ) as Profit;
-          return {
-            partCost: found.partCost,
-            cost: found.cost,
-            margin: found.margin,
-            uncostedLines: found.uncostedLines,
-          };
-        };
         // Two discs at the 400 TL they came in at, against 1.200 TL of sale.
-        expect(of(unchecked)).toEqual(of(checked));
-        expect(of(unchecked)).toMatchObject({
-          partCost: 80_000,
-          cost: 80_000,
-          margin: 40_000,
-          uncostedLines: 0,
-        });
-        // R16 "İş emri kârlılığı" reads the same.
         const codeOf = (order: string): string =>
           world.read<{ code: string }>(
             "SELECT code FROM workorder_work_order WHERE id = ?",

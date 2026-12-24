@@ -60,16 +60,10 @@ const issuedFor = (customer: object): { account: Row; invoice: Row } => {
     type: type.id,
     account: account.id,
   });
-  valueOf(
-    world.call("workorder.line.add", {
-      workOrder: order.id,
-      kind: "labour",
-      description: "Periyodik bakım işçiliği",
-      quantity: 15_000,
-      unitPrice: 8_000_000,
-      vatRate: 2000,
-    })
-  );
+  setLabour(world, order.id, {
+    unitPrice: 12_000_000,
+    workDone: "Periyodik bakım",
+  });
   deliver(world, order.id, { vatIncluded: false });
   const [draftId] = valueOf<string[]>(
     world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
@@ -169,9 +163,9 @@ describe("e-invoice: the series, the file and the recorded e-document", () => {
     expect(file.xml).toContain(
       "<cbc:Name>Usta Otomotiv Servis Ticaret Limited Şirketi</cbc:Name>"
     );
-    // Labour is counted in hours (GİB's HUR).
+    // The labour is one amount, counted as a piece (GİB's C62).
     expect(file.xml).toContain(
-      '<cbc:InvoicedQuantity unitCode="HUR">1.5</cbc:InvoicedQuantity>'
+      '<cbc:InvoicedQuantity unitCode="C62">1</cbc:InvoicedQuantity>'
     );
   });
 

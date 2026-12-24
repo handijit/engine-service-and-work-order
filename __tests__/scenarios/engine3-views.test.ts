@@ -231,7 +231,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       label: "Parça bekliyor",
       tone: "warning",
     });
-    expect(workOrderStatus("completed").tone).toBe("success");
+    expect(workOrderStatus("closed").tone).toBe("neutral");
     expect(workOrderStatus(null)).toEqual({ label: "–", tone: "neutral" });
     // The work under way in the sector's word (a tyre hotel's "Montajda"), the engine's without.
     expect(workOrderStatus("in_progress")).toEqual({
@@ -243,7 +243,9 @@ describe("engine 3.0: the program's profile and the status colours", () => {
         key === "workOrder.inProgress" ? "Montajda" : key
       )
     ).toEqual({ label: "Montajda", tone: "info" });
-    expect(workOrderStatus("completed", () => "Montajda").label).toBe("Hazır");
+    expect(workOrderStatus("delivered", () => "Montajda").label).toBe(
+      "Teslim edildi"
+    );
     expect(workOrderStatus("other")).toEqual({
       label: "other",
       tone: "neutral",
@@ -302,7 +304,7 @@ describe("the order rules (a card, print in sight) in the engine's screens", () 
       screen("pages/work-order-lines.tsx"),
       "TableCard"
     );
-    expect(card).toContain("<DataTable<Line>");
+    expect(card).toContain("<DataTable");
     expect(screen("pages/work-order-lines.tsx")).toContain("useDraftRows");
     // While the job is in the workshop: Parça bekliyor (ux/oto-servis.md 1.7).
     expect(screen("pages/work-order-lines.tsx")).toContain("Parça bekliyor");

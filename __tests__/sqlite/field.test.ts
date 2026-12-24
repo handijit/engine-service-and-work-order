@@ -325,8 +325,16 @@ describe("the field module", () => {
         { type: s.field.id, account: s.customer.id, complaint: "D" },
         plan("2026-12-19T12:00")
       );
-      // A line waiting for the customer's approval blocks the completion.
-      setLabour(world, blocked, { unitPrice: 50_000_000, workDone: "İşçilik" });
+      // Cancelled at the counter meanwhile: its return is refused.
+      valueOf(
+        world.call("workorder.transition", {
+          id: blocked,
+          version: rowOf(world.call("workorder.work-order:get", blocked))
+            .version,
+          transition: "cancel",
+          reason: "Müşteri vazgeçti",
+        })
+      );
       const results = valueOf<
         { workOrder: string; ok: boolean; message: string }[]
       >(
@@ -358,13 +366,13 @@ describe("the field module", () => {
           work_done: string;
         };
       expect(status(done)).toMatchObject({
-        status: "completed",
+        status: "closed",
         work_done: "Termostat değişti",
       });
       expect(status(parts).status).toBe("awaiting_parts");
       expect(status(skipped).status).toBe("planned");
-      // The refused job is as it was: its start and its words undone with it.
-      expect(status(blocked).status).toBe("planned");
+      // The refused job is as it was: its words undone with it.
+      expect(status(blocked).status).toBe("cancelled");
       expect(status(blocked).work_done ?? "").toBe("");
       // The cash went in for the customer.
       expect(
@@ -572,7 +580,7 @@ describe("the field module", () => {
       ).toEqual([{ workOrder: fromCall, ok: true, message: "" }]);
       expect(
         rowOf(world.call("workorder.work-order:get", fromCall)).status
-      ).toBe("completed");
+      ).toBe("closed");
     },
     SLOW
   );

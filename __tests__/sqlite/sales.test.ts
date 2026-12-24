@@ -144,9 +144,9 @@ describe("the sales module", () => {
         vatRate: 2000,
       });
       expect(quote(id).options[0]?.totals).toEqual({
-        subtotal: 430_000,
-        vatTotal: 86_000,
-        grandTotal: 516_000,
+        subtotal: 358_333,
+        vatTotal: 71_667,
+        grandTotal: 430_000,
       });
       // A second option starts as a copy of the first; renamed; a third removed again.
       const second = valueOf<{ option: string }>(
@@ -456,7 +456,7 @@ describe("the sales module", () => {
       expect(compared.lines).toMatchObject([
         { change: "changed", description: "Kombi ve montajı" },
       ]);
-      expect(compared.grandTotalDifference).toBe(-240_000);
+      expect(compared.grandTotalDifference).toBe(-200_000);
       // Lost for its price; a decided quote takes nothing more.
       valueOf(
         world.call("sales.quote.decide", {
@@ -535,11 +535,11 @@ describe("the sales module", () => {
           name: "İki ünite",
         })
       );
-      // A Hizmet for two units (its net price), and a part from the list.
+      // A Hizmet for two units (its card price), and a part from the list.
       line(id, { option: "s2", product: service, quantity: 20_000 });
       line(id, { option: "s2", kind: "part", product: pipe.id });
       expect(quote(id).options[1]?.lines[0]).toMatchObject({
-        unitPrice: 20_000_000,
+        unitPrice: 24_000_000,
         vatRate: 2000,
       });
       // The accepted draft is given first; the option's lines become the work order's.
