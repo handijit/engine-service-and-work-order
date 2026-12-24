@@ -1121,7 +1121,7 @@ const WorkOrderPage = ({
             dialog.transition === "reopen" &&
             issued.length > 0
               ? {
-                  description: `Bu ${lower("workOrder")} için kesilmiş fatura var. Parçaları ya da işçiliği değiştirirseniz farkı iade ya da fark faturasıyla kapatın.`,
+                  description: `Bu ${lower("workOrder")} için kesilmiş fatura var. Parçaları ya da işçiliği değiştirirseniz faturayı iptal edip yeniden kesin.`,
                 }
               : {})}
             onClose={() => setDialog(null)}
