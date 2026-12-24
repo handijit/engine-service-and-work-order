@@ -80,28 +80,6 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
         };
   };
   /**
-   * The object a document's data names: a work order's own (the record is the order, whose data
-   * named its object), else the one object that keeps the code it gave.
-   */
-  const objectIdOf = (
-    output: string,
-    record: string,
-    given: { code?: unknown }
-  ): string | null => {
-    const declared = SERVICE_OUTPUTS[output as keyof typeof SERVICE_OUTPUTS];
-    if (declared?.record === "workorder.work_order")
-      return (
-        world.services.workOrders.getWorkOrder({ id: record }) as {
-          objectId: string;
-        }
-      ).objectId;
-    const found = world.engine.db.all<{ id: string }>(
-      "SELECT id FROM asset_object WHERE deleted_at IS NULL AND code = ? LIMIT 2",
-      String(given.code)
-    );
-    return found.length === 1 ? (found[0] as { id: string }).id : null;
-  };
-  /**
    * A document's data as every template reads it: the sector's words
    * (`terms.object`) and the object it names as people read it (the object card: "Plaka"
    * 34 ORN 100, make and model, the work order's meter reading), whichever module gave the data.
@@ -112,22 +90,21 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
     data: Readonly<Record<string, unknown>>
   ): Readonly<Record<string, unknown>> => {
     const terms = { object: world.term("object") };
-    const given = data.object as { code?: unknown } | null;
+    // Whoever gives the data names the object it read by its id.
+    const given = data.object as { id: string } | null | undefined;
     if (given === null || typeof given !== "object") return { ...data, terms };
-    const objectId = objectIdOf(output, record, given);
     const declared = SERVICE_OUTPUTS[output as keyof typeof SERVICE_OUTPUTS];
-    const card =
-      objectId === null
-        ? null
-        : objectCard(
-            world,
-            objectId,
-            declared?.record === "workorder.work_order" ? record : undefined
-          );
     return {
       ...data,
       terms,
-      object: card === null ? given : { ...given, ...card },
+      object: {
+        ...given,
+        ...objectCard(
+          world,
+          given.id,
+          declared?.record === "workorder.work_order" ? record : undefined
+        ),
+      },
     };
   };
   const slips = createSlips(world);

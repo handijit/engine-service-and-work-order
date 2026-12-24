@@ -568,12 +568,13 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           order.objectId === null
             ? null
             : (world.services.asset.objects.get(order.objectId) as {
+                id: string;
                 code: string;
               });
         return {
           ...commercialDocumentPrintData(proforma, { company }),
           workOrder: { code: order.code, term: world.term("workOrder") },
-          object: object === null ? null : { code: object.code },
+          object: object === null ? null : { id: object.id, code: object.code },
         };
       },
     });

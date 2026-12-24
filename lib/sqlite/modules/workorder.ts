@@ -461,7 +461,10 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           account: order.customerAccountId as string,
         }),
       },
-      object: object === null ? null : { code: object.code, name: object.name },
+      object:
+        object === null
+          ? null
+          : { id: object.id, code: object.code, name: object.name },
       lines: workOrders
         .listLines({ workOrderId: order.id })
         // A labour kept for its staff member alone has nothing to say on paper.

@@ -325,6 +325,10 @@ describe("the field module", () => {
         { type: s.field.id, account: s.customer.id, complaint: "D" },
         plan("2026-12-19T12:00")
       );
+      const waits = job(
+        { type: s.field.id, account: s.customer.id, complaint: "E" },
+        plan("2026-12-19T13:00")
+      );
       // Cancelled at the counter meanwhile: its return is refused.
       valueOf(
         world.call("workorder.transition", {
@@ -354,6 +358,7 @@ describe("the field module", () => {
               method: "cash",
             },
             { workOrder: skipped, outcome: "skip" },
+            { workOrder: waits, outcome: "parts" },
             { workOrder: blocked, outcome: "done", workDone: "Yapıldı" },
           ],
         })
@@ -362,9 +367,10 @@ describe("the field module", () => {
         [done, true],
         [parts, true],
         [skipped, true],
+        [waits, true],
         [blocked, false],
       ]);
-      expect(results[3]?.message).not.toBe("");
+      expect(results[4]?.message).not.toBe("");
       const status = (order: string) =>
         rowOf(world.call("workorder.work-order:get", order)) as unknown as {
           status: string;
