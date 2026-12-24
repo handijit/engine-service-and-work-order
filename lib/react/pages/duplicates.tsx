@@ -118,6 +118,9 @@ const useDuplicateWarning = () => {
   };
 };
 
+/** Each merge's message by the card that went: it closes once that merge is taken back, wherever from. */
+const offered = new Map<string, number>();
+
 /** Takes a merge back: the card that went opens again with everything that was its own. */
 const useUnmerge = (onDone: () => void): ((merge: string) => Promise<void>) => {
   const { call } = useService();
@@ -128,6 +131,9 @@ const useUnmerge = (onDone: () => void): ((merge: string) => Promise<void>) => {
         "party.duplicates.unmerge",
         { merge }
       );
+      const message = offered.get(merge);
+      if (message !== undefined) toast.dismiss(message);
+      offered.delete(merge);
       toast.success(`Birleştirme geri alındı, ${name} yeniden açıldı.`);
       onDone();
       takenBack();
@@ -235,12 +241,15 @@ const MergeDialog = ({
         merge: other,
         version: gone.version,
       });
-      toast.success("İki müşteri birleştirildi.", {
-        action: {
-          label: "Geri al",
-          onClick: () => void unmerge(gone.contact_id),
-        },
-      });
+      offered.set(
+        gone.contact_id,
+        toast.success("İki müşteri birleştirildi.", {
+          action: {
+            label: "Geri al",
+            onClick: () => void unmerge(gone.contact_id),
+          },
+        })
+      );
       onMerged();
     } catch (cause) {
       setError(sayError(cause));
