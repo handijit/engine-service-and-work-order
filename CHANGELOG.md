@@ -7,8 +7,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [15.1.1] - 2026-12-25
+
 ### Fixed
 
+- A figure of Bugün opens a list of as many rows as it counts: "Parça bekleyen" the jobs waiting for a part, "Acil
+  çağrılar" the urgent new calls, "Bugünkü randevular" today's appointments. The filter stands over the list and one
+  press takes it off (`request.queue` with `grade`, the appointments' `today` filter).
 - `tourTargets.firstRow` opens the record of a list whose first cell is typed in its place (Parça ve stok): it opened
   that cell.
 - "Parça bekliyor" and "Parça geldi" are read as what they do: the button said it was pressed too, under a name that

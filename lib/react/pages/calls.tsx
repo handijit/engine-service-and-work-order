@@ -53,6 +53,7 @@ import {
   useService,
 } from "../kit";
 import type { Page } from "../kit";
+import { ListFilter } from "../list-filter";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { usePastDays } from "../past-days";
@@ -199,10 +200,13 @@ const StatusOf = ({ request }: { readonly request: Call }): ReactElement => {
 const CallsPage = ({
   tab: initial,
   isNew: opensNew = false,
+  isUrgent = false,
 }: {
   readonly tab?: string;
   /** Opens "Yeni çağrı" at once. */
   readonly isNew?: boolean;
+  /** The urgent calls only, until the filter is taken off. */
+  readonly isUrgent?: boolean;
 }): ReactElement => {
   const { term } = useService();
   const navigation = useNavigation<ServiceRoute>();
@@ -218,11 +222,13 @@ const CallsPage = ({
     {
       tab: panel === undefined ? tab : "all",
       search,
+      ...(isUrgent ? { grade: "urgent" } : {}),
     },
     [round]
   );
   const { rows } = queue;
   const save = useCellSave("request.request", queue.reload);
+  const showAll = (): void => navigation.replace({ view: "calls", tab });
   return (
     <>
       <ListPage
@@ -260,8 +266,11 @@ const CallsPage = ({
         error={queue.error}
         onRetry={queue.reload}
         isEmpty={rows.length === 0}
-        isFiltered={search !== ""}
-        onClearFilter={() => setSearch("")}
+        isFiltered={search !== "" || isUrgent}
+        onClearFilter={() => {
+          setSearch("");
+          if (isUrgent) showAll();
+        }}
         empty={{
           title: tab === "all" ? "Henüz çağrı yok." : "Bu sekmede çağrı yok.",
           description:
@@ -270,6 +279,13 @@ const CallsPage = ({
         }}
         testId="calls"
       >
+        {isUrgent ? (
+          <ListFilter
+            group="Öncelik"
+            label={REQUEST_GRADES.urgent.label}
+            onRemove={showAll}
+          />
+        ) : null}
         <DataTable<Call>
           label={term("request.plural")}
           rows={rows}

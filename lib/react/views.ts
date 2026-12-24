@@ -52,6 +52,9 @@ const OPEN_STATES = [
   "at_external_service",
 ] as const;
 
+/** The jobs waiting for a part, among the open ones: what Bugün counts and its list then shows. */
+const WAITING_STATES = ["awaiting_parts"] as const;
+
 /** A work order tab: its name and the states it holds (none: every job). */
 type WorkOrderTab = {
   readonly id: "open" | "over" | "all";
@@ -136,6 +139,7 @@ export {
   listWorkOrders,
   objectText,
   OPEN_STATES,
+  WAITING_STATES,
   workOrderMeta,
   workOrderTabsOf,
   workOrderStatus,

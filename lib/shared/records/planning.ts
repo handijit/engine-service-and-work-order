@@ -134,6 +134,8 @@ const APPOINTMENT = defineRecord({
       readOnly: true,
       options: APPOINTMENT_STATUS_OPTIONS,
     },
+    // One of today's that is not cancelled, worked out as it is read.
+    today: { kind: "boolean", label: "Bugün", readOnly: true },
   },
   title: "title",
   list: {
@@ -153,6 +155,8 @@ const APPOINTMENT = defineRecord({
         kind: "ref",
       },
       { id: "status", label: "Durum", field: "status", kind: "choice" },
+      // Today's, the cancelled ones left out: what a tyre hotel's Bugün counts.
+      { id: "today", label: "Bugün", field: "today", kind: "boolean" },
     ],
   },
   import: false,

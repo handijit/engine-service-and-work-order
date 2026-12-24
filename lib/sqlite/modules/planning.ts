@@ -25,6 +25,10 @@ import type { PlanAssignment, ServiceWorld } from "../world";
 import { shownCode } from "../object-card";
 import { PERSON } from "./staff";
 
+/** The appointments of a day, the cancelled ones left out (takes the day). */
+const TODAYS_APPOINTMENTS_SQL =
+  "status <> 'cancelled' AND substr(starts_at, 1, 10) = ?";
+
 const id = z.string().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const wall = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
@@ -170,6 +174,9 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     note: appointment.note,
     override_reason: appointment.overrideReason,
     status: appointment.status,
+    today:
+      appointment.status !== "cancelled" &&
+      appointment.startsAt.startsWith(world.today()),
   });
   const appointmentOf = (appointmentId: string): Appointment | null => {
     try {
@@ -197,6 +204,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
                AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(resources)
                  WHERE json_extract(value, '$.resourceId') = ?))
                ${statuses.length === 0 ? "" : `AND status IN (${statuses.map(() => "?").join(", ")})`}
+               ${filters.today === true ? `AND ${TODAYS_APPOINTMENTS_SQL}` : ""}
              ORDER BY ends_at < ?, CASE WHEN ends_at < ? THEN '' ELSE starts_at END,
                starts_at DESC, id`
           )
@@ -204,6 +212,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
             resource ?? null,
             resource ?? null,
             ...statuses,
+            ...(filters.today === true ? [today] : []),
             today,
             today
           ) as { id: string; title: string | null }[]
@@ -574,4 +583,4 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
   return { ...resourceOps, ...appointmentOps, ...handwritten };
 };
 
-export { PLAN_TYPE, planningOperations };
+export { TODAYS_APPOINTMENTS_SQL, PLAN_TYPE, planningOperations };

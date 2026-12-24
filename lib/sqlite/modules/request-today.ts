@@ -4,6 +4,10 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import type { ServiceWorld } from "../world";
 
+/** A call's grade as the queue shows it: the user's, else the score's (`r` the call, `p` its score). */
+const SHOWN_GRADE_SQL =
+  "COALESCE(r.priority_grade_override, p.grade, 'normal')";
+
 /**
  * Bugün of a program whose job starts with a call (ux section 1, the call-led programs): the new
  * calls, the urgent ones among them (the grade the queue shows: the user's, else the score's) and
@@ -20,7 +24,7 @@ const requestTodayOperations = (world: ServiceWorld): ModuleOps => {
             `SELECT
                COALESCE(SUM(CASE WHEN r.status = 'new' THEN 1 ELSE 0 END), 0) AS new,
                COALESCE(SUM(CASE WHEN r.status = 'new'
-                 AND COALESCE(r.priority_grade_override, p.grade, 'normal') = 'urgent'
+                 AND ${SHOWN_GRADE_SQL} = 'urgent'
                  THEN 1 ELSE 0 END), 0) AS urgent,
                COALESCE(SUM(CASE WHEN r.status = 'callback' THEN 1 ELSE 0 END), 0) AS callbacks
              FROM service_request r
@@ -32,4 +36,4 @@ const requestTodayOperations = (world: ServiceWorld): ModuleOps => {
   });
 };
 
-export { requestTodayOperations };
+export { requestTodayOperations, SHOWN_GRADE_SQL };

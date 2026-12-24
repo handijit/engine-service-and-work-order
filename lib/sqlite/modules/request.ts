@@ -35,6 +35,7 @@ import { pastDay, pastJobs } from "../past-jobs";
 import { fieldOf } from "../values";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
+import { SHOWN_GRADE_SQL } from "./request-today";
 
 type RequestRaw = {
   id: string;
@@ -655,11 +656,13 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
               "all",
             ]),
             search: z.string().default(""),
+            /** The calls of one grade, as shown (the user's, else the score's). */
+            grade: z.enum(REQUEST_GRADE_ORDER).optional(),
             offset: z.number().int().min(0).default(0),
             limit: z.number().int().min(1).max(1000).default(100),
           })
           .default({ tab: "open", search: "", offset: 0, limit: 100 }),
-        run: ({ tab, search, offset, limit }) => {
+        run: ({ tab, search, grade, offset, limit }) => {
           const where = (statuses: readonly string[]) =>
             allOf([
               { sql: "r.deleted_at IS NULL", params: [] },
@@ -668,14 +671,19 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             ]);
           // The grade shown (the user's, else the score's) in the queue's order, then the score,
           // then the earlier call; a closed call after the open ones, the newest first.
-          const rank = `CASE coalesce(r.priority_grade_override, p.grade, 'normal') ${REQUEST_GRADE_ORDER.map(
+          const rank = `CASE ${SHOWN_GRADE_SQL} ${REQUEST_GRADE_ORDER.map(
             (grade, index) => `WHEN '${grade}' THEN ${String(index)}`
           ).join(" ")} END`;
           const open = `r.status IN (${OPEN_REQUEST_STATUSES.map((status) => `'${status}'`).join(", ")})`;
           const page = readPage<{ id: string }>(db, {
             select: "r.id AS id",
             from: "service_request r LEFT JOIN service_request_priority p ON p.request_id = r.id",
-            where: where(TABS[tab] as readonly string[]),
+            where: allOf([
+              where(TABS[tab] as readonly string[]),
+              grade === undefined
+                ? { sql: "", params: [] }
+                : { sql: `${SHOWN_GRADE_SQL} = ?`, params: [grade] },
+            ]),
             orderBy: `CASE WHEN ${open} THEN 0 ELSE 1 END, CASE WHEN ${open} THEN ${rank} END, CASE WHEN ${open} THEN -coalesce(p.score, 0) END, CASE WHEN ${open} THEN r.received_at END, r.received_at DESC, r.id`,
             offset,
             limit,

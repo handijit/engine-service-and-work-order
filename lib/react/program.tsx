@@ -132,6 +132,7 @@ const screenOf = (
         <WorkOrdersPage
           key={route.tab ?? "open"}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
+          isWaiting={route.isWaiting === true}
         />
       );
     case "calls":
@@ -140,6 +141,7 @@ const screenOf = (
           key={`${route.tab ?? "new"}:${String(route.isNew ?? false)}`}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
           {...(route.isNew === true ? { isNew: true } : {})}
+          isUrgent={route.isUrgent === true}
         />
       );
     case "call":
@@ -171,6 +173,7 @@ const screenOf = (
       return (
         <WorkshopPage
           {...(route.tab === undefined ? {} : { tab: route.tab })}
+          isToday={route.isToday === true}
         />
       );
     case "day-plan":

@@ -16,11 +16,23 @@ type ServiceRoute =
       readonly tab?: string;
       /** Opens "Yeni çağrı" at once (Bugün's and the job list's main action without an intake). */
       readonly isNew?: boolean;
+      /** The urgent ones only (Bugün's "Acil çağrılar"). */
+      readonly isUrgent?: boolean;
     }
   | { readonly view: "call"; readonly id: string }
-  | { readonly view: "work-orders"; readonly tab?: string }
+  | {
+      readonly view: "work-orders";
+      readonly tab?: string;
+      /** The jobs waiting for a part only (Bugün's "Parça bekleyen"). */
+      readonly isWaiting?: boolean;
+    }
   | { readonly view: "work-order"; readonly id: string; readonly tab?: string }
-  | { readonly view: "workshop"; readonly tab?: string }
+  | {
+      readonly view: "workshop";
+      readonly tab?: string;
+      /** Today's appointments only (Bugün's "Bugünkü randevular"). */
+      readonly isToday?: boolean;
+    }
   | { readonly view: "day-plan"; readonly tab?: string }
   | { readonly view: "storage"; readonly tab?: string }
   | {

@@ -277,3 +277,8 @@ td:last-child > .hd-service-actions {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* The filter a list was opened with, over its table in the list's card. */
+.hd-service-filter {
+  padding: var(--app-card-padding);
+}

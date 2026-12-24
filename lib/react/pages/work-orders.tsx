@@ -16,6 +16,7 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 
 import { Reference, useLoad, useOpen, useRows, useService } from "../kit";
+import { ListFilter } from "../list-filter";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { MeasurementLimits } from "./measurements";
@@ -25,6 +26,7 @@ import {
   countOf,
   isFieldProgram,
   objectText,
+  WAITING_STATES,
   workOrderStatus,
   workOrderTabsOf,
 } from "../views";
@@ -38,8 +40,11 @@ import type { WorkOrderRow } from "../views";
  */
 const WorkOrdersPage = ({
   tab: initial,
+  isWaiting = false,
 }: {
   readonly tab?: string;
+  /** The jobs waiting for a part only, until the filter is taken off. */
+  readonly isWaiting?: boolean;
 }): ReactElement => {
   const { call, term, lower, profile, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
@@ -73,9 +78,11 @@ const WorkOrdersPage = ({
     panel !== undefined
       ? null
       : {
-          ...(current?.states === undefined
-            ? {}
-            : { statuses: current.states }),
+          ...(isWaiting
+            ? { statuses: WAITING_STATES }
+            : current?.states === undefined
+              ? {}
+              : { statuses: current.states }),
           search,
         }
   );
@@ -168,6 +175,7 @@ const WorkOrdersPage = ({
     },
   ];
   const { rows } = list;
+  const showAll = (): void => navigation.replace({ view: "work-orders", tab });
   const tabsOfList = {
     items: [
       ...tabs.map((each) => ({
@@ -209,8 +217,11 @@ const WorkOrdersPage = ({
         error={list.error}
         onRetry={list.reload}
         isEmpty={rows.length === 0}
-        isFiltered={search !== ""}
-        onClearFilter={() => setSearch("")}
+        isFiltered={search !== "" || isWaiting}
+        onClearFilter={() => {
+          setSearch("");
+          if (isWaiting) showAll();
+        }}
         empty={{
           title: `Bu durumda ${lower("workOrder")} yok.`,
           description: `${start.label} ile yeni ${lower("workOrder")} açın.`,
@@ -218,6 +229,13 @@ const WorkOrdersPage = ({
         }}
         testId="work-orders"
       >
+        {isWaiting ? (
+          <ListFilter
+            group="Durum"
+            label={workOrderStatus(WAITING_STATES[0], term).label}
+            onRemove={showAll}
+          />
+        ) : null}
         <DataTable<WorkOrderRow>
           label={term("workOrder.plural")}
           columns={columns}

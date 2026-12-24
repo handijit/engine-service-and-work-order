@@ -13,6 +13,7 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 
 import { sayError, useCellSave, useRows, useService } from "../kit";
+import { ListFilter } from "../list-filter";
 import { MessageButton, MessageDialog, momentValues } from "../messages";
 import type { MessageRecipient } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
@@ -63,8 +64,11 @@ const TABS = [
  */
 const WorkshopPage = ({
   tab: initial,
+  isToday = false,
 }: {
   readonly tab?: string;
+  /** Today's appointments only, until the filter is taken off. */
+  readonly isToday?: boolean;
 }): ReactElement => {
   const { call } = useService();
   const navigation = useNavigation<ServiceRoute>();
@@ -101,7 +105,7 @@ const WorkshopPage = ({
   const plan = calendar.plan;
   const appointments = useRows<Appointment>(
     "planning.appointment:list",
-    { search },
+    { search, ...(isToday ? { filters: { today: true } } : {}) },
     [round]
   );
   const counts: Readonly<Record<string, number | null | undefined>> = {
@@ -109,6 +113,7 @@ const WorkshopPage = ({
     appointments: appointments.data?.total,
   };
   const current = tab === "calendar" ? plan : appointments;
+  const showAll = (): void => navigation.replace({ view: "workshop", tab });
   const save = useCellSave("planning.appointment", () =>
     setRound((value) => value + 1)
   );
@@ -150,8 +155,11 @@ const WorkshopPage = ({
         error={current.error}
         onRetry={current.reload}
         isEmpty={tab === "appointments" && appointments.rows.length === 0}
-        isFiltered={search !== ""}
-        onClearFilter={() => setSearch("")}
+        isFiltered={search !== "" || isToday}
+        onClearFilter={() => {
+          setSearch("");
+          if (isToday) showAll();
+        }}
         empty={{
           title: "Randevu yok.",
           description: "Yeni randevu ile müşteriye gün ve saat verin.",
@@ -169,61 +177,68 @@ const WorkshopPage = ({
             testId="workshop-calendar"
           />
         ) : (
-          <DataTable<Appointment>
-            label="Randevular"
-            rows={appointments.rows}
-            getRowKey={(row) => row.id}
-            onRowActivate={(row) => openAppointment(row.id)}
-            columns={[
-              {
-                key: "when",
-                label: "Gün ve saat",
-                isAlwaysVisible: true,
-                render: (row) => formatDateTime(row.starts_at),
-                edit: dateCell({
-                  type: "datetime-local",
-                  value: (row) => row.starts_at.slice(0, 16),
-                  canEdit: (row) => row.status === "booked",
-                  onSave: (row, startsAt) =>
-                    startsAt === null
-                      ? "Gün ve saati yazın."
-                      : move(row, startsAt),
-                }),
-              },
-              {
-                key: "title",
-                label: "Konu",
-                render: (row) => row.title,
-                edit: textCell({
-                  placeholder: "Konu yazın",
-                  value: (row) => row.title ?? "",
-                  canEdit: (row) => row.status === "booked",
-                  onSave: (row, title) => save(row, { title: title || null }),
-                }),
-              },
-              {
-                key: "status",
-                label: "Durum",
-                render: (row) => {
-                  const status = appointmentStatus(row.status);
-                  return (
-                    <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-                  );
+          <>
+            {isToday ? (
+              <ListFilter group="Gün" label="Bugün" onRemove={showAll} />
+            ) : null}
+            <DataTable<Appointment>
+              label="Randevular"
+              rows={appointments.rows}
+              getRowKey={(row) => row.id}
+              onRowActivate={(row) => openAppointment(row.id)}
+              columns={[
+                {
+                  key: "when",
+                  label: "Gün ve saat",
+                  isAlwaysVisible: true,
+                  render: (row) => formatDateTime(row.starts_at),
+                  edit: dateCell({
+                    type: "datetime-local",
+                    value: (row) => row.starts_at.slice(0, 16),
+                    canEdit: (row) => row.status === "booked",
+                    onSave: (row, startsAt) =>
+                      startsAt === null
+                        ? "Gün ve saati yazın."
+                        : move(row, startsAt),
+                  }),
                 },
-              },
-              {
-                key: "message",
-                label: "Mesaj",
-                isPrintHidden: true,
-                render: (row) =>
-                  row.account === null ? (
-                    "–"
-                  ) : (
-                    <MessageButton onClick={() => write(row)} />
-                  ),
-              },
-            ]}
-          />
+                {
+                  key: "title",
+                  label: "Konu",
+                  render: (row) => row.title,
+                  edit: textCell({
+                    placeholder: "Konu yazın",
+                    value: (row) => row.title ?? "",
+                    canEdit: (row) => row.status === "booked",
+                    onSave: (row, title) => save(row, { title: title || null }),
+                  }),
+                },
+                {
+                  key: "status",
+                  label: "Durum",
+                  render: (row) => {
+                    const status = appointmentStatus(row.status);
+                    return (
+                      <StatusBadge tone={status.tone}>
+                        {status.label}
+                      </StatusBadge>
+                    );
+                  },
+                },
+                {
+                  key: "message",
+                  label: "Mesaj",
+                  isPrintHidden: true,
+                  render: (row) =>
+                    row.account === null ? (
+                      "–"
+                    ) : (
+                      <MessageButton onClick={() => write(row)} />
+                    ),
+                },
+              ]}
+            />
+          </>
         )}
       </ListPage>
       {opened === null ? null : (

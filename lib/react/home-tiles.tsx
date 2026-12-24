@@ -8,7 +8,7 @@ import { todayIso } from "./kit";
 import type { Service } from "./kit";
 import type { StoredItem } from "./pages/storage-kit";
 import type { ServiceRoute } from "./routes";
-import { countOf, OPEN_STATES } from "./views";
+import { countOf, OPEN_STATES, WAITING_STATES } from "./views";
 
 /** What the customers owe (`billing.receivables`): Bugün's "Ödenmemiş alacaklar". */
 type Receivables = {
@@ -77,15 +77,16 @@ const HOME_TILES: Readonly<
       onOpen: () => navigate({ view: "work-orders", tab: "open" }),
     }),
   },
-  // The jobs waiting for a part: their list opens over the waiting ones.
+  // The jobs waiting for a part: the list opens with the waiting ones only.
   parts: {
     source: "counts",
     tile: ({ data, navigate }) => ({
       id: "awaiting-parts",
       label: "Parça bekleyen",
-      count: data.counts.awaiting_parts ?? 0,
+      count: countOf(data.counts, WAITING_STATES),
       tone: "warning",
-      onOpen: () => navigate({ view: "work-orders", tab: "open" }),
+      onOpen: () =>
+        navigate({ view: "work-orders", tab: "open", isWaiting: true }),
     }),
   },
   // ORTAK §17: the customers who owe, what they owe and a warning for the overdue (red); no
@@ -125,7 +126,8 @@ const HOME_TILES: Readonly<
       label: "Bugünkü randevular",
       count: data.storage?.appointments ?? 0,
       tone: "info",
-      onOpen: () => navigate({ view: "workshop", tab: "appointments" }),
+      onOpen: () =>
+        navigate({ view: "workshop", tab: "appointments", isToday: true }),
     }),
   },
   "storage.uncollected": {
@@ -175,7 +177,8 @@ const HOME_TILES: Readonly<
             label: "Acil çağrılar",
             count: data.calls.urgent,
             tone: data.calls.urgent > 0 ? "danger" : "success",
-            onOpen: () => navigate({ view: "calls", tab: "new" }),
+            onOpen: () =>
+              navigate({ view: "calls", tab: "new", isUrgent: true }),
           },
   },
   "calls.callback": {

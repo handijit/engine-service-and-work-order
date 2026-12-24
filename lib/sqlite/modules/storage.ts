@@ -13,6 +13,7 @@ import { pastJobs } from "../past-jobs";
 import { safekeepingUndoLabels } from "../safekeeping-texts";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
+import { TODAYS_APPOINTMENTS_SQL } from "./planning";
 import { searchAny } from "./views";
 
 const id = z.string().min(1);
@@ -331,8 +332,7 @@ const storageOperations = (
           db
             .prepare(
               `SELECT COUNT(*) AS count FROM scheduling_appointment
-                WHERE deleted_at IS NULL AND status <> 'cancelled'
-                  AND substr(starts_at, 1, 10) = ?`
+                WHERE deleted_at IS NULL AND ${TODAYS_APPOINTMENTS_SQL}`
             )
             .get(today) as { count: number }
         ).count;
