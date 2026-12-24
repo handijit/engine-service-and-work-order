@@ -336,6 +336,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         const single = quote.options.length < 2;
         return {
           company,
+          document: { title: "TEKLİF", subtitle: quote.number },
           quote: {
             number: quote.number,
             revision: quote.revisionNo + 1,

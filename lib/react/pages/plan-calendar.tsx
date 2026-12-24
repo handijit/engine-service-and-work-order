@@ -54,8 +54,8 @@ const minutesOf = (start: string, end: string): number =>
  * The plan of the people by day in whole hours (ux/oto-servis.md 1.6), for app-kit's
  * `CalendarBoard`: a job of the pool dropped on an hour is planned there, a planned job moved or
  * stretched is planned again, a job opens its work order and an appointment its page's dialog.
- * Atölye's calendar takes every job; Gün planı's the field jobs (`flow`). Read whichever
- * tab is open: the calendar's tab keeps its count.
+ * Atölye's calendar takes every job; Gün planı's the field jobs (`flow`). Read on every
+ * tab, for its count.
  */
 const usePlanCalendar = ({
   flow,

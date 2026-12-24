@@ -7,12 +7,19 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.5.3] - 2026-12-24
+
 ### Fixed
 
 - Gün planı and Atölye read the calendar whichever tab is open, and Kasa ve faturalar its Marka hakedişi: their
   tabs lost their count, or showed a false 0, while another tab was open. A count not read yet is no longer drawn as 0
   on any list's tabs.
+- The day's closing record has its "Toplam" line and says each account's name once (domain-treasury 3.14.1).
+- The right line of every table and box prints as thick as the left (document-theme 1.8, print 1.5, taken together).
+- The customer's account statement and the quote have their name (HESAP DÖKÜMÜ, TEKLİF) at the letterhead's right, as
+  every other document.
 - The first start's two choices (Örnek veriyle başla, Boş başla) are one height.
+- A status tab with a count of three digits or more no longer widens at the first opening (app-kit 8.18).
 
 ## [14.5.2] - 2026-12-24
 

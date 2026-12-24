@@ -294,14 +294,13 @@ const PartsPage = ({
   const toReceive = orders.rows.filter(
     (row) => row.status === "final" || row.status === "approved"
   );
-  // A count not read yet is null: no number, never a false nought.
-  const counts: Readonly<Record<string, number | null>> = {
-    products: products.data?.total ?? null,
-    "model-prices": modelPrices.data?.total ?? null,
-    packages: packages.data?.total ?? null,
-    movements: movements.data?.total ?? null,
+  const counts: Readonly<Record<string, number | null | undefined>> = {
+    products: products.data?.total,
+    "model-prices": modelPrices.data?.total,
+    packages: packages.data?.total,
+    movements: movements.data?.total,
     "to-order": toOrder.data === null ? null : toOrderLines.length,
-    orders: orders.data?.total ?? null,
+    orders: orders.data?.total,
     receive: orders.data === null ? null : toReceive.length,
   };
   const current =

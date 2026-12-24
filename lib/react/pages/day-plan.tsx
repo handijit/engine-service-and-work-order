@@ -283,9 +283,8 @@ const DayPlanPage = ({
   };
   const word = term("resource");
   const current = tab === "calendar" ? calendar.plan : load;
-  // A count not read yet is null: no number, never a false nought.
-  const counts: Readonly<Record<string, number | null>> = {
-    calendar: calendar.plan.data?.items.length ?? null,
+  const counts: Readonly<Record<string, number | null | undefined>> = {
+    calendar: calendar.plan.data?.items.length,
     return: load.data === null ? null : toReturn.length,
   };
   return (

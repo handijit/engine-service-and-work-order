@@ -188,13 +188,13 @@ const BillingPage = ({
     ...TABS,
     ...(has("warranty") ? [{ id: "claims", label: "Marka hakedişi" }] : []),
   ];
-  // A count not read yet is null: no number, never a false nought.
-  const counts: Readonly<Record<string, number | null>> = {
-    invoices: invoices.data?.total ?? null,
-    unpaid: unpaid.data?.total ?? null,
-    collections: collections.data?.total ?? null,
-    money: money.data?.total ?? null,
-    claims: claims.load.data?.rows.length ?? null,
+  // None until read: a tab never shows a false 0.
+  const counts: Readonly<Record<string, number | null | undefined>> = {
+    invoices: invoices.data?.total,
+    unpaid: unpaid.data?.total,
+    collections: collections.data?.total,
+    money: money.data?.total,
+    claims: claims.load.data?.rows.length,
   };
   if (isClosing)
     return (

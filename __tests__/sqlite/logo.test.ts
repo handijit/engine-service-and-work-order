@@ -100,6 +100,17 @@ describe("the company's logo", () => {
             })
           ).html
         ).toContain(url);
+        // Beside it, what the paper is and whose (`document.title`).
+        expect(
+          valueOf<{ html: string }>(
+            world.call("outputs.render", {
+              output: "account-statement",
+              record: account.id,
+            })
+          ).html
+        ).toMatch(
+          /hd-letterhead__title">HESAP DÖKÜMÜ<.*hd-letterhead__subtitle">Ayşe</s
+        );
         expect(
           world.call(COMPANY_CHANNELS.saveLogo, { logo: null })
         ).toBeNull();

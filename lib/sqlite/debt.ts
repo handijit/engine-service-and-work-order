@@ -594,6 +594,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   ) => {
     const { read, period } = statementOf(accountId, params);
     return {
+      document: { title: "HESAP DÖKÜMÜ", subtitle: customer.name },
       customer,
       period,
       opening: balanceText(read.opening),

@@ -103,11 +103,10 @@ const WorkshopPage = ({
     [round]
   );
   const cards = boardCards(board.data, search);
-  // A count not read yet is null: no number, never a false nought.
-  const counts: Readonly<Record<string, number | null>> = {
-    board: board.data?.cards.length ?? null,
-    calendar: plan.data?.items.length ?? null,
-    appointments: appointments.data?.total ?? null,
+  const counts: Readonly<Record<string, number | null | undefined>> = {
+    board: board.data?.cards.length,
+    calendar: plan.data?.items.length,
+    appointments: appointments.data?.total,
   };
   const current =
     tab === "board" ? board : tab === "calendar" ? plan : appointments;
