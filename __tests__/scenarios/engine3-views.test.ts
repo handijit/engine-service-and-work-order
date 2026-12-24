@@ -3,11 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { SETTINGS_SECTION_NAMES } from "@handijitcom/app-kit/react";
 import {
   appointmentStatus,
-  approvalStatus,
   defineServiceProgram,
   hasModule,
   invoiceStatus,
-  lineApprovalStatus,
   partWaitStatus,
   purchaseOrderStatus,
   recallStatus,
@@ -102,7 +100,6 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       "safekeeping",
       "commission",
       "personnel",
-      "approval",
       "warranty",
       "faults",
       "measurements",
@@ -146,9 +143,9 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     expect(() =>
       defineServiceProgram({
         ...PROFILE,
-        home: { tiles: ["inside", "approval"], nextUp: "work-orders" },
+        home: { tiles: ["inside", "brandClaims"], nextUp: "work-orders" },
       })
-    ).toThrow(/tile approval needs the module approval/);
+    ).toThrow(/tile brandClaims needs the module warranty/);
     // A call-led program's tiles open their screens: Çağrılar, Gün planı, Müşteriler' reminders.
     const callLed = {
       ...PROFILE,
@@ -251,8 +248,6 @@ describe("engine 3.0: the program's profile and the status colours", () => {
       label: "other",
       tone: "neutral",
     });
-    expect(approvalStatus("locked").tone).toBe("danger");
-    expect(lineApprovalStatus("pending").tone).toBe("warning");
     expect(partWaitStatus("to_order").tone).toBe("warning");
     expect(safekeepingStatus("stored").tone).toBe("info");
     expect(invoiceStatus("final").label).toBe("Kesildi");
@@ -302,18 +297,15 @@ describe("the order rules (a card, print in sight) in the engine's screens", () 
       .slice(1)
       .map((part) => part.split(`</${tag}>`)[0] ?? "");
 
-  it("draws the work order's Kalemler as one TableCard with the row that adds a line and the totals", () => {
+  it("draws the work order's parts as one TableCard, its parts typed in the table", () => {
     const [card = ""] = blocks(
       screen("pages/work-order-lines.tsx"),
       "TableCard"
     );
     expect(card).toContain("<DataTable<Line>");
-    expect(card).toMatch(/<LineRow/u);
-    expect(card).toMatch(/totals=\{\s*<TotalsList/u);
+    expect(screen("pages/work-order-lines.tsx")).toContain("useDraftRows");
     // While the job is in the workshop: Parça bekliyor (ux/oto-servis.md 1.7).
-    expect(screen("pages/work-order.tsx")).toMatch(
-      /toolbar: \([\s\S]{0,300}Parça bekliyor/u
-    );
+    expect(screen("pages/work-order-lines.tsx")).toContain("Parça bekliyor");
   });
 
   it("puts every small list of a page in a TableCard, its add button in the top bar", () => {

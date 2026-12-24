@@ -15,7 +15,6 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { step } from "../support/parts";
 import {
   deliver,
   refusalOf,
@@ -549,18 +548,15 @@ describe("a device's support periods", () => {
           valueOf(
             world.call("workorder.line.add", {
               workOrder: order,
-              kind: "part",
               product,
               quantity: 10_000,
               deductStock: false,
             })
           );
-        step(world, order, "start");
-        step(world, order, "complete");
+        deliver(world, order);
         return order;
       };
       const first = repair([ownDays, original, noDays]);
-      step(world, first, "deliver");
       // Ten days on, a repair whose only part holds 30 days: shorter than the first's.
       now = Date.parse("2026-12-11T09:00:00.000Z");
       repair([ownDays]);
@@ -607,7 +603,6 @@ describe("a device workshop's sample with two technicians", () => {
           "shell",
           "intake",
           "parts",
-          "approval",
           "warranty",
           "commission",
           "personnel",
@@ -648,7 +643,7 @@ describe("a device workshop's sample with two technicians", () => {
         `SELECT o.name AS device, l.description AS part, t.name AS job
            FROM workorder_line l JOIN workorder_work_order w ON w.id = l.work_order_id
            JOIN asset_object o ON o.id = w.object_id JOIN workorder_type t ON t.id = w.type_id
-          WHERE l.kind = 'part' AND l.approval_status <> 'deferred'`
+          WHERE l.kind = 'part'`
       );
       for (const row of parts) {
         if (row.device === "Apple iPhone 13")

@@ -2,7 +2,14 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  refusalOf,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 import type { Row } from "../support/world";
 
 type ContractRow = {
@@ -244,22 +251,7 @@ describe("S08: the contract, its visits and its accrual", () => {
       activate(id);
       const [first] = detail(id).visits;
       const order = first?.workOrder?.id as string;
-      const move = (transition: string, reason?: string): void => {
-        const { version } = world.call<{ row: Row }>(
-          "workorder.work-order:get",
-          order
-        ).row;
-        valueOf(
-          world.call("workorder.transition", {
-            id: order,
-            version,
-            transition,
-            ...(reason === undefined ? {} : { reason }),
-          })
-        );
-      };
-      move("start");
-      move("complete");
+      deliver(world, order);
       expect(detail(id).visits[0]).toMatchObject({ status: "done" });
 
       // The second visit's work order cancelled: the visit is cancelled with it.
@@ -282,24 +274,7 @@ describe("S08: the contract, its visits and its accrual", () => {
         type: type.id,
         account: customer.id,
       });
-      valueOf(
-        world.call("workorder.transition", {
-          id: own.id,
-          version: own.version,
-          transition: "start",
-        })
-      );
-      const started = world.call<{ row: Row }>(
-        "workorder.work-order:get",
-        own.id
-      ).row;
-      valueOf(
-        world.call("workorder.transition", {
-          id: own.id,
-          version: started.version,
-          transition: "complete",
-        })
-      );
+      deliver(world, own.id);
       expect(detail(id).visits.map((visit) => visit.status)).toEqual([
         "done",
         "cancelled",
@@ -783,13 +758,7 @@ describe("S08: the contract, its visits and its accrual", () => {
       // The order at work stays; its visit is cancelled with the line.
       expect(read().status).toBe("in_progress");
       expect(detail(id).visits[0]?.status).toBe("cancelled");
-      valueOf(
-        world.call("workorder.transition", {
-          id: order,
-          version: read().version,
-          transition: "complete",
-        })
-      );
+      deliver(world, order);
       expect(detail(id).visits[0]?.status).toBe("cancelled");
     },
     SLOW

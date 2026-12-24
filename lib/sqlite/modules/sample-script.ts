@@ -654,7 +654,10 @@ const workshopSampleScript =
       on(
         addDays(opened, 1),
         () => {
-          const { version, due } = call<{ version: number; due: number }>(
+          const {
+            version,
+            vatIncluded: { due },
+          } = call<{ version: number; vatIncluded: { due: number } }>(
             "workorder.delivery",
             { workOrder: order }
           );

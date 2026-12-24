@@ -1,0 +1,189 @@
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { orderSetup } from "../support/parts";
+import {
+  deliver,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+} from "../support/world";
+import type { Row } from "../support/world";
+
+type Amount = {
+  labour: number;
+  part: number;
+  net: number;
+  vat: number;
+  gross: number;
+  due: number;
+};
+type Delivery = {
+  isVatIncluded: boolean;
+  vatIncluded: Amount;
+  vatOnTop: Amount;
+};
+
+let world: TestWorld;
+let type: Row;
+let account: Row;
+beforeEach(() => {
+  world = createTestWorld({
+    now: () => Date.parse("2026-12-24T09:00:00.000Z"),
+  });
+  ({ type, account } = orderSetup(world));
+});
+afterEach(() => {
+  world.close();
+});
+
+const order = (): string =>
+  save(world, "workorder.work-order", { type: type.id, account: account.id })
+    .id;
+/** A part of its card at this rate (`Pct2`) and price (`Price4`), this many (`Qty4`). */
+const part = (
+  job: string,
+  code: string,
+  vatRate: number,
+  unitPrice: number,
+  quantity = 10_000
+): void => {
+  const card = save(world, "catalog.product", {
+    code,
+    name: code,
+    kind: "stock",
+    unit: "adet",
+    sale_price: unitPrice,
+    vat_rate: vatRate,
+  });
+  valueOf(
+    world.call("workorder.line.add", {
+      workOrder: job,
+      product: card.id,
+      quantity,
+      deductStock: false,
+    })
+  );
+};
+const asked = (job: string): Delivery =>
+  valueOf<Delivery>(world.call("workorder.delivery", { workOrder: job }));
+const balance = (): number =>
+  rowOf(world.call("party.account:get", account.id)).balance as number;
+
+// Teslim et's "KDV dahil": one box for the debt, the collection and the invoice; the three always
+// come to the same kuruş.
+describe("the VAT of a job, asked once at Teslim et", () => {
+  it(
+    "is in the prices or on top of them: 4.500 is 3.750 and 750, or 5.400",
+    () => {
+      const inside = order();
+      setLabour(world, inside, { unitPrice: 45_000_000 });
+      expect(asked(inside)).toMatchObject({
+        isVatIncluded: true,
+        vatIncluded: { net: 375_000, vat: 75_000, gross: 450_000 },
+        vatOnTop: { net: 450_000, vat: 90_000, gross: 540_000 },
+      });
+      const first = deliver(world, inside, {
+        invoice: true,
+        payment: { amount: 450_000, method: "cash" },
+      });
+      expect(
+        rowOf(world.call("billing.invoice:get", first.invoices[0] as string))
+      ).toMatchObject({
+        subtotal: 375_000,
+        vat_total: 75_000,
+        payable: 450_000,
+        open_amount: 0,
+      });
+      expect(balance()).toBe(0);
+
+      const onTop = order();
+      setLabour(world, onTop, { unitPrice: 45_000_000 });
+      const second = deliver(world, onTop, {
+        vatIncluded: false,
+        invoice: true,
+        payment: { amount: 540_000, method: "cash" },
+      });
+      expect(
+        rowOf(world.call("billing.invoice:get", second.invoices[0] as string))
+      ).toMatchObject({
+        subtotal: 450_000,
+        vat_total: 90_000,
+        payable: 540_000,
+        open_amount: 0,
+      });
+      expect(balance()).toBe(0);
+      expect(asked(onTop).isVatIncluded).toBe(false);
+    },
+    SLOW
+  );
+
+  it(
+    "takes each part's rate from its card; the window, the debt and the invoice agree to the kuruş",
+    () => {
+      let at = 0;
+      let owed = 0;
+      for (const prices of [
+        [3_333_300, 1_999_900, 777_700],
+        [100, 100, 100],
+        [12_345_600, 9_876_500, 1_234_500],
+        [99_999_900, 333_300, 666_600],
+      ])
+        for (const vatIncluded of [true, false]) {
+          at += 1;
+          const job = order();
+          setLabour(world, job, { unitPrice: prices[0] as number });
+          part(job, `A${at}`, 2000, prices[1] as number, 30_000);
+          part(job, `B${at}`, 1000, prices[2] as number, 15_000);
+          part(job, `C${at}`, 100, prices[1] as number);
+          const window = asked(job)[vatIncluded ? "vatIncluded" : "vatOnTop"];
+          expect(window.net + window.vat).toBe(window.gross);
+          expect(window.labour + window.part).toBe(window.net);
+          // With the VAT in the prices the customer pays the Toplam that is under the job.
+          if (vatIncluded)
+            expect(window.gross).toBe(
+              valueOf<{ total: number }>(
+                world.call("workorder.line.list", { workOrder: job })
+              ).total
+            );
+          const { invoices } = deliver(world, job, {
+            vatIncluded,
+            invoice: true,
+            dueOn: "2027-01-15",
+          });
+          expect(
+            rowOf(world.call("billing.invoice:get", invoices[0] as string))
+          ).toMatchObject({
+            subtotal: window.net,
+            vat_total: window.vat,
+            payable: window.gross,
+            open_amount: window.gross,
+          });
+          owed += window.gross;
+          expect(balance()).toBe(owed);
+        }
+    },
+    SLOW
+  );
+
+  it(
+    "invoiced later, a job handed over without one comes to what the customer owes",
+    () => {
+      const job = order();
+      setLabour(world, job, { unitPrice: 33_333_300 });
+      part(job, "FLT", 1000, 1_234_500);
+      deliver(world, job, { vatIncluded: false });
+      const debt = balance();
+      const [draft] = valueOf<string[]>(
+        world.call("billing.invoice.fromWorkOrder", { workOrder: job })
+      );
+      expect(
+        rowOf(world.call("billing.invoice:get", draft as string)).payable
+      ).toBe(debt);
+    },
+    SLOW
+  );
+});

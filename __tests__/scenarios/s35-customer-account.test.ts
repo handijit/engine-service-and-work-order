@@ -1,17 +1,15 @@
-import { createDataContext } from "@handijitcom/data/sqlite";
-import { createPartyStore } from "@handijitcom/domain-party/sqlite";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { orderSetup, step } from "../support/parts";
 import {
+  deliver,
   refusalOf,
   rowOf,
   save,
   SLOW,
   valueOf,
-  writer,
 } from "../support/world";
 import type { Row } from "../support/world";
 
@@ -60,16 +58,14 @@ afterEach(() => {
   world.close();
 });
 
-/** A labour line of this price with VAT (kuruş): its net is five sixths of it at 20 %. */
-const line = (order: string, gross: number, description = "İşçilik"): string =>
+/** A part of no card at this price, the VAT in it (kuruş). */
+const line = (order: string, gross: number, description = "Parça"): string =>
   valueOf<string>(
     world.call("workorder.line.add", {
       workOrder: order,
-      kind: "labour",
       description,
       quantity: 10_000,
-      unitPrice: (gross / 1.2) * 100,
-      vatRate: 2000,
+      unitPrice: gross * 100,
     })
   );
 const orderOf = (account: string, coverage: object = {}): Row =>
@@ -80,12 +76,12 @@ const statementOf = (account: string, range: object = {}): Statement =>
   valueOf<Statement>(world.call("billing.statement", { account, ...range }));
 const balanceOf = (account: string): number =>
   rowOf(world.call("party.account:get", account)).balance as number;
-const lineRef = (order: string, id: string) => {
+const lineRef = (id: string) => {
   const found = world.read<{ version: number }>(
     "SELECT version FROM workorder_line WHERE id = ?",
     id
   )[0] as { version: number };
-  return { id, version: found.version, order };
+  return { id, version: found.version };
 };
 
 describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
@@ -104,32 +100,11 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
       );
       const order = orderOf(customer.id);
       line(order.id, 90_000, "Fren bakımı");
-      const rejected = line(order.id, 30_000, "Silecek");
+      const extra = line(order.id, 30_000, "Silecek");
       expect(balanceOf(customer.id)).toBe(170_000);
       expect(stateOf(customer.id)).toMatchObject({ workshop: 120_000 });
-      valueOf(
-        world.call("workorder.line.setApproval", {
-          lines: [lineRef(order.id, rejected)],
-          status: "rejected",
-        })
-      );
+      valueOf(world.call("workorder.line.remove", lineRef(extra)));
       expect(balanceOf(customer.id)).toBe(140_000);
-      step(world, order.id, "start");
-      step(world, order.id, "complete");
-      const [draft] = valueOf<string[]>(
-        world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
-      );
-      const invoice = rowOf(world.call("billing.invoice:get", draft as string));
-      valueOf(
-        world.call("billing.invoice.issue", {
-          invoices: [{ id: invoice.id, version: invoice.version }],
-        })
-      );
-      // The invoice is a document of the work: the debt does not change.
-      expect(balanceOf(customer.id)).toBe(140_000);
-      expect(
-        rowOf(world.call("billing.invoice:get", invoice.id)).open_amount
-      ).toBe(90_000);
       // 400,00 in cash: the oldest debt first, the devir.
       valueOf(
         world.call("billing.payment.collect", {
@@ -143,21 +118,20 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
         opening: 10_000,
         workshop: 90_000,
       });
-      // At the delivery: "Bu işin 900,00 TL'si ödenmedi"; left on credit ten days.
+      // At the delivery: 900,00 of this job is unpaid; left on credit ten days, with its invoice.
       expect(
-        valueOf(
-          world.call("intake.delivery.find", { number: order.code as string })
-        )
-      ).toMatchObject({ due: 90_000, dueOn: null });
-      const delivered = valueOf<{ status: string; prints: object[] }>(
-        world.call("intake.delivery.complete", {
-          workOrder: order.id,
-          version: rowOf(world.call("workorder.work-order:get", order.id))
-            .version,
-          scan: order.code,
-          dueOn: "2026-11-22",
-        })
+        valueOf(world.call("workorder.delivery", { workOrder: order.id }))
+      ).toMatchObject({ vatIncluded: { due: 90_000 }, dueOn: null });
+      const delivered = deliver(world, order.id, {
+        dueOn: "2026-11-22",
+        invoice: true,
+      });
+      // The invoice is a document of the work: the debt does not change.
+      expect(balanceOf(customer.id)).toBe(100_000);
+      const invoice = rowOf(
+        world.call("billing.invoice:get", delivered.invoices[0] as string)
       );
+      expect(invoice.open_amount).toBe(90_000);
       expect(delivered.status).toBe("closed");
       expect(stateOf(customer.id)).toMatchObject({
         delivered: 90_000,
@@ -366,22 +340,12 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
       // A second job invoiced: each invoice is its own row, in the order they were issued.
       const second = orderOf(customer.id);
       line(second.id, 12_000);
-      step(world, second.id, "start");
-      step(world, second.id, "complete");
-      const [next] = valueOf<string[]>(
-        world.call("billing.invoice.fromWorkOrder", { workOrder: second.id })
-      );
-      const nextRow = rowOf(world.call("billing.invoice:get", next as string));
-      valueOf(
-        world.call("billing.invoice.issue", {
-          invoices: [{ id: nextRow.id, version: nextRow.version }],
-        })
-      );
+      const [next] = deliver(world, second.id, { invoice: true }).invoices;
       expect(
         statementOf(customer.id)
           .rows.filter((row) => row.document === "invoice")
           .map((row) => row.documentId)
-      ).toEqual([invoice.id, nextRow.id]);
+      ).toEqual([invoice.id, next]);
     },
     SLOW
   );
@@ -437,12 +401,19 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
       expect(balanceOf(other.id)).toBe(72_000);
       expect(balanceOf(customer.id)).toBe(50_000);
       // A removed line, then a cancel: nothing is owed for it.
-      valueOf(world.call("workorder.line.remove", lineRef(order.id, first)));
+      valueOf(world.call("workorder.line.remove", lineRef(first)));
       expect(balanceOf(other.id)).toBe(12_000);
       step(world, order.id, "cancel", "Vazgeçti");
       expect(balanceOf(other.id)).toBe(0);
-      // An open order removed with its lines takes its debt along.
-      const removed = orderOf(other.id);
+      // A field job not begun, removed with its lines, takes its debt along.
+      const removed = save(world, "workorder.work-order", {
+        type: save(world, "workorder.type", {
+          code: "SAHA",
+          name: "Saha",
+          flow: "field",
+        }).id,
+        account: other.id,
+      });
       line(removed.id, 24_000);
       expect(balanceOf(other.id)).toBe(24_000);
       valueOf(
@@ -507,10 +478,8 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
       // The payment day follows the debt when a line changes it.
       line(order.id, 6_000);
       expect(
-        valueOf(
-          world.call("intake.delivery.find", { number: order.code as string })
-        )
-      ).toMatchObject({ due: 30_000, dueOn: "2026-11-20" });
+        valueOf(world.call("workorder.delivery", { workOrder: order.id }))
+      ).toMatchObject({ vatIncluded: { due: 30_000 }, dueOn: "2026-11-20" });
       // "Önceki borcu" changed later keeps its first day; 0 takes it off.
       now += 3 * DAY;
       const card = rowOf(world.call("party.account:get", customer.id));
@@ -544,72 +513,6 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
           })
         )
       ).toMatchObject({ code: "NOT_FOUND" });
-    },
-    SLOW
-  );
-
-  it(
-    "posts the work orders of a file from before 8.0.0 once: the invoice's debt is taken back",
-    () => {
-      const order = orderOf(customer.id);
-      line(order.id, 120_000);
-      step(world, order.id, "start");
-      step(world, order.id, "complete");
-      const [draft] = valueOf<string[]>(
-        world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
-      );
-      const invoice = rowOf(world.call("billing.invoice:get", draft as string));
-      valueOf(
-        world.call("billing.invoice.issue", {
-          invoices: [{ id: invoice.id, version: invoice.version }],
-        })
-      );
-      valueOf(
-        world.call("billing.payment.collect", {
-          account: customer.id,
-          amount: 20_000,
-          method: "cash",
-        })
-      );
-      // The file as 7.x left it: the invoice posted the debt, the work order none.
-      const db = writer(world);
-      const { ledger } = createPartyStore(createDataContext(db));
-      ledger.removeSourceDebt({
-        accountId: customer.id as never,
-        sourceType: "workorder.work_order",
-        sourceId: order.id,
-      });
-      ledger.post({
-        accountId: customer.id as never,
-        date: "2026-11-12",
-        kind: "invoice",
-        side: "debit",
-        amount: 120_000 as never,
-        sourceType: "commercialdocument.document",
-        sourceId: invoice.id,
-      });
-      db.exec("DELETE FROM service_setting WHERE key = 'billing.debtsPosted'");
-      db.close();
-      world.restart();
-      // The collection stays on the oldest debt, the devir.
-      expect(stateOf(customer.id)).toMatchObject({
-        balance: 150_000,
-        opening: 30_000,
-        delivered: 0,
-        workshop: 120_000,
-      });
-      expect(statementOf(customer.id).rows.map((row) => row.document)).toEqual([
-        "opening",
-        "workOrder",
-        "invoice",
-        "collection",
-      ]);
-      // Once: a second start changes nothing.
-      const movements = world.read("SELECT id FROM party_movement").length;
-      world.restart();
-      expect(world.read("SELECT id FROM party_movement")).toHaveLength(
-        movements
-      );
     },
     SLOW
   );

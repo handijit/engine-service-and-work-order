@@ -49,7 +49,7 @@ describe("the scheduler's jobs of the modules", () => {
           {
             request: async <T>() => ({ ok: false, message: "Olmadı." }) as T,
           },
-          ["approval"]
+          ["recall"]
         );
         await expect(failing?.run(CONTEXT)).rejects.toThrow("Olmadı.");
       } finally {

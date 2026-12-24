@@ -2,8 +2,8 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { orderSetup, step } from "../support/parts";
-import { rowOf, save, SLOW, valueOf } from "../support/world";
+import { orderSetup } from "../support/parts";
+import { deliver, save, setLabour, SLOW, valueOf } from "../support/world";
 import type { Row } from "../support/world";
 
 type Printed = { html: string };
@@ -29,8 +29,8 @@ const customerOf = (opening = 0): Row =>
     ...(opening === 0 ? {} : { opening_balance: opening }),
   });
 
-/** A completed work order of one labour line of this price with VAT (kuruş). */
-const completedOrder = (account: string, gross: number, deposit = 0): Row => {
+/** A work order of this labour, the VAT in it (kuruş). */
+const orderOf = (account: string, gross: number, deposit = 0): Row => {
   const order = save(world, "workorder.work-order", { type: type.id, account });
   // A down payment taken at the intake, before any line is owed.
   if (deposit > 0)
@@ -42,37 +42,24 @@ const completedOrder = (account: string, gross: number, deposit = 0): Row => {
       })
     );
   now += 60_000;
-  valueOf(
-    world.call("workorder.line.add", {
-      workOrder: order.id,
-      kind: "labour",
-      description: "Lastik değişimi",
-      quantity: 10_000,
-      unitPrice: (gross / 1.2) * 100,
-      vatRate: 2000,
-    })
-  );
-  step(world, order.id, "start");
-  step(world, order.id, "complete");
+  setLabour(world, order.id, { unitPrice: gross * 100 });
   now += 60_000;
   return order;
 };
 
-/** Hands the order back, paying this much in cash (none: left on credit), and prints its slip. */
-const deliver = (order: Row, paying: number): string => {
-  const delivered = valueOf<{ prints: object[] }>(
-    world.call("intake.delivery.complete", {
-      workOrder: order.id,
-      version: rowOf(world.call("workorder.work-order:get", order.id)).version,
-      scan: order.code,
-      ...(paying === 0
-        ? { dueOn: "2026-11-22" }
-        : { payment: { amount: paying, method: "cash" } }),
-    })
-  );
-  return valueOf<Printed>(world.call("outputs.render", delivered.prints[0]))
-    .html;
-};
+/** Hands the order back, paying this much in cash (none: left on credit); the answer. */
+const handOver = (order: Row, paying: number, invoice = false) =>
+  deliver(world, order.id, {
+    invoice,
+    ...(paying === 0
+      ? { dueOn: "2026-11-22" }
+      : { payment: { amount: paying, method: "cash" } }),
+  });
+/** The slip of that delivery, as printed. */
+const slipOf = (order: Row, paying: number): string =>
+  valueOf<Printed>(
+    world.call("outputs.render", handOver(order, paying).prints[0])
+  ).html;
 
 /** The account line's row of this label, as printed. */
 const row = (label: string, amount: string): string =>
@@ -83,7 +70,7 @@ describe("the printouts' account line (ORTAK §17)", () => {
     "says what was paid at the delivery, never a credit the customer does not have",
     () => {
       // Paid in cash at the delivery: nothing owed before or after.
-      const paid = deliver(completedOrder(customerOf().id, 120_000), 120_000);
+      const paid = slipOf(orderOf(customerOf().id, 120_000), 120_000);
       expect(paid).not.toContain("alacaklı");
       expect(paid).toContain(row("Önceki borcunuz", "—"));
       expect(paid).toContain(row("Bu belge", "1.200,00 TL"));
@@ -94,8 +81,8 @@ describe("the printouts' account line (ORTAK §17)", () => {
       );
 
       // A devir before, a deposit at the intake, the rest at the delivery: the devir stays owed.
-      const kept = deliver(
-        completedOrder(customerOf(50_000).id, 120_000, 20_000),
+      const kept = slipOf(
+        orderOf(customerOf(50_000).id, 120_000, 20_000),
         100_000
       );
       expect(kept).toContain(row("Önceki borcunuz", "500,00 TL borçlu"));
@@ -103,7 +90,7 @@ describe("the printouts' account line (ORTAK §17)", () => {
       expect(kept).toContain(row("Toplam borcunuz", "500,00 TL borçlu"));
 
       // Left on credit: no "Ödenen", the document on top of what was owed.
-      const credit = deliver(completedOrder(customerOf().id, 120_000), 0);
+      const credit = slipOf(orderOf(customerOf().id, 120_000), 0);
       expect(credit).not.toContain("Ödenen");
       expect(credit).toContain(row("Toplam borcunuz", "1.200,00 TL borçlu"));
       expect(credit).toContain("Önceki borcunuz + Bu belge = Toplam borcunuz");
@@ -115,21 +102,12 @@ describe("the printouts' account line (ORTAK §17)", () => {
     "prints an invoice's line from its work order's debt, a later work's debt left to its own slip",
     () => {
       const customer = customerOf();
-      const order = completedOrder(customer.id, 120_000);
-      deliver(order, 120_000);
+      const order = orderOf(customer.id, 120_000);
+      const [invoice] = handOver(order, 120_000, true).invoices;
       // Another job opened afterwards: its debt is its own slip's, not this invoice's.
-      completedOrder(customer.id, 60_000);
-      const [draft] = valueOf<string[]>(
-        world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
-      );
-      const invoice = rowOf(world.call("billing.invoice:get", draft as string));
-      valueOf(
-        world.call("billing.invoice.issue", {
-          invoices: [{ id: invoice.id, version: invoice.version }],
-        })
-      );
+      orderOf(customer.id, 60_000);
       const printed = valueOf<Printed>(
-        world.call("outputs.render", { output: "invoice", record: invoice.id })
+        world.call("outputs.render", { output: "invoice", record: invoice })
       ).html;
       expect(printed).toContain(row("Önceki borcunuz", "—"));
       expect(printed).toContain(row("Ödenen", "1.200,00 TL"));

@@ -335,18 +335,6 @@ describe("main's handlers of a service program", () => {
         }),
       })
     );
-    // An approval list's photos are its work order's.
-    request.mockResolvedValueOnce(printed as never);
-    await call("outputs:render", {
-      items: [
-        { output: "approval-list", record: "r1", params: { workOrder: "w2" } },
-      ],
-    });
-    expect(attachments.printables).toHaveBeenLastCalledWith({
-      entity: { type: "workorder.work_order", id: "w2" },
-      maxSide: 1200,
-    });
-
     // ORTAK §7: a deleted customer's files leave the folder at once.
     expect(await call("attachments:cleanup", {})).toEqual({ removedFiles: 2 });
     expect(attachments.cleanup).toHaveBeenCalledWith({ graceMs: 0 });
