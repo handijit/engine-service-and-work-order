@@ -463,7 +463,7 @@ const serviceHelp = (
   const workIntake = profile.workOrderIntake ?? profile.intake;
   const isTyreHotel = profile.intake?.receives === "tyre-set";
   const steps = hasModule(profile, "approval")
-    ? "Kalem ekle, Onaya gönder, Onayı kaydet, Tamamla, Fatura kes, Tahsil et, Teslim et"
+    ? "Kalem ekle, Onaya gönder, Onayı kaydet, Tamamla, Fatura kes, Teslim et, Tahsil et"
     : "Kalem ekle, İşe başla, Tamamla, Fatura kes, Teslim et, Tahsil et";
   return [
     ...storageHelp(profile, term),

@@ -901,9 +901,10 @@ const LineRow = ({
               Vazgeç
             </Button>
           )}
+          {/* The page's one primary button is the job's next step, in its header. */}
           <WriteButton
             type="submit"
-            variant={UIVariant.PRIMARY}
+            variant={UIVariant.SECONDARY}
             isLoading={form.isSaving}
           >
             {props.line === undefined ? "Ekle" : "Kaydet"}

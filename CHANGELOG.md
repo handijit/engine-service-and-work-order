@@ -7,6 +7,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.5.1] - 2026-12-24
+
+### Fixed
+
+- The line row's price field stands level with the others at 1280 px, its label on one line; Ekle and Kaydet are secondary
+  beside the header's next step, and the row has a card's padding.
+- The approval's note of Bilgiler is in a card of its own, "Müşteri onayı"; the cards of Bilgiler and the intake's blocks
+  stand a full step apart.
+- Yardım gives the steps after the invoice in their order: Teslim et, then Tahsil et.
+
 ## [14.5.0] - 2026-12-24
 
 ### Added

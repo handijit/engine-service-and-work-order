@@ -73,7 +73,7 @@ td:last-child > .hd-service-actions {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
   align-items: start;
-  gap: var(--hd-space-3);
+  gap: var(--hd-space-4) var(--hd-space-3);
 }
 
 /* The same in a dialog's width. */
@@ -254,7 +254,7 @@ td:last-child > .hd-service-actions {
   display: flex;
   flex-direction: column;
   gap: var(--hd-space-2);
-  padding: var(--hd-space-3) var(--hd-space-4);
+  padding: var(--hd-space-4) var(--hd-space-5);
   border-top: 1px solid var(--hd-border);
   background-color: var(--hd-primary-soft);
 }
@@ -276,8 +276,9 @@ td:last-child > .hd-service-actions {
   min-width: 0;
 }
 
+/* Its label stays on one line: under two lines the field would stand lower than the others. */
 .hd-service-line__price {
-  flex: 1 1 10rem;
+  flex: 1 1 12.5rem;
   min-width: 0;
 }
 
@@ -305,13 +306,13 @@ td:last-child > .hd-service-actions {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   align-items: start;
-  gap: var(--hd-space-3);
+  gap: var(--hd-space-4);
 }
 
 .hd-service-info__column {
   display: flex;
   flex-direction: column;
-  gap: var(--hd-space-3);
+  gap: var(--hd-space-4);
   min-width: 0;
 }
 

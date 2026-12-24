@@ -20,7 +20,6 @@ import {
 import {
   Button,
   DataTable,
-  EmptyState,
   formatDate,
   formatDateTime,
   formatMoney,
@@ -172,7 +171,7 @@ const meterText = (meter: Head["meter"]): string =>
 
 /**
  * A work order (RecordPage): its header with the stage bar, the one next step its state decides
- * (Kalem ekle → Onaya gönder → Onayı kaydet → Tamamla → Fatura kes → Tahsil et → Teslim et),
+ * (Kalem ekle → Onaya gönder → Onayı kaydet → Tamamla → Fatura kes → Teslim et → Tahsil et),
  * every other step in Diğer işlemler, and its two tabs: Kalemler, the work itself, and Bilgiler,
  * everything told of it (the vehicle, the photos, the invoices, the customer's answer, its past).
  */
@@ -1285,13 +1284,16 @@ const ApprovalTab = ({
   const asked = lines.filter((line) => line.approvalStatus !== "not_required");
   if (asked.length === 0)
     return (
-      <EmptyState
-        title="Müşteriye henüz sorulmadı."
-        description="Kalemleri yazdıktan sonra Onaya gönder ile müşterinin onayını isteyin."
-      />
+      <ContentCard title="Müşteri onayı">
+        <p className="hd-service-line__note">
+          Müşteriye henüz sorulmadı. Kalemleri yazdıktan sonra Onaya gönder ile
+          müşterinin onayını isteyin.
+        </p>
+      </ContentCard>
     );
   return (
     <TableCard
+      title="Müşteri onayı"
       {...(pending
         ? {
             toolbar: (
