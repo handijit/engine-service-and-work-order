@@ -112,7 +112,9 @@ const useJobWork = (
   const asked = useRef(0);
   const last = useRef<Promise<unknown>>(Promise.resolve());
   const written = useRef(onWritten);
-  written.current = onWritten;
+  useEffect(() => {
+    written.current = onWritten;
+  });
   const read = useCallback(async (): Promise<void> => {
     asked.current += 1;
     const turn = asked.current;

@@ -8,13 +8,13 @@ import {
   Input,
   ReadOnlyValue,
   Select,
-  StatusBadge,
   toast,
 } from "@handijitcom/ui";
+import { checkCell, numberCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
+import { saveCell, sayError, useLoad, useService } from "../kit";
 import { PanelAdd } from "../panels";
 
 /** A rule as `request.rule.list` answers it. */
@@ -63,6 +63,15 @@ const PriorityRulesSection = (): ReactElement => {
   const [dialog, setDialog] = useState<{ rule?: Rule } | null>(null);
   const load = useLoad(() => call<Rules>("request.rule.list", {}), [round]);
   const rules = load.data;
+  const save = (row: Rule, fields: Partial<Rule>): Promise<string | null> =>
+    saveCell(async () => {
+      const { id, version, field, value, points, description, active } = row;
+      await call("request.rule.save", {
+        ...{ id, version, field, value, points, description, active },
+        ...fields,
+      });
+      load.reload();
+    });
   return (
     <>
       <PanelAdd label="Yeni kural" onAdd={() => setDialog({})} />
@@ -90,21 +99,32 @@ const PriorityRulesSection = (): ReactElement => {
               key: "description",
               label: "Açıklama",
               render: (row) => row.description,
+              edit: textCell({
+                value: (row) => row.description,
+                onSave: (row, description) => save(row, { description }),
+              }),
             },
             {
               key: "points",
               label: "Puan",
               isNumeric: true,
               render: (row) => String(row.points),
+              edit: numberCell({
+                min: -100,
+                max: 100,
+                value: (row) => row.points,
+                onSave: (row, points) =>
+                  points === null ? "Puanı yazın." : save(row, { points }),
+              }),
             },
             {
               key: "active",
-              label: "Durum",
-              render: (row) => (
-                <StatusBadge tone={row.active ? "success" : "neutral"}>
-                  {row.active ? "Açık" : "Kapalı"}
-                </StatusBadge>
-              ),
+              label: "Açık",
+              render: (row) => (row.active ? "Evet" : "Hayır"),
+              edit: checkCell({
+                value: (row) => row.active,
+                onSave: (row, active) => save(row, { active }),
+              }),
             },
           ]}
         />

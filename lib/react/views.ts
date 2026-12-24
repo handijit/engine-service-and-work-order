@@ -35,6 +35,8 @@ type ObjectRow = {
   /** The object type's name (Kombi, Klima ünitesi). */
   readonly type: string;
   readonly ownerId: string | null;
+  /** The customer record's version, for its phone typed in the list; 0 without a customer. */
+  readonly ownerVersion: number;
   readonly owner: string;
   readonly phone: string;
   readonly lastVisit: string | null;

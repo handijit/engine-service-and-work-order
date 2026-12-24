@@ -11,10 +11,11 @@ import {
   StatusBadge,
   toast,
 } from "@handijitcom/ui";
+import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
+import { sayError, useCellSave, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
 
 type Employee = {
@@ -53,6 +54,7 @@ const StaffPage = (): ReactElement => {
       })),
     [round]
   );
+  const save = useCellSave("staff.employee", staff.reload);
   const resourceOf = (employee: string): Resource | undefined =>
     staff.data?.resources.find((each) => each.employee === employee);
   const rows = (staff.data?.employees ?? []).filter((row) =>
@@ -97,14 +99,29 @@ const StaffPage = (): ReactElement => {
               isAlwaysVisible: true,
               render: (row) => row.name,
             },
-            { key: "title", label: "Görev", render: (row) => row.title ?? "–" },
+            {
+              key: "title",
+              label: "Görev",
+              render: (row) => row.title,
+              edit: textCell({
+                placeholder: "Görev yazın",
+                value: (row) => row.title ?? "",
+                onSave: (row, title) => save(row, { title: title || null }),
+              }),
+            },
             {
               key: "phone",
               label: "Telefon",
               render: (row) =>
                 row.phone === null
-                  ? "–"
+                  ? null
                   : (formatPhone(row.phone) ?? row.phone),
+              edit: textCell({
+                type: "tel",
+                placeholder: "Telefon ekleyin",
+                value: (row) => row.phone ?? "",
+                onSave: (row, phone) => save(row, { phone: phone || null }),
+              }),
             },
             {
               key: "plan",

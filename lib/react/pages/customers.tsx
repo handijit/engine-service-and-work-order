@@ -36,6 +36,7 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { DataTableColumn, MenuItem } from "@handijitcom/ui";
+import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
@@ -44,6 +45,7 @@ import {
   sayError,
   sentenceOf,
   todayIso,
+  useCellSave,
   useLoad,
   useOpen,
   useRows,
@@ -192,6 +194,7 @@ const useOrderColumns = (
       key: "total",
       label: "Tutar",
       isMoney: true,
+      readOnly: "computed",
       render: (row) => formatMoney(row.total),
     },
   ];
@@ -281,6 +284,8 @@ const CustomersPage = ({
     tab === "objects" ? asked : null,
     [round]
   );
+  const saveCustomer = useCellSave("party.account", accounts.reload);
+  const saveOwner = useCellSave("party.account", objects.reload);
   // Each object's support period (a phone repair's Cihazlar: "destek süresi").
   const supports = useLoad(
     () =>
@@ -495,18 +500,33 @@ const CustomersPage = ({
                 key: "phone",
                 label: "Telefon",
                 render: (row) =>
-                  row.phone === null ? "–" : formatPhone(row.phone),
+                  row.phone === null ? null : formatPhone(row.phone),
+                edit: textCell({
+                  type: "tel",
+                  placeholder: "Telefon ekleyin",
+                  value: (row) => row.phone ?? "",
+                  onSave: (row, phone) =>
+                    saveCustomer(row, { phone: phone || null }),
+                }),
               },
               {
                 key: "email",
                 label: "E-posta",
-                render: (row) => row.email ?? "–",
+                render: (row) => row.email,
+                edit: textCell({
+                  type: "email",
+                  placeholder: "E-posta ekleyin",
+                  value: (row) => row.email ?? "",
+                  onSave: (row, email) =>
+                    saveCustomer(row, { email: email || null }),
+                }),
               },
               {
                 key: "balance",
                 label: "Borç",
                 // "X TL borçlu", "X TL alacaklı" or "—": the state in words, not a bare amount.
                 isNumeric: true,
+                readOnly: "computed",
                 render: (row) => formatBalance(row.balance ?? 0),
               },
             ]}
@@ -539,6 +559,7 @@ const CustomersPage = ({
                 key: "balance",
                 label: "Borç",
                 isNumeric: true,
+                readOnly: "computed",
                 // An overdue debt in the problem colour (ORTAK §17), the rest as words.
                 render: (row) =>
                   row.overdueDays > 0 ? (
@@ -567,6 +588,7 @@ const CustomersPage = ({
                 key: "late",
                 label: "Gecikme (gün)",
                 isNumeric: true,
+                readOnly: "computed",
                 render: (row) =>
                   row.overdueDays > 0 ? (
                     <StatusBadge tone="danger">
@@ -621,7 +643,19 @@ const CustomersPage = ({
                 key: "phone",
                 label: "Telefon",
                 render: (row) =>
-                  row.phone === "" ? "–" : formatPhone(row.phone),
+                  row.phone === "" ? null : formatPhone(row.phone),
+                // The customer's own phone, wherever it is written.
+                edit: textCell({
+                  type: "tel",
+                  placeholder: "Telefon ekleyin",
+                  value: (row) => row.phone,
+                  canEdit: (row) => row.ownerId !== null,
+                  onSave: (row, phone) =>
+                    saveOwner(
+                      { id: row.ownerId as string, version: row.ownerVersion },
+                      { phone: phone || null }
+                    ),
+                }),
               },
               {
                 key: "last",

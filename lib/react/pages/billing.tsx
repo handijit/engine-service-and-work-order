@@ -344,6 +344,7 @@ const BillingPage = ({
                 key: "amount",
                 label: "Tutar",
                 isMoney: true,
+                readOnly: "final" as const,
                 isAlwaysVisible: true,
                 // In is plus, out is minus: one amount, never an empty money cell.
                 render: (row) => formatMoney(row.amount),
@@ -384,6 +385,7 @@ const BillingPage = ({
                 key: "amount",
                 label: "Tutar",
                 isMoney: true,
+                readOnly: "final" as const,
                 isAlwaysVisible: true,
                 render: (row) => formatMoney(row.amount),
               },
@@ -438,12 +440,14 @@ const BillingPage = ({
                 key: "payable",
                 label: "Tutar",
                 isMoney: true,
+                readOnly: "final" as const,
                 render: (row) => formatMoney(row.payable),
               },
               {
                 key: "open",
                 label: "Kalan",
                 isMoney: true,
+                readOnly: "computed" as const,
                 isAlwaysVisible: true,
                 render: (row) => formatMoney(row.open_amount),
               },
@@ -501,6 +505,7 @@ const ClosedDaysDialog = ({
             key: "counted",
             label: "Sayılan",
             isMoney: true,
+            readOnly: "final" as const,
             render: (row) => formatMoney(row.counted),
           },
           {
@@ -517,6 +522,7 @@ const ClosedDaysDialog = ({
                   key: "removed",
                   label: "Sonradan silinen kayıtlar",
                   isMoney: true,
+                  readOnly: "log" as const,
                   render: (row: ClosedDay) => formatMoney(row.removed),
                 },
               ]

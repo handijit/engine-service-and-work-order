@@ -22,15 +22,16 @@ import {
   Select,
   StatusBadge,
   toast,
-  UISize,
   UIVariant,
 } from "@handijitcom/ui";
+import { moneyCell, selectCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import {
   Reference,
   sayError,
+  useCellSave,
   useLoad,
   useOpen,
   useRows,
@@ -46,7 +47,7 @@ import { useSuppliers } from "./contracts";
 import type { ServiceRoute } from "../routes";
 import { ModelPriceDialog, ModelPricesTable } from "./model-prices";
 import type { ModelPrice } from "./model-prices";
-import { PackageTable, ServiceDialog } from "./services";
+import { PackageTable, ServiceDialog, toKurus, toPrice4 } from "./services";
 import type { Service } from "./services";
 
 type Product = {
@@ -172,7 +173,24 @@ const QUALITY_FIELDS = ["quality_class", "support_days"] as const;
 
 /** A price kept in `Price4` (kuruş × 100) as an amount. */
 const moneyOfPrice = (price: number | null): string =>
-  price === null ? "–" : formatMoney(Math.round(price / 100));
+  price === null ? "" : formatMoney(toKurus(price));
+
+/** A price of the card as its cell takes it, and what the cell writes. */
+const priceCell = (
+  field: "sale_price" | "purchase_price",
+  save: ReturnType<typeof useCellSave>
+) =>
+  moneyCell<Product>({
+    minorDigits: 2,
+    min: 0,
+    placeholder: "Fiyat yazın",
+    value: (row) => {
+      const price = row[field];
+      return price === null ? null : toKurus(price);
+    },
+    onSave: (row, kurus) =>
+      save(row, { [field]: kurus === null ? null : toPrice4(kurus) }),
+  });
 
 /** Whether the card has no purchase price yet (blank, or 0). */
 const hasNoPrice = (row: Product): boolean => (row.purchase_price ?? 0) === 0;
@@ -195,7 +213,7 @@ const PartsPage = ({
   const [search, setSearch] = useState("");
   const [costMissing, setCostMissing] = useState(false);
   const [dialog, setDialog] = useState<
-    | { kind: "product"; row?: Product }
+    | { kind: "product" }
     | { kind: "order" }
     | { kind: "receive"; order: PurchaseOrder }
     | { kind: "model-price"; price?: ModelPrice }
@@ -256,6 +274,10 @@ const PartsPage = ({
       }),
     [round]
   );
+  const save = useCellSave("catalog.product", () => {
+    products.reload();
+    missing.reload();
+  });
   const missingCount = missing.data?.total ?? 0;
   const movements = useRows<Movement>("workorder.view.stockMovements", asked, [
     round,
@@ -386,6 +408,7 @@ const PartsPage = ({
       key: "payable",
       label: "Tutar",
       isMoney: true,
+      readOnly: "final" as const,
       render: (row: PurchaseOrder) => formatMoney(row.payable),
     },
   ];
@@ -520,11 +543,15 @@ const PartsPage = ({
         testId="parts"
       >
         {tab === "packages" ? (
-          <PackageTable rows={packages.data?.rows ?? []} />
+          <PackageTable
+            rows={packages.data?.rows ?? []}
+            reload={packages.reload}
+          />
         ) : tab === "model-prices" ? (
           <ModelPricesTable
             rows={modelPrices.data?.rows ?? []}
             classes={classes}
+            reload={modelPrices.reload}
             onOpen={(row) => setDialog({ kind: "model-price", price: row })}
           />
         ) : tab === "products" ? (
@@ -547,7 +574,12 @@ const PartsPage = ({
               {
                 key: "brand",
                 label: "Marka",
-                render: (row) => row.brand ?? "–",
+                render: (row) => row.brand,
+                edit: textCell({
+                  placeholder: "Marka yazın",
+                  value: (row) => row.brand ?? "",
+                  onSave: (row, brand) => save(row, { brand: brand || null }),
+                }),
               },
               ...(hasQuality
                 ? [
@@ -556,6 +588,15 @@ const PartsPage = ({
                       label: "Kalite sınıfı",
                       render: (row: Product) =>
                         classLabel(classes, row.quality_class),
+                      edit: selectCell<Product, string>({
+                        options: classes.map((each) => ({
+                          value: each.code,
+                          label: each.label,
+                        })),
+                        value: (row) => row.quality_class,
+                        onSave: (row, quality) =>
+                          save(row, { quality_class: quality }),
+                      }),
                     },
                   ]
                 : []),
@@ -563,6 +604,7 @@ const PartsPage = ({
                 key: "stock",
                 label: "Stok",
                 isNumeric: true,
+                readOnly: "computed",
                 render: (row) =>
                   row.on_hand === null
                     ? "–"
@@ -571,49 +613,25 @@ const PartsPage = ({
               {
                 key: "price",
                 label: "Satış fiyatı",
-                // "–" for a part without a price: numeric, not a bare amount.
+                // Empty for a part without a price: numeric, not a bare amount.
                 isNumeric: true,
                 render: (row) => moneyOfPrice(row.sale_price),
+                edit: priceCell("sale_price", save),
               },
               ...(costMissing || missingCount > 0
                 ? [
                     {
                       key: "cost",
-                      label: "Alış fiyatı (KDV hariç)",
+                      label: "Alış fiyatı",
                       isNumeric: true,
                       isAlwaysVisible: true,
                       render: (row: Product) =>
-                        row.cost_missing ? (
-                          <StatusBadge tone="warning">
-                            {hasNoPrice(row)
-                              ? "Alış fiyatı eksik"
-                              : "Eldeki stok fiyatsız"}
-                          </StatusBadge>
-                        ) : (
-                          moneyOfPrice(row.purchase_price)
-                        ),
-                    },
-                  ]
-                : []),
-              ...(costMissing
-                ? [
-                    {
-                      key: "actions",
-                      srLabel: "İşlemler",
-                      isPrintHidden: true,
-                      isAlwaysVisible: true,
-                      render: (row: Product) =>
-                        hasNoPrice(row) ? (
-                          <Button
-                            variant={UIVariant.SECONDARY}
-                            size={UISize.SMALL}
-                            onClick={() => setDialog({ kind: "product", row })}
-                          >
-                            Fiyatı gir
-                          </Button>
-                        ) : (
-                          "–"
-                        ),
+                        hasNoPrice(row)
+                          ? ""
+                          : row.cost_missing
+                            ? `${moneyOfPrice(row.purchase_price)} · eldeki stok fiyatsız`
+                            : moneyOfPrice(row.purchase_price),
+                      edit: priceCell("purchase_price", save),
                     },
                   ]
                 : []),
@@ -658,6 +676,7 @@ const PartsPage = ({
                 key: "quantity",
                 label: "Miktar",
                 isNumeric: true,
+                readOnly: "log",
                 isAlwaysVisible: true,
                 render: (row) =>
                   `${row.direction > 0 ? "+" : "−"}${formatQuantity(row.quantity as never, 2)}`,
@@ -713,6 +732,7 @@ const PartsPage = ({
                 key: "quantity",
                 label: "Miktar",
                 isNumeric: true,
+                readOnly: "log",
                 render: (row) => formatQuantity(row.quantity as never, 2),
               },
             ]}
@@ -738,12 +758,7 @@ const PartsPage = ({
           fields={
             hasQuality ? [...PRODUCT_FIELDS, ...QUALITY_FIELDS] : PRODUCT_FIELDS
           }
-          {...(dialog.row === undefined ? {} : { row: dialog.row })}
-          title={
-            dialog.row === undefined
-              ? `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`
-              : dialog.row.name
-          }
+          title={`Yeni ${term("part").toLocaleLowerCase("tr-TR")}`}
           onClose={() => setDialog(null)}
           onSaved={reload}
         />

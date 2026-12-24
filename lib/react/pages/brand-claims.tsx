@@ -224,6 +224,7 @@ const useBrandClaims = ({
               key: "amount",
               label: "Tutar (KDV hariç)",
               isMoney: true,
+              readOnly: "final",
               isAlwaysVisible: true,
               render: (row) => formatMoney(row.amount),
             },

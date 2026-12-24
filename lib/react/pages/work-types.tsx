@@ -1,9 +1,10 @@
 import { TableCard } from "@handijitcom/app-kit/react";
 import { DataTable } from "@handijitcom/ui";
+import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { useLoad, useService } from "../kit";
+import { useCellSave, useLoad, useService } from "../kit";
 import { PanelAdd } from "../panels";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
@@ -29,6 +30,7 @@ const WorkTypesSection = (): ReactElement => {
     () => call<{ flow: string }>("workorder.type.defaults", {}),
     []
   );
+  const save = useCellSave("workorder.type", types.reload);
   return (
     <>
       <PanelAdd label="Yeni iş türü" onAdd={() => setDialog({})} />
@@ -40,7 +42,15 @@ const WorkTypesSection = (): ReactElement => {
           onRowActivate={(row) => setDialog({ row })}
           emptyMessage="Henüz iş türü yok."
           columns={[
-            { key: "code", label: "Kod", render: (row) => row.code },
+            {
+              key: "code",
+              label: "Kod",
+              render: (row) => row.code,
+              edit: textCell({
+                value: (row) => row.code,
+                onSave: (row, code) => save(row, { code }),
+              }),
+            },
             {
               key: "name",
               label: "Ad",

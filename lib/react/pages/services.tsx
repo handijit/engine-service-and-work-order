@@ -22,11 +22,14 @@ import {
   toast,
   UIVariant,
 } from "@handijitcom/ui";
+import type { DataTableColumn } from "@handijitcom/ui";
+import { moneyCell, numberCell, selectCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import {
   DecimalField,
+  saveCell,
   sayError,
   useLoad,
   useService,
@@ -76,6 +79,53 @@ const toPrice4 = (kurus: number): number => kurus * 100;
 const pieces = (qty4: number): string =>
   (qty4 / 10_000).toLocaleString("tr-TR");
 
+/** The work types a service is one of, by code. */
+const useWorkTypeOptions = (): { value: string; label: string }[] => {
+  const { call } = useService();
+  const load = useLoad(
+    () =>
+      call<Page<{ code: string; name: string }>>("workorder.type:list", {
+        limit: 200,
+      }).catch(() => null),
+    []
+  );
+  return (load.data?.rows ?? []).map((row) => ({
+    value: row.code,
+    label: row.name,
+  }));
+};
+
+/** What a service's cell writes: its own value, the rest of the card as it is. */
+const useServiceSave = (reload: () => void) => {
+  const { call } = useService();
+  return (
+    { id }: Service,
+    fields: Readonly<Record<string, unknown>>
+  ): Promise<string | null> =>
+    saveCell(async () => {
+      await call("catalog.service.save", { id, ...fields });
+      reload();
+    });
+};
+
+/** A service's price in its table, typed in place. */
+const priceColumn = <Row extends Service>(
+  save: ReturnType<typeof useServiceSave>
+): DataTableColumn<Row> => ({
+  key: "price",
+  label: "Fiyat",
+  isMoney: true,
+  isAlwaysVisible: true,
+  render: (row) => formatMoney(toKurus(row.price)),
+  edit: moneyCell<Row>({
+    minorDigits: 2,
+    min: 0,
+    value: (row) => toKurus(row.price),
+    onSave: (row, kurus) =>
+      kurus === null ? "Fiyatı yazın." : save(row, { price: toPrice4(kurus) }),
+  }),
+});
+
 /**
  * Hizmetler (ux/oto-servis.md 1.11): the shop's services, a type-to-search list with
  * "Yeni hizmet"; no service is made for the user.
@@ -96,6 +146,8 @@ const ServicesPage = (): ReactElement => {
     [search, round]
   );
   const rows = list.data?.rows ?? [];
+  const types = useWorkTypeOptions();
+  const save = useServiceSave(list.reload);
   return (
     <>
       <ListPage
@@ -136,13 +188,27 @@ const ServicesPage = (): ReactElement => {
             {
               key: "type",
               label: "İş türü",
-              render: (row) => row.workTypeName ?? "–",
+              render: (row) => row.workTypeName,
+              edit: selectCell<Service, string>({
+                options: types,
+                placeholder: "Seçin",
+                value: (row) => row.workType,
+                onSave: (row, workType) => save(row, { workType }),
+              }),
             },
             {
               key: "hours",
               label: "Süre",
               render: (row) =>
-                row.workHours === null ? "–" : `${String(row.workHours)} saat`,
+                row.workHours === null ? null : `${String(row.workHours)} saat`,
+              edit: numberCell<Service>({
+                min: 1,
+                max: 999,
+                suffix: "saat",
+                placeholder: "Süre yazın",
+                value: (row) => row.workHours,
+                onSave: (row, workHours) => save(row, { workHours }),
+              }),
             },
             {
               key: "parts",
@@ -152,13 +218,7 @@ const ServicesPage = (): ReactElement => {
                   ? "–"
                   : `${String(row.parts.length)} parça`,
             },
-            {
-              key: "price",
-              label: "Fiyat",
-              isNumeric: true,
-              isMoney: true,
-              render: (row) => formatMoney(toKurus(row.price)),
-            },
+            priceColumn(save),
           ]}
         />
       </ListPage>
@@ -197,6 +257,7 @@ const ServicePage = ({
     [id, round]
   );
   const service = load.data;
+  const save = useServiceSave(load.reload);
   // A montaj paketi's page belongs to Parça ve stok › Montaj paketleri, in its words.
   const isPackage = service?.isPackage ?? route === "package";
   const list: ServiceRoute = isPackage
@@ -323,6 +384,23 @@ const ServicePage = ({
                           isNumeric: true,
                           render: (row) =>
                             `${pieces(row.quantity)} ${row.unit}`,
+                          edit: numberCell({
+                            scaleDigits: 4,
+                            min: 1,
+                            value: (row) => row.quantity,
+                            onSave: (row, quantity) =>
+                              quantity === null || quantity <= 0
+                                ? "Miktarı yazın."
+                                : save(service, {
+                                    parts: service.parts.map((part) => ({
+                                      product: part.product,
+                                      quantity:
+                                        part.product === row.product
+                                          ? quantity
+                                          : part.quantity,
+                                    })),
+                                  }),
+                          }),
                         },
                       ]}
                     />
@@ -382,9 +460,7 @@ const ServiceDialog = ({
   const [workType, setWorkType] = useState<string | null>(
     service?.workType ?? null
   );
-  const [types, setTypes] = useState<
-    readonly { value: string; label: string }[]
-  >([]);
+  const types = useWorkTypeOptions();
   const [price, setPrice] = useState<number | null>(
     service === undefined ? null : toKurus(service.price)
   );
@@ -416,17 +492,6 @@ const ServiceDialog = ({
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
-  useEffect(() => {
-    void call<Page<{ code: string; name: string }>>("workorder.type:list", {
-      limit: 200,
-    }).then(
-      (page) =>
-        setTypes(
-          page.rows.map((row) => ({ value: row.code, label: row.name }))
-        ),
-      () => setTypes([])
-    );
-  }, [call]);
   const partSearch = useSearch<Page<Part>>();
   const searchParts = (text: string): void => {
     partSearch.run(
@@ -694,10 +759,13 @@ const ServiceDialog = ({
  */
 const PackageTable = ({
   rows,
+  reload,
 }: {
   readonly rows: readonly Service[];
+  readonly reload: () => void;
 }): ReactElement => {
   const navigation = useNavigation<ServiceRoute>();
+  const save = useServiceSave(reload);
   return (
     <DataTable<Service>
       label="Montaj paketleri"
@@ -723,13 +791,7 @@ const PackageTable = ({
                   .map((part) => `${part.name} × ${pieces(part.quantity)}`)
                   .join(", "),
         },
-        {
-          key: "price",
-          label: "Fiyat",
-          isNumeric: true,
-          isMoney: true,
-          render: (row) => formatMoney(toKurus(row.price)),
-        },
+        priceColumn(save),
       ]}
     />
   );
@@ -738,9 +800,11 @@ const PackageTable = ({
 export type { Service };
 export {
   PackageTable,
+  priceColumn,
   ServiceDialog,
   ServicePage,
   ServicesPage,
   toKurus,
   toPrice4,
+  useServiceSave,
 };

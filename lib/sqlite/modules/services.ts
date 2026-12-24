@@ -198,13 +198,14 @@ const serviceOperations = (
       run: ({ id: serviceId }) => viewOf(serviceOf(serviceId)),
     }),
     "catalog.service.save": operation({
+      // A saved service keeps what is not given: a table's cell writes its own value alone.
       input: z.object({
         id: id.optional(),
         version: version.optional(),
-        name: z.string().trim().min(1, "Hizmetin adını yazın."),
+        name: z.string().trim().min(1, "Hizmetin adını yazın.").optional(),
         workType: z.string().nullable().optional(),
-        price: z.number().int().min(0),
-        vatRate: z.number().int().min(0).max(10_000),
+        price: z.number().int().min(0).optional(),
+        vatRate: z.number().int().min(0).max(10_000).optional(),
         description: z.string().optional(),
         workHours: z.number().int().min(1).max(999).nullable().optional(),
         parts: z
@@ -225,6 +226,16 @@ const serviceOperations = (
       undo: "Hizmet kaydedildi",
       run: (input) => {
         const before = input.id === undefined ? null : serviceOf(input.id);
+        const { name, vatRate, price } = {
+          name: before?.name,
+          vatRate: before?.vatRate,
+          price: before?.variants[0]?.salePrice,
+          ...input,
+        };
+        if (name === undefined || vatRate === undefined || price === undefined)
+          throw serviceError("INVALID", world.texts.serviceIncomplete, {
+            details: { reason: "serviceIncomplete" },
+          });
         // The device model is the card's one model code; the others of its codes stay.
         const model =
           input.model === undefined
@@ -255,9 +266,9 @@ const serviceOperations = (
             input.supportDays === undefined
               ? (before?.supportDays ?? null)
               : input.supportDays,
-          name: input.name,
+          name,
           kind: "service" as const,
-          vatRate: input.vatRate as never,
+          vatRate: vatRate as never,
           priceIncludesVat: true,
           workType:
             input.workType === undefined
@@ -288,7 +299,7 @@ const serviceOperations = (
                 id: null,
                 key: "default",
                 sku: code,
-                salePrice: input.price as never,
+                salePrice: price as never,
               },
             ],
           });
@@ -301,7 +312,7 @@ const serviceOperations = (
           ...common,
           variants: before.variants.map((variant) => ({
             ...variant,
-            salePrice: input.price as never,
+            salePrice: price as never,
           })),
         } as never);
       },

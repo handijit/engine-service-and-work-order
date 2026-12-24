@@ -1,8 +1,4 @@
-import {
-  ListPage,
-  RulesPanel,
-  useNavigation,
-} from "@handijitcom/app-kit/react";
+import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
 import {
   inSentence,
   objectIdentity,
@@ -22,7 +18,7 @@ import { useState } from "react";
 import { Reference, useLoad, useOpen, useRows, useService } from "../kit";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
-import { useMeasurementLimits } from "./measurements";
+import { MeasurementLimits } from "./measurements";
 import { WorkTypesSection } from "./work-types";
 import type { ServiceRoute } from "../routes";
 import {
@@ -51,7 +47,6 @@ const WorkOrdersPage = ({
   const isField = isFieldProgram(profile);
   const tabs = workOrderTabsOf(profile, term);
   // After the states: the small lists of the page, then its rules (TASARIM section 2).
-  const limits = useMeasurementLimits();
   const panels: readonly PagePanel[] = [
     { id: "types", label: "İş türleri", content: <WorkTypesSection /> },
     ...(has("measurements")
@@ -59,13 +54,7 @@ const WorkOrdersPage = ({
           {
             id: "measurements",
             label: "Ölçüm formları",
-            content: (
-              <RulesPanel
-                sections={[
-                  { id: "limits", label: "Ölçüm sınırları", ...limits },
-                ]}
-              />
-            ),
+            content: <MeasurementLimits />,
           },
         ]
       : []),
@@ -173,6 +162,7 @@ const WorkOrdersPage = ({
       key: "total",
       label: "Tutar",
       isMoney: true,
+      readOnly: "computed",
       isAlwaysVisible: true,
       render: (row) => formatMoney(row.total),
     },

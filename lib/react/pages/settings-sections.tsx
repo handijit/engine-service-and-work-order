@@ -81,18 +81,21 @@ const RacksSection = (): ReactElement => {
               key: "shelves",
               label: "Raf",
               isNumeric: true,
+              readOnly: "computed",
               render: (row) => String(row.shelves),
             },
             {
               key: "bins",
               label: "Göz",
               isNumeric: true,
+              readOnly: "computed",
               render: (row) => String(row.bins),
             },
             {
               key: "occupied",
               label: "Dolu",
               isNumeric: true,
+              readOnly: "computed",
               render: (row) => String(row.occupied),
             },
             {

@@ -16,10 +16,12 @@ import {
   toast,
   UIVariant,
 } from "@handijitcom/ui";
+import type { DataTableColumn } from "@handijitcom/ui";
+import { numberCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
+import { saveCell, sayError, useLoad, useService } from "../kit";
 
 /** A form's field as domain-dynamic-form keeps it (the kinds a measurement form uses). */
 type FormField = {
@@ -220,6 +222,30 @@ const MeasurementsTab = ({
                   label: "Bu iş",
                   render: (row) =>
                     answerText(row, form.filled?.answers[row.code]),
+                  // "Ölçüm gir" fills the form first; its numbers are then typed here.
+                  edit: numberCell<FormField>({
+                    scaleDigits: 4,
+                    value: (row) =>
+                      (form.filled?.answers[row.code] as number | null) ?? null,
+                    canEdit: (row) =>
+                      !isLocked &&
+                      form.filled !== null &&
+                      (row.kind === "number" || row.kind === "measurement"),
+                    onSave: (row, value) =>
+                      value === null && row.required
+                        ? "Bu ölçümü yazın."
+                        : saveCell(async () => {
+                            await call("forms.measurement.save", {
+                              workOrder,
+                              template: form.template,
+                              values: {
+                                ...form.filled?.answers,
+                                [row.code]: value,
+                              },
+                            });
+                            load.reload();
+                          }),
+                  }),
                 },
                 {
                   key: "previous",
@@ -545,110 +571,62 @@ type LimitsForm = {
   readonly fields: readonly FormField[];
 };
 
-/** A band's two ends as typed: "8,5" and "10,5"; empty for an open end. */
-type Band = { readonly lower: string; readonly upper: string };
-
-const bandOf = (field: FormField): Band => ({
-  lower:
-    field.lower === null || field.lower === undefined
-      ? ""
-      : (field.lower / SCALE).toLocaleString("tr-TR", { useGrouping: false }),
-  upper:
-    field.upper === null || field.upper === undefined
-      ? ""
-      : (field.upper / SCALE).toLocaleString("tr-TR", { useGrouping: false }),
-});
-
 /**
  * İş emirleri › Ölçüm formları (the `measurements` module): each form's measurements with
- * their normal band, typed in place; Kaydet publishes a new revision of each form changed, the
- * forms already filled keep the band they were filled with.
+ * their normal band, each limit typed in its cell; a change publishes a new revision of its form,
+ * the forms already filled keep the band they were filled with.
  */
-const useMeasurementLimits = (): {
-  readonly content: ReactElement;
-  readonly isDirty: boolean;
-  readonly isSaving: boolean;
-  readonly onSave: () => Promise<void>;
-} => {
+const MeasurementLimits = (): ReactElement => {
   const { call } = useService();
-  const [round, setRound] = useState(0);
-  const [edits, setEdits] = useState<Record<string, Record<string, Band>>>({});
-  const [isSaving, setSaving] = useState(false);
   const load = useLoad(
     () => call<readonly LimitsForm[]>("forms.measurement.templates", {}),
-    [round]
+    []
   );
   // A form of texts and checks alone has no limit to set.
   const forms = (load.data ?? []).filter((form) =>
     form.fields.some((field) => field.kind === "measurement")
   );
-  const valueOf = (form: LimitsForm, field: FormField): Band =>
-    edits[form.id]?.[field.code] ?? bandOf(field);
-  const changed = forms.filter((form) =>
-    form.fields.some((field) => {
-      const edit = edits[form.id]?.[field.code];
-      if (edit === undefined) return false;
-      const stored = bandOf(field);
-      return edit.lower !== stored.lower || edit.upper !== stored.upper;
-    })
-  );
-  const set = (form: LimitsForm, field: FormField, band: Band): void =>
-    setEdits({
-      ...edits,
-      [form.id]: { ...(edits[form.id] ?? {}), [field.code]: band },
-    });
-  const onSave = async (): Promise<void> => {
-    const limitsOf = (form: LimitsForm) => {
-      const limits: Record<
-        string,
-        { lower: number | null; upper: number | null }
-      > = {};
-      for (const field of form.fields.filter(
-        (each) => each.kind === "measurement"
-      )) {
-        const band = valueOf(form, field);
-        const lower = qtyOf(band.lower);
-        const upper = qtyOf(band.upper);
-        if (Number.isNaN(lower) || Number.isNaN(upper))
-          throw new Error(
-            `${form.name}: ${field.label} sınırını sayı olarak yazın.`
-          );
-        if (lower === null && upper === null)
-          throw new Error(
-            `${form.name}: ${field.label} için en az bir sınır yazın.`
-          );
-        if (lower !== null && upper !== null && lower > upper)
-          throw new Error(
-            `${form.name}: ${field.label} alt sınırı üst sınırdan büyük olamaz.`
-          );
-        limits[field.code] = { lower, upper };
-      }
-      return limits;
+  const save = (
+    form: LimitsForm,
+    field: FormField,
+    change: Partial<Band>
+  ): string | Promise<string | null> => {
+    const band: Band = {
+      lower: field.lower ?? null,
+      upper: field.upper ?? null,
+      ...change,
     };
-    let limits: { form: LimitsForm; limits: ReturnType<typeof limitsOf> }[];
-    try {
-      limits = changed.map((form) => ({ form, limits: limitsOf(form) }));
-    } catch (cause) {
-      toast.error((cause as Error).message);
-      return;
-    }
-    setSaving(true);
-    try {
-      for (const each of limits)
-        await call("forms.limits.save", {
-          template: each.form.id,
-          version: each.form.version,
-          limits: each.limits,
-        });
-      toast.success("Sınırlar kaydedildi.");
-      setEdits({});
-      setRound((value) => value + 1);
-    } catch (cause) {
-      toast.error(sayError(cause));
-    }
-    setSaving(false);
+    if (band.lower === null && band.upper === null)
+      return "En az bir sınır yazın.";
+    if (band.lower !== null && band.upper !== null && band.lower > band.upper)
+      return "Alt sınır üst sınırdan büyük olamaz.";
+    return saveCell(async () => {
+      await call("forms.limits.save", {
+        template: form.id,
+        version: form.version,
+        limits: { [field.code]: band },
+      });
+      load.reload();
+    });
   };
-  const content = (
+  const limitColumn = (
+    form: LimitsForm,
+    side: keyof Band,
+    label: string
+  ): DataTableColumn<FormField> => ({
+    key: side,
+    label,
+    isNumeric: true,
+    render: (row) =>
+      typeof row[side] === "number" ? numberText(row, row[side]) : "",
+    edit: numberCell<FormField>({
+      scaleDigits: 4,
+      placeholder: "Sınır yok",
+      value: (row) => row[side] ?? null,
+      onSave: (row, value) => save(form, row, { [side]: value }),
+    }),
+  });
+  return (
     <div className="hd-service-cards">
       {forms.length === 0 ? (
         <ContentCard>
@@ -668,45 +646,8 @@ const useMeasurementLimits = (): {
                   isAlwaysVisible: true,
                   render: (row) => row.label,
                 },
-                {
-                  key: "unit",
-                  label: "Birim",
-                  render: (row) => row.unit || "–",
-                },
-                {
-                  key: "lower",
-                  label: "Alt sınır",
-                  render: (row) => (
-                    <Input
-                      aria-label={`${row.label} alt sınır`}
-                      inputMode="decimal"
-                      value={valueOf(form, row).lower}
-                      onChange={(event) =>
-                        set(form, row, {
-                          ...valueOf(form, row),
-                          lower: event.target.value,
-                        })
-                      }
-                    />
-                  ),
-                },
-                {
-                  key: "upper",
-                  label: "Üst sınır",
-                  render: (row) => (
-                    <Input
-                      aria-label={`${row.label} üst sınır`}
-                      inputMode="decimal"
-                      value={valueOf(form, row).upper}
-                      onChange={(event) =>
-                        set(form, row, {
-                          ...valueOf(form, row),
-                          upper: event.target.value,
-                        })
-                      }
-                    />
-                  ),
-                },
+                limitColumn(form, "lower", "Alt sınır"),
+                limitColumn(form, "upper", "Üst sınır"),
               ]}
             />
           </ContentCard>
@@ -714,8 +655,10 @@ const useMeasurementLimits = (): {
       )}
     </div>
   );
-  return { content, isDirty: changed.length > 0, isSaving, onSave };
 };
+
+/** A measurement's normal band (`Qty4`); null for an open end. */
+type Band = { readonly lower: number | null; readonly upper: number | null };
 
 /** How many measurement forms a work order's object has (its Ölçümler tab shows with one). */
 const useMeasurementFormCount = (workOrder: string | null): number => {
@@ -732,9 +675,9 @@ const useMeasurementFormCount = (workOrder: string | null): number => {
 
 export {
   MeasurementDialog,
+  MeasurementLimits,
   MeasurementsTab,
   ObjectMeasurementsTab,
   useMeasurementFormCount,
-  useMeasurementLimits,
 };
 export type { FormField, OrderForms };

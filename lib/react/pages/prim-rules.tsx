@@ -1,10 +1,11 @@
 import { TableCard } from "@handijitcom/app-kit/react";
 import { COMMISSION_METHOD_OPTIONS } from "@handijitcom/engine-service-and-work-order";
-import { DataTable, StatusBadge } from "@handijitcom/ui";
+import { DataTable } from "@handijitcom/ui";
+import { checkCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { useLoad, useService } from "../kit";
+import { useCellSave, useLoad, useService } from "../kit";
 import { PanelAdd } from "../panels";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
@@ -41,6 +42,7 @@ const PrimRulesSection = (): ReactElement => {
     () => call<Page<Rule>>("commission.rule:list", { limit: 200 }),
     [round]
   );
+  const save = useCellSave("commission.rule", rules.reload);
   return (
     <>
       <PanelAdd label="Yeni prim kuralı" onAdd={() => setDialog({})} />
@@ -65,12 +67,12 @@ const PrimRulesSection = (): ReactElement => {
             },
             {
               key: "active",
-              label: "Durum",
-              render: (row) => (
-                <StatusBadge tone={row.active ? "success" : "neutral"}>
-                  {row.active ? "Etkin" : "Kapalı"}
-                </StatusBadge>
-              ),
+              label: "Etkin",
+              render: (row) => (row.active ? "Evet" : "Hayır"),
+              edit: checkCell({
+                value: (row) => row.active,
+                onSave: (row, active) => save(row, { active }),
+              }),
             },
           ]}
         />

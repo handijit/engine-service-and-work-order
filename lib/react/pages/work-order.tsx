@@ -678,12 +678,14 @@ const WorkOrderPage = ({
       key: "payable",
       label: "Tutar",
       isMoney: true,
+      readOnly: "final",
       render: (row) => formatMoney(row.payable),
     },
     {
       key: "open",
       label: "Kalan",
       isMoney: true,
+      readOnly: "computed",
       render: (row) => formatMoney(row.open_amount),
     },
   ];
@@ -941,6 +943,7 @@ const WorkOrderPage = ({
                                   key: "payable",
                                   label: "Tutar",
                                   isMoney: true,
+                                  readOnly: "final",
                                   isAlwaysVisible: true,
                                   render: (row) => formatMoney(row.payable),
                                 },

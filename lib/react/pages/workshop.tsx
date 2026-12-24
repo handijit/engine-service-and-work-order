@@ -8,20 +8,28 @@ import {
   findsText,
 } from "@handijitcom/engine-service-and-work-order";
 import { DataTable, formatDateTime, StatusBadge, toast } from "@handijitcom/ui";
+import { dateCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useRows, useService } from "../kit";
+import { sayError, useCellSave, useRows, useService } from "../kit";
 import { MessageButton, MessageDialog, momentValues } from "../messages";
 import type { MessageRecipient } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
 import { usePlanCalendar } from "./plan-calendar";
+
+/** A wall time (`2027-01-05T09:30`) moved by minutes. */
+const minutesOf = (time: string): number => Date.parse(`${time}Z`) / 60_000;
+const movedBy = (time: string, minutes: number): string =>
+  new Date((minutesOf(time) + minutes) * 60_000).toISOString().slice(0, 16);
+
 type Appointment = {
   readonly id: string;
   readonly version: number;
   readonly title: string | null;
   readonly starts_at: string;
+  readonly ends_at: string;
   readonly status: string;
   /** The customer the appointment is given to, or null. */
   readonly account: string | null;
@@ -101,6 +109,17 @@ const WorkshopPage = ({
     appointments: appointments.data?.total,
   };
   const current = tab === "calendar" ? plan : appointments;
+  const save = useCellSave("planning.appointment", () =>
+    setRound((value) => value + 1)
+  );
+  /** An appointment moved to another time keeps how long it takes. */
+  const move = (row: Appointment, startsAt: string): Promise<string | null> => {
+    const minutes = minutesOf(startsAt) - minutesOf(row.starts_at);
+    return save(row, {
+      starts_at: startsAt,
+      ends_at: movedBy(row.ends_at, minutes),
+    });
+  };
   return (
     <>
       <ListPage
@@ -161,6 +180,15 @@ const WorkshopPage = ({
                 label: "Gün ve saat",
                 isAlwaysVisible: true,
                 render: (row) => formatDateTime(row.starts_at),
+                edit: dateCell({
+                  type: "datetime-local",
+                  value: (row) => row.starts_at.slice(0, 16),
+                  canEdit: (row) => row.status === "booked",
+                  onSave: (row, startsAt) =>
+                    startsAt === null
+                      ? "Gün ve saati yazın."
+                      : move(row, startsAt),
+                }),
               },
               {
                 key: "title",

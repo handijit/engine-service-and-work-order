@@ -390,6 +390,7 @@ const PersonnelPage = ({
               label: "Aylık net maaş",
               // "–" without a salary: a numeric column, not a bare amount (qa format.money).
               isNumeric: true,
+              readOnly: "page",
               render: (row) =>
                 row.monthlySalary === null
                   ? "–"
@@ -399,12 +400,14 @@ const PersonnelPage = ({
               key: "entitlement",
               label: "Bu ay hak edilen",
               isMoney: true,
+              readOnly: "computed",
               render: (row) => formatMoney(row.entitlement),
             },
             {
               key: "paid",
               label: "Bu ay ödenen",
               isMoney: true,
+              readOnly: "computed",
               render: (row) => formatMoney(row.paid),
             },
             {
@@ -412,6 +415,7 @@ const PersonnelPage = ({
               label: "Kalan alacak",
               // "X TL borç" when the person owes: words, not a bare amount.
               isNumeric: true,
+              readOnly: "computed",
               isAlwaysVisible: true,
               render: (row) => remainingText(row.remaining),
             },
@@ -1362,6 +1366,7 @@ const PersonPage = ({
                   key: "amount",
                   label: "Tutar",
                   isMoney: true,
+                  readOnly: "final",
                   // Never signed (TASARIM §9): the movement says owed or paid, the running
                   // remaining shows its effect.
                   render: (row) =>
@@ -1373,6 +1378,7 @@ const PersonPage = ({
                   key: "remaining",
                   label: "Kalan alacak",
                   isNumeric: true,
+                  readOnly: "computed",
                   isAlwaysVisible: true,
                   render: (row) => remainingText(row.remaining),
                 },
@@ -1451,12 +1457,14 @@ const PersonPage = ({
                       key: "base",
                       label: "İşçilik matrahı",
                       isMoney: true,
+                      readOnly: "computed",
                       render: (row) => formatMoney(row.baseAmount),
                     },
                     {
                       key: "amount",
                       label: "Prim",
                       isMoney: true,
+                      readOnly: "final",
                       isAlwaysVisible: true,
                       render: (row) => formatMoney(row.amount),
                     },
@@ -1539,6 +1547,7 @@ const PersonPage = ({
                     key: "amount",
                     label: "Aylık net maaş",
                     isMoney: true,
+                    readOnly: "final",
                     isAlwaysVisible: true,
                     render: (row) => formatMoney(row.amount),
                   },
@@ -1937,18 +1946,21 @@ const CommissionMonthWizard = (): ReactElement => {
                   key: "base",
                   label: "İşçilik matrahı",
                   isMoney: true,
+                  readOnly: "computed",
                   render: (row) => formatMoney(row.baseAmount),
                 },
                 {
                   key: "deduction",
                   label: "Kesinti",
                   isMoney: true,
+                  readOnly: "computed",
                   render: (row) => formatMoney(row.deductionAmount),
                 },
                 {
                   key: "payable",
                   label: "Prim",
                   isMoney: true,
+                  readOnly: "computed",
                   isAlwaysVisible: true,
                   render: (row) => formatMoney(row.payableAmount),
                 },

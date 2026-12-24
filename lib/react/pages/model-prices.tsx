@@ -5,19 +5,19 @@ import {
   Field,
   FormGrid,
   FormGridItem,
-  formatMoney,
   Input,
   MoneyInput,
   toast,
 } from "@handijitcom/ui";
 import type { QualityClass } from "@handijitcom/engine-service-and-work-order";
+import { numberCell, selectCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
 import { DecimalField, sayError, useService, WholeNumberInput } from "../kit";
 import { classLabel, supportDaysOf, supportDaysText } from "../quality";
 import type { Service } from "./services";
-import { toKurus, toPrice4 } from "./services";
+import { priceColumn, toKurus, toPrice4, useServiceSave } from "./services";
 
 /**
  * A model price (Model fiyatları, `ux/service-and-work-order.md` section 1.3): a repair priced for
@@ -39,58 +39,79 @@ const ModelPricesTable = ({
   rows,
   classes,
   onOpen,
+  reload,
 }: {
   readonly rows: readonly ModelPrice[];
   readonly classes: readonly QualityClass[];
   readonly onOpen: (row: ModelPrice) => void;
-}): ReactElement => (
-  <DataTable<ModelPrice>
-    label="Model fiyatları"
-    // By model, then by repair (a model's prices together); a price for any model last.
-    rows={[...rows].sort(
-      (a, b) =>
-        (a.model ?? "\uffff").localeCompare(b.model ?? "\uffff", "tr") ||
-        a.name.localeCompare(b.name, "tr")
-    )}
-    getRowKey={(row) => row.id}
-    onRowActivate={onOpen}
-    columns={[
-      {
-        key: "model",
-        label: "Model",
-        isAlwaysVisible: true,
-        render: (row) => row.model ?? "Bütün modeller",
-      },
-      {
-        key: "name",
-        label: "Onarım",
-        isAlwaysVisible: true,
-        render: (row) => row.name,
-      },
-      {
-        key: "class",
-        label: "Kalite sınıfı",
-        render: (row) => classLabel(classes, row.qualityClass),
-      },
-      {
-        key: "support",
-        label: "Destek süresi",
-        isNumeric: true,
-        render: (row) =>
-          supportDaysText(
-            supportDaysOf(classes, row.qualityClass, row.supportDays)
-          ),
-      },
-      {
-        key: "price",
-        label: "Fiyat",
-        isMoney: true,
-        isAlwaysVisible: true,
-        render: (row) => formatMoney(toKurus(row.price)),
-      },
-    ]}
-  />
-);
+  readonly reload: () => void;
+}): ReactElement => {
+  const save = useServiceSave(reload);
+  return (
+    <DataTable<ModelPrice>
+      label="Model fiyatları"
+      // By model, then by repair (a model's prices together); a price for any model last.
+      rows={[...rows].sort(
+        (a, b) =>
+          (a.model ?? "\uffff").localeCompare(b.model ?? "\uffff", "tr") ||
+          a.name.localeCompare(b.name, "tr")
+      )}
+      getRowKey={(row) => row.id}
+      onRowActivate={onOpen}
+      columns={[
+        {
+          key: "model",
+          label: "Model",
+          isAlwaysVisible: true,
+          render: (row) => row.model ?? "Bütün modeller",
+          edit: textCell({
+            maxLength: 80,
+            value: (row) => row.model ?? "",
+            onSave: (row, model) => save(row, { model: model || null }),
+          }),
+        },
+        {
+          key: "name",
+          label: "Onarım",
+          isAlwaysVisible: true,
+          render: (row) => row.name,
+        },
+        {
+          key: "class",
+          label: "Kalite sınıfı",
+          render: (row) => classLabel(classes, row.qualityClass),
+          edit: selectCell({
+            options: classes.map((each) => ({
+              value: each.code,
+              label: each.label,
+            })),
+            value: (row) => row.qualityClass,
+            onSave: (row, qualityClass) => save(row, { qualityClass }),
+          }),
+        },
+        {
+          key: "support",
+          label: "Destek süresi",
+          isNumeric: true,
+          render: (row) =>
+            supportDaysText(
+              supportDaysOf(classes, row.qualityClass, row.supportDays)
+            ),
+          // Left empty, the class's own period.
+          edit: numberCell({
+            min: 0,
+            max: 36_500,
+            suffix: "gün",
+            value: (row) =>
+              supportDaysOf(classes, row.qualityClass, row.supportDays),
+            onSave: (row, supportDays) => save(row, { supportDays }),
+          }),
+        },
+        priceColumn(save),
+      ]}
+    />
+  );
+};
 
 /**
  * Model fiyatı ekle / a model price (FormDialog 640): the model, the repair, its part's quality

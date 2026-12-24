@@ -39,12 +39,14 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { MenuItem } from "@handijitcom/ui";
+import { moneyCell, numberCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import {
   fieldError,
   Reference,
+  saveCell,
   sayError,
   useLoad,
   useOpen,
@@ -252,6 +254,7 @@ const QuotesTab = ({
               key: "total",
               label: "Toplam",
               isMoney: true,
+              readOnly: "computed",
               isAlwaysVisible: true,
               render: (row) => formatMoney(row.grandTotal),
             },
@@ -1261,6 +1264,27 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
         },
       ]
     : [];
+  /** A draft's line with one of its values typed in the table. */
+  const saveLine = (
+    option: Option,
+    line: QuoteLine,
+    fields: Partial<Pick<QuoteLine, "quantity" | "unitPrice">>
+  ): Promise<string | null> =>
+    saveCell(async () => {
+      await call("sales.quote.line.save", {
+        id,
+        version: quote?.version,
+        line: line.id,
+        option: option.key,
+        kind: line.kind,
+        ...(line.product === null ? {} : { product: line.product.id }),
+        description: line.description,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        ...fields,
+      });
+      load.reload();
+    });
   const optionCard = (option: Option): ReactElement => (
     <TableCard
       key={option.key}
@@ -1351,17 +1375,44 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
             label: "Miktar",
             isNumeric: true,
             render: (row) => formatQuantity(row.quantity as never, 2),
+            ...(isDraft
+              ? {
+                  edit: numberCell<QuoteLine>({
+                    scaleDigits: 4,
+                    min: 1,
+                    value: (row) => row.quantity,
+                    onSave: (row, quantity) =>
+                      quantity === null || quantity <= 0
+                        ? "Miktarı yazın."
+                        : saveLine(option, row, { quantity }),
+                  }),
+                }
+              : { readOnly: "final" as const }),
           },
           {
             key: "price",
             label: "Fiyat",
             isMoney: true,
             render: (row) => formatMoney(Math.round(row.unitPrice / 100)),
+            ...(isDraft
+              ? {
+                  edit: moneyCell<QuoteLine>({
+                    minorDigits: 2,
+                    min: 0,
+                    value: (row) => Math.round(row.unitPrice / 100),
+                    onSave: (row, kurus) =>
+                      kurus === null
+                        ? "Fiyatı yazın."
+                        : saveLine(option, row, { unitPrice: kurus * 100 }),
+                  }),
+                }
+              : { readOnly: "final" as const }),
           },
           {
             key: "amount",
             label: "Tutar",
             isMoney: true,
+            readOnly: "computed",
             isAlwaysVisible: true,
             render: (row) => formatMoney(row.amount),
           },
@@ -1524,6 +1575,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
                           key: "total",
                           label: "Toplam",
                           isMoney: true,
+                          readOnly: "computed",
                           render: (row) => formatMoney(row.grandTotal),
                         },
                         {

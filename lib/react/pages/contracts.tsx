@@ -311,6 +311,7 @@ const ContractsTab = ({
               key: "left",
               label: "Kalan gün",
               isNumeric: true,
+              readOnly: "computed",
               render: (row) =>
                 row.status === "active" ? String(row.remainingDays) : "–",
             },
@@ -794,6 +795,7 @@ const AccrualDialog = ({
                   label: "Tutar",
                   isNumeric: true,
                   isMoney: true,
+                  readOnly: "final",
                   render: (row) => formatMoney(row.amount),
                 },
               ]}
@@ -1337,6 +1339,7 @@ const ContractPage = ({
                       label: "Tutar",
                       isNumeric: true,
                       isMoney: true,
+                      readOnly: "final",
                       render: (row) => formatMoney(row.amount),
                     },
                     {
@@ -1344,6 +1347,7 @@ const ContractPage = ({
                       label: "Kalan",
                       isNumeric: true,
                       isMoney: true,
+                      readOnly: "computed",
                       // A money column reads as money: a paid line's remainder is 0,00 TL.
                       render: (row) => formatMoney(row.open),
                     },

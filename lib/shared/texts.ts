@@ -15,6 +15,7 @@ const SERVICE_TEXTS = Object.freeze({
   phoneUnreadable: "Bu telefon numarası okunamadı.",
   formTemplateUnknown: "Bu kayıt için uygun form şablonu yok.",
   causeTooMany: "En çok 50 olası neden yazılabilir.",
+  serviceIncomplete: "Hizmetin adını, fiyatını ve KDV oranını yazın.",
   formIncomplete: "Formun zorunlu alanları boş: {fields}.",
   typeFixed: "{term:workOrder} türü açıldıktan sonra değişmez.",
   lineDescription: "Kalemin açıklamasını yazın.",

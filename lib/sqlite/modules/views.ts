@@ -56,6 +56,7 @@ type ObjectView = {
   /** The object type's name. */
   readonly type: string;
   readonly ownerId: string | null;
+  readonly ownerVersion: number;
   readonly owner: string;
   readonly phone: string;
   readonly lastVisit: string | null;
@@ -190,7 +191,7 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           select: `o.id AS id, COALESCE(service_object_code(o.id, o.code), o.code) AS code,
             COALESCE(${vehicle.name}, NULLIF(o.name, ''), '') AS name,
             (SELECT t.name FROM asset_type t WHERE t.id = o.type_id) AS type, a.id AS ownerId,
-            COALESCE(a.name, '') AS owner, COALESCE(c.phone, '') AS phone,
+            COALESCE(a.version, 0) AS ownerVersion, COALESCE(a.name, '') AS owner, COALESCE(c.phone, '') AS phone,
             (SELECT MAX(w.opened_on) FROM workorder_work_order w
               WHERE w.object_id = o.id AND w.deleted_at IS NULL) AS lastVisit`,
           from: `asset_object o ${vehicle.join}

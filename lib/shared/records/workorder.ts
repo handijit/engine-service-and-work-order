@@ -1,6 +1,7 @@
+import type {
+  WORK_ORDER_STATES} from "@handijitcom/domain-work-order";
 import {
   COVERAGE_TYPES,
-  WORK_ORDER_STATES,
   workOrderDefinition,
 } from "@handijitcom/domain-work-order";
 import { defineRecord } from "@handijitcom/engine-kit";

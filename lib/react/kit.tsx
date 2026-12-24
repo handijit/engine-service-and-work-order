@@ -410,6 +410,41 @@ const useRows = <Row, Answer extends Page<Row> = Page<Row>>(
 
 export type { Load } from "@handijitcom/app-kit/program-react";
 export type { OutputItem, Page, Service, ShownDocument };
+/** What a table's cell answers of its save: null once it is kept, else why it was not. */
+const saveCell = async (
+  save: () => Promise<unknown>
+): Promise<string | null> => {
+  try {
+    await save();
+    return null;
+  } catch (cause) {
+    return sayError(cause);
+  }
+};
+
+/**
+ * Saves one cell of a record's table through the record's `:save`, then the table is read again.
+ * The version the last save answered goes with the next one, which may leave before the reading.
+ */
+const useCellSave = (record: string, reload: () => void) => {
+  const { call } = useService();
+  const versions = useRef(new Map<string, number>());
+  return (
+    row: { readonly id: string; readonly version: number },
+    fields: Readonly<Record<string, unknown>>
+  ): Promise<string | null> =>
+    saveCell(async () => {
+      const known = versions.current;
+      const saved = await call<{ readonly version: number }>(`${record}:save`, {
+        id: row.id,
+        version: Math.max(row.version, known.get(row.id) ?? 0),
+        ...fields,
+      });
+      known.set(row.id, saved.version);
+      reload();
+    });
+};
+
 export {
   DayField,
   DecimalField,
@@ -418,11 +453,13 @@ export {
   readSetting,
   Reference,
   saveSetting,
+  saveCell,
   sayError,
   sentenceOf,
   ServiceProvider,
   ProgramRefusalError,
   todayIso,
+  useCellSave,
   useLoad,
   useOpen,
   useRows,

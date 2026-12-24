@@ -10,14 +10,18 @@ import {
   toast,
   UIVariant,
 } from "@handijitcom/ui";
+import { numberCell, selectCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useLoad, useService } from "../kit";
+import { sayError, useCellSave, useLoad, useService } from "../kit";
 import { PanelAdd } from "../panels";
 import { useSearch } from "../use-search";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
+
+/** A fault code of no one brand, as its cell's list names it. */
+const ALL_BRANDS = "all";
 
 /** A fault code as `catalog.faultCode.search` answers it. */
 type Fault = {
@@ -82,6 +86,8 @@ const FaultCodesSection = (): ReactElement => {
     brand === null
       ? "Bütün markalar"
       : (brands.data?.rows.find((each) => each.id === brand)?.name ?? "–");
+  const saveBrand = useCellSave("catalog.brand", brands.reload);
+  const saveFault = useCellSave("catalog.fault-code", faults.reload);
   const saved = (): void => {
     setBrandDialog(null);
     setFaultDialog(null);
@@ -111,6 +117,16 @@ const FaultCodesSection = (): ReactElement => {
                     label: "Garanti",
                     isNumeric: true,
                     render: (row: Brand) => `${String(row.warranty_months)} ay`,
+                    edit: numberCell<Brand>({
+                      min: 0,
+                      max: 240,
+                      suffix: "ay",
+                      value: (row) => row.warranty_months,
+                      onSave: (row, months) =>
+                        months === null
+                          ? "Süreyi yazın."
+                          : saveBrand(row, { warranty_months: months }),
+                    }),
                   },
                 ]
               : []),
@@ -120,6 +136,7 @@ const FaultCodesSection = (): ReactElement => {
                     key: "codes",
                     label: "Arıza kodu",
                     isNumeric: true,
+                    readOnly: "computed" as const,
                     render: (row: Brand) =>
                       String(
                         (faults.data?.rows ?? []).filter(
@@ -155,6 +172,20 @@ const FaultCodesSection = (): ReactElement => {
                 key: "brand",
                 label: "Marka",
                 render: (row) => brandName(row.brand),
+                edit: selectCell({
+                  options: [
+                    { value: ALL_BRANDS, label: "Bütün markalar" },
+                    ...(brands.data?.rows ?? []).map((each) => ({
+                      value: each.id,
+                      label: each.name,
+                    })),
+                  ],
+                  value: (row) => row.brand ?? ALL_BRANDS,
+                  onSave: (row, brand) =>
+                    saveFault(row, {
+                      brand: brand === ALL_BRANDS ? null : brand,
+                    }),
+                }),
               },
               {
                 key: "code",
@@ -166,6 +197,10 @@ const FaultCodesSection = (): ReactElement => {
                 key: "description",
                 label: "Açıklama",
                 render: (row) => row.description,
+                edit: textCell({
+                  value: (row) => row.description,
+                  onSave: (row, description) => saveFault(row, { description }),
+                }),
               },
             ]}
           />

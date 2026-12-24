@@ -328,6 +328,7 @@ const PartPage = ({
                                   key: "quantity",
                                   label: "Miktar",
                                   isNumeric: true,
+                                  readOnly: "log",
                                   isAlwaysVisible: true,
                                   render: (row) =>
                                     `${row.direction > 0 ? "+" : "−"}${formatQuantity(row.quantity as never, 2)}`,
@@ -632,6 +633,7 @@ const PartStock = ({ part }: { readonly part: PartView }): ReactElement => (
             key: "onHand",
             label: "Elde",
             isNumeric: true,
+            readOnly: "computed",
             isAlwaysVisible: true,
             render: (row) => quantityText(row.onHand, part.unit),
           },
