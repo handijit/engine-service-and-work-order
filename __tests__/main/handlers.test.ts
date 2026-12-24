@@ -393,7 +393,7 @@ describe("main's handlers of a service program", () => {
         photos: [{ name: "x.jpg", bytes: "not bytes" }],
       }).success
     ).toBe(false);
-    // No signature anywhere (ux/oto-servis.md 1.5): the channel is gone.
+    // No signature on the screen: the channel is gone.
     expect(Object.keys(SERVICE_CONTRACT.invoke)).not.toContain(
       "intake:signature"
     );

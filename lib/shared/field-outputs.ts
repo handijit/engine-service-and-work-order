@@ -4,7 +4,7 @@ import type { TemplateDefinition } from "@handijitcom/doc-template";
  * Saha formu (`field-form`, A4; engine document section 6.4): one field job on paper for the
  * technician to take along: the customer and the address, the device, the complaint, the last
  * intervention on the device, and ruled lines for what was done, the parts changed and what was
- * collected. No signature: the engine's printouts carry none.
+ * collected. The technician's own note, not signed.
  */
 const FIELD_FORM_TEMPLATE: TemplateDefinition = Object.freeze({
   key: "service.field-form",
@@ -65,7 +65,7 @@ const DAY_LIST_TEMPLATE: TemplateDefinition = Object.freeze({
  * Kurulum tutanağı (`installation-report`, A4; the teknik servis row's "kurulum tutanağı"): an
  * installation job's record for the customer: the device and its serial, the address, the day it
  * was installed (the day its warranty runs from when the maker's service installs it), what was
- * done and the checks. No signature: the engine's printouts carry none.
+ * done and the checks. Not signed: the delivery slip is.
  */
 const INSTALLATION_REPORT_TEMPLATE: TemplateDefinition = Object.freeze({
   key: "service.installation-report",

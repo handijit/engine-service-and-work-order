@@ -7,6 +7,20 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [14.5.2] - 2026-12-24
+
+### Changed
+
+- The intake slip, the delivery slip (A4, A5, 80 mm), the service report and the kept goods' intake and release slips always
+  have the empty "Teslim eden" and "Teslim alan" boxes, signed on the paper (Satış Sonrası Hizmetler Yönetmeliği
+  art. 11). They are no document choice: a saved choice that left them out is not read. A slip given before is
+  printed again as it was.
+- The boxes stand in one block with what is signed, so they never go over to a page alone.
+
+### Fixed
+
+- The intake slip's phone fills its row for a customer with an address too.
+
 ## [14.5.1] - 2026-12-24
 
 ### Fixed

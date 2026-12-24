@@ -74,7 +74,7 @@ const keep = (
     world.call("outputs.keep", { items: [{ output, record, layout, params }] })
   );
 };
-const slip = (
+const sheet = (
   output: string,
   record: string,
   layout = "A4",
@@ -82,8 +82,9 @@ const slip = (
 ): string =>
   valueOf<{ html: string }>(
     world.call("outputs.render", { output, record, layout, params })
-  )
-    .html.replace(/<style[\s\S]*?<\/style>/g, "")
+  ).html.replace(/<style[\s\S]*?<\/style>/g, "");
+const slip = (...of: Parameters<typeof sheet>): string =>
+  sheet(...of)
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -298,6 +299,42 @@ describe("the intake and the delivery slip", () => {
     },
     SLOW
   );
+
+  it("is signed on every slip given, though the company once switched the boxes off", () => {
+    const job = take(vehicle("34ABC123", { make: "Renault", model: "Clio" }));
+    valueOf(world.call("core.document.choices.save", { signs: false }));
+    const { id: item, label } = valueOf<{ id: string; label: string }>(
+      world.call("safekeeping.item.receive", {
+        account: owner.id,
+        type: "general",
+        description: "Bagaj kutusu",
+        pieces: 1,
+      })
+    );
+    valueOf(world.call("safekeeping.release", { item, labelScan: label }));
+    const custody = "safekeeping-receipt";
+    for (const [output, record, papers] of [
+      ["intake-receipt", job, ["A4", "A5", "receipt-80"]],
+      ["delivery-receipt", job, ["A4", "A5", "receipt-80"]],
+      ["service-report", job, ["A4"]],
+      [custody, item, ["A5", "receipt-80", "A5:release", "receipt-80:release"]],
+    ] as const)
+      for (const paper of papers) {
+        const html = sheet(output, record, paper);
+        expect(
+          html.match(/class="hd-signs"/g),
+          `${output} ${paper}`
+        ).toHaveLength(1);
+        expect(html).toMatch(/hd-sign__title">Teslim eden</);
+        expect(html).toMatch(/hd-sign__title">Teslim alan</);
+        expect(html).not.toMatch(/class="[^"]*hd-without-signs/);
+      }
+    expect(
+      valueOf<{ offered: string[] }>(
+        world.call("core.document.choices", undefined)
+      ).offered
+    ).not.toContain("signs");
+  });
 
   it("follows the company's document choices, but keeps its phone on a slip given", () => {
     valueOf(

@@ -200,8 +200,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         // Each photo whole in document-theme's photo block, never the ID card's box (N16).
         expect(slip).toContain('class="hd-photo__image"');
         expect(slip).not.toContain("hd-card__photo");
-        // ux/oto-servis.md 1.5: no signature anywhere on the slip.
-        expect(render("intake-receipt")).not.toContain("imza");
+        expect(render("intake-receipt")).toContain("hd-signs");
         expect(render("comparison", { images })).toContain("Ön · sonrası");
         expect(render("comparison")).toContain("Eşleşen fotoğraf yok");
 

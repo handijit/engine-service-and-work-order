@@ -277,8 +277,8 @@ describe("the field module", () => {
       expect(form.html).toContain("SAHA FORMU");
       expect(form.html).toContain("Moda Cad. 10, Kadıköy/İstanbul");
       expect(form.html).toContain("Kapı contası");
-      // No signature on the engine's printouts.
-      expect(form.html).not.toContain("imza");
+      // The technician's own paper: not signed.
+      expect(form.html).not.toContain("hd-signs");
       const list = valueOf<Printed>(
         world.call("outputs.render", {
           output: "day-list",

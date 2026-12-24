@@ -308,10 +308,9 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
 
   if (world.isModuleOn("safekeeping")) {
     world.registry.safekeeping = port;
-    // The engine takes no signature (no boxes on the slips); the words are the sector's.
+    // The words are the sector's.
     const templates = safekeepingTemplates(
-      safekeepingPrintTexts((key) => world.term(key)),
-      { signatures: false }
+      safekeepingPrintTexts((key) => world.term(key))
     );
     world.registry.outputs.set("safekeeping-receipt", {
       code: "safekeeping-receipt",

@@ -57,7 +57,7 @@ const orderRef = (orderId: string) => ({ type: WORK_ORDER_TYPE, id: orderId });
  * the owners' operations (rule 3 of section 2): the identity found (the object, its deferred work,
  * its open work orders and kept goods), the finish (the work order with its complaint and its
  * category, the meter reading, the deferred lines moved in, the goods kept with their bin, the
- * plan; no intake form, no fuel or pre-checks and no signature, ux/oto-servis.md 1.5), the
+ * plan; no intake form, no fuel or pre-checks, ux/oto-servis.md 1.5; signed on the paper only), the
  * delivery (the scanned label checked first: a wrong one is `BLOCKED` `labelMismatch` and writes
  * nothing; the goods handed back, the payment collected, the order delivered and closed when
  * nothing of it is kept any more) and the before and after pairs; the `intake-receipt` and

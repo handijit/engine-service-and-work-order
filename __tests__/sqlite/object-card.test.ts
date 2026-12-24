@@ -99,13 +99,12 @@ describe("an object as people read it", () => {
         expect(textOf(render("work-order", order).html)).toContain(
           "02 · CİHAZ"
         );
-        // The delivery names who takes it once; no slip has a signature (ux/oto-servis.md 1.5).
+        // The delivery names who takes it, and is signed under it; the shop's own paper is not signed.
         const delivery = textOf(render("delivery-receipt", order).html);
-        expect(delivery.match(/Teslim alan/g)).toHaveLength(1);
-        expect(delivery).not.toContain("imza");
-        const intake = textOf(render("intake-receipt", order).html);
-        expect(intake).not.toContain("imza");
-        expect(textOf(render("work-order", order).html)).not.toContain("imza");
+        expect(delivery.match(/Teslim alan/g)).toHaveLength(2);
+        expect(textOf(render("work-order", order).html)).not.toContain(
+          "Teslim eden"
+        );
         // The approval list (its record is the request) names the plate spaced too.
         const line = valueOf<string>(
           world.call("workorder.line.add", {

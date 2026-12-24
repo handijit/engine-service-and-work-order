@@ -162,7 +162,7 @@ const SERVICE_TOUR: readonly ServiceTourStop[] = Object.freeze([
     screen: "intake",
     module: "intake",
     title: "Kabul ve teslim (F2)",
-    text: "Plakayı okutun ya da yazın; kabul formu, fotoğraflar ve imza ile iş emri açılır. Teslim de buradan yapılır.",
+    text: "Plakayı okutun ya da yazın; kabul formu ve fotoğraflarla iş emri açılır. Teslim de buradan yapılır.",
   },
   {
     id: "workshop-board",

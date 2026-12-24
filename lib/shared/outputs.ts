@@ -181,15 +181,17 @@ type ServiceOutputCode = keyof typeof SERVICE_OUTPUTS;
  * What each printout does with the company's document choices (Ayarlar, ORTAK §15); unsaid, the logo,
  * the phone and the note are the company's to choose and the rest is always printed. The slips given
  * to the customer keep the firm's phone; a VAT column may go only from what is not an invoice (its
- * totals keep the VAT).
+ * totals keep the VAT); the slips' signature boxes are the law's (Satış Sonrası Hizmetler Yönetmeliği
+ * art. 11), so no choice leaves them out.
  */
 const DOCUMENT_RULES: Readonly<
   Partial<Record<ServiceOutputCode, DocumentChoiceRules>>
 > = Object.freeze({
-  "work-order": { signs: "off", vat: "on" },
-  "intake-receipt": { signs: "off", photos: "on" },
-  "delivery-receipt": { signs: "off", phone: "always" },
-  "service-report": { signs: "off", phone: "always" },
+  "work-order": { vat: "on" },
+  "intake-receipt": { signs: "always", photos: "on" },
+  "delivery-receipt": { signs: "always", phone: "always" },
+  "service-report": { signs: "always", phone: "always" },
+  "safekeeping-receipt": { signs: "always" },
   proforma: { vat: "on" },
   quote: { vat: "on" },
 });
@@ -215,6 +217,8 @@ const KIND_BOX = `
  * roll, where the address has a row of its own, whenever the day does not.
  */
 const ALONE = `hd-field{{#if issuedOn}}{{else}} hd-slip-phone{{#if customer.address}}{{else}} hd-field--4{{/if}}{{/if}}`;
+/** The same on a slip that never prints the address. */
+const ALONE_WITHOUT_ADDRESS = `hd-field{{#if issuedOn}}{{else}} hd-slip-phone hd-field--4{{/if}}`;
 
 const SLIP_OBJECT = objectBoxes(KIND_BOX);
 
@@ -246,9 +250,18 @@ const TOTALS_CSS = `.hd-total-block { break-inside: avoid; break-before: avoid; 
 .hd-doc--receipt .hd-slip-phone { grid-column: span 2; }`;
 
 /**
+ * The boxes a slip is signed in on paper, always printed and empty: the program takes no signature on
+ * the screen. They stand in one block with what is signed, so they never go over to a page alone.
+ */
+const SIGNATURE_BOXES = `<div class="hd-signs">
+<div><span class="hd-sign__title">Teslim eden</span></div>
+<div><span class="hd-sign__title">Teslim alan</span></div>
+</div>`;
+
+/**
  * İş emri (`work-order`, A4): the engine's own template in `@handijitcom/document-theme`'s look
- * (its letterhead, section bars, field boxes, line table and totals; no signature, ux/oto-servis.md
- * 1.5; only the company's identity is printed, ORTAK §15). Its data is the `workorder` module's.
+ * (its letterhead, section bars, field boxes, line table and totals; the shop's own paper, not
+ * signed; only the company's identity is printed, ORTAK §15). Its data is the `workorder` module's.
  */
 const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
   key: "service.work-order",
@@ -360,8 +373,8 @@ const onPapers = (
 /**
  * Kabul fişi (`intake-receipt`, A4, A5, 80 mm): the order, the customer, the object with its
  * kilometre, the work type, the complaint's category and the complaint (ux/oto-servis.md 1.5: no
- * fuel, no pre-checks), the photos, the declaration and the order's number as a QR code; no
- * signature (ux/oto-servis.md 1.5).
+ * fuel, no pre-checks), the photos, the declaration with the signature boxes
+ * and the order's number as a QR code.
  */
 const INTAKE_RECEIPT_TEMPLATES = onPapers(
   "service.intake-receipt",
@@ -369,7 +382,7 @@ const INTAKE_RECEIPT_TEMPLATES = onPapers(
   "receipt",
   ["A4", "A5", "receipt-80"],
   `{{> letterhead}}
-${customerBoxes(ISSUED_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
+${customerBoxes(ISSUED_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE_WITHOUT_ADDRESS)}
 <div class="hd-section">ŞİKÂYET VE KABUL</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">İş türü</div><div class="hd-field__value">{{workOrder.type | default:"–"}}</div></div>
@@ -377,8 +390,11 @@ ${customerBoxes(ISSUED_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
 </div>
 ${PHOTOS}
-<p class="hd-note">{{declaration}}</p>
+<div class="hd-keep">
 <div class="hd-center"><img class="hd-code" src="{{workOrder.code | qr}}"></div>
+<p class="hd-note">{{declaration}}</p>
+${SIGNATURE_BOXES}
+</div>
 {{> footer}}`
 );
 
@@ -386,7 +402,7 @@ ${PHOTOS}
  * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the customer with the address, the complaint and
  * the finding (each only when written), the order's work (its own words and its labour
  * lines), the parts changed with their support days, the totals in a block of their
- * own (not read as the parts' sum) and who took the object; no signature (ux/oto-servis.md 1.5).
+ * own (not read as the parts' sum), who took the object and the signature boxes.
  */
 const DELIVERY_RECEIPT_TEMPLATES = onPapers(
   "service.delivery-receipt",
@@ -435,6 +451,7 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Teslim alan</div><div class="hd-field__value">{{handedTo | default:"–"}}</div></div>
 </div>
 ${ACCOUNT_LINE}
+${SIGNATURE_BOXES}
 </div>
 {{> footer}}`
 );
@@ -485,7 +502,7 @@ ${PHOTOS}
 
 /**
  * Servis raporu (`service-report`, A4): what was found and done, the parts and the labour, the
- * forms' measurements.
+ * forms' measurements and the signature boxes.
  */
 const SERVICE_REPORT_TEMPLATE: TemplateDefinition = Object.freeze({
   key: "service.service-report",
@@ -512,7 +529,8 @@ ${customerBoxes(ADDRESS_BOX)}
 {{/each}}
 </tbody>
 </table>
-<table class="hd-totals hd-total-block">
+<div class="hd-total-block">
+<table class="hd-totals">
 <tr><td>Ara toplam</td><td class="num">{{totals.net | money}}</td></tr>
 <tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
 <tr><td>Genel toplam (KDV dahil)</td><td class="num">{{totals.gross | money}}</td></tr>
@@ -524,6 +542,8 @@ ${customerBoxes(ADDRESS_BOX)}
 {{else}}
 <p class="hd-muted">Ölçüm yok.</p>
 {{/each}}
+</div>
+${SIGNATURE_BOXES}
 </div>
 {{> footer}}`,
 });
