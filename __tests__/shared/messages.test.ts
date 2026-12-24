@@ -30,8 +30,6 @@ describe("the ready texts WhatsApp opens with", () => {
     expect(MESSAGE_TEXTS.map((text) => text.kind)).toEqual([
       "appointment",
       "appointmentReminder",
-      "ready",
-      "approval",
       "maintenance",
     ]);
     for (const text of MESSAGE_TEXTS) {

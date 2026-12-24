@@ -16,7 +16,14 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { step } from "../support/parts";
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  refusalOf,
+  rowOf,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 const textOf = (html: string): string =>
   html
@@ -310,7 +317,7 @@ describe("a phone repair's device, model prices and support periods", () => {
       expect(slip).toContain(`Onarım no ${intake.workOrder.code}`);
       expect(slip).not.toContain("Sayaç");
 
-      // The model price as a labour line with its class; a part of its own class beside it.
+      // The model price in the labour with its class; a part of its own class beside it.
       valueOf(
         world.call("workorder.line.addService", {
           workOrder: order,
@@ -320,54 +327,34 @@ describe("a phone repair's device, model prices and support periods", () => {
       valueOf(
         world.call("workorder.line.add", {
           workOrder: order,
-          kind: "part",
           product: battery.id,
           quantity: 10_000,
           deductStock: false,
         })
       );
-      valueOf(
-        world.call("workorder.line.add", {
-          workOrder: order,
-          kind: "labour",
-          description: "Temizlik",
-          quantity: 10_000,
-          unitPrice: 1_000_000,
-          vatRate: 2000,
-        })
-      );
-      step(world, order, "start");
-      step(world, order, "complete");
-      // Not handed over yet: supported from the day it was done.
-      const done = valueOf<{
+      // Under way it has no support yet; handed over a week later it is supported from that day.
+      expect(
+        valueOf(world.call("warranty.supportPeriod.check", { object: device }))
+      ).toBeNull();
+      now = Date.parse("2026-12-08T09:00:00.000Z");
+      deliver(world, order);
+      const delivered = valueOf<{
         workOrder: { id: string };
-        startedOn: string;
-        until: string;
-        daysLeft: number;
-        isActive: boolean;
-        lines: { description: string; className: string; days: number }[];
+        lines: { className: string; days: number }[];
       }>(world.call("warranty.supportPeriod.check", { object: device }));
-      expect(done).toMatchObject({
+      expect(delivered).toMatchObject({
         workOrder: { id: order },
-        startedOn: "2026-12-01",
-        until: "2027-05-30",
+        startedOn: "2026-12-08",
+        until: "2027-06-06",
         daysLeft: 180,
         isActive: true,
       });
-      expect(done.lines.map((line) => [line.className, line.days])).toEqual([
+      expect(
+        delivered.lines.map((line) => [line.className, line.days])
+      ).toEqual([
         ["Orijinal", 180],
         ["Servis paketi", 180],
       ]);
-      // Handed over a week later: supported from that day.
-      now = Date.parse("2026-12-08T09:00:00.000Z");
-      step(world, order, "deliver");
-      const delivered = valueOf<{ startedOn: string; until: string }>(
-        world.call("warranty.supportPeriod.check", { object: device })
-      );
-      expect(delivered).toMatchObject({
-        startedOn: "2026-12-08",
-        until: "2027-06-06",
-      });
       // The delivery slip prints each class and its days.
       const slipOut = render("delivery-receipt", order);
       expect(slipOut).toContain("Kalite");
@@ -432,18 +419,6 @@ describe("a phone repair's device, model prices and support periods", () => {
         complaint_category: "ekran",
         coverage_type: "free_revisit",
       });
-      expect(
-        refusalOf(
-          world.call("workorder.line.add", {
-            workOrder: back,
-            kind: "labour",
-            description: "Ekran değişimi",
-            quantity: 10_000,
-            unitPrice: 1_000_000,
-            vatRate: 2000,
-          })
-        ).code
-      ).toBe("INVALID");
       // A second return of the same repair with nothing written: no complaint, no category.
       const bare = valueOf<{ workOrder: { id: string } }>(
         world.call("intake.finish", {
@@ -459,18 +434,6 @@ describe("a phone repair's device, model prices and support periods", () => {
           coverage_type: "free_revisit",
         }
       );
-      // Work the customer put off is paid: never moved into a free return.
-      expect(
-        refusalOf(
-          world.call("intake.finish", {
-            object: device,
-            type: work,
-            supportReturn: true,
-            deferred: [{ id: "line", version: 1 }],
-          })
-        )
-      ).toMatchObject({ code: "INVALID", reason: "supportReturnDeferred" });
-
       // Past its support: no free return.
       now = Date.parse("2027-07-01T09:00:00.000Z");
       expect(

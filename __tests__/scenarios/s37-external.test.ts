@@ -10,17 +10,16 @@ type External = {
   workOrder: { id: string; code: string };
   vendor: { id: string; name: string } | null;
   status: string;
-  cost: number | null;
   isLate: boolean;
 };
 type List = { rows: External[]; total: number; counts: Record<string, number> };
 
 // S37 (engine document section 9): a service slip → "Dış servise gönder" (the place, the day
 // expected, the package) → the dispatch slip → the package received by its labels (one device
-// missing) → the return with its cost.
+// missing) → the return; no money is kept here.
 describe("S37: external service", () => {
   it(
-    "sends devices out, receives a package by its labels, brings one back with its cost",
+    "sends devices out, receives a package by its labels, brings one back",
     () => {
       let now = Date.parse("2026-12-18T07:00:00.000Z");
       const world = createTestWorld({ now: () => now });
@@ -43,13 +42,6 @@ describe("S37: external service", () => {
             account: customer.id,
             complaint: "Görüntü yok",
           });
-          valueOf(
-            world.call("workorder.transition", {
-              id: order.id,
-              version: order.version,
-              transition: "start",
-            })
-          );
           return { id: order.id, code: order.code as string };
         };
         const first = started();
@@ -145,7 +137,7 @@ describe("S37: external service", () => {
           ).code
         ).toBe("NOT_FOUND");
 
-        // The second comes back by hand, its cost charged at the customer's price.
+        // The second comes back by hand.
         const second_ = valueOf<List>(
           world.call("workorder.external.list", { tab: "sent" })
         ).rows[0] as External;
@@ -153,26 +145,20 @@ describe("S37: external service", () => {
           world.call("workorder.external.return", {
             id: second_.id,
             version: second_.version,
-            cost: 80_000,
-            price: 120_000,
           })
         );
         expect(statusOf(second.id)).toBe("in_progress");
-        const lines = valueOf<{
-          lines: { kind: string; description: string; net: number }[];
-        }>(world.call("workorder.line.list", { workOrder: second.id })).lines;
-        expect(lines).toEqual([
-          expect.objectContaining({
-            kind: "external_service",
-            description: "Dış servis (DS-000002)",
-          }),
-        ]);
+        expect(
+          valueOf<{ lines: unknown[] }>(
+            world.call("workorder.line.list", { workOrder: second.id })
+          ).lines
+        ).toEqual([]);
         const back = valueOf<List>(
           world.call("workorder.external.list", { tab: "returned" })
         );
-        expect(back.rows.map((row) => [row.dispatchNo, row.cost])).toEqual([
-          ["DS-000002", 80_000],
-          ["DS-000001", null],
+        expect(back.rows.map((row) => row.dispatchNo)).toEqual([
+          "DS-000002",
+          "DS-000001",
         ]);
         // A returned job changes no more; a stale version is refused.
         expect(
@@ -218,39 +204,6 @@ describe("S37: external service", () => {
           world.call("workorder.external.cancel", { id: job.id, version: 1 })
         );
         expect(statusOf(third.id)).toBe("in_progress");
-        // Only work in hand goes out: an order not started is refused by its flow.
-        const waiting = save(world, "workorder.work-order", {
-          type: type.id,
-          account: customer.id,
-        });
-        expect(
-          refusalOf(
-            world.call("workorder.external.send", {
-              workOrder: waiting.id,
-              destination: "Merkez",
-            })
-          ).code
-        ).toBe("WRONG_STATUS");
-        // Charged without a known cost: the line has the customer's price alone.
-        const fourth = started();
-        const out4 = valueOf<{ id: string }>(
-          world.call("workorder.external.send", {
-            workOrder: fourth.id,
-            destination: "Merkez",
-          })
-        );
-        valueOf(
-          world.call("workorder.external.return", {
-            id: out4.id,
-            version: 1,
-            price: 50_000,
-          })
-        );
-        expect(
-          valueOf<{ lines: { kind: string }[] }>(
-            world.call("workorder.line.list", { workOrder: fourth.id })
-          ).lines.map((line) => line.kind)
-        ).toEqual(["external_service"]);
         expect(
           refusalOf(
             world.call("workorder.external.return", {

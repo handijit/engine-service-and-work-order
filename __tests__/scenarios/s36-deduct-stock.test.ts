@@ -8,7 +8,14 @@ import {
   partCard,
   step,
 } from "../support/parts";
-import { SLOW, refusalOf, reportRows, save, valueOf } from "../support/world";
+import {
+  deliver,
+  refusalOf,
+  reportRows,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 type Group = { lines: { line: string }[] };
 
@@ -45,7 +52,6 @@ describe("S36: a part line with Stoktan düş off", () => {
           valueOf<string>(
             world.call("workorder.line.add", {
               workOrder: order,
-              kind: "part",
               product,
               quantity,
               ...(deductStock === undefined ? {} : { deductStock }),
@@ -75,15 +81,14 @@ describe("S36: a part line with Stoktan düş off", () => {
         ).toMatchObject({ code: "WRONG_STATUS", reason: "lineNotStocked" });
 
         // Its amount counts: 600 TL a unit, five units.
-        const { total } = valueOf<{ total: { partNet: number } }>(
+        const { total } = valueOf<{ total: number }>(
           world.call("workorder.line.list", { workOrder: order })
         );
-        expect(total.partNet).toBe(300_000);
+        expect(total).toBe(300_000);
 
-        // Started and completed without waiting for parts or a stock warning; only the kept
+        // Handed over without a stock warning; only the kept
         // line leaves the stock.
-        expect(step(world, order, "start").warnings).toEqual([]);
-        expect(step(world, order, "complete").warnings).toEqual([]);
+        expect(deliver(world, order).warnings).toEqual([]);
         expect(
           world.read<{ quantity: number }>(
             "SELECT quantity FROM stock_movement WHERE source_id = ?",
@@ -91,7 +96,7 @@ describe("S36: a part line with Stoktan düş off", () => {
           )
         ).toEqual([{ quantity: 10_000 }]);
 
-        // Turned on again after a reopening, the line is issued on the next completion.
+        // Turned on again after a reopening, the line is issued at the next Teslim et.
         step(world, order, "reopen", "Parça depodan verildi");
         const line = lineOf(world, order, missing);
         valueOf(
@@ -105,7 +110,7 @@ describe("S36: a part line with Stoktan düş off", () => {
           toOrder: true,
         });
         // The profit report reads the issue (one disc) and what the off line would have cost
-        // on "Hazır" (three discs at their average, ux/oto-servis.md 1.4).
+        // when it is done (three discs at their average, ux/oto-servis.md 1.4).
         const [profit] = valueOf<{ partCost: number; uncostedLines: number }[]>(
           world.call("workorder.profitability", { workOrders: [order] })
         );
@@ -122,7 +127,7 @@ describe("S36: a part line with Stoktan düş off", () => {
     "costs what its issue would have: the same cost and margin in R16 as a checked line",
     () => {
       // ux/oto-servis.md 1.4: the box changes only the part's stock. Every cost and
-      // profit figure counts the line at the part's average stock cost on "Hazır", never 0.
+      // profit figure counts the line at the part's average stock cost when it is done, never 0.
       const world = createTestWorld({
         now: () => Date.parse("2026-11-12T09:00:00.000Z"),
       });
@@ -144,7 +149,6 @@ describe("S36: a part line with Stoktan düş off", () => {
           valueOf<string>(
             world.call("workorder.line.add", {
               workOrder: order,
-              kind: "part",
               product: disc.id,
               quantity: 20_000,
               deductStock,
@@ -154,10 +158,8 @@ describe("S36: a part line with Stoktan düş off", () => {
         };
         const checked = orderWith(true);
         const unchecked = orderWith(false);
-        for (const order of [checked, unchecked]) {
-          step(world, order, "start");
-          step(world, order, "complete");
-        }
+        for (const order of [checked, unchecked])
+          deliver(world, order, { vatIncluded: false });
         type Profit = {
           workOrderId: string;
           partCost: number;

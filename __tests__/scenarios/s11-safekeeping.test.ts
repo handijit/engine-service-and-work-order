@@ -2,6 +2,7 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import { describe, expect, it } from "vitest";
 
 import {
+  deliver,
   refusalOf,
   reportPage,
   rowOf,
@@ -16,7 +17,7 @@ type Printed = { html: string; paper: string };
 // the bin and the label → handed back with another set's label → with its own.
 describe("S11: safekeeping, the bin and the label check", () => {
   it(
-    "refuses a wrong label writing nothing, frees the bin on the right one, holds the close meanwhile",
+    "refuses a wrong label writing nothing, frees the bin on the right one, holds the job open meanwhile",
     () => {
       // Oto servis' word for a kept item.
       const world = createTestWorld({
@@ -112,27 +113,13 @@ describe("S11: safekeeping, the bin and the label check", () => {
           free: 0,
         });
 
-        // §3.4.5: the order does not close while its set is kept.
-        for (const transition of ["start", "complete", "deliver"]) {
-          const { version } = rowOf(
-            world.call("workorder.work-order:get", order.id)
-          );
-          valueOf(
-            world.call("workorder.transition", {
-              id: order.id,
-              version,
-              transition,
-            })
-          );
-        }
-        const close = () =>
-          world.call("workorder.transition", {
-            id: order.id,
-            version: rowOf(world.call("workorder.work-order:get", order.id))
-              .version,
-            transition: "close",
-          });
-        expect(refusalOf(close()).code).toBe("BLOCKED");
+        // §3.4.5: the job is handed over but not closed while its set is kept.
+        expect(deliver(world, order.id)).toMatchObject({
+          status: "delivered",
+          kept: [set.label],
+        });
+        const statusOf = () =>
+          rowOf(world.call("workorder.work-order:get", order.id)).status;
 
         // The other set's label: BLOCKED labelMismatch, nothing written.
         const ledger = () =>
@@ -182,7 +169,7 @@ describe("S11: safekeeping, the bin and the label check", () => {
             world.call("safekeeping.occupancy", {})
           ).cells.find((cell) => cell.code === "A-01")
         ).toMatchObject({ item: null });
-        expect(valueOf(close())).toMatchObject({ status: "closed" });
+        expect(statusOf()).toBe("closed");
 
         // R22: the set handed back has left its bin, the other still on A-02 and kept.
         const kept = reportPage(world, "R22");

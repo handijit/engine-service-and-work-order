@@ -4,9 +4,11 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  deliver,
   refusalOf,
   rowOf,
   save,
+  setLabour,
   SLOW,
   valueOf,
   writer,
@@ -53,7 +55,7 @@ const month = (): Claims =>
 // Section 5.2 warranty: the suggestion, Garantili and Marka hakedişi.
 describe("the warranty module", () => {
   it(
-    "suggests a device's warranty from its brand and day; a warranty job claims its covered lines",
+    "suggests a device's warranty from its brand and day; a warranty job claims all of it",
     () => {
       const db = writer(world);
       initCompany(createDataContext(db), {
@@ -194,36 +196,9 @@ describe("the warranty module", () => {
         rowOf(world.call("workorder.work-order:get", another))
       ).toMatchObject({ coverage_type: "paid", payer: null });
 
-      // The covered labour is claimed; a line the customer pays is not.
-      for (const [description, coverageIncluded, price] of [
-        ["Pompa değişimi", true, 75_000_000],
-        ["Ek temizlik", false, 20_000_000],
-      ] as const)
-        valueOf(
-          world.call("workorder.line.add", {
-            workOrder: covered,
-            kind: "labour",
-            description,
-            quantity: 10_000,
-            unitPrice: price,
-            vatRate: 2000,
-            coverageIncluded,
-          })
-        );
-      // A line the customer approved counts as well.
-      valueOf(
-        world.call("workorder.line.add", {
-          workOrder: covered,
-          kind: "labour",
-          description: "Onaylı kontrol",
-          quantity: 10_000,
-          unitPrice: 0,
-          vatRate: 2000,
-          approvalStatus: "approved",
-        })
-      );
-      step(covered, "start");
-      step(covered, "complete");
+      // The whole job is free to the customer and claimed from the brand.
+      setLabour(world, covered, { unitPrice: 75_000_000 });
+      deliver(world, covered, { vatIncluded: false });
       expect(month().rows.map((row) => [row.brand.name, row.amount])).toEqual([
         ["Arçelik", 750_000],
       ]);
@@ -233,14 +208,12 @@ describe("the warranty module", () => {
       valueOf(
         world.call("workorder.line.add", {
           workOrder: covered,
-          kind: "part",
           description: "Kayış",
           quantity: 10_000,
           unitPrice: 10_000_000,
-          vatRate: 2000,
         })
       );
-      step(covered, "complete");
+      deliver(world, covered, { vatIncluded: false });
       const [claim] = month().rows as [Claim];
       expect(claim.amount).toBe(850_000);
 
@@ -275,7 +248,7 @@ describe("the warranty module", () => {
       ).toBe("claimStatus");
       // A reopened job of a reported claim leaves the claim as it was reported.
       step(covered, "reopen", "Kontrol");
-      step(covered, "complete");
+      deliver(world, covered, { vatIncluded: false });
       expect(month().rows[0]?.status).toBe("reported");
       valueOf(world.call("warranty.brandClaim.paid", { ids: [claim.id] }));
       expect(

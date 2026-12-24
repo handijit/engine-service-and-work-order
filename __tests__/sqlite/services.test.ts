@@ -2,8 +2,15 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { orderAndReceive, orderSetup, partCard, step } from "../support/parts";
-import { refusalOf, rowOf, save, SLOW, valueOf } from "../support/world";
+import { orderAndReceive, orderSetup, partCard } from "../support/parts";
+import {
+  refusalOf,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 type Service = {
   id: string;
@@ -52,10 +59,10 @@ const lines = (order: string): Line[] =>
     world.call("workorder.line.list", { workOrder: order })
   ).lines;
 
-// ux/oto-servis.md 1.11: Hizmetler and the labour line of a service.
+// ux/oto-servis.md 1.11: Hizmetler and a service picked on a job.
 describe("Hizmetler", () => {
   it(
-    "keeps a service with its price with VAT, kind of work, hours and parts; lists, changes and removes it",
+    "keeps a service with its price, kind of work, hours and parts; lists, changes and removes it",
     () => {
       const { type } = orderSetup(world);
       const oil = partCard(world, "YAG");
@@ -187,7 +194,7 @@ describe("Hizmetler", () => {
   );
 
   it(
-    "fills the labour line from a picked service and adds its parts as part lines; each stays the line's own",
+    "adds a picked service's price to the labour, its work to what was done and its parts as lines",
     () => {
       const { type, account } = orderSetup(world);
       const oil = partCard(world, "YAG");
@@ -218,10 +225,12 @@ describe("Hizmetler", () => {
         type: type.id,
         account: account.id,
       });
-      step(world, order.id, "start");
-      // Picked as it is: 1 labour line (its net of 1.200 TL with VAT), 2 part lines.
+      setLabour(world, order.id, {
+        unitPrice: 1_000_000,
+        employee: usta.id,
+        workDone: "Kontrol",
+      });
       const added = valueOf<{
-        labour: string;
         parts: string[];
         skipped: string[];
         short: string[];
@@ -229,7 +238,6 @@ describe("Hizmetler", () => {
         world.call("workorder.line.addService", {
           workOrder: order.id,
           service,
-          employee: usta.id,
         })
       );
       expect(added.parts).toHaveLength(2);
@@ -239,16 +247,17 @@ describe("Hizmetler", () => {
         rowOf(world.call("catalog.product:get", filter.id)).name,
       ]);
       expect(
-        rowOf(world.call("workorder.work-order:get", order.id)).status
-      ).toBe("in_progress");
+        rowOf(world.call("workorder.work-order:get", order.id))
+      ).toMatchObject({
+        status: "in_progress",
+        work_done: "Kontrol\nYağ ve filtre değişimi",
+      });
       const [labour, first, second] = lines(order.id) as [Line, Line, Line];
       expect(labour).toMatchObject({
         kind: "labour",
-        description: "Yağ ve filtre değişimi",
         quantity: 10_000,
-        unitPrice: 10_000_000,
-        vatRate: 2000,
-        productId: service,
+        unitPrice: 13_000_000,
+        productId: null,
         employeeId: usta.id,
       });
       const priceOf = (productId: string): number =>
@@ -276,24 +285,19 @@ describe("Hizmetler", () => {
           world.call("workorder.serviceHours", { workOrder: order.id })
         )
       ).toBe(3);
-      // A filled value changed on the line; an added part removed: the service stays as it was.
-      valueOf(
-        world.call("workorder.line.update", {
-          id: labour.id,
-          version: labour.version,
-          unitPrice: 9_000_000,
-          description: "Yağ değişimi",
-        })
-      );
+      // An amount changed on the job, an added part removed: the service stays as it was.
+      setLabour(world, order.id, { unitPrice: 9_000_000 });
       valueOf(
         world.call("workorder.line.remove", {
           id: second.id,
           version: second.version,
         })
       );
-      expect(lines(order.id).map((line) => line.description)).toEqual([
-        "Yağ değişimi",
-        first.description,
+      expect(
+        lines(order.id).map((line) => [line.kind, line.unitPrice])
+      ).toEqual([
+        ["labour", 9_000_000],
+        ["part", first.unitPrice],
       ]);
       expect(
         valueOf<Service>(world.call("catalog.service.get", { id: service }))
@@ -302,22 +306,27 @@ describe("Hizmetler", () => {
         description: "Yağ ve filtre değişimi",
         parts: [{ product: oil.id }, { product: filter.id }],
       });
-      // Picked and changed before it is added: the user's values win.
+      // Picked with another price: the user's wins, on top of what is there.
       valueOf(
         world.call("workorder.line.addService", {
           workOrder: order.id,
           service,
-          description: "Yalnız işçilik",
-          unitPrice: 5_000_000,
-          vatRate: 1000,
+          price: 5_000_000,
         })
       );
-      expect(lines(order.id).at(-3)).toMatchObject({
-        description: "Yalnız işçilik",
-        unitPrice: 5_000_000,
-        vatRate: 1000,
-        employeeId: null,
-      });
+      expect(lines(order.id)[0]?.unitPrice).toBe(14_000_000);
+      expect(
+        valueOf<number | null>(
+          world.call("workorder.serviceHours", { workOrder: order.id })
+        )
+      ).toBe(6);
+      // Without its labour the job has no service's hours.
+      setLabour(world, order.id, { unitPrice: 0, employee: null });
+      expect(
+        valueOf<number | null>(
+          world.call("workorder.serviceHours", { workOrder: order.id })
+        )
+      ).toBeNull();
     },
     SLOW
   );
@@ -363,30 +372,17 @@ describe("Hizmetler", () => {
       expect(added.skipped).toEqual([gone.name]);
       expect(lines(order.id)[0]).toMatchObject({
         kind: "labour",
-        description: "Ön düzen",
+        unitPrice: 6_000_000,
       });
+      expect(
+        rowOf(world.call("workorder.work-order:get", order.id)).work_done
+      ).toBe("Ön düzen");
       // No service of its hours: İşi planla keeps its own.
       expect(
         valueOf<number | null>(
           world.call("workorder.serviceHours", { workOrder: order.id })
         )
       ).toBeNull();
-      // A free labour line still needs no service (zero services is the start).
-      valueOf(
-        world.call("workorder.line.add", {
-          workOrder: order.id,
-          kind: "labour",
-          description: "Serbest işçilik",
-          quantity: 10_000,
-          unitPrice: 1_000_000,
-          vatRate: 2000,
-        })
-      );
-      expect(lines(order.id).at(-1)).toMatchObject({
-        kind: "labour",
-        productId: null,
-        description: "Serbest işçilik",
-      });
       expect(
         refusalOf(
           world.call("workorder.line.addService", {

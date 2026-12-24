@@ -9,7 +9,14 @@ import {
   partLine,
   step,
 } from "../support/parts";
-import { reportPage, reportRows, save, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  reportPage,
+  reportRows,
+  save,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 type Usage = {
   product: string;
@@ -18,8 +25,8 @@ type Usage = {
 }[];
 
 // S14 (engine document section 9): 3 units in stock, two orders of 2 units each; the second waits;
-// the first drops to 1 and the second is tried again; the first completes, reopens, takes 3 and
-// completes again; the second completes too.
+// the first drops to 1 and the second is tried again; the first is handed over, reopens, takes 3 and
+// is handed over again; the second too.
 describe("S14: reservation and profitability", () => {
   it(
     "reserves all or nothing, moves only the difference, warns below zero and costs from issues",
@@ -70,8 +77,7 @@ describe("S14: reservation and profitability", () => {
         ).toMatchObject({ reserved: 1 });
         expect(lineOf(world, second, secondLine).stock?.reserved).toBe(20_000);
 
-        step(world, first, "start");
-        expect(step(world, first, "complete").warnings).toEqual([]);
+        expect(deliver(world, first).warnings).toEqual([]);
         step(world, first, "reopen", "Müşteri ikinci diski de istedi");
         const reopened = lineOf(world, first, firstLine);
         valueOf(
@@ -81,7 +87,7 @@ describe("S14: reservation and profitability", () => {
             quantity: 30_000,
           })
         );
-        expect(step(world, first, "complete").warnings).toEqual([]);
+        expect(deliver(world, first).warnings).toEqual([]);
         // Only the difference moved: 1, then 2.
         expect(
           world.read<{ quantity: number }>(
@@ -90,10 +96,9 @@ describe("S14: reservation and profitability", () => {
           )
         ).toEqual([{ quantity: 10_000 }, { quantity: 20_000 }]);
 
-        step(world, second, "start");
-        const warned = step(world, second, "complete").warnings;
-        expect(warned).toEqual([
-          expect.objectContaining({ reason: "negativeStock", onHand: -20_000 }),
+        // Teslim et says it and goes on.
+        expect(deliver(world, second).warnings).toEqual([
+          expect.stringContaining("Parça DISK"),
         ]);
         // R37: the short stock and the orders that used it.
         const usage = valueOf<Usage>(world.call("parts.countVariance.usage"));

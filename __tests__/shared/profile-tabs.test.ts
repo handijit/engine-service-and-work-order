@@ -1,10 +1,8 @@
 import {
   DEFAULT_PARTS_TABS,
-  DEFAULT_WORK_ORDER_TABS,
   defineServiceProgram,
   inSentence,
   searchHintOf,
-  workOrderTabId,
 } from "@handijitcom/engine-service-and-work-order";
 import { describe, expect, it } from "vitest";
 
@@ -24,16 +22,7 @@ const PROFILE = {
 };
 
 describe("a program's own tabs, intake fields and quality classes", () => {
-  it("keeps the oto servis tabs as every program's default", () => {
-    expect(DEFAULT_WORK_ORDER_TABS).toEqual([
-      "open",
-      "approval",
-      "parts",
-      "arrived",
-      "ready",
-      "deferred",
-      "all",
-    ]);
+  it("keeps the oto servis parts tabs as every program's default", () => {
     expect(DEFAULT_PARTS_TABS).toEqual([
       "products",
       "movements",
@@ -41,46 +30,6 @@ describe("a program's own tabs, intake fields and quality classes", () => {
       "orders",
       "receive",
     ]);
-    expect(defineServiceProgram(PROFILE).workOrderTabs).toBeUndefined();
-  });
-
-  it("takes the program's work order tabs, renamed or not, with Tümü last", () => {
-    const profile = defineServiceProgram({
-      ...PROFILE,
-      workOrderTabs: [
-        { id: "open", label: "Açık" },
-        "approval",
-        "parts",
-        "external",
-        "ready",
-        "all",
-      ],
-      workOrderBoard: true,
-    });
-    expect(profile.workOrderTabs?.map(workOrderTabId)).toEqual([
-      "open",
-      "approval",
-      "parts",
-      "external",
-      "ready",
-      "all",
-    ]);
-    expect(profile.workOrderBoard).toBe(true);
-    expect(() =>
-      defineServiceProgram({ ...PROFILE, workOrderTabs: ["open", "ready"] })
-    ).toThrow(/last work order tab is all/);
-    expect(() =>
-      defineServiceProgram({
-        ...PROFILE,
-        workOrderTabs: ["open", "open", "all"],
-      })
-    ).toThrow(/a work order tab twice/);
-    expect(() =>
-      defineServiceProgram({
-        ...PROFILE,
-        workOrderTabs: ["inside" as never, "all"],
-      })
-    ).toThrow(/no work order tab "inside"/);
   });
 
   it("takes the program's parts tabs, each once", () => {

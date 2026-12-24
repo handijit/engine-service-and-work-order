@@ -3,7 +3,7 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { orderSetup, partCard } from "../support/parts";
-import { save, valueOf } from "../support/world";
+import { save, setLabour, valueOf } from "../support/world";
 
 type Line = {
   id: string;
@@ -43,7 +43,7 @@ const setQuantity = (order: string, id: string, quantity: number): void => {
 };
 
 // Engine document section 1.1, kombi servis: "klima montaj paketleri ve dahil miktarları",
-// "montaj paketi aşımında ek ücret kalemi".
+// what is used beyond them is charged.
 describe("Montaj paketleri", () => {
   it("keeps a package as a service card of its own code, listed apart from the services", () => {
     const pipe = partCard(world, "BORU");
@@ -91,7 +91,7 @@ describe("Montaj paketleri", () => {
     expect(listed(true)).toEqual([pack]);
   });
 
-  it("brings the package's parts at no price and charges what is used beyond them", () => {
+  it("brings the package's parts at no price and charges what is used beyond them in the labour", () => {
     const { type, account } = orderSetup(world);
     const pipe = partCard(world, "BORU");
     const bracket = partCard(world, "KONSOL");
@@ -111,18 +111,16 @@ describe("Montaj paketleri", () => {
       type: type.id,
       account: account.id,
     }).id;
-    const added = valueOf<{ labour: string; parts: [string, string] }>(
+    const labour = (): number =>
+      lines(order).find((line) => line.kind === "labour")?.unitPrice ?? 0;
+    const added = valueOf<{ parts: [string, string] }>(
       world.call("workorder.line.addService", {
         workOrder: order,
         service: pack,
       })
     );
     const [pipeLine, bracketLine] = added.parts;
-    expect(lineOf(order, added.labour)).toMatchObject({
-      kind: "labour",
-      unitPrice: 250_000_000,
-      included: null,
-    });
+    expect(labour()).toBe(300_000_000);
     expect(lineOf(order, pipeLine)).toMatchObject({
       kind: "part",
       description: "Parça BORU (pakete dahil)",
@@ -130,31 +128,15 @@ describe("Montaj paketleri", () => {
       unitPrice: 0,
       included: 30_000,
     });
-    // Five metres used of the three included: two charged at the part's own price.
+    // Five metres used of the three included: two charged at the part's own price, 600,00 each.
     setQuantity(order, pipeLine, 50_000);
-    const surcharge = (): Line | undefined =>
-      lines(order).find((line) => line.kind === "surcharge");
-    expect(surcharge()).toMatchObject({
-      description: "Paket aşımı: Parça BORU",
-      quantity: 20_000,
-      unitPrice: 6_000_000,
-      vatRate: 2000,
-    });
-    // The user's price on the surcharge stays; its quantity follows the part line.
-    const charged = surcharge() as Line;
-    valueOf(
-      world.call("workorder.line.update", {
-        id: charged.id,
-        version: charged.version,
-        unitPrice: 5_000_000,
-      })
-    );
+    expect(labour()).toBe(312_000_000);
     setQuantity(order, pipeLine, 60_000);
-    expect(surcharge()).toMatchObject({
-      id: charged.id,
-      quantity: 30_000,
-      unitPrice: 5_000_000,
-    });
+    expect(labour()).toBe(318_000_000);
+    // The labour the user changed keeps the change; only what goes over follows the part.
+    setLabour(world, order, { unitPrice: 310_000_000 });
+    setQuantity(order, pipeLine, 50_000);
+    expect(labour()).toBe(304_000_000);
     // Its own price changed, the quantity as it is: nothing to set again.
     valueOf(
       world.call("workorder.line.update", {
@@ -163,69 +145,24 @@ describe("Montaj paketleri", () => {
         unitPrice: 0,
       })
     );
-    expect(surcharge()).toMatchObject({ id: charged.id, quantity: 30_000 });
-    // Back within the package: no surcharge; beyond again: a new one.
-    setQuantity(order, pipeLine, 30_000);
-    expect(surcharge()).toBeUndefined();
+    expect(labour()).toBe(304_000_000);
+    // Within the package again; and never below nothing.
     setQuantity(order, pipeLine, 20_000);
-    expect(surcharge()).toBeUndefined();
+    expect(labour()).toBe(292_000_000);
     setQuantity(order, pipeLine, 40_000);
-    const again = surcharge() as Line;
-    expect(again.quantity).toBe(10_000);
-    // A surcharge removed by hand: the part line's next change makes it again.
-    expect(
-      valueOf(
-        world.call("workorder.line.remove", {
-          id: again.id,
-          version: again.version,
-        })
-      )
-    ).toEqual({ along: 0 });
-    expect(surcharge()).toBeUndefined();
-    setQuantity(order, pipeLine, 45_000);
-    expect(surcharge()?.quantity).toBe(15_000);
-    // A part line removed takes its surcharge with it.
-    expect(
-      valueOf(
-        world.call("workorder.line.remove", {
-          id: pipeLine,
-          version: lineOf(order, pipeLine).version,
-        })
-      )
-    ).toEqual({ along: 1 });
-    expect(
-      lines(order)
-        .map((line) => line.kind)
-        .sort()
-    ).toEqual(["labour", "part"]);
-    // The package's line takes its parts' lines with it.
-    setQuantity(order, bracketLine, 20_000);
-    expect(surcharge()?.quantity).toBe(10_000);
-    expect(
-      valueOf(
-        world.call("workorder.line.remove", {
-          id: added.labour,
-          version: lineOf(order, added.labour).version,
-        })
-      )
-    ).toEqual({ along: 2 });
-    expect(lines(order)).toEqual([]);
-    // Picked again and removed whole, nothing used beyond it: its two parts' lines go with it.
-    const whole = valueOf<{ labour: string }>(
-      world.call("workorder.line.addService", {
-        workOrder: order,
-        service: pack,
+    expect(labour()).toBe(298_000_000);
+    // A part removed takes what it went over by with it.
+    valueOf(
+      world.call("workorder.line.remove", {
+        id: pipeLine,
+        version: lineOf(order, pipeLine).version,
       })
     );
-    expect(
-      valueOf(
-        world.call("workorder.line.remove", {
-          id: whole.labour,
-          version: lineOf(order, whole.labour).version,
-        })
-      )
-    ).toEqual({ along: 2 });
-    expect(lines(order)).toEqual([]);
+    expect(labour()).toBe(292_000_000);
+    setQuantity(order, bracketLine, 20_000);
+    setLabour(world, order, { unitPrice: 1_000_000 });
+    setQuantity(order, bracketLine, 10_000);
+    expect(labour()).toBe(0);
   });
 
   it("brings a service's parts at their own price, kept with no package", () => {
@@ -251,6 +188,8 @@ describe("Montaj paketleri", () => {
       unitPrice: 6_000_000,
       included: null,
     });
-    expect(lines(order).some((line) => line.kind === "surcharge")).toBe(false);
+    expect(lines(order).find((line) => line.kind === "labour")?.unitPrice).toBe(
+      150_000_000
+    );
   });
 });
