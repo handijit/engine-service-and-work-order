@@ -62,7 +62,7 @@ const SERVICE_TEXTS = Object.freeze({
   invoiceCancelled: "Bu fatura zaten iptal edilmiş.",
   invoiceCancelReason: "Fatura iptal edildi",
   notPayment: "Bu hareket bir müşteri ödemesi değil.",
-  paymentCancelReason: "{number} ödemesi iptal edildi",
+  paymentCancelReason: "{number} tahsilatı iptal edildi",
   collectAccount:
     "Tahsilat için bir müşteri, {lower:workOrder} ya da fatura seçin.",
   dueBeforeToday: "Ödeme tarihi bugünden önce olamaz.",
@@ -71,7 +71,7 @@ const SERVICE_TEXTS = Object.freeze({
   statementAll: "Başlangıçtan bugüne",
   statementCollection: "Tahsilat",
   /** A payment cancelled on a later day, before its receipt number on the statement. */
-  statementCancelled: "Ödeme iptali",
+  statementCancelled: "Tahsilat iptali",
   statementInvoice: "Fatura",
   /** The e-document recorded for an invoice, after its number on the statement. */
   statementEDocument: "e-Belge",

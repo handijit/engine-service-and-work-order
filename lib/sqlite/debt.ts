@@ -741,6 +741,17 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       ).map((row) => row.id)
     );
 
+  const closedDebts = db.prepare(
+    `SELECT a.debit_id AS debt, a.amount AS amount
+     FROM party_allocation a
+     WHERE a.credit_id = ? AND a.reversal_of IS NULL AND a.reversed_by IS NULL`
+  );
+  /** How much a credit closed of these debts (rows of the statement). */
+  const closedOf = (credit: string, debts: ReadonlySet<string>): number =>
+    (closedDebts.all(credit) as { debt: string; amount: number }[])
+      .filter(({ debt }) => debts.has(debt))
+      .reduce((sum, { amount }) => sum + amount, 0);
+
   /**
    * "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz" of a document given to the customer
    * (ORTAK §17), told from the account's rows around the document's own debt (`own`: the work
@@ -751,6 +762,8 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
    *
    * Each other document counts once, as it stands now, at the place of its first row: a payment
    * cancelled on a later day was not paid, and a job's debt changed on a later day is no payment.
+   * What a payment closed of a later document is that one's, as its debt is: the sum is what the
+   * customer owes now, without the later documents.
    */
   const accountLine = (
     accountId: string,
@@ -768,6 +781,8 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         total: balanceText(closing),
       };
     const deposits = depositsOf(own);
+    /** The debts written after this document's. */
+    const later = new Set<string>();
     /** What each other document adds to the debt, in the order of their first rows. */
     const others = new Map<
       string,
@@ -783,14 +798,19 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       };
       other.amount += row.debit - row.credit;
       others.set(row.documentId, other);
+      if (!other.isBefore && !other.isPayment) later.add(row.id);
     });
+    for (const row of rows) {
+      const other = others.get(row.documentId);
+      if (other !== undefined && row.credit > 0)
+        other.amount += closedOf(row.id, later);
+    }
     let previous = 0;
     let paid = 0;
     for (const [id, { isBefore, isPayment, amount }] of others)
       // The document's own deposit: paid for it, never an older credit.
-      if (deposits.has(id)) paid -= amount;
+      if (deposits.has(id) || (isPayment && !isBefore)) paid -= amount;
       else if (isBefore) previous += amount;
-      else if (isPayment) paid -= amount;
     // An invoice of one of a job's two parts on this account: the other part is owed beside it.
     // (A debt changed on a later day has rows of its own days too: it is one debt all the same.)
     const isInParts = own.some(

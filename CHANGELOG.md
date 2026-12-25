@@ -7,6 +7,18 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [15.1.3] - 2026-12-25
+
+### Changed
+
+- A customer's payment taken back is "Tahsilat iptali" everywhere: the statement, "Gün sonu kasa özeti", Kasa ve banka
+  and the button "Tahsilatı iptal et". "Ödeme iptali" is for what the business pays.
+
+### Fixed
+
+- A printout's account line: a payment that closed a later job's debt is not in "Ödenen" of an older document printed
+  for the first time after it; that job's slip says it.
+
 ## [15.1.2] - 2026-12-25
 
 ### Changed

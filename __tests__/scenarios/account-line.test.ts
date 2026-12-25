@@ -52,7 +52,7 @@ const handOver = (order: Row, paying: number, invoice = false) =>
   deliver(world, order.id, {
     invoice,
     ...(paying === 0
-      ? { dueOn: "2026-11-22" }
+      ? { dueOn: "2026-12-31" }
       : { payment: { amount: paying, method: "cash" } }),
   });
 /** The slip of that delivery, as printed. */
@@ -64,6 +64,28 @@ const slipOf = (order: Row, paying: number): string =>
 /** The account line's row of this label, as printed. */
 const row = (label: string, amount: string): string =>
   `<tr><td>${label}</td><td class="num">${amount}</td></tr>`;
+
+/** A printed balance in kuruş, debt positive. */
+const kurusOf = (text: string): number =>
+  text === "—"
+    ? 0
+    : Number(text.replace(/[^\d]/gu, "")) *
+      (text.includes("alacaklı") ? -1 : 1);
+/** The four numbers of a printed account line. */
+const numbersOf = (html: string) => {
+  const of = (label: string): number =>
+    kurusOf(
+      new RegExp(`<tr><td>${label}</td><td class="num">([^<]*)</td>`, "u").exec(
+        html
+      )?.[1] ?? "—"
+    );
+  return {
+    previous: of("Önceki borcunuz"),
+    document: of("Bu belge"),
+    paid: of("Ödenen"),
+    total: of("Toplam borcunuz"),
+  };
+};
 
 describe("the printouts' account line (ORTAK §17)", () => {
   it(
@@ -184,6 +206,138 @@ describe("the printouts' account line (ORTAK §17)", () => {
       expect(lowered).toContain(row("Toplam borcunuz", "1.000,00 TL borçlu"));
       // The slip the customer holds.
       expect(slip()).toBe(given);
+    },
+    SLOW
+  );
+
+  it(
+    "leaves what a later payment closed of a later job to that job's slip",
+    () => {
+      const customer = customerOf();
+      const [invoice] = handOver(
+        orderOf(customer.id, 120_000),
+        0,
+        true
+      ).invoices;
+      const printed = (): string =>
+        valueOf<Printed>(
+          world.call("outputs.render", { output: "invoice", record: invoice })
+        ).html;
+      now = Date.parse("2026-11-20T09:00:00.000Z");
+      // The next job, paid as it is handed back: nothing was paid of the first one.
+      handOver(orderOf(customer.id, 60_000), 60_000);
+      expect(printed()).not.toContain("Ödenen</td>");
+      expect(printed()).toContain(row("Toplam borcunuz", "1.200,00 TL borçlu"));
+      // One payment for the first job's debt and part of a third's.
+      orderOf(customer.id, 50_000);
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: customer.id,
+          amount: 150_000,
+          method: "cash",
+        })
+      );
+      expect(printed()).toContain(row("Ödenen", "1.200,00 TL"));
+      expect(printed()).toContain(row("Toplam borcunuz", "—"));
+      // A deposit bigger than its job: what is over closes the next job, on that one's slip.
+      const other = customerOf();
+      const [small] = handOver(
+        orderOf(other.id, 30_000, 50_000),
+        0,
+        true
+      ).invoices;
+      orderOf(other.id, 40_000);
+      const line = valueOf<Printed>(
+        world.call("outputs.render", { output: "invoice", record: small })
+      ).html;
+      expect(line).toContain(row("Ödenen", "300,00 TL"));
+      expect(line).toContain(row("Toplam borcunuz", "—"));
+    },
+    SLOW
+  );
+
+  it(
+    "adds up, and to what is owed now without the later jobs, whatever happened on the account",
+    () => {
+      const customer = customerOf(25_000);
+      const jobs: { order: string; invoice: string; gross: number }[] = [];
+      const day = (date: string): void => {
+        now = Date.parse(`${date}T09:00:00.000Z`);
+      };
+      const check = (): void => {
+        const { balance } = valueOf<{ balance: number }>(
+          world.call("billing.account.state", { account: customer.id })
+        );
+        jobs.forEach(({ invoice, gross }, index) => {
+          const line = numbersOf(
+            valueOf<Printed>(
+              world.call("outputs.render", {
+                output: "invoice",
+                record: invoice,
+              })
+            ).html
+          );
+          expect(line.document).toBe(gross);
+          expect(line.previous + line.document - line.paid).toBe(line.total);
+          const later = jobs.slice(index + 1).map(({ order }) => order);
+          const [{ open } = { open: 0 }] = world.read<{ open: number }>(
+            `SELECT COALESCE(SUM(o.open_amount), 0) AS open
+             FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
+             WHERE m.side = 'debit' AND m.source_id IN (${later.map(() => "?").join(", ")})`,
+            ...later
+          );
+          expect(line.total).toBe(balance - open);
+        });
+      };
+      const job = (gross: number, deposit: number, paying: number): void => {
+        const order = orderOf(customer.id, gross, deposit);
+        const [invoice] = handOver(order, paying, true).invoices;
+        jobs.push({ order: order.id, invoice: invoice as string, gross });
+        check();
+      };
+      const collect = (amount: number): string => {
+        const { id } = valueOf<{ id: string }>(
+          world.call("billing.payment.collect", {
+            account: customer.id,
+            amount,
+            method: "cash",
+          })
+        );
+        check();
+        return id;
+      };
+      const cancel = (payment: string): void => {
+        valueOf(world.call("billing.payment.cancel", { payment }));
+        check();
+      };
+
+      job(295_000, 0, 0);
+      const first = collect(320_000);
+      day("2026-11-20");
+      // Paid as it is handed back; then a deposit bigger than its job.
+      job(287_000, 0, 287_000);
+      job(30_000, 50_000, 0);
+      day("2026-11-25");
+      job(40_000, 0, 0);
+      const second = collect(15_000);
+      day("2026-12-03");
+      cancel(first);
+      const over = collect(400_000);
+      job(60_000, 0, 0);
+      day("2026-12-10");
+      cancel(second);
+      cancel(over);
+      // The first invoice still asks for its own debt and the devir's.
+      expect(
+        numbersOf(
+          valueOf<Printed>(
+            world.call("outputs.render", {
+              output: "invoice",
+              record: jobs[0]?.invoice,
+            })
+          ).html
+        ).previous
+      ).toBe(25_000);
     },
     SLOW
   );

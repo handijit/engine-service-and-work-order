@@ -196,7 +196,7 @@ describe("the days before a change", () => {
           date: "2026-12-03",
           document: "collection",
           documentId: payment,
-          label: expect.stringMatching(/^Ödeme iptali \S+$/) as string,
+          label: expect.stringMatching(/^Tahsilat iptali \S+$/) as string,
           debit: 300_000,
           credit: 0,
         }),
@@ -205,7 +205,7 @@ describe("the days before a change", () => {
       expect(days("R31", DECEMBER)).toEqual([
         expect.objectContaining({
           day: "2026-12-03",
-          kind_label: "Ödeme iptali",
+          kind_label: "Tahsilat iptali",
           amount: -300_000,
         }),
       ]);
@@ -243,7 +243,7 @@ describe("the days before a change", () => {
       expect(rows("R31", DECEMBER)).toEqual([
         expect.objectContaining({
           day: "2026-12-03",
-          kind_label: "Ödeme iptali",
+          kind_label: "Tahsilat iptali",
           amount: -300_000,
         }),
       ]);

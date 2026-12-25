@@ -82,7 +82,7 @@ const CASH_KIND_OPTIONS = [
   { value: "collection", label: "Tahsilat" },
   { value: "down_payment", label: "Kapora" },
   { value: "cheque_collection", label: "Çek tahsili" },
-  { value: "refund", label: "Ödeme iptali" },
+  { value: "refund", label: "Tahsilat iptali" },
 ] as const;
 /** The rows of R37: what each row is. */
 const STOCK_ROW_OPTIONS = [
@@ -1145,7 +1145,7 @@ const serviceReports = ({
     report("billing", "R31", {
       title: "Gün sonu kasa özeti",
       description:
-        "Kasaya ve bankaya giren tahsilat ve kaporalar, ödeme türüne göre; sonradan iptal edilen ödeme iptal edildiği gün düşer.",
+        "Kasaya ve bankaya giren tahsilat ve kaporalar, ödeme türüne göre; sonradan iptal edilen tahsilat iptal edildiği gün düşer.",
       keywords: "kasa nakit kart havale gün sonu",
       source: `SELECT m.id AS id, m.date AS day, acc.name AS till, m.method AS method,
           ${labelSql("COALESCE(m.method, 'other')", METHOD_OPTIONS)} AS method_label,

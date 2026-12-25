@@ -123,7 +123,7 @@ type ClosedDay = {
 const MONEY_KINDS: Readonly<Record<string, string>> = {
   collection: "Tahsilat",
   down_payment: "Kapora",
-  refund: "Ödeme iptali",
+  refund: "Tahsilat iptali",
   expense: "Personel",
   payment: "Ödeme",
   income: "Gelir",
@@ -218,7 +218,7 @@ const BillingPage = ({
   const cancelPayment = async (payment: Collection): Promise<void> => {
     try {
       await call("billing.payment.cancel", { payment: payment.id });
-      toast.success(`${formatMoney(payment.amount)} ödeme iptal edildi.`);
+      toast.success(`${formatMoney(payment.amount)} tahsilat iptal edildi.`);
     } catch (cause) {
       toast.error(sayError(cause));
     }
@@ -429,7 +429,7 @@ const BillingPage = ({
                       size={UISize.SMALL}
                       onClick={() => setCancelling(row)}
                     >
-                      Ödemeyi iptal et
+                      Tahsilatı iptal et
                     </Button>
                   ),
               },
@@ -505,9 +505,9 @@ const BillingPage = ({
       {cancelling === null ? null : (
         <ConfirmDialog
           isOpen
-          title="Ödeme iptal edilsin mi?"
+          title="Tahsilat iptal edilsin mi?"
           description={`${cancelling.customer} · ${formatMoney(cancelling.amount)}. Tutar kasadan ya da bankadan düşer, müşterinin borcuna geri yazılır. Kesilmiş fatura değişmez.`}
-          confirmLabel="Ödemeyi iptal et"
+          confirmLabel="Tahsilatı iptal et"
           variant="destructive"
           onClose={() => setCancelling(null)}
           onConfirm={() => cancelPayment(cancelling)}
