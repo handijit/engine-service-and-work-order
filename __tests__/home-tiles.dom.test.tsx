@@ -20,6 +20,7 @@ import { CustomersPage } from "../lib/react/pages/customers";
 import { WorkOrdersPage } from "../lib/react/pages/work-orders";
 import { WorkshopPage } from "../lib/react/pages/workshop";
 import type { ServiceRoute } from "../lib/react/routes";
+import { releaseClock, setClock } from "./support/clock";
 import { orderSetup } from "./support/parts";
 import { save, setLabour, SLOW, valueOf } from "./support/world";
 
@@ -62,6 +63,7 @@ const PROFILE = {
 let world: TestWorld;
 /** Three jobs, one of them waiting; three new calls, one urgent, and one to ring back; two appointments of today, one cancelled, and one of later. */
 beforeEach(() => {
+  setClock();
   world = createTestWorld();
   (window as unknown as { desktop: object }).desktop = {
     invoke: () => Promise.resolve(null),
@@ -126,6 +128,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  releaseClock();
   world.close();
 });
 

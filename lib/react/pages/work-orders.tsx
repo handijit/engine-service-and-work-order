@@ -7,7 +7,6 @@ import {
 import {
   DataTable,
   formatDate,
-  formatDateTime,
   formatMoney,
   StatusBadge,
 } from "@handijitcom/ui";
@@ -15,7 +14,14 @@ import type { DataTableColumn } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { Reference, useLoad, useOpen, useRows, useService } from "../kit";
+import {
+  Reference,
+  useLoad,
+  useOpen,
+  useRows,
+  useService,
+  wallText,
+} from "../kit";
 import { ListFilter } from "../list-filter";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
@@ -142,7 +148,7 @@ const WorkOrdersPage = ({
             render: (row: WorkOrderRow) =>
               row.plannedStart === null
                 ? "Planlanmadı"
-                : formatDateTime(row.plannedStart),
+                : wallText(row.plannedStart),
           },
           {
             key: "staff",

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ServiceProvider, todayIso } from "../lib/react/kit";
 import { TodayPage } from "../lib/react/pages/today";
 import type { ServiceRoute } from "../lib/react/routes";
+import { releaseClock, setClock } from "./support/clock";
 import { orderSetup } from "./support/parts";
 import { save, SLOW } from "./support/world";
 
@@ -60,6 +61,7 @@ let ids: Record<"customer" | "object" | "set" | "job", string>;
 let jobCode: string;
 /** One vehicle with a set that goes out today and an open job. */
 beforeEach(() => {
+  setClock();
   world = createTestWorld();
   (window as unknown as { desktop: object }).desktop = {
     invoke: () => Promise.resolve(null),
@@ -95,6 +97,7 @@ beforeEach(() => {
   };
 });
 afterEach(() => {
+  releaseClock();
   world.close();
 });
 

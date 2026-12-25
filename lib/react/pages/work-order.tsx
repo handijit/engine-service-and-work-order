@@ -38,7 +38,15 @@ import type { DataTableColumn, MenuItem, NextStep } from "@handijitcom/ui";
 import type { ComponentProps, ReactElement } from "react";
 import { useMemo, useState } from "react";
 
-import { Reference, sayError, useLoad, useOpen, useService } from "../kit";
+import {
+  instantOf,
+  Reference,
+  sayError,
+  useLoad,
+  useOpen,
+  useService,
+  wallText,
+} from "../kit";
 import { MessageDialog, momentValues, objectValues } from "../messages";
 import type { MessageAsk } from "../messages";
 import type { Page } from "../kit";
@@ -446,7 +454,7 @@ const WorkOrderPage = ({
     order !== null &&
     order.planned_start !== null &&
     data !== null &&
-    Date.parse(order.planned_start) > data.readAt &&
+    instantOf(order.planned_start) > data.readAt &&
     !isOver &&
     order.status !== "cancelled";
   const messageAsks: readonly MessageAsk[] =
@@ -859,7 +867,7 @@ const WorkOrderPage = ({
                             value={
                               order.planned_start === null
                                 ? "Planlanmadı"
-                                : formatDateTime(order.planned_start)
+                                : wallText(order.planned_start)
                             }
                           />
                         </FormGridItem>

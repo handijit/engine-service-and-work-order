@@ -16,6 +16,8 @@ All notable changes to this package are documented here. The format follows
 - Marka hakedişi asks for a brand only once the month has one; the empty "Marka yok" box opened nothing.
 - "Günlük iş özeti" reads the jobs and the deliveries once for all its days; it read both whole for every day. A test
   holds every report to reading no growing table from end to end as it opens.
+- The screens take the day and the hour from the company's time zone, as the data does: on a computer set to another one
+  Bugün counted the wrong day's appointments and sets past midnight, and an appointment's hour was shown shifted.
 - Ctrl+K finds a work order's number ("IE000012", "ie 12") by its index; it read every work order of the file. The number
   alone finds it, too ("12").
 

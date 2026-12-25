@@ -1,4 +1,9 @@
-import { fieldError, ProgramRefusalError } from "@handijitcom/app-kit";
+import {
+  DEFAULT_TIME_ZONE,
+  fieldError,
+  ProgramRefusalError,
+  todayIso,
+} from "@handijitcom/app-kit";
 import type { ProgramBridge, ProgramClient } from "@handijitcom/app-kit";
 import { useNavigation } from "@handijitcom/app-kit/react";
 import type { ListPageProps } from "@handijitcom/app-kit/react";
@@ -13,6 +18,7 @@ import {
   Button,
   DateField,
   Field,
+  formatDate,
   formatPhone,
   Input,
   RecordLink,
@@ -214,12 +220,28 @@ type Page<T> = { readonly rows: readonly T[]; readonly total: number };
 const sentenceOf = (text: string): string =>
   `${text.charAt(0).toLocaleUpperCase("tr-TR")}${text.slice(1)}`;
 
-/** Today on the company's wall clock (`YYYY-MM-DD`). */
-const todayIso = (): string => {
-  const now = new Date();
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 10);
+const COMPANY_CLOCK = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: DEFAULT_TIME_ZONE,
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
+/**
+ * An instant on the company's wall clock (`YYYY-MM-DDTHH:MM`). As with `todayIso`, the computer's
+ * own time zone plays no part: the data process works by the company's.
+ */
+const wallOf = (instant: number): string =>
+  COMPANY_CLOCK.format(instant).replace(" ", "T");
+
+/** A moment of the company's wall clock (`YYYY-MM-DDTHH:MM`) as an instant. */
+const instantOf = (wall: string): number => {
+  const asUtc = Date.parse(`${wall.slice(0, 16)}Z`);
+  return 2 * asUtc - Date.parse(`${wallOf(asUtc)}Z`);
 };
+
+/** A moment of the company's wall clock as people read it: "26.12.2026 10:00". */
+const wallText = (wall: string): string =>
+  `${formatDate(wall.slice(0, 10))} ${wall.slice(11, 16)}`;
 
 /**
  * Another record named on a screen (TASARIM §6, 7.1): its words as ui's `RecordLink` opening its
@@ -494,7 +516,10 @@ export {
   sentenceOf,
   ServiceProvider,
   ProgramRefusalError,
+  instantOf,
   todayIso,
+  wallOf,
+  wallText,
   useCellSave,
   useLoad,
   useOpen,

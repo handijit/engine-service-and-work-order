@@ -51,6 +51,8 @@ import {
   useOpen,
   useRows,
   useService,
+  instantOf,
+  wallOf,
 } from "../kit";
 import type { Page } from "../kit";
 import { ListFilter } from "../list-filter";
@@ -154,16 +156,9 @@ const waitedText = (hours: number): string =>
       ? `${String(hours)} saat`
       : `${String(Math.floor(hours / 24))} gün ${String(hours % 24)} saat`;
 
-/** A wall-clock moment (`YYYY-MM-DDTHH:MM`) as an instant of the computer's zone. */
-const wallToInstant = (wall: string): string => new Date(wall).toISOString();
-
 /** The time a callback is offered at: two hours on, on the hour. */
-const inTwoHours = (): string => {
-  const at = new Date(Date.now() + 2 * 60 * 60 * 1000);
-  at.setMinutes(0, 0, 0);
-  const local = new Date(at.getTime() - at.getTimezoneOffset() * 60_000);
-  return local.toISOString().slice(0, 16);
-};
+const inTwoHours = (): string =>
+  `${wallOf(Date.now() + 2 * 60 * 60 * 1000).slice(0, 13)}:00`;
 
 const GradeBadge = ({
   grade,
@@ -913,7 +908,7 @@ const CallbackDialog = ({
       await call("request.callback.add", {
         id: request.id,
         version: request.version,
-        dueAt: wallToInstant(at),
+        dueAt: new Date(instantOf(at)).toISOString(),
       });
       toast.success("Geri aranacaklara eklendi.");
       onDone();

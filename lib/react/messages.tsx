@@ -9,19 +9,12 @@ import type {
   MessageKind,
   ServiceProgramProfile,
 } from "@handijitcom/engine-service-and-work-order";
-import {
-  Button,
-  formatDateTime,
-  formatPhone,
-  toast,
-  UISize,
-  UIVariant,
-} from "@handijitcom/ui";
+import { Button, formatPhone, toast, UISize, UIVariant } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useEffect } from "react";
 import { Whatsapp } from "react-bootstrap-icons";
 
-import { sayError, useLoad, useService } from "./kit";
+import { sayError, useLoad, useService, wallText } from "./kit";
 
 // "WhatsApp'ı metinle aç" in the engine's screens (ORTAK §13: the program sends nothing): a
 // record's ready texts (Ayarlar › Mesaj metinleri) filled with the record's values and handed to
@@ -53,7 +46,7 @@ const objectMarkOf = (
 const momentValues = (
   iso: string
 ): { readonly tarih: string; readonly saat: string } => {
-  const [tarih = "", saat = ""] = formatDateTime(iso).split(" ");
+  const [tarih = "", saat = ""] = wallText(iso).split(" ");
   return { tarih, saat };
 };
 

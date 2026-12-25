@@ -7,12 +7,12 @@ import {
   appointmentStatus,
   findsText,
 } from "@handijitcom/engine-service-and-work-order";
-import { DataTable, formatDateTime, StatusBadge, toast } from "@handijitcom/ui";
+import { DataTable, StatusBadge, toast } from "@handijitcom/ui";
 import { dateCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useCellSave, useRows, useService } from "../kit";
+import { sayError, useCellSave, useRows, useService, wallText } from "../kit";
 import { ListFilter } from "../list-filter";
 import { MessageButton, MessageDialog, momentValues } from "../messages";
 import type { MessageRecipient } from "../messages";
@@ -191,7 +191,7 @@ const WorkshopPage = ({
                   key: "when",
                   label: "Gün ve saat",
                   isAlwaysVisible: true,
-                  render: (row) => formatDateTime(row.starts_at),
+                  render: (row) => wallText(row.starts_at),
                   edit: dateCell({
                     type: "datetime-local",
                     value: (row) => row.starts_at.slice(0, 16),
