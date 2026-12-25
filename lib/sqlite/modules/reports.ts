@@ -1,4 +1,5 @@
 import { instantToZonedTime } from "@handijitcom/date";
+import { PARTY_TEXTS } from "@handijitcom/domain-party";
 import { countedMovementSql, takesBackSql } from "@handijitcom/domain-treasury";
 import { lineNet, WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import {
@@ -82,7 +83,7 @@ const CASH_KIND_OPTIONS = [
   { value: "collection", label: "Tahsilat" },
   { value: "down_payment", label: "Kapora" },
   { value: "cheque_collection", label: "Çek tahsili" },
-  { value: "refund", label: "Tahsilat iptali" },
+  { value: "refund", label: PARTY_TEXTS.cancelledKinds.collection as string },
 ] as const;
 /** The rows of R37: what each row is. */
 const STOCK_ROW_OPTIONS = [

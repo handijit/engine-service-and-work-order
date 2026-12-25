@@ -5,6 +5,7 @@ import type {
   LineInput,
 } from "@handijitcom/domain-commercial-document";
 import { zonedTimeToInstant } from "@handijitcom/date";
+import { PARTY_TEXTS } from "@handijitcom/domain-party";
 import type { AccountId, MovementId } from "@handijitcom/domain-party";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
@@ -598,7 +599,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     documentType: string;
     documentId: string;
     documentLabel: string;
-    debit: number;
+    isReversal?: true;
   }): Pick<StatementLine, "document" | "documentId" | "number" | "label"> => {
     if (row.kind === "opening")
       return {
@@ -619,10 +620,10 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       world.registry.statementSources.get(row.documentType)?.(row.documentId) ??
       null;
     if (source !== null) return source;
-    // Every credit of a customer is a collection or a deposit of domain-treasury (its receipt); a
-    // debit beside one is that payment, cancelled on a later day.
-    if (row.debit > 0) {
-      const label = `${world.texts.statementCancelled} ${row.documentLabel}`;
+    // Every credit of a customer is a collection or a deposit of domain-treasury (its receipt); its
+    // reversal is that payment, cancelled on a later day.
+    if (row.isReversal === true) {
+      const label = `${PARTY_TEXTS.cancelledKinds.collection as string} ${row.documentLabel}`;
       return {
         document: "collection",
         documentId: row.documentId,

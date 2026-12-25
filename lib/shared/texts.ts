@@ -70,8 +70,6 @@ const SERVICE_TEXTS = Object.freeze({
   statementCarried: "Devreden",
   statementAll: "Başlangıçtan bugüne",
   statementCollection: "Tahsilat",
-  /** A payment cancelled on a later day, before its receipt number on the statement. */
-  statementCancelled: "Tahsilat iptali",
   statementInvoice: "Fatura",
   /** The e-document recorded for an invoice, after its number on the statement. */
   statementEDocument: "e-Belge",

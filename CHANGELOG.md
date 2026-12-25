@@ -13,6 +13,7 @@ All notable changes to this package are documented here. The format follows
 
 - A customer's payment taken back is "Tahsilat iptali" everywhere: the statement, "Gün sonu kasa özeti", Kasa ve banka
   and the button "Tahsilatı iptal et". "Ödeme iptali" is for what the business pays.
+- Asks for `domain-party` 1.23.2, whose words these are.
 
 ### Fixed
 
