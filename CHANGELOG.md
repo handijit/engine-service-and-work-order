@@ -21,7 +21,7 @@ All notable changes to this package are documented here. The format follows
 - "Açık işler", "Parça bekleyenler", the kept sets' report and "Sözleşme tahakkuk ve tahsilatı" have no day to choose:
   they say how things stand today.
 
-- Asks for `app-kit` 8.22, `domain-party` 1.23 (its schema step 8), `domain-treasury` 3.16, `domain-stock` 2.8.1,
+- Asks for `app-kit` 8.22, `domain-party` 1.23.1 (its schema step 8), `domain-treasury` 3.16, `domain-stock` 2.8.1,
   `domain-safekeeping` 1.2.2 and `domain-product` 4.0.1: an import of parts finds the ones already there by an index.
 
 ### Fixed
