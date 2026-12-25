@@ -95,6 +95,30 @@ describe("the contract reports", () => {
       }),
     ]);
 
+    // R25, as of today: November's fee open eleven days past its day, December's not due yet.
+    valueOf(world.call("contract.accrual.run", { period: "2026-11" }));
+    const aged = (today: string) => {
+      now = Date.parse(`${today}T09:00:00.000Z`);
+      return page("service.r25").rows.map((row) => row.values);
+    };
+    expect(aged("2026-11-12")).toEqual([
+      expect.objectContaining({
+        code: "SZ-000001",
+        period: "2026-11",
+        amount: 100_000,
+        paid: 0,
+        open: 100_000,
+        late_days: 11,
+        aging_label: "1–30 gün",
+      }),
+    ]);
+    valueOf(world.call("contract.accrual.run", { period: "2026-12" }));
+    expect(aged("2026-11-12")[1]).toMatchObject({
+      period: "2026-12",
+      late_days: 0,
+      aging_label: "Vadesi gelmedi",
+    });
+
     // R13: the first visit done on its work order, three days after its day.
     const visit = valueOf<{
       visits: { dueOn: string; workOrder: { id: string } }[];
@@ -122,25 +146,7 @@ describe("the contract reports", () => {
       )
     ).toBe(true);
 
-    // R25: November's fee open eleven days past its day, then paid.
-    valueOf(world.call("contract.accrual.run", { period: "2026-11" }));
-    const aged = (asOf: string) =>
-      page("service.r25", { as_of: asOf }).rows.map((row) => row.values);
-    expect(aged("2026-11-12")).toEqual([
-      expect.objectContaining({
-        code: "SZ-000001",
-        period: "2026-11",
-        amount: 100_000,
-        paid: 0,
-        open: 100_000,
-        late_days: 11,
-        aging_label: "1–30 gün",
-      }),
-    ]);
-    expect(aged("2026-10-30")[0]).toMatchObject({
-      late_days: 0,
-      aging_label: "Vadesi gelmedi",
-    });
+    // R25 again: the fee grows older, then is paid.
     expect(aged("2026-12-15")[0]?.aging_label).toBe("31–60 gün");
     expect(aged("2027-01-15")[0]?.aging_label).toBe("61–90 gün");
     expect(aged("2027-03-15")[0]?.aging_label).toBe("90 günden fazla");
@@ -151,7 +157,7 @@ describe("the contract reports", () => {
         method: "cash",
       })
     );
-    expect(aged("2026-12-15")[0]).toMatchObject({
+    expect(aged("2027-03-15")[0]).toMatchObject({
       paid: 100_000,
       open: 0,
       late_days: 0,

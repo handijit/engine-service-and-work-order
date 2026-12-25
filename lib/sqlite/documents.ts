@@ -1,4 +1,5 @@
 import type { CommercialDocument } from "@handijitcom/domain-commercial-document";
+import { countedMovementSql } from "@handijitcom/domain-treasury";
 import type {
   RecordDefinition,
   RecordServiceRow,
@@ -22,6 +23,14 @@ const STANDS_SQL = `d.status = 'final' AND d.deleted_at IS NULL
 const REFUNDED_SQL = `EXISTS (SELECT 1 FROM treasury_movement back
   WHERE back.document_ref_type = 'treasury.movement' AND back.document_ref_id = m.id
     AND back.kind = 'refund')`;
+
+/**
+ * The collections of a day or a period, the movements `m` of a query: a payment cancelled on a later
+ * day stays on the day it was taken and goes out on the day it was cancelled (domain-treasury's one
+ * rule), so a day already reported does not change.
+ */
+const COLLECTED_SQL = `m.deleted_at IS NULL AND ${countedMovementSql("m")}
+  AND m.kind IN ('collection', 'down_payment', 'refund')`;
 
 /** A document's header and amounts as a document record's row (an invoice, a purchase order). */
 type DocumentRow = (
@@ -158,6 +167,7 @@ const ensureSeries = (
 
 export type { DocumentRow };
 export {
+  COLLECTED_SQL,
   DOCUMENT_TYPE,
   documentRecordOps,
   documentRow,

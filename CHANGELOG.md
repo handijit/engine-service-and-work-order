@@ -11,8 +11,17 @@ All notable changes to this package are documented here. The format follows
 
 ### Changed
 
-- Asks for `app-kit` 8.22, `domain-party` 1.22 (its schema step 8) and `domain-product` 4.0.1: an import of parts finds
-  the ones already there by an index.
+- A job's debt changed or taken off on a later day is written on that day: the days before keep what was owed, on the
+  customer's statement and in the balance of a past day. The debt keeps its age, its due date and its payment day; what
+  changes on the day it was written is one row still.
+- A payment cancelled on a later day stays on the day it was taken and goes out on the day it was cancelled, in "Günlük
+  iş özeti", "Gün sonu kasa özeti" ("Ödeme iptali") and "Bugünkü tahsilat"; one cancelled the same day is on neither
+  side. domain-treasury 3.16's one rule.
+- "Açık işler", "Parça bekleyenler", the kept sets' report and "Sözleşme tahakkuk ve tahsilatı" have no day to choose:
+  they say how things stand today.
+
+- Asks for `app-kit` 8.22, `domain-party` 1.22 (its schema step 8), `domain-treasury` 3.16 and `domain-product` 4.0.1:
+  an import of parts finds the ones already there by an index.
 
 ### Fixed
 

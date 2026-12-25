@@ -4,6 +4,7 @@ import type {
   CommercialDocument,
   LineInput,
 } from "@handijitcom/domain-commercial-document";
+import { zonedTimeToInstant } from "@handijitcom/date";
 import type { AccountId, MovementId } from "@handijitcom/domain-party";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
@@ -192,7 +193,8 @@ type Debts = {
  * The customer account (cari, ORTAK §17, section 5.2 billing, section 3.4 invariant 10): a work
  * order is one debt movement per payer on domain-party's ledger (`setSourceDebt`), what its
  * share of the lines comes to in the payer split, set again whenever the order changes (a line,
- * the coverage, the customer, a cancel); an invoice adds no debt. A collection
+ * the coverage, the customer, a cancel); a change of a later day is written on that day, the days
+ * before keep what was owed. An invoice adds no debt. A collection
  * closes the oldest debt first (`collect`, `allocate: "oldest"`). The statement, the account's
  * state, the debtors and the payment day (veresiye) read the same ledger.
  */
@@ -242,6 +244,37 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       )
       .all(WORK_ORDER_TYPE, orderId) as LiveDebt[];
 
+  // Something was owed for the source before today: the amount standing as today began, or one that
+  // stood until a day. What is written and changed on one day is one debt.
+  const owedBefore = db.prepare(
+    `SELECT EXISTS (SELECT 1 FROM party_movement m
+         LEFT JOIN party_movement k ON k.id = m.reversed_by
+       WHERE m.source_type = ? AND m.source_id = ? AND m.account_id = ? AND m.created_at < ?
+         AND CASE WHEN m.reversal_of IS NOT NULL THEN m.counts_from IS NOT NULL
+           ELSE k.id IS NULL OR k.created_at >= ? END) AS isOwed`
+  );
+  /**
+   * The day a change of an order's debt is written on: today, so that the days before keep what was
+   * owed on them; none while the debt is as old as today.
+   */
+  const changedOn = (
+    orderId: string,
+    account: string
+  ): { readonly reversedOn?: string } => {
+    const today = world.today();
+    const start = new Date(
+      zonedTimeToInstant(today, "00:00", { timeZone: world.timeZone })
+    ).toISOString();
+    const { isOwed } = owedBefore.get(
+      WORK_ORDER_TYPE,
+      orderId,
+      account,
+      start,
+      start
+    ) as { isOwed: number };
+    return isOwed === 1 ? { reversedOn: today } : {};
+  };
+
   /**
    * Posts the order's debts as they are now; an account no longer paying, or a removed order, is
    * taken off.
@@ -259,6 +292,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         accountId: account as AccountId,
         sourceType: WORK_ORDER_TYPE,
         sourceId: orderId,
+        ...changedOn(orderId, account),
       };
       const amount = wanted.get(account) ?? 0;
       // A removed order wants nothing: only a live order reaches the else.
@@ -723,9 +757,17 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     const start = rows[first] as StatementLine;
     let previous = start.balance - start.debit + start.credit;
     // An invoice of one of a job's two parts on this account: the other part is owed beside it.
-    const parts = rows.filter((row) => isOwn(row) && row.debit > 0);
-    if (new Set(parts.map((row) => row.documentId)).size < parts.length)
-      previous += parts.reduce((sum, row) => sum + row.debit, 0) - document;
+    // (A debt changed on a later day has rows of its own days too: it is one debt all the same.)
+    const isInParts = own.some(
+      (source) =>
+        liveDebts(source).filter(({ account }) => account === accountId)
+          .length > 1
+    );
+    if (isInParts)
+      previous +=
+        rows
+          .filter(isOwn)
+          .reduce((sum, row) => sum + row.debit - row.credit, 0) - document;
     let paid = 0;
     rows.forEach((row, index) => {
       if (isOwn(row)) return;

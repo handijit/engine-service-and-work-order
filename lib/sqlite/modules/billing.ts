@@ -53,6 +53,7 @@ import { toReportTables } from "@handijitcom/report";
 import { z } from "zod";
 
 import {
+  COLLECTED_SQL,
   documentRecordOps,
   documentRow,
   ensureSeries,
@@ -495,9 +496,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       restricted: "service.billing.read",
       kind: "value",
       source: (values) => ({
-        sql: `SELECT COALESCE(SUM(amount), 0) AS amount FROM treasury_movement
-               WHERE deleted_at IS NULL AND kind IN ('collection', 'down_payment') AND reversed_by IS NULL
-                 AND reversal_of IS NULL AND date = ?`,
+        sql: `SELECT COALESCE(SUM(m.amount), 0) AS amount FROM treasury_movement m
+               WHERE ${COLLECTED_SQL} AND m.date = ?`,
         params: [values.today as string],
       }),
       columns: [{ key: "amount", label: "Tutar", kind: "money" }],

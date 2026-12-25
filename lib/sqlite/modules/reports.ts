@@ -1,4 +1,5 @@
 import { instantToZonedTime } from "@handijitcom/date";
+import { countedMovementSql, takesBackSql } from "@handijitcom/domain-treasury";
 import { lineNet, WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import {
   CONTRACT_KIND_OPTIONS,
@@ -36,7 +37,7 @@ import {
 import { readReport, runReport } from "@handijitcom/report/sqlite";
 import { z } from "zod";
 
-import { REFUNDED_SQL, STANDS_SQL } from "../documents";
+import { COLLECTED_SQL, REFUNDED_SQL, STANDS_SQL } from "../documents";
 import { operation } from "../operation";
 import { PLAN_KIND_OPTIONS } from "./maintenance";
 import type { OperationSpec } from "../operation";
@@ -173,7 +174,7 @@ const RESOURCE: ReportFilter = {
   label: RESOURCE_TERM,
   type: "choice",
 };
-/** The day a report counts days to (waiting, days left): today unless another is chosen. */
+/** The day a report counts the days left to (what is coming): today unless another is chosen. */
 const AS_OF: ReportFilter = {
   key: "as_of",
   label: "Gün",
@@ -393,8 +394,11 @@ const report = (
 
 const serviceReports = ({
   settlePlans,
+  today,
   treadMin,
 }: {
+  /** The company's day now: what still waits or is owed is told as it stands today. */
+  readonly today: () => string;
   /** Works out the plans' days an undo took away, before a report's own SQL reads them. */
   readonly settlePlans: () => void;
   /** The tread a tyre set is worn at (`safekeeping.treadMin`, `Qty4` mm). */
@@ -430,8 +434,7 @@ const serviceReports = ({
                  AND w.status <> 'cancelled' AND w.opened_on <= d.day
                  AND (w.completed_on IS NULL OR w.completed_on > d.day) AND ${typed}) AS waiting,
               (SELECT COALESCE(SUM(m.amount_base), 0) FROM treasury_movement m
-                 WHERE m.deleted_at IS NULL AND m.kind IN ('collection', 'down_payment')
-                   AND m.reversed_by IS NULL AND m.reversal_of IS NULL AND m.date = d.day)
+                 WHERE ${COLLECTED_SQL} AND m.date = d.day)
                 AS collected
             FROM days d`,
           params: [from, to, ...Array<string | null>(8).fill(type)],
@@ -463,7 +466,7 @@ const serviceReports = ({
             FROM workorder_work_order w ${ORDER_JOINS}
             LEFT JOIN service_work_order_amount tot ON tot.work_order_id = w.id
             WHERE w.deleted_at IS NULL AND w.status NOT IN ${DONE} AND ${resource.sql}`,
-          params: [asOf(values), ...resource.params],
+          params: [today(), ...resource.params],
         };
       },
       rowKey: "id",
@@ -488,7 +491,6 @@ const serviceReports = ({
         TYPE,
         RESOURCE,
         ACCOUNT,
-        AS_OF,
       ],
       groupings: [
         { key: "status", label: "Duruma göre", columns: ["status_label"] },
@@ -516,7 +518,7 @@ const serviceReports = ({
               JOIN workorder_work_order w ON w.id = l.work_order_id ${ORDER_JOINS}
               LEFT JOIN party_account s ON s.id = pw.supplier_account_id
               WHERE pw.deleted_at IS NULL AND pw.status <> 'cancelled' AND ${resource.sql}) q`,
-          params: [asOf(values), ...resource.params],
+          params: [today(), ...resource.params],
         };
       },
       rowKey: "id",
@@ -551,7 +553,6 @@ const serviceReports = ({
         TYPE,
         RESOURCE,
         ACCOUNT,
-        AS_OF,
       ],
       groupings: [
         { key: "supplier", label: "Tedarikçiye göre", columns: ["supplier"] },
@@ -834,7 +835,7 @@ const serviceReports = ({
       description:
         "Raftakiler ve raf gözleri, teslim alınmayanların bekleme günü ve yapılan bildirimler.",
       keywords: "lastik oteli raf göz bildirim",
-      source: (values) => ({
+      source: () => ({
         sql: `SELECT i.id AS id, i.label_code AS label, a.name AS account,
             a.search AS account_search, i.type AS type,
             ${labelSql("i.type", SAFEKEEPING_TYPE_OPTIONS)} AS type_label, p.status AS status,
@@ -854,7 +855,7 @@ const serviceReports = ({
           JOIN party_account a ON a.id = i.account_id
           LEFT JOIN stock_location loc ON loc.id = p.bin_location_id
           WHERE i.deleted_at IS NULL`,
-        params: [asOf(values)],
+        params: [today()],
       }),
       rowKey: "id",
       columns: [
@@ -881,7 +882,6 @@ const serviceReports = ({
           column: "uncollected",
         },
         ACCOUNT,
-        AS_OF,
       ],
       groupings: [
         { key: "status", label: "Duruma göre", columns: ["status_label"] },
@@ -1145,17 +1145,17 @@ const serviceReports = ({
     report("billing", "R31", {
       title: "Gün sonu kasa özeti",
       description:
-        "Kasaya ve bankaya giren tahsilat ve kaporalar, ödeme türüne göre.",
+        "Kasaya ve bankaya giren tahsilat ve kaporalar, ödeme türüne göre; sonradan iptal edilen ödeme iptal edildiği gün düşer.",
       keywords: "kasa nakit kart havale gün sonu",
       source: `SELECT m.id AS id, m.date AS day, acc.name AS till, m.method AS method,
           ${labelSql("COALESCE(m.method, 'other')", METHOD_OPTIONS)} AS method_label,
-          ${labelSql("m.kind", CASH_KIND_OPTIONS)} AS kind_label,
+          ${labelSql(`CASE WHEN ${takesBackSql("m")} IS NULL THEN m.kind ELSE 'refund' END`, CASH_KIND_OPTIONS)} AS kind_label,
           COALESCE(m.party_name, '') AS account, COALESCE(pa.search, '') AS account_search,
           m.amount AS amount, m.currency AS currency, 1 AS count
         FROM treasury_movement m JOIN treasury_account acc ON acc.id = m.account_id
         LEFT JOIN party_account pa ON pa.id = m.party_account_id
-        WHERE m.deleted_at IS NULL AND m.kind IN ('collection', 'down_payment', 'cheque_collection', 'refund')
-          AND m.reversed_by IS NULL AND m.reversal_of IS NULL`,
+        WHERE m.deleted_at IS NULL AND ${countedMovementSql("m")}
+          AND m.kind IN ('collection', 'down_payment', 'cheque_collection', 'refund')`,
       rowKey: "id",
       columns: [
         day("day", "Gün"),
@@ -1437,8 +1437,8 @@ const serviceReports = ({
       description:
         "Sözleşme bedelinin dönem satırları: tutar, ödenen, kalan; vadesi geçenler gecikme gününe göre.",
       keywords: "sözleşme tahakkuk tahsilat geciken yaşlandırma borç",
-      source: (values) => {
-        const today = asOf(values);
+      source: () => {
+        const now = today();
         const late = `julianday(?) - julianday(x.due_date)`;
         return {
           sql: `SELECT q.*, ${labelSql("q.aging", ACCRUAL_AGING_OPTIONS)} AS aging_label FROM (
@@ -1458,7 +1458,7 @@ const serviceReports = ({
             LEFT JOIN party_open_item o ON o.movement_id = x.party_movement_id
             WHERE x.deleted_at IS NULL AND x.source_type = 'contract.contract'
               AND x.reversal_of IS NULL AND x.reversed_by IS NULL) q`,
-          params: [today, today, today, today, today, today],
+          params: Array<string>(6).fill(now),
         };
       },
       rowKey: "id",
@@ -1481,7 +1481,6 @@ const serviceReports = ({
         period("due_on", "Vade"),
         choice("aging", "Yaş", "aging", ACCRUAL_AGING_OPTIONS),
         ACCOUNT,
-        AS_OF,
       ],
       sort: { key: "due_on", direction: "asc" },
     }),
@@ -1568,6 +1567,7 @@ const reportOperations = (
       settlePlans: () => {
         world.services.asset.plans.settle();
       },
+      today: () => world.today(),
       treadMin: () => Number(world.setting("safekeeping.treadMin")),
     }),
     // The sector's own reports, as the engine's (section 6.5).
