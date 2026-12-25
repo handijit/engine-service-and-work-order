@@ -99,6 +99,7 @@ const TodayPage = (): ReactElement => {
         }
       : {
           label: profile.intake.title,
+          isNew: true,
           onClick: () => navigation.navigate({ view: "intake" }),
         };
   const checklist = [

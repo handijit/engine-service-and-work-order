@@ -422,6 +422,8 @@ type ServiceWorld = OperationWorld & {
   readonly stylesheet: string;
   /** The flow a new work type takes when none is named (kombi servis: the field flow). */
   readonly defaultFlow: "workshop" | "field";
+  /** What a work order's number begins with ("IE", or the sector's own word). */
+  readonly workOrderPrefix: string;
   /** The sector's own reports (section 6.5), listed with the engine's. */
   readonly sectorReports: readonly SectorReport[];
   /** Raises an event in the open write's transaction, where a sector's hooks may refuse it. */
@@ -484,7 +486,7 @@ const createServiceWorld = (
     defaultFlow,
     settings = {},
     reports = [],
-    workOrderPrefix,
+    workOrderPrefix = "IE",
     clockShift,
   }: ServiceWorldOptions
 ): ServiceWorld => {
@@ -682,9 +684,7 @@ const createServiceWorld = (
   };
   const workOrders = createWorkOrderService(data, {
     // A sector numbers its work orders in its own word (teknik servis: SF000001).
-    ...(workOrderPrefix === undefined
-      ? {}
-      : { numbering: { prefix: workOrderPrefix, width: 6 } }),
+    numbering: { prefix: workOrderPrefix, width: 6 },
     workflow: () => flow.engine as WorkflowEngine,
     party,
     stock: orderStock,
@@ -852,6 +852,7 @@ const createServiceWorld = (
     timeZone,
     stylesheet,
     defaultFlow,
+    workOrderPrefix,
     sectorReports: reports,
     track,
     emit,

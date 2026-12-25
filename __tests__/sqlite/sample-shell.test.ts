@@ -343,6 +343,12 @@ describe("shell: the global search and the company's identity", () => {
         expect(search("ie 2")).toMatchObject([
           { title: "IE000002", subtitle: "Ayşe Yılmaz" },
         ]);
+        // Mostly typed without its letters.
+        for (const typed of ["2", "000002"])
+          expect(search(typed)[0]).toMatchObject({
+            kind: "work-order",
+            title: "IE000002",
+          });
         expect(search("34ABC123")).toMatchObject([
           { kind: "object", title: "34 ABC 123" },
         ]);
@@ -364,6 +370,41 @@ describe("shell: the global search and the company's identity", () => {
           "SELECT id FROM asset_object"
         )[0];
         expect(dbObject).toBeDefined();
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  // A walk of the index would answer the same and read every work order of the file, which the few
+  // rows of a test never show: SQLite's own plan is asked.
+  it(
+    "finds a work order's number by its index",
+    () => {
+      const plans: string[] = [];
+      const world = createTestWorld({
+        sector: {
+          operations: ({ db: { raw } }) => {
+            const prepare = raw.prepare.bind(raw);
+            raw.prepare = (sql) => {
+              if (sql.includes("FROM workorder_work_order w"))
+                plans.push(
+                  ...(
+                    prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as {
+                      detail: string;
+                    }[]
+                  ).map(({ detail }) => detail)
+                );
+              return prepare(sql);
+            };
+            return {};
+          },
+        },
+      });
+      try {
+        valueOf(world.call("shell.search", { text: "ie 12" }));
+        expect(plans[0]).toMatch(/^SEARCH w USING INDEX .*\(code_key=\?\)/u);
       } finally {
         world.close();
       }

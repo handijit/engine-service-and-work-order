@@ -650,6 +650,11 @@ describe("workorder: parts, labour and the flow", () => {
         { type: type.id, account: account.id, complaint: "Açılmıyor" }
       ).row;
       expect(order.code).toBe("SF000001");
+      // Ctrl+K finds it by the sector's number, with its letters or without.
+      for (const text of ["1", "000001", "sf 1"])
+        expect(valueOf(own.call("shell.search", { text }))).toMatchObject([
+          { kind: "work-order", title: "SF000001" },
+        ]);
     } finally {
       own.close();
     }

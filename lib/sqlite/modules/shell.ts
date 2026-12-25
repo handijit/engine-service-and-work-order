@@ -4,7 +4,7 @@ import {
   updateCompany,
 } from "@handijitcom/data/sqlite";
 import type { CompanyRow } from "@handijitcom/data/sqlite";
-import { newId } from "@handijitcom/data";
+import { newId, uniqueKey } from "@handijitcom/data";
 import { formatPhone } from "@handijitcom/tr";
 import { z } from "zod";
 
@@ -29,8 +29,8 @@ const FIRST_RUN_KEY = "shell.started";
 /** How many hits of one kind the search answers. */
 const PER_KIND = 5;
 
-/** A work order's number as typed (`IE000001`, `ie 12`). */
-const WORK_ORDER_NO = /^[a-z]{1,4}\s?\d{1,9}$/i;
+/** A work order's number as typed (`IE000001`, `ie 12`, `12`): its letters and its number. */
+const WORK_ORDER_NO = /^([a-z]{0,4})\s?(\d{1,9})$/i;
 
 const optionalText = z.string().trim().max(500).nullable().optional();
 
@@ -122,8 +122,11 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       ...(row.phone ? { subtitle: formatPhone(row.phone) as string } : {}),
     }));
   const workOrders = (text: string): ShellHit[] => {
-    if (!WORK_ORDER_NO.test(text)) return [];
-    const code = text.replace(/\s/g, "").toUpperCase();
+    const [, letters, digits] = WORK_ORDER_NO.exec(text) ?? [];
+    if (digits === undefined) return [];
+    // "ie 12" and "12" are IE000012: the whole number, read by its index. A part of a number
+    // would read every work order of the file.
+    const prefix = letters || world.workOrderPrefix;
     // Each with its object and customer, as the counter names it:
     // "IE000041", "34 ORN 100 · Ayşe Yılmaz".
     return world.engine.db
@@ -134,10 +137,10 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
            JOIN party_account a ON a.id = w.customer_account_id
            JOIN party_contact c ON c.id = a.contact_id
            LEFT JOIN asset_object o ON o.id = w.object_id
-          WHERE w.deleted_at IS NULL AND (w.code = ? OR w.code LIKE ?)
+          WHERE w.deleted_at IS NULL AND w.code_key IN (?, ?)
           ORDER BY w.code DESC LIMIT ${PER_KIND}`,
-        code,
-        `%${code.replace(/^[A-Z]+/, "").padStart(6, "0")}`
+        uniqueKey(`${prefix}${digits}`),
+        uniqueKey(`${prefix}${digits.padStart(6, "0")}`)
       )
       .map((row) => ({
         kind: "work-order",

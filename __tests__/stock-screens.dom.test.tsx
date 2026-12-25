@@ -63,6 +63,7 @@ const show = (screenOf: ReactElement): void => {
     <ProgramFrame
       name="Program"
       glyph={"wrench" as never}
+      newRecordKey
       bridge={bridge as never}
       initial={{ view: "parts" } as never}
       items={[]}
@@ -82,7 +83,7 @@ const show = (screenOf: ReactElement): void => {
               menu: ["parts"],
               customerTabs: [],
               modules: ["catalog", "parts", "party"],
-              partsTabs: ["products"],
+              partsTabs: ["products", "packages"],
             } as never
           }
         >
@@ -151,6 +152,25 @@ describe("the stock screens", () => {
       expect(screen.queryByText("İlk giriş")).toBeNull();
       await click(await screen.findByRole("button", { name: "3" }));
       expect(await screen.findByText("İlk giriş")).toBeTruthy();
+    },
+    SLOW
+  );
+
+  it(
+    'open the new record with Ctrl+N where the button does not say "Yeni"',
+    async () => {
+      show(<PartsPage tab="packages" />);
+      await screen.findAllByRole("button", { name: "Paket ekle" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      await act(async () => {
+        fireEvent.keyDown(document.body, {
+          key: "n",
+          code: "KeyN",
+          ctrlKey: true,
+        });
+        await Promise.resolve();
+      });
+      expect(await screen.findByRole("dialog")).toBeTruthy();
     },
     SLOW
   );

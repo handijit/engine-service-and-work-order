@@ -360,6 +360,7 @@ const ShipmentsPage = ({
         title="Gönderimler"
         primaryAction={{
           label: "Paket teslim al",
+          isNew: true,
           onClick: () => setReceiving(true),
         }}
         tabs={{

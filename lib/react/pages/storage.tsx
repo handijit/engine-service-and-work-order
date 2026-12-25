@@ -354,6 +354,7 @@ const StoragePage = ({
           ? {
               primaryAction: {
                 label: intakeOf(profile).title,
+                isNew: true,
                 onClick: intake,
               },
             }

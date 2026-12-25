@@ -357,13 +357,19 @@ const PartsPage = ({
     tab === "to-order"
       ? {
           label: "Sipariş ver",
+          isNew: true,
           onClick: () => setDialog({ kind: "order" }),
         }
       : tab === "packages"
-        ? { label: "Paket ekle", onClick: () => setDialog({ kind: "package" }) }
+        ? {
+            label: "Paket ekle",
+            isNew: true,
+            onClick: () => setDialog({ kind: "package" }),
+          }
         : tab === "model-prices"
           ? {
               label: "Model fiyatı ekle",
+              isNew: true,
               onClick: () => setDialog({ kind: "model-price" }),
             }
           : {

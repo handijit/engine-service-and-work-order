@@ -284,6 +284,7 @@ const PersonnelPage = ({
               subtitle: `${monthLabel(month)}: her kişinin hak ettiği, aldığı ve kalan alacağı.`,
               primaryAction: {
                 label: "Ödeme yap",
+                isNew: true,
                 onClick: () => setDialog({ kind: "payment" }),
               },
               actions: (
@@ -1635,6 +1636,7 @@ const PersonPage = ({
           : {
               nextStep: {
                 label: "Ödeme yap",
+                isNew: true,
                 onClick: () => setDialog({ kind: "payment", staff: id }),
               },
             })}

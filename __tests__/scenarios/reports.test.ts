@@ -81,14 +81,13 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
       let watch: ReturnType<typeof watchScans> | undefined;
       const world = createTestWorld({
         sector: {
-          operations: ({ context }) => {
-            const { db } = context;
+          operations: ({ db: { raw } }) => {
             const tables = (
-              db
+              raw
                 .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
                 .all() as { name: string }[]
             ).map(({ name }) => name);
-            watch = watchScans(db, tables);
+            watch = watchScans(raw, tables);
             return {};
           },
         },

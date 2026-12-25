@@ -97,6 +97,7 @@ const WorkOrdersPage = ({
         }
       : {
           label: opener.title,
+          isNew: true,
           onClick: () =>
             navigation.navigate(
               profile.workOrderIntake === undefined
