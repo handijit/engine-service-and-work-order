@@ -190,15 +190,16 @@ const TodayPage = (): ReactElement => {
               id: item.id,
               title: item.label,
               references: [
-                ...(item.objectCode === ""
+                // The row is the set: its vehicle's plate opens the vehicle, as in Lastik deposu.
+                ...(item.objectId === null
                   ? []
                   : [
                       {
                         label: item.objectCode,
                         onOpen: () =>
                           navigation.navigate({
-                            view: "storage-item",
-                            id: item.id,
+                            view: "object",
+                            id: item.objectId as string,
                           }),
                       },
                     ]),

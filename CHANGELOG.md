@@ -11,6 +11,7 @@ All notable changes to this package are documented here. The format follows
 
 - A measurement filled between 00:00 and 03:00 is shown on its own day, and the repeat warning ("Kaçak şüphesi")
   counts its days from it: both took the UTC day (`filledOn`).
+- The plate in a set's row of Bugün ("Bugün çıkacak") opens the vehicle, as it does in Lastik deposu; it opened the set.
 
 ## [15.1.1] - 2026-12-25
 
