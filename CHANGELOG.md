@@ -16,15 +16,18 @@ All notable changes to this package are documented here. The format follows
   changes on the day it was written is one row still.
 - A payment cancelled on a later day stays on the day it was taken and goes out on the day it was cancelled, in "Günlük
   iş özeti", "Gün sonu kasa özeti" ("Ödeme iptali") and "Bugünkü tahsilat"; one cancelled the same day is on neither
-  side. domain-treasury 3.16's one rule.
+  side. domain-treasury 3.16's one rule. The customer's statement shows both on their days, the second as "Ödeme iptali"
+  with the receipt's number.
 - "Açık işler", "Parça bekleyenler", the kept sets' report and "Sözleşme tahakkuk ve tahsilatı" have no day to choose:
   they say how things stand today.
 
-- Asks for `app-kit` 8.22, `domain-party` 1.22 (its schema step 8), `domain-treasury` 3.16 and `domain-product` 4.0.1:
-  an import of parts finds the ones already there by an index.
+- Asks for `app-kit` 8.22, `domain-party` 1.23 (its schema step 8), `domain-treasury` 3.16, `domain-stock` 2.8.1,
+  `domain-safekeeping` 1.2.2 and `domain-product` 4.0.1: an import of parts finds the ones already there by an index.
 
 ### Fixed
 
+- A printout's account line: a payment cancelled on a later day is not in "Ödenen", and another job's debt lowered on a
+  later day is no payment. A slip already given stays as it was printed.
 - A measurement filled between 00:00 and 03:00 is shown on its own day, and the repeat warning ("Kaçak şüphesi")
   counts its days from it: both took the UTC day (`filledOn`).
 - The plate in a set's row of Bugün ("Bugün çıkacak") opens the vehicle, as it does in Lastik deposu; it opened the set.

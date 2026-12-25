@@ -598,6 +598,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     documentType: string;
     documentId: string;
     documentLabel: string;
+    debit: number;
   }): Pick<StatementLine, "document" | "documentId" | "number" | "label"> => {
     if (row.kind === "opening")
       return {
@@ -618,7 +619,17 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       world.registry.statementSources.get(row.documentType)?.(row.documentId) ??
       null;
     if (source !== null) return source;
-    // Every credit of a customer is a collection or a deposit of domain-treasury (its receipt).
+    // Every credit of a customer is a collection or a deposit of domain-treasury (its receipt); a
+    // debit beside one is that payment, cancelled on a later day.
+    if (row.debit > 0) {
+      const label = `${world.texts.statementCancelled} ${row.documentLabel}`;
+      return {
+        document: "collection",
+        documentId: row.documentId,
+        number: label,
+        label,
+      };
+    }
     return {
       document: "collection",
       documentId: row.documentId,
@@ -737,6 +748,9 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
    * document, what was paid since then and the deposits taken on it whenever they came (a
    * collection at the delivery, a down payment), and their sum. A later document's debt is its
    * own slip's. A document not on the account (nothing posted yet) is in the balance now.
+   *
+   * Each other document counts once, as it stands now, at the place of its first row: a payment
+   * cancelled on a later day was not paid, and a job's debt changed on a later day is no payment.
    */
   const accountLine = (
     accountId: string,
@@ -754,8 +768,29 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         total: balanceText(closing),
       };
     const deposits = depositsOf(own);
-    const start = rows[first] as StatementLine;
-    let previous = start.balance - start.debit + start.credit;
+    /** What each other document adds to the debt, in the order of their first rows. */
+    const others = new Map<
+      string,
+      { isBefore: boolean; isPayment: boolean; amount: number }
+    >();
+    rows.forEach((row, index) => {
+      if (isOwn(row)) return;
+      const other = others.get(row.documentId) ?? {
+        // The devir is what was owed before the program, whenever it is written.
+        isBefore: index < first || row.document === "opening",
+        isPayment: row.document === "collection",
+        amount: 0,
+      };
+      other.amount += row.debit - row.credit;
+      others.set(row.documentId, other);
+    });
+    let previous = 0;
+    let paid = 0;
+    for (const [id, { isBefore, isPayment, amount }] of others)
+      // The document's own deposit: paid for it, never an older credit.
+      if (deposits.has(id)) paid -= amount;
+      else if (isBefore) previous += amount;
+      else if (isPayment) paid -= amount;
     // An invoice of one of a job's two parts on this account: the other part is owed beside it.
     // (A debt changed on a later day has rows of its own days too: it is one debt all the same.)
     const isInParts = own.some(
@@ -768,15 +803,6 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         rows
           .filter(isOwn)
           .reduce((sum, row) => sum + row.debit - row.credit, 0) - document;
-    let paid = 0;
-    rows.forEach((row, index) => {
-      if (isOwn(row)) return;
-      if (deposits.has(row.documentId)) {
-        // The document's own deposit: paid for it, never an older credit.
-        paid += row.credit;
-        if (index < first) previous += row.credit;
-      } else if (index > first) paid += row.credit;
-    });
     return {
       previous: balanceText(previous),
       document: lira(document),

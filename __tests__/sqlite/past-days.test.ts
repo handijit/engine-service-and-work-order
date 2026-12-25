@@ -175,6 +175,7 @@ describe("the days before a change", () => {
       const days = reportPageRows;
       const collected = (day: string): unknown =>
         days("R01", { from: day, to: day })[0]?.collected;
+      const november = statement(NOVEMBER);
       const summary = days("R01", NOVEMBER);
       const till = days("R31", NOVEMBER);
       expect(collected("2026-11-25")).toBe(500_000);
@@ -189,6 +190,18 @@ describe("the days before a change", () => {
       // Cancelled on the day it was taken: on neither side.
       valueOf(world.call("billing.payment.cancel", { payment: same }));
       expect(collected("2026-12-03")).toBe(-300_000);
+      expect(statement(NOVEMBER)).toEqual(november);
+      expect(statement(DECEMBER).rows).toEqual([
+        expect.objectContaining({
+          date: "2026-12-03",
+          document: "collection",
+          documentId: payment,
+          label: expect.stringMatching(/^Ödeme iptali \S+$/) as string,
+          debit: 300_000,
+          credit: 0,
+        }),
+      ]);
+      expect(owed()).toBe(gross(10_000) - 200_000);
       expect(days("R31", DECEMBER)).toEqual([
         expect.objectContaining({
           day: "2026-12-03",
@@ -220,10 +233,13 @@ describe("the days before a change", () => {
       const rows = reportPageRows;
       const summary = rows("R01", NOVEMBER);
       const till = rows("R31", NOVEMBER);
+      const november = statement(NOVEMBER);
       on("2026-12-03");
       valueOf(world.call("billing.payment.cancel", { payment }));
       expect(rows("R01", NOVEMBER)).toEqual(summary);
       expect(rows("R31", NOVEMBER)).toEqual(till);
+      expect(statement(NOVEMBER)).toEqual(november);
+      expect(lines(DECEMBER)).toEqual([["2026-12-03", 300_000, 0]]);
       expect(rows("R31", DECEMBER)).toEqual([
         expect.objectContaining({
           day: "2026-12-03",

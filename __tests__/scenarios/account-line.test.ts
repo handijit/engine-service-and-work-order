@@ -125,4 +125,66 @@ describe("the printouts' account line (ORTAK §17)", () => {
     },
     SLOW
   );
+
+  it.each([false, true])(
+    "leaves a payment cancelled on a later day out of what was paid, a slip given stays as it was (till day closed: %s)",
+    (isClosed) => {
+      const pay = (account: string, amount: number): string =>
+        valueOf<{ id: string }>(
+          world.call("billing.payment.collect", {
+            account,
+            amount,
+            method: "cash",
+          })
+        ).id;
+      const cancel = (payment: string): void => {
+        valueOf(world.call("billing.payment.cancel", { payment }));
+      };
+      const session = isClosed
+        ? valueOf<{ id: string }>(world.call("billing.cashSession.open", {})).id
+        : null;
+      const customer = customerOf();
+      // Another job, paid in part before this one.
+      const other = orderOf(customer.id, 50_000);
+      const before = pay(customer.id, 20_000);
+      now += 60_000;
+      const order = orderOf(customer.id, 120_000, 10_000);
+      const { prints, invoices } = handOver(order, 40_000, true);
+      const after = pay(customer.id, 15_000);
+      const slip = (): string =>
+        valueOf<Printed>(world.call("outputs.render", prints[0])).html;
+      const invoice = (): string =>
+        valueOf<Printed>(
+          world.call("outputs.render", {
+            output: "invoice",
+            record: invoices[0],
+          })
+        ).html;
+      valueOf(world.call("outputs.keep", { items: [prints[0]] }));
+      const given = slip();
+      expect(given).toContain(row("Ödenen", "650,00 TL"));
+      expect(given).toContain(row("Toplam borcunuz", "850,00 TL borçlu"));
+      if (session !== null)
+        valueOf(
+          world.call("billing.cashSession.close", { session, counted: 85_000 })
+        );
+
+      now = Date.parse("2026-12-03T09:00:00.000Z");
+      cancel(after);
+      cancel(before);
+      const late = invoice();
+      expect(late).toContain(row("Önceki borcunuz", "500,00 TL borçlu"));
+      expect(late).toContain(row("Ödenen", "500,00 TL"));
+      expect(late).toContain(row("Toplam borcunuz", "1.200,00 TL borçlu"));
+      // The other job lowered on a later day: owed less before, nothing more paid.
+      setLabour(world, other.id, { unitPrice: 30_000 * 100 });
+      const lowered = invoice();
+      expect(lowered).toContain(row("Önceki borcunuz", "300,00 TL borçlu"));
+      expect(lowered).toContain(row("Ödenen", "500,00 TL"));
+      expect(lowered).toContain(row("Toplam borcunuz", "1.000,00 TL borçlu"));
+      // The slip the customer holds.
+      expect(slip()).toBe(given);
+    },
+    SLOW
+  );
 });
