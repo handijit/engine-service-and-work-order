@@ -46,7 +46,7 @@ type FormField = {
 type Filled = {
   readonly id: string;
   readonly version: number;
-  readonly filledAt: string;
+  readonly filledOn: string;
   readonly workOrder: { readonly id: string; readonly code: string } | null;
   readonly answers: Readonly<Record<string, unknown>>;
   readonly outOfNormal: readonly string[];
@@ -253,7 +253,7 @@ const MeasurementsTab = ({
                   label:
                     form.previous === null
                       ? "Önceki"
-                      : `Önceki (${formatDate(form.previous.filledAt.slice(0, 10))})`,
+                      : `Önceki (${formatDate(form.previous.filledOn)})`,
                   render: (row) =>
                     answerText(row, form.previous?.answers[row.code]),
                 },
@@ -537,7 +537,7 @@ const ObjectMeasurementsTab = ({
                   },
                   ...recent.map((filled) => ({
                     key: filled.id,
-                    label: formatDate(filled.filledAt.slice(0, 10)),
+                    label: formatDate(filled.filledOn),
                     render: (row: FormField) =>
                       filled.outOfNormal.includes(row.code) ? (
                         <StatusBadge tone="danger">

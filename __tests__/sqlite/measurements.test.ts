@@ -8,6 +8,7 @@ import type { Row } from "../support/world";
 type Filled = {
   id: string;
   filledAt: string;
+  filledOn: string;
   workOrder: { id: string; code: string } | null;
   answers: Record<string, unknown>;
   outOfNormal: string[];
@@ -350,10 +351,10 @@ describe("measurements", () => {
         })
       );
       const klima = device("klima", "MSZ-1");
-      const fill = (grams: number): void => {
+      const fill = (grams: number, object = klima): void => {
         valueOf(
           world.call("forms.measurement.save", {
-            workOrder: order(klima),
+            workOrder: order(object),
             template: refill,
             values: { miktar: qty(grams) },
           })
@@ -373,6 +374,19 @@ describe("measurements", () => {
       expect(warned.warnings).toEqual([
         { label: "Kaçak şüphesi", text: "12 ay içinde ikinci gaz dolumu." },
       ]);
+
+      // Refilled 366 days on at 00:30, still the 365th day in UTC: its own day, no warning.
+      const other = device("klima", "MSZ-2");
+      fill(500, other);
+      now = Date.parse("2028-01-10T21:30:00.000Z");
+      fill(500, other);
+      const night = valueOf<ObjectForms>(
+        world.call("forms.measurement.ofObject", { object: other })
+      );
+      expect(night.warnings).toEqual([]);
+      expect(
+        night.forms[0]?.filled.map(({ filledOn }) => filledOn).sort()
+      ).toEqual(["2027-01-10", "2028-01-11"]);
 
       // A job of no object has no form, and takes none.
       const bare = order();

@@ -7,6 +7,11 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A measurement filled between 00:00 and 03:00 is shown on its own day, and the repeat warning ("Kaçak şüphesi")
+  counts its days from it: both took the UTC day (`filledOn`).
+
 ## [15.1.1] - 2026-12-25
 
 ### Fixed

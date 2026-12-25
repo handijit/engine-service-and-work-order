@@ -1,4 +1,4 @@
-import { addDays } from "@handijitcom/date";
+import { addDays, instantToZonedTime } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import type {
   Field,
@@ -37,6 +37,8 @@ type Filled = {
   readonly id: string;
   readonly version: number;
   readonly filledAt: string;
+  /** Its day in the company's zone: the day cut from the instant is the UTC one. */
+  readonly filledOn: string;
   readonly workOrder: { readonly id: string; readonly code: string } | null;
   readonly answers: Readonly<Record<string, unknown>>;
   readonly outOfNormal: readonly string[];
@@ -113,6 +115,9 @@ const measurementOperations = (world: ServiceWorld): ModuleOps => {
     id: response.id,
     version: response.version,
     filledAt: response.filledAt,
+    filledOn: instantToZonedTime(Date.parse(response.filledAt), {
+      timeZone: world.timeZone,
+    }).date,
     workOrder: orderCode(response.owner as { type: string; id: string }),
     answers: Object.fromEntries(
       Object.entries(response.answers).map(([code, answer]) => [
@@ -144,7 +149,7 @@ const measurementOperations = (world: ServiceWorld): ModuleOps => {
         .find((each) => each.code === rule.template);
       if (template === undefined) return [];
       const days = filledFor(template.id, object)
-        .map((filled) => filled.filledAt.slice(0, 10))
+        .map((filled) => filled.filledOn)
         .sort();
       const repeated = days.some(
         (day, index) =>
