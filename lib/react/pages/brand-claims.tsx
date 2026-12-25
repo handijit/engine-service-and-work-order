@@ -63,8 +63,9 @@ const READY = { label: "Bildirime hazır", tone: "warning" as const };
 
 /**
  * Kasa ve faturalar > Marka hakedişi: a month's warranty jobs by brand, the brand's list printed
- * and written to Excel for its portal, and the month's ready claims marked reported. The month and
- * the brand stand at the title's right (`actions`), in sight with no claim too; the page's search
+ * and written to Excel for its portal, and the month's ready claims marked reported. The month
+ * stands at the title's right (`actions`), in sight with no claim too, and the brand beside it once
+ * the month has one to choose; the page's search
  * finds a claim by its customer or its number.
  */
 const useBrandClaims = ({
@@ -125,17 +126,18 @@ const useBrandClaims = ({
         onChange={(event) => setMonth(event.target.value)}
         size="sm"
       />
-      <Select<string>
-        label="Marka"
-        placeholder="Marka yok"
-        options={brands.map((each) => ({
-          value: each.id,
-          label: each.name,
-        }))}
-        value={shown}
-        onChange={setBrand}
-        size="sm"
-      />
+      {brands.length > 0 && (
+        <Select<string>
+          label="Marka"
+          options={brands.map((each) => ({
+            value: each.id,
+            label: each.name,
+          }))}
+          value={shown}
+          onChange={setBrand}
+          size="sm"
+        />
+      )}
     </div>
   );
   const view = (

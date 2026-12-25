@@ -3,6 +3,7 @@ import { builtinRoleId, createAccessStore } from "@handijitcom/access/sqlite";
 import { createDataContext } from "@handijitcom/data/sqlite";
 import { WORK_ORDER_PERMISSIONS } from "@handijitcom/domain-work-order";
 import { SERVICE_PERMISSIONS } from "@handijitcom/engine-service-and-work-order";
+import { watchScans } from "@handijitcom/engine-kit/testing";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { initialValues } from "@handijitcom/report";
 import type { ReportDefinition, ReportPage } from "@handijitcom/report";
@@ -73,6 +74,47 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
       world.close();
     }
   });
+
+  it(
+    "reads no growing table from end to end as a report opens",
+    () => {
+      let watch: ReturnType<typeof watchScans> | undefined;
+      const world = createTestWorld({
+        sector: {
+          operations: ({ context }) => {
+            const { db } = context;
+            const tables = (
+              db
+                .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+                .all() as { name: string }[]
+            ).map(({ name }) => name);
+            watch = watchScans(db, tables);
+            return {};
+          },
+        },
+      });
+      try {
+        valueOf(world.call("sample.load"));
+        const before = watch?.findings().length ?? 0;
+        const reports = valueOf<Catalogue>(
+          world.call("dashboard.report.list")
+        ).flatMap((group) => group.reports);
+        for (const { id } of reports) {
+          const { definition, today } = valueOf<Opened>(
+            world.call("dashboard.report.get", { id })
+          );
+          const filters = initialValues(definition, today);
+          valueOf(
+            world.call("dashboard.report.page", { id, request: { filters } })
+          );
+        }
+        expect(watch?.findings().slice(before)).toEqual([]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
 
   it(
     "lists every report by module and reads each over the sample workshop",

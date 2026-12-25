@@ -1,4 +1,5 @@
 import { WriteFormDialog } from "@handijitcom/app-kit/react";
+import { withUnit } from "@handijitcom/domain-dynamic-form";
 import {
   ChipGroup,
   Field,
@@ -82,7 +83,7 @@ const valueText = (field: DeviceField, value: unknown): string => {
     );
   if (field.type === "number") {
     const text = (Number(value) / 10 ** field.decimals).toLocaleString("tr-TR");
-    return field.unit === "" ? text : `${text} ${field.unit}`;
+    return withUnit(text, field.unit);
   }
   if (field.type === "date") return formatDate(String(value));
   if (field.type === "boolean") return value === true ? "Evet" : "Hayır";

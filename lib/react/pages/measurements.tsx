@@ -1,4 +1,5 @@
 import { ContentCard, WriteFormDialog } from "@handijitcom/app-kit/react";
+import { withUnit } from "@handijitcom/domain-dynamic-form";
 import {
   Alert,
   Button,
@@ -89,9 +90,7 @@ const numberText = (field: FormField, value: unknown): string => {
     minimumFractionDigits: field.decimals ?? 0,
     maximumFractionDigits: field.decimals ?? 0,
   });
-  return field.unit === undefined || field.unit === ""
-    ? text
-    : `${text} ${field.unit}`;
+  return withUnit(text, field.unit);
 };
 
 /** Any answer as a person reads it. */
@@ -109,7 +108,7 @@ const answerText = (field: FormField, value: unknown): string => {
 };
 
 /**
- * A field's normal in words: a measurement's band ("8,5 – 10,5 %", "≤ 100 ppm"), a check's normal
+ * A field's normal in words: a measurement's band ("%8,5 – %10,5", "10 – 25 mbar", "≤ 100 ppm"), a check's normal
  * answer ("Evet").
  */
 const bandText = (field: FormField): string => {
@@ -122,7 +121,9 @@ const bandText = (field: FormField): string => {
   if (lower === null && upper === null) return "–";
   if (lower === null) return `≤ ${numberText(field, upper)}`;
   if (upper === null) return `≥ ${numberText(field, lower)}`;
-  return `${numberText({ ...field, unit: "" }, lower)} – ${numberText(field, upper)}`;
+  // A per cent sign belongs to each number; another unit is written once, after both.
+  const from = field.unit === "%" ? field : { ...field, unit: "" };
+  return `${numberText(from, lower)} – ${numberText(field, upper)}`;
 };
 
 /** A typed number ("12,5") as `Qty4`; null for an empty field, NaN for one that is not a number. */

@@ -409,6 +409,20 @@ describe("the field module", () => {
       expect(
         valueOf(world.call("field.papers", { workOrder: installation }))
       ).toEqual({ fieldForm: true, installationReport: true });
+      // It opens by itself as the job ends; another field job ends without it.
+      const ended = (order: string): string[] => {
+        const { version } = valueOf<{ version: number }>(
+          world.call("workorder.delivery", { workOrder: order })
+        );
+        return valueOf<{ prints: { output: string; record: string }[] }>(
+          world.call("workorder.deliver", { workOrder: order, version })
+        ).prints.map((print) => print.output);
+      };
+      const asked = { account: s.customer.id, complaint: "Soğutmuyor" };
+      expect(ended(job({ ...asked, type: s.installation.id }))).toEqual([
+        "installation-report",
+      ]);
+      expect(ended(job({ ...asked, type: s.field.id }))).toEqual([]);
       expect(valueOf(world.call("field.papers", { workOrder: done }))).toEqual({
         fieldForm: true,
         installationReport: false,

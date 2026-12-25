@@ -217,6 +217,13 @@ const deliveryOperations = (
               ? []
               : [{ output: "receipt", record: receipt }]),
             ...invoices.map((record) => ({ output: "invoice", record })),
+            // An installation ends with its report, signed on the spot.
+            ...(world.isModuleOn("field") &&
+            call<{ installationReport: boolean }>("field.papers", {
+              workOrder: order.id,
+            }).installationReport
+              ? [{ output: "installation-report", record: order.id }]
+              : []),
           ],
         };
       },

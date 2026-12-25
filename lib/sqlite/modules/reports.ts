@@ -1,7 +1,12 @@
 import { instantToZonedTime } from "@handijitcom/date";
 import { PARTY_TEXTS } from "@handijitcom/domain-party";
 import { countedMovementSql, takesBackSql } from "@handijitcom/domain-treasury";
-import { lineNet, WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
+import {
+  FIELD_FLOW,
+  lineNet,
+  WORK_ORDER_TYPE,
+  WORKSHOP_FLOW,
+} from "@handijitcom/domain-work-order";
 import {
   CONTRACT_KIND_OPTIONS,
   COVERAGE_TYPE_OPTIONS,
@@ -421,24 +426,48 @@ const serviceReports = ({
         const typed = `(? IS NULL OR w.type_id = ?)`;
         return {
           sql: `WITH RECURSIVE days(day) AS (
-              SELECT ? UNION ALL SELECT date(day, '+1 day') FROM days WHERE day < ?)
+              SELECT ? UNION ALL SELECT date(day, '+1 day') FROM days WHERE day < ?),
+            -- Each read once and counted by its day; a day then adds up counts, not jobs.
+            arrived(day, jobs) AS MATERIALIZED (
+              SELECT w.opened_on, COUNT(*) FROM workorder_work_order w
+              WHERE w.deleted_at IS NULL AND w.status <> 'cancelled' AND ${typed} GROUP BY 1),
+            finished(day, jobs) AS MATERIALIZED (
+              SELECT w.completed_on, COUNT(*) FROM workorder_work_order w
+              WHERE w.deleted_at IS NULL AND w.completed_on IS NOT NULL AND ${typed} GROUP BY 1),
+            -- The day a job stops waiting, never before it came.
+            gone(day, jobs) AS MATERIALIZED (
+              SELECT MAX(w.opened_on, w.completed_on), COUNT(*) FROM workorder_work_order w
+              WHERE w.deleted_at IS NULL AND w.status <> 'cancelled'
+                AND w.completed_on IS NOT NULL AND ${typed} GROUP BY 1),
+            -- By the flow and its state: the transitions' index begins with them.
+            handed(day, jobs) AS MATERIALIZED (
+              SELECT service_day(x.occurred_at), COUNT(*) FROM workflow_transition x
+              JOIN workorder_work_order w ON w.id = x.subject_id
+              WHERE x.workflow_key IN ('${WORKSHOP_FLOW}', '${FIELD_FLOW}') AND x.to_state = 'delivered'
+                AND x.deleted_at IS NULL AND x.transition_key = 'deliver'
+                -- Only the moments near the period are turned into the program's day.
+                AND x.occurred_at >= date(?, '-1 day') AND x.occurred_at < date(?, '+2 days')
+                AND ${typed}
+              GROUP BY 1)
             SELECT d.day AS id, d.day AS day,
-              (SELECT COUNT(*) FROM workorder_work_order w WHERE w.deleted_at IS NULL
-                 AND w.status <> 'cancelled' AND w.opened_on = d.day AND ${typed}) AS opened,
-              (SELECT COUNT(*) FROM workorder_work_order w WHERE w.deleted_at IS NULL
-                 AND w.completed_on = d.day AND ${typed}) AS completed,
-              (SELECT COUNT(*) FROM workflow_transition x
-                 JOIN workorder_work_order w ON w.id = x.subject_id
-                 WHERE x.deleted_at IS NULL AND x.transition_key = 'deliver'
-                   AND service_day(x.occurred_at) = d.day AND ${typed}) AS delivered,
-              (SELECT COUNT(*) FROM workorder_work_order w WHERE w.deleted_at IS NULL
-                 AND w.status <> 'cancelled' AND w.opened_on <= d.day
-                 AND (w.completed_on IS NULL OR w.completed_on > d.day) AND ${typed}) AS waiting,
+              COALESCE((SELECT a.jobs FROM arrived a WHERE a.day = d.day), 0) AS opened,
+              COALESCE((SELECT f.jobs FROM finished f WHERE f.day = d.day), 0) AS completed,
+              COALESCE((SELECT h.jobs FROM handed h WHERE h.day = d.day), 0) AS delivered,
+              COALESCE((SELECT SUM(a.jobs) FROM arrived a WHERE a.day <= d.day), 0)
+                - COALESCE((SELECT SUM(g.jobs) FROM gone g WHERE g.day <= d.day), 0) AS waiting,
               (SELECT COALESCE(SUM(m.amount_base), 0) FROM treasury_movement m
                  WHERE ${COLLECTED_SQL} AND m.date = d.day)
                 AS collected
             FROM days d`,
-          params: [from, to, ...Array<string | null>(8).fill(type)],
+          params: [
+            from,
+            to,
+            ...Array<string | null>(6).fill(type),
+            from,
+            to,
+            type,
+            type,
+          ],
         };
       },
       rowKey: "id",
@@ -620,15 +649,14 @@ const serviceReports = ({
     }),
     report("workorder", "R08", {
       title: "Tekrarlayan arızalar",
-      description:
-        "Önceki işe bağlanan tekrar işleri, aradaki gün ve geri dönüş onayı.",
+      description: "Önceki işe bağlanan tekrar işleri ve aradaki gün.",
       keywords: "geri dönüş tekrar arıza",
       source: (values) => {
         const resource = resourceOf(values);
         return {
           sql: `SELECT w.id AS id, w.opened_on AS day, ${ORDER_COLUMNS},
               e.code AS related, CAST(julianday(w.opened_on) - julianday(e.completed_on) AS INTEGER)
-                AS days, w.return_job AS settled, w.complaint AS detail, 1 AS count
+                AS days, w.complaint AS detail, 1 AS count
             FROM workorder_work_order w ${ORDER_JOINS}
             JOIN workorder_work_order e ON e.id = w.repeat_of_id
             WHERE w.deleted_at IS NULL AND ${resource.sql}`,
@@ -641,7 +669,6 @@ const serviceReports = ({
         ...ORDER_VIEW,
         code("related", `Önceki ${WORK_ORDER_LOWER}`),
         integer("days", "Gün farkı", "max"),
-        { key: "settled", label: "Geri dönüş onaylı", kind: "boolean" },
         text("detail", "Şikâyet", 40),
         COUNT,
       ],

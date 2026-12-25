@@ -362,13 +362,11 @@ describe("S15: a prim period from the work orders", () => {
         expect(primOfRow("Usta A")).toBe(390_000);
         expect(primOfRow("Usta B")).toBe(400_000);
         expect(primOfRow("Usta C")).toBe(20_000);
-        // R08: both return jobs, each with its earlier job and the days between.
+        // R08: both repeat jobs, each with its earlier job and the days between.
         const repeats = reportRows(world, "R08", {});
-        expect(
-          repeats.map((row) => [row.day, row.days, row.settled]).sort()
-        ).toEqual([
-          ["2026-11-21", 16, 1],
-          ["2026-12-02", 12, 1],
+        expect(repeats.map((row) => [row.day, row.days]).sort()).toEqual([
+          ["2026-11-21", 16],
+          ["2026-12-02", 12],
         ]);
       } finally {
         world.close();

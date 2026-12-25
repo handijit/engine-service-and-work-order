@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 // of the packages of the migration chain, the pure entries it needs and Zod, and reaches the pure
 // one by the package's published name, and Node's files, paths and SQLite by name, since it runs
 // in the data process only; the React entry only app-kit, ui and its table cells, engine-kit,
-// domain-product's pure entry, report,
+// domain-dynamic-form's and domain-product's pure entries, report,
 // program-identity's pure and React entries (the logo), tr and React; the testing entry Node,
 // data and the engine's own entries.
 const SQLITE = [
@@ -112,6 +112,8 @@ const ALLOWED = {
     // 13.8: a record's files are its panel, over its client (both without Node).
     "@handijitcom/domain-attachment",
     "@handijitcom/domain-attachment/react",
+    // 15.1: a measurement with its unit in words (`withUnit`, the pure entry).
+    "@handijitcom/domain-dynamic-form",
     // 15.1: a card's VAT rate in words, its own or its group's (the pure entry).
     "@handijitcom/domain-product",
     // 14.3: a till's difference in the words of its report (the pure entry, without React or Node).

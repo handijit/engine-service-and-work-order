@@ -189,6 +189,25 @@ describe("the counts on a page's tabs", () => {
     },
     SLOW
   );
+
+  it(
+    "asks for a brand on Marka hakedişi only once the month has one",
+    async () => {
+      show("billing", (tab) => (
+        <BillingPage
+          key={tab ?? "invoices"}
+          {...(tab === undefined ? {} : { tab })}
+        />
+      ));
+      fireEvent.click(
+        await screen.findByRole("tab", { name: /Marka hakedişi/ })
+      );
+      await screen.findByText("Bu ay garantili iş yok.");
+      expect(screen.getByLabelText("Ay")).toBeTruthy();
+      expect(screen.queryByRole("combobox", { name: "Marka" })).toBeNull();
+    },
+    SLOW
+  );
 });
 
 describe("the day's close", () => {

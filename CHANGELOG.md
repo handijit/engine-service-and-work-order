@@ -7,6 +7,24 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [15.1.5] - 2026-12-26
+
+### Fixed
+
+- A measurement in per cent reads "%9,4", its band "%8,5 – %10,5": on the job, on the device, in Ölçüm formları and on
+  the printed form. The sign stood after the number.
+- Marka hakedişi asks for a brand only once the month has one; the empty "Marka yok" box opened nothing.
+- "Günlük iş özeti" reads the jobs and the deliveries once for all its days; it read both whole for every day. A test
+  holds every report to reading no growing table from end to end as it opens.
+
+### Changed
+
+- An installation job that ends opens its "Kurulum tutanağı" after the receipt, ready to print.
+- "Tekrarlayan arızalar" has no "Geri dönüş onaylı" column: a repeat is linked as it is received, with nothing to
+  approve.
+- Asks for `domain-dynamic-form` 1.9, whose words write a number with its unit, `domain-party` 1.23.4 and
+  `domain-treasury` 3.16.1, whose reports over the till read faster.
+
 ## [15.1.4] - 2026-12-25
 
 ### Changed

@@ -1,3 +1,4 @@
+import { withUnit } from "@handijitcom/domain-dynamic-form";
 import type { DynamicFormService } from "@handijitcom/domain-dynamic-form/sqlite";
 
 /**
@@ -73,7 +74,7 @@ const formAnswers = (
                 )
                 .join(", ")
             : field.kind === "number" || field.kind === "measurement"
-              ? `${qtyText(value as number)}${field.unit === "" ? "" : ` ${field.unit}`}`
+              ? withUnit(qtyText(value as number), field.unit)
               : field.kind === "scale"
                 ? String(value)
                 : (value as string);

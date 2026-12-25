@@ -242,6 +242,7 @@ const lineInsert = insert("workorder_line", [
   "vat_rate",
   "unit_cost",
   "coverage_included",
+  "approval_status",
   "note",
   "search",
 ]);
@@ -460,6 +461,7 @@ for (let n = 0; n < ORDERS; n++) {
       2000,
       line[3],
       1,
+      "not_required",
       "",
       fold(line[1])
     );
@@ -765,6 +767,7 @@ const targets = [
       valueOf("workorder.timeline", { id: sampleOrder.id });
     },
   ],
+  ["report R01 first page", 1000, reportPage("R01")],
   ["report R02 first page", 1000, reportPage("R02")],
   ["report R16 first page", 1000, reportPage("R16")],
   ["report R33 first page", 1000, reportPage("R33")],
