@@ -869,4 +869,156 @@ describe("personnel: the staff ledger (tek hesap)", () => {
     },
     SLOW
   );
+
+  it(
+    "keeps a movement cancelled on a later day on its own, with a row of today that takes it back",
+    () => {
+      let now = Date.parse("2026-11-20T09:00:00.000Z");
+      const world = createTestWorld({ now: () => now });
+      try {
+        const usta = create(world, { hiredOn: "2026-11-01" });
+        for (const method of ["cash", "wire_transfer"])
+          valueOf(
+            world.call("billing.payment.collect", {
+              account: save(world, "party.account", { name: method }).id,
+              amount: tl(5_000),
+              method,
+            })
+          );
+        const pay = (
+          kind: string,
+          amount: number,
+          method: string,
+          date = "2026-11-20"
+        ): string =>
+          valueOf<{ id: string }>(
+            world.call("personnel.payment.record", {
+              staff: usta,
+              kind,
+              amount: tl(amount),
+              date,
+              method,
+            })
+          ).id;
+        const spend = (paidBy: string, amount: number): string =>
+          valueOf<{ id: string }>(
+            world.call("personnel.expense.record", {
+              staff: usta,
+              paidBy,
+              expenseType: "meal",
+              amount: tl(amount),
+              date: "2026-11-20",
+              ...(paidBy === "business" ? { method: "transfer" } : {}),
+            })
+          ).id;
+        const ids = [
+          pay("advance", 2_000, "cash"),
+          spend("business", 300),
+          spend("staff", 100),
+        ];
+        const ledger = (month: string): Ledger =>
+          valueOf<Ledger>(
+            world.call("personnel.ledger", { staff: usta, month })
+          );
+        const remove = (id: string | null | undefined, version = 2) =>
+          world.call("personnel.entry.remove", { id, version });
+        /** A month as the account, the list, the printout, the cost report and the money say it. */
+        const told = (month: string) => ({
+          ledger: {
+            ...ledger(month),
+            rows: ledger(month).rows.map((row) => ({
+              ...row,
+              isRemovable: null,
+              version: null,
+            })),
+          },
+          summary: valueOf<Summary>(world.call("personnel.summary", { month }))
+            .rows,
+          printed: valueOf<{ html: string }>(
+            world.call("outputs.render", {
+              output: "staff-statement",
+              record: usta,
+              params: { month },
+            })
+          ).html,
+          cost: valueOf<{ rows: { values: Record<string, unknown> }[] }>(
+            world.call("dashboard.report.page", {
+              id: "service.r40",
+              request: {
+                filters: {
+                  period: { from: `${month}-01`, to: `${month}-28` },
+                },
+                grouping: null,
+              },
+            })
+          ).rows.map(({ values }) => values),
+          money: world.read(
+            `SELECT a.kind AS account, SUM(m.amount) AS net FROM treasury_movement m
+               JOIN treasury_account a ON a.id = m.account_id
+              WHERE m.deleted_at IS NULL AND substr(m.date, 1, 7) = ?
+              GROUP BY a.kind ORDER BY a.kind`,
+            month
+          ),
+        });
+        const november = told("2026-11");
+
+        now = Date.parse("2026-12-10T09:00:00.000Z");
+        for (const id of ids) {
+          const row = ledger("2026-11").rows.find((each) => each.id === id);
+          valueOf(remove(id, row?.version ?? 0));
+        }
+        expect(told("2026-11")).toEqual(november);
+        const december = ledger("2026-12").rows.filter(({ id }) => id !== null);
+        expect(
+          december.map(({ kindLabel, amount, signed, isRemovable }) => [
+            kindLabel,
+            amount,
+            signed,
+            isRemovable,
+          ])
+        ).toEqual([
+          ["Avans / ara ödeme iptali", -tl(2_000), tl(2_000), false],
+          ["İşletme masrafı iptali", -tl(300), 0, false],
+          ["Kendi cebinden masraf iptali", -tl(100), -tl(100), false],
+        ]);
+        expect(ledger("2026-11").rows.some((row) => row.isRemovable)).toBe(
+          false
+        );
+        const { cost, money, printed } = told("2026-12");
+        expect(cost).toEqual([
+          expect.objectContaining({
+            paid: -tl(2_000),
+            business: -tl(300),
+            own: -tl(100),
+          }),
+        ]);
+        expect(money).toEqual([
+          { account: "bank", net: tl(300) },
+          { account: "cash", net: tl(2_000) },
+        ]);
+        expect(printed).toContain("Avans / ara ödeme iptali");
+        expect(
+          movements(world).filter(({ isReversal }) => isReversal)
+        ).toHaveLength(2);
+
+        // Neither the movement nor its cancelling is cancelled again, and no money moves.
+        for (const { id, version } of [
+          ...ledger("2026-11").rows.filter((row) => row.id === ids[0]),
+          december[0] as Ledger["rows"][number],
+        ])
+          expect(refusalOf(remove(id, version ?? 0)).code).toBe("BLOCKED");
+        expect(told("2026-12").money).toEqual(money);
+
+        // On its own day it goes without a trace.
+        const today = pay("advance", 500, "cash", "2026-12-10");
+        valueOf(remove(today));
+        expect(
+          ledger("2026-12").rows.filter(({ id }) => id !== null)
+        ).toHaveLength(3);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
 });

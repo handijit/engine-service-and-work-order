@@ -1380,9 +1380,7 @@ const PersonPage = ({
                   // Never signed (TASARIM §9): the movement says owed or paid, the running
                   // remaining shows its effect.
                   render: (row) =>
-                    formatMoney(
-                      row.signed === 0 ? row.amount : Math.abs(row.signed)
-                    ),
+                    formatMoney(Math.abs(row.signed) || Math.abs(row.amount)),
                 },
                 {
                   key: "remaining",
@@ -1396,8 +1394,8 @@ const PersonPage = ({
                   key: "remove",
                   srLabel: "Kaldır",
                   isPrintHidden: true,
-                  // A prim comes from its approved month and the salary is accrued: neither is
-                  // removed here.
+                  // A prim comes from its approved month, the salary is accrued and a cancelled
+                  // movement stays with its cancelling: none is removed here.
                   render: (row) =>
                     row.isRemovable ? (
                       <Button
@@ -1721,11 +1719,7 @@ const PersonPage = ({
           isOpen
           onClose={() => setDialog(null)}
           title={`${dialog.row.kindLabel} silinsin mi?`}
-          description={
-            dialog.row.paymentMethod === null
-              ? "Hareket hesaptan çıkar; kalan alacak buna göre değişir."
-              : `Hareket hesaptan çıkar; ${dialog.row.paymentMethod === "Nakit" ? "Kasa'ya" : "Banka'ya"} ters kayıtla geri döner.`
-          }
+          description={removalText(dialog.row)}
           confirmLabel="Sil"
           variant="destructive"
           onConfirm={async () => {
@@ -1734,7 +1728,9 @@ const PersonPage = ({
                 id: dialog.row.id,
                 version: dialog.row.version,
               });
-              toast.success(`${dialog.row.kindLabel} silindi.`);
+              toast.success(
+                `${dialog.row.kindLabel} ${isPast(dialog.row) ? "iptal edildi" : "silindi"}.`
+              );
               saved();
             } catch (cause) {
               toast.error(sayError(cause));
@@ -1744,6 +1740,18 @@ const PersonPage = ({
       ) : null}
     </>
   );
+};
+
+/** A movement of an earlier day stays on it and is cancelled today; one of today goes. */
+const isPast = (row: Movement): boolean => row.date < todayIso();
+/** What "Sil" does to a movement and its money. */
+const removalText = (row: Movement): string => {
+  const kept = isPast(row)
+    ? "Hareket kendi gününde kalır, bugüne iptal satırı yazılır"
+    : "Hareket hesaptan çıkar";
+  return row.paymentMethod === null
+    ? `${kept}; kalan alacak buna göre değişir.`
+    : `${kept}; tutar ${row.paymentMethod === "Nakit" ? "Kasa'ya" : "Banka'ya"} ters kayıtla geri döner.`;
 };
 
 /** A secondary button of a card's heading. */

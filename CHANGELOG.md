@@ -7,6 +7,18 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [15.1.4] - 2026-12-25
+
+### Changed
+
+- A movement of a person's account removed on a later day stays on its own, and a row of today takes it back ("Avans /
+  ara ödeme iptali"), as its money does: a past month's account, statement and "Personel maliyeti" do not change.
+  "Sil" says so, and neither row has it again. Asks for `domain-employee` 1.8 (its schema step 5).
+
+### Fixed
+
+- A customer's payment taken back is "Tahsilat iptali" in Kasa ve banka too; it read "Ters kayıt".
+
 ## [15.1.3] - 2026-12-25
 
 ### Changed

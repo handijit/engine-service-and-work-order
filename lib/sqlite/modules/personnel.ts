@@ -1,5 +1,6 @@
 import {
   EMPLOYEE_RECORD_TYPES,
+  EMPLOYEE_TEXTS,
   EXPENSE_TYPES,
   monthOf,
   shiftMonth,
@@ -62,19 +63,29 @@ type StaffLedgerRow = {
   readonly description: string;
   readonly expenseType: string;
   readonly paymentMethod: string | null;
-  /** Kuruş as entered (an adjustment's is signed). */
+  /** Kuruş as entered (an adjustment's is signed; a row that cancels one has the opposite). */
   readonly amount: number;
   /** What it does to what the person is owed: + entitlement, - paid, 0 a staff cost. */
   readonly signed: number;
   /** What the person is owed after it (kalan alacak). */
   readonly remaining: number;
-  /** A prim entry comes from its approved month and is never removed here. */
+  /**
+   * A prim entry comes from its approved month and is never removed here; one cancelled is cancelled
+   * once, and the row that cancels it stays.
+   */
   readonly isRemovable: boolean;
 };
 
 /** What an entry is; the shop writes no chair rent and no tip (domain-employee's other kinds). */
 const kindOf = ({ kind }: LedgerEntry): StaffEntryKind =>
   kind as StaffEntryKind;
+
+/** A movement's name on the row that cancels it ("Avans / ara ödeme iptali"). */
+const cancelledLabel = (entry: LedgerEntry): string =>
+  EMPLOYEE_TEXTS.account.cancelled.replace(
+    "{kind}",
+    STAFF_ENTRY_LABELS[kindOf(entry)]
+  );
 
 /**
  * Personel (`personnel`, 7.0; program-docs `ux/oto-servis.md` section 1.1): each person's one
@@ -84,7 +95,9 @@ const kindOf = ({ kind }: LedgerEntry): StaffEntryKind =>
  * the business pays goes out of the till (Nakit, in its open session) or the single "Banka"
  * account (Havale) through billing's `moneyAccount`, as a domain-treasury `expense` movement
  * whose id the entry keeps; the person's own expense moves no money. Removing an entry reverses
- * its movement with a counter-movement (domain-treasury's `takeBack`: one of a closed till day comes back today); an entry is never
+ * its movement with a counter-movement (domain-treasury's `takeBack`: one of a closed till day comes back today); an
+ * entry of an earlier day stays on it and a row of today takes it back (domain-employee's
+ * `ledger.remove`), one of today goes. An entry is never
  * edited in place (Düzelt is its own signed entry). A prim entry is the approved period's, posted
  * once per person and period (`ledgerSourceTaken`), and removed only with its period, which
  * domain-commission locks once approved.
@@ -170,7 +183,10 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
         id: entry.id,
         version: entry.version,
         kind: kindOf(entry),
-        kindLabel: STAFF_ENTRY_LABELS[kindOf(entry)],
+        kindLabel:
+          entry.reversalOf === null
+            ? STAFF_ENTRY_LABELS[kindOf(entry)]
+            : cancelledLabel(entry),
         date: entry.date,
         month: entry.month,
         description: entry.description,
@@ -181,7 +197,10 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
             : optionLabel(STAFF_PAYMENT_METHOD_OPTIONS, entry.paymentMethod),
         amount: entry.amount,
         signed: entry.effect,
-        isRemovable: entry.kind !== "commission",
+        isRemovable:
+          entry.kind !== "commission" &&
+          entry.reversalOf === null &&
+          entry.reversedBy === null,
       }));
     // Within a month the salary comes first (on its first day), then the entries by their day;
     // every entry the engine writes counts in its day's month. The sort keeps the entries' order.
@@ -282,7 +301,10 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
     const account = treasury.getAccount(movement.accountId);
     if (account.kind === "cash") moneyAccount(world, "cash", account.id);
     treasury.takeBack(movement.id, {
-      reason: `${STAFF_ENTRY_LABELS[kindOf(entry)]} silindi · ${entry.staffName}`,
+      reason:
+        entry.date < world.today()
+          ? `${cancelledLabel(entry)} · ${entry.staffName}`
+          : `${STAFF_ENTRY_LABELS[kindOf(entry)]} silindi · ${entry.staffName}`,
     });
   };
 
@@ -657,8 +679,8 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
         return { id: entry.id };
       },
     }),
-    // A movement removed: its money comes back with a counter-movement; a prim entry is its
-    // approved month's and is refused.
+    // A movement removed (one of an earlier day: cancelled today): its money comes back with a
+    // counter-movement; a prim entry is its approved month's and is refused, as is one cancelled.
     "personnel.entry.remove": operation({
       input: z.object({ id, version }),
       write: true,
@@ -668,8 +690,8 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
           throw serviceError("BLOCKED", world.texts.staffCommissionEntry, {
             details: { reason: "commissionEntry" },
           });
-        reverseMovementOf(entry);
         ledger.remove(entry.id, stored);
+        reverseMovementOf(entry);
         return {};
       },
     }),

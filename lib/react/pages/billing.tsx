@@ -132,6 +132,12 @@ const MONEY_KINDS: Readonly<Record<string, string>> = {
   adjustment: "Düzeltme",
 };
 
+/** What a customer pays: taken back, it is "Tahsilat iptali". */
+const COLLECTED_KINDS: ReadonlySet<string> = new Set([
+  "collection",
+  "down_payment",
+]);
+
 const METHODS: Readonly<Record<string, string>> = {
   cash: "Nakit",
   card: "Kredi kartı",
@@ -335,7 +341,9 @@ const BillingPage = ({
                 isAlwaysVisible: true,
                 render: (row) =>
                   row.isReversal
-                    ? "Ters kayıt"
+                    ? COLLECTED_KINDS.has(row.kind)
+                      ? MONEY_KINDS.refund
+                      : "Ters kayıt"
                     : (MONEY_KINDS[row.kind] ?? "Diğer"),
               },
               {
