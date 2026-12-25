@@ -191,7 +191,7 @@ const TodayPage = (): ReactElement => {
               title: item.label,
               references: [
                 // The row is the set: its vehicle's plate opens the vehicle, as in Lastik deposu.
-                ...(item.objectId === null
+                ...(item.objectId === null || item.objectCode === ""
                   ? []
                   : [
                       {

@@ -7,6 +7,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [15.1.2] - 2026-12-25
+
 ### Fixed
 
 - A measurement filled between 00:00 and 03:00 is shown on its own day, and the repeat warning ("Kaçak şüphesi")
