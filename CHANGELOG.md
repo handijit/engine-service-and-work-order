@@ -9,6 +9,11 @@ All notable changes to this package are documented here. The format follows
 
 ## [15.1.2] - 2026-12-25
 
+### Changed
+
+- Asks for `app-kit` 8.22, `domain-party` 1.22 (its schema step 8) and `domain-product` 4.0.1: an import of parts finds
+  the ones already there by an index.
+
 ### Fixed
 
 - A measurement filled between 00:00 and 03:00 is shown on its own day, and the repeat warning ("Kaçak şüphesi")
