@@ -97,8 +97,9 @@ describe("Personel: the staff ledger's screens and contract", () => {
     expect(page).toMatch(
       /label: "Hesap"[\s\S]*label: "Prim"[\s\S]*label: "Bilgiler"/u
     );
-    // The month's prim is a wizard with its approval, under Personel.
-    expect(page).toMatch(/<Wizard\s+title="Ayın primini hesapla"/u);
+    // The month's prim is one screen with its approval, under Personel.
+    expect(page).toMatch(/<Page\s+title="Ayın primini hesapla"/u);
+    expect(page).not.toContain("<Wizard");
     // A table with its toolbar and totals is one card; nothing bare on the ground.
     expect(page).not.toMatch(/<PageFrame/u);
   });

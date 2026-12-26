@@ -18,8 +18,9 @@ const BUDGETS = {
   // intake's own fields and the model prices, the e-invoice file and the e-Fatura series, the
   // devices, measurements, fault codes, montaj paketleri, priority rules and sector reports, and
   // the migration steps, what a cleared sample leaves to the company, the jobs of a past day, the slips kept as
-  // printed and the removal of a customer or an object (measured 215.7 kB).
-  "build/sqlite.mjs": 217_000,
+  // printed, the removal of a customer or an object, the ends of the jobs day by day that keep a past
+  // day's reports, the stock correction and the month's prim before its approval (measured 218.2 kB).
+  "build/sqlite.mjs": 221_000,
   // The screens on app-kit's templates: work orders, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
   // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar, the contracts' list
@@ -30,8 +31,9 @@ const BUDGETS = {
   // customer's Fatura bilgileri, the devices, the measurement forms, the fault codes, the montaj
   // paketleri, Öncelik kuralları, the message dialog with Mesaj metinleri and the e-Arşiv portal
   // sheet, the past days, the parts typed in their cells, the slips given, the removal dialog, the duplicate
-  // customers' merge and its way back, and who an invoice is made out to (measured 173.6 kB; GitHub's gzip is a little larger).
-  "build/react.mjs": 177_000,
+  // customers' merge and its way back, who an invoice is made out to, the stock typed in its cell, the
+  // month's prim on one screen and the measurement's forms in one window (measured 175.9 kB; GitHub's gzip is a little larger).
+  "build/react.mjs": 178_000,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

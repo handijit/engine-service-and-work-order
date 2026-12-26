@@ -2,11 +2,13 @@ import { parsePrice } from "@handijitcom/app-kit";
 import {
   ContentCard,
   ListPage,
+  Page,
+  PatternState,
   RecordPage,
   TableCard,
   useLanding,
   useNavigation,
-  Wizard,
+  WriteButton,
   WriteFormDialog,
 } from "@handijitcom/app-kit/react";
 import {
@@ -1822,8 +1824,8 @@ type MonthPrim = {
     readonly id: string;
     readonly version: number;
     readonly status: string;
-    readonly totalAmount: number;
   } | null;
+  readonly totalAmount: number;
   readonly entries: readonly {
     readonly staffId: string;
     readonly name: string;
@@ -1837,212 +1839,176 @@ type MonthPrim = {
 };
 
 /**
- * Ayın primini hesapla (Wizard; Personel's, with the commission module): the month, then each
- * person's prim with the work orders it comes from (computed from the month's completed work
- * orders and the prim rules of Kurallar), then the approval, which writes each person's prim to
- * their account as owed. An approved month is shown as it was; it is not computed again.
+ * Ayın primini hesapla (Page; Personel's, with the commission module): the month on top (the last
+ * one at first), under it each person's prim with the work orders it comes from and the total, and
+ * at the foot the approval, which writes each prim to its person's account as owed and locks the
+ * month. Choosing a month writes nothing; the approval is refused when the prim is no longer the one
+ * shown. An approved month is shown as it was, with its statement to print.
  */
-const CommissionMonthWizard = (): ReactElement => {
+const CommissionMonthPage = (): ReactElement => {
   const { call, print, term } = useService();
-  const navigation = useNavigation<ServiceRoute>();
-  const land = useLanding<ServiceRoute>();
   const open = useOpen();
   const [month, setMonth] = useState(shift(thisMonth(), -1));
-  const [step, setStep] = useState(0);
-  const [result, setResult] = useState<MonthPrim | null>(null);
-  const isApproved = (result?.period?.status ?? "") === "approved";
-  const leave = (): void => navigation.navigate({ view: "staff" });
+  const [isSaving, setSaving] = useState(false);
+  const load = useLoad(
+    () => call<MonthPrim>("commission.month", { month }),
+    [month]
+  );
+  // The month before is never approved while the chosen one is being read.
+  const result = load.data?.month === month ? load.data : null;
+  const period = result?.period ?? null;
+  const isApproved = period !== null && period.status === "approved";
+  const entries = result?.entries ?? [];
+  const approve = async (): Promise<void> => {
+    setSaving(true);
+    try {
+      await call("commission.period.approve", {
+        month,
+        expected: entries.map((entry) => ({
+          staffId: entry.staffId,
+          amount: entry.payableAmount,
+        })),
+      });
+      toast.success(
+        `${result?.label ?? ""} primi onaylandı; her kişinin hesabına geçti.`
+      );
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    // Approved, its statement is there to print; refused, the prim as it stands now.
+    load.reload();
+    setSaving(false);
+  };
   return (
-    <Wizard
+    <Page
       title="Ayın primini hesapla"
-      finishLabel={isApproved ? "Personele dön" : "Primi onayla"}
-      stepIndex={step}
-      onStepChange={setStep}
-      onCancel={leave}
-      onFinish={async () => {
-        const period = result?.period ?? null;
-        if (period === null) throw new Error("Önce ayın primini hesaplayın.");
-        if (!isApproved) {
-          try {
-            await call("commission.period.approve", {
-              id: period.id,
-              version: period.version,
-            });
-          } catch (error) {
-            throw new Error(sayError(error), { cause: error });
-          }
-          toast.success(
-            `${result?.label ?? ""} primi onaylandı; her kişinin hesabına geçti.`
-          );
-        }
-        land({ view: "staff" });
-      }}
+      layout="scroll"
       testId="commission-month"
-      steps={[
-        {
-          id: "month",
-          label: "Ay",
-          description:
-            "Primi hesaplanacak ay; o ay biten işlerin işçiliğinden hesaplanır.",
-          validate: async () => {
-            try {
-              const found = await call<MonthPrim>("commission.month", {
-                month,
-              });
-              // A month not approved yet is computed (again) from its work orders.
-              if (found.period?.status !== "approved") {
-                await call(
-                  "commission.period.compute",
-                  found.period === null
-                    ? { startsOn: found.startsOn, endsOn: found.endsOn }
-                    : { id: found.period.id, version: found.period.version }
-                );
-              }
-              setResult(await call<MonthPrim>("commission.month", { month }));
-              return null;
-            } catch (error) {
-              return sayError(error);
-            }
-          },
-          render: () => (
-            <FormGrid>
-              <FormGridItem span={6}>
-                <Field label="Ay" isRequired>
-                  {(props) => (
-                    <Select<string>
-                      {...props}
-                      label="Ay"
-                      options={monthOptions()}
-                      value={month}
-                      onChange={setMonth}
-                    />
-                  )}
-                </Field>
-              </FormGridItem>
-            </FormGrid>
-          ),
-        },
-        {
-          id: "prim",
-          label: "Kişi başına prim",
-          description: isApproved
-            ? "Bu ayın primi onaylandı; onaylı prim değişmez."
-            : "Her kişinin primi ve dayandığı işler.",
-          render: () => (
-            <DataTable<MonthPrim["entries"][number]>
-              label="Kişi başına prim"
-              rows={result?.entries ?? []}
-              getRowKey={(row) => row.staffId}
-              emptyMessage="Bu ay prim doğuran iş yok: biten iş, ustası seçilmiş işçilik ve Personel > Kurallar'da bir prim kuralı gerekir."
-              columns={[
-                {
-                  key: "name",
-                  label: term("resource"),
-                  isAlwaysVisible: true,
-                  render: (row) => (
-                    <Reference
-                      text={row.name}
-                      onOpen={open("person", row.staffId)}
-                    />
-                  ),
-                },
-                {
-                  key: "orders",
-                  label: term("workOrder.plural"),
-                  render: (row) =>
-                    row.workOrders.length === 0
-                      ? "–"
-                      : row.workOrders.map((order, index) => (
-                          <Fragment key={`${order.reference}-${String(index)}`}>
-                            {index === 0 ? null : ", "}
-                            <Reference
-                              text={order.reference}
-                              onOpen={open("work-order", order.workOrderId)}
-                            />
-                            {` (${formatMoney(order.amount)})`}
-                          </Fragment>
-                        )),
-                },
-                {
-                  key: "base",
-                  label: "İşçilik matrahı",
-                  isMoney: true,
-                  readOnly: "computed",
-                  render: (row) => formatMoney(row.baseAmount),
-                },
-                {
-                  key: "deduction",
-                  label: "Kesinti",
-                  isMoney: true,
-                  readOnly: "computed",
-                  render: (row) => formatMoney(row.deductionAmount),
-                },
-                {
-                  key: "payable",
-                  label: "Prim",
-                  isMoney: true,
-                  readOnly: "computed",
-                  isAlwaysVisible: true,
-                  render: (row) => formatMoney(row.payableAmount),
-                },
-              ]}
-            />
-          ),
-        },
-        {
-          id: "approve",
-          label: "Onay",
-          render: () => (
-            <FormGrid>
-              <FormGridItem span={6}>
-                <TotalsList
-                  items={[
-                    { term: "Ay", description: result?.label ?? "–" },
-                    {
-                      term: term("resource"),
-                      description: String(
-                        (result?.entries ?? []).filter(
-                          (entry) => entry.payableAmount > 0
-                        ).length
-                      ),
-                    },
-                    {
-                      term: "Toplam prim",
-                      description: formatMoney(
-                        result?.period?.totalAmount ?? 0
-                      ),
-                      isTotal: true,
-                    },
-                  ]}
-                />
-              </FormGridItem>
-              <FormGridItem span={6}>
-                {result?.period === null || result === null ? null : (
-                  <Button
-                    type="button"
-                    variant={UIVariant.SECONDARY}
-                    onClick={() =>
-                      void print({
-                        output: "commission-statement",
-                        record: (result.period as { id: string }).id,
-                      })
-                    }
-                  >
-                    Prim dökümünü yazdır
-                  </Button>
-                )}
-                <p>
-                  {isApproved
-                    ? "Bu ayın primi onaylandı ve her kişinin hesabına geçti."
-                    : "Onaylayınca her kişinin primi hesabına alacak olarak geçer ve ay kilitlenir; ödeme Personel'den Ödeme yap ile yapılır."}
-                </p>
-              </FormGridItem>
-            </FormGrid>
-          ),
-        },
-      ]}
-    />
+      toolbar={
+        <Select<string>
+          label="Ay"
+          options={monthOptions()}
+          value={month}
+          onChange={setMonth}
+          testId="commission-month-picker"
+        />
+      }
+      footer={
+        <>
+          <span data-testid="commission-lock">
+            {isApproved
+              ? "Bu ayın primi onaylandı ve her kişinin hesabına geçti; onaylı prim değişmez."
+              : "Onaylayınca her kişinin primi hesabına alacak olarak geçer ve ay kilitlenir; ödeme Personel'den Ödeme yap ile yapılır."}
+          </span>
+          <span className="hd-service-actions">
+            {!isApproved || entries.length === 0 ? null : (
+              <Button
+                type="button"
+                variant={UIVariant.SECONDARY}
+                onClick={() =>
+                  void print({
+                    output: "commission-statement",
+                    record: period.id,
+                  })
+                }
+              >
+                Prim dökümünü yazdır
+              </Button>
+            )}
+            {isApproved ? null : (
+              <WriteButton
+                type="button"
+                disabled={entries.length === 0 || isSaving || load.isLoading}
+                onClick={() => void approve()}
+              >
+                Primi onayla
+              </WriteButton>
+            )}
+          </span>
+        </>
+      }
+    >
+      <TableCard
+        title="Kişi başına prim"
+        totals={
+          <TotalsList
+            items={[
+              {
+                term: "Toplam prim",
+                description: formatMoney(result?.totalAmount ?? 0),
+                isTotal: true,
+              },
+            ]}
+          />
+        }
+      >
+        <PatternState
+          isLoading={result === null && load.error === null}
+          error={load.error}
+          onRetry={load.reload}
+        >
+          <DataTable<MonthPrim["entries"][number]>
+            label="Kişi başına prim"
+            rows={entries}
+            getRowKey={(row) => row.staffId}
+            emptyMessage="Bu ay prim doğuran iş yok: biten iş, ustası seçilmiş işçilik ve Personel > Kurallar'da bir prim kuralı gerekir."
+            columns={[
+              {
+                key: "name",
+                label: term("resource"),
+                isAlwaysVisible: true,
+                render: (row) => (
+                  <Reference
+                    text={row.name}
+                    onOpen={open("person", row.staffId)}
+                  />
+                ),
+              },
+              {
+                key: "orders",
+                label: term("workOrder.plural"),
+                render: (row) =>
+                  row.workOrders.length === 0
+                    ? "–"
+                    : row.workOrders.map((order, index) => (
+                        <Fragment key={`${order.reference}-${String(index)}`}>
+                          {index === 0 ? null : ", "}
+                          <Reference
+                            text={order.reference}
+                            onOpen={open("work-order", order.workOrderId)}
+                          />
+                          {` (${formatMoney(order.amount)})`}
+                        </Fragment>
+                      )),
+              },
+              {
+                key: "base",
+                label: "İşçilik matrahı",
+                isMoney: true,
+                readOnly: "computed",
+                render: (row) => formatMoney(row.baseAmount),
+              },
+              {
+                key: "deduction",
+                label: "Kesinti",
+                isMoney: true,
+                readOnly: "computed",
+                render: (row) => formatMoney(row.deductionAmount),
+              },
+              {
+                key: "payable",
+                label: "Prim",
+                isMoney: true,
+                readOnly: "computed",
+                isAlwaysVisible: true,
+                render: (row) => formatMoney(row.payableAmount),
+              },
+            ]}
+          />
+        </PatternState>
+      </TableCard>
+    </Page>
   );
 };
 
-export { CommissionMonthWizard, PersonnelPage, PersonPage };
+export { CommissionMonthPage, PersonnelPage, PersonPage };

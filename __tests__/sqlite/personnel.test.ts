@@ -595,6 +595,56 @@ describe("personnel: the staff ledger (tek hesap)", () => {
     SLOW
   );
   it(
+    "shows a month's prim without writing it, and approves only what was shown",
+    () => {
+      const world = createTestWorld({
+        now: () => Date.parse("2026-12-20T09:00:00.000Z"),
+      });
+      try {
+        create(world);
+        const month = (which: string) =>
+          world.call("commission.month", { month: which });
+        const written = () =>
+          world.read(
+            "SELECT (SELECT COUNT(*) FROM commission_period) AS periods, (SELECT COUNT(*) FROM data_journal) AS journal"
+          );
+        const before = written();
+        expect(valueOf(month("2026-12"))).toMatchObject({
+          period: null,
+          totalAmount: 0,
+          entries: [],
+        });
+        expect(written()).toEqual(before);
+        const approve = (expected: { staffId: string; amount: number }[]) =>
+          world.call("commission.period.approve", {
+            month: "2026-12",
+            expected,
+          });
+        expect(
+          refusalOf(approve([{ staffId: "gone", amount: 100 }]))
+        ).toMatchObject({ code: "CONFLICT", reason: "commissionChanged" });
+        expect(written()).toEqual(before);
+        valueOf(approve([]));
+        expect(valueOf(month("2026-12"))).toMatchObject({
+          period: { status: "approved" },
+        });
+        // Approved once.
+        expect(refusalOf(approve([])).code).toBe("PERIOD_LOCKED");
+        // A period of other days covers a part of November: said, not hidden.
+        valueOf(
+          world.call("commission.period.compute", {
+            startsOn: "2026-11-10",
+            endsOn: "2026-11-20",
+          })
+        );
+        expect(month("2026-11")).toMatchObject({ ok: false });
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+  it(
     "covers the edges: skills, no salary, a long service, a debt and an own expense removed",
     () => {
       const world = createTestWorld({

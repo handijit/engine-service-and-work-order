@@ -13,7 +13,10 @@ import type {
 import { createCommissionService } from "@handijitcom/domain-commission/sqlite";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
-import { COMMISSION_RULE } from "@handijitcom/engine-service-and-work-order";
+import {
+  COMMISSION_RULE,
+  serviceError,
+} from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
 import { FINISH_LINE_NET_SQL, finishLinesSql } from "../finished-jobs";
@@ -26,6 +29,8 @@ import type { ServiceWorld } from "../world";
 const id = z.string().min(1);
 const version = z.number().int().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
 const MONTHS = [
   "Ocak",
@@ -64,6 +69,9 @@ const monthDays = (month: string): { startsOn: string; endsOn: string } => {
     endsOn: `${month}-${String(last).padStart(2, "0")}`,
   };
 };
+
+/** Thrown to undo a preview's writes. */
+const UNDONE = new Error("The preview's writes are undone.");
 
 /** A work order line's source type, as a fact names it. */
 const LINE_TYPE = "workorder.line";
@@ -409,6 +417,68 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     });
   };
 
+  /** The period of a month's whole days, or null. */
+  const monthPeriod = ({ startsOn, endsOn }: ReturnType<typeof monthDays>) =>
+    commission.periods
+      .list()
+      .find((each) => each.startsOn === startsOn && each.endsOn === endsOn) ??
+    null;
+
+  /** Opens the month's period unless it has one and computes it from its work orders. */
+  const computeMonth = (month: string) => {
+    const days = monthDays(month);
+    const period =
+      monthPeriod(days) ??
+      commission.periods.create({
+        ...days,
+        label: periodLabel(days.startsOn, days.endsOn),
+      });
+    return commission.periods.compute(
+      period.id,
+      period.version,
+      factsOf(period.startsOn, period.endsOn)
+    ).period;
+  };
+
+  /**
+   * What a write would answer, with nothing written: it runs in a transaction that is always
+   * undone, so that the month shown is exactly the one its approval writes.
+   */
+  const preview = <T>(work: () => T): T => {
+    const answers: T[] = [];
+    try {
+      world.transaction(() => {
+        answers.push(work());
+        throw UNDONE;
+      });
+    } catch (error) {
+      if (error !== UNDONE) throw error;
+    }
+    return answers[0] as T;
+  };
+
+  /**
+   * Approving locks the period (domain-commission, PERIOD_LOCKED: it is never computed or reverted
+   * again) and, with Personel, posts each person's payable to their account in the same
+   * transaction; there is no separate "paid" step.
+   */
+  const approve = (periodId: string, stored: number) => {
+    const approved = commission.periods.approve(periodId, stored);
+    // The engine's periods have no approval steps: one approval locks them.
+    const post = world.registry.staffLedger.postCommission;
+    if (post !== null)
+      post({
+        periodId: approved.id,
+        label: approved.label,
+        endsOn: approved.endsOn,
+        lines: commission.statement.get(approved.id).entries.map((entry) => ({
+          staffId: entry.staffId,
+          amount: entry.payableAmount,
+        })),
+      });
+    return approved;
+  };
+
   if (world.isModuleOn("commission")) {
     // Personel's Prim tab: the person's last twelve periods that pay them anything.
     world.registry.commission.ofStaff = (staffId) =>
@@ -502,50 +572,60 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
         );
       },
     }),
-    // Approving locks the period (domain-commission, PERIOD_LOCKED: it is never computed or
-    // reverted again) and, with Personel, posts each person's payable to their account in the
-    // same transaction; there is no separate "paid" step.
+    // A period as it was computed, or a month as the screen shows it: opened, computed and approved
+    // in one write, refused when it no longer pays each person what they saw.
     "commission.period.approve": operation({
-      input: z.object({ id, version }),
+      input: z.union([
+        z.object({ id, version }),
+        z.object({
+          month,
+          expected: z.array(
+            z.object({ staffId: id, amount: z.number().int() })
+          ),
+        }),
+      ]),
       write: true,
-      run: ({ id: periodId, version: stored }) => {
-        const approved = commission.periods.approve(periodId, stored);
-        // The engine's periods have no approval steps: one approval locks them.
-        const post = world.registry.staffLedger.postCommission;
-        if (post !== null)
-          post({
-            periodId: approved.id,
-            label: approved.label,
-            endsOn: approved.endsOn,
-            lines: commission.statement
-              .get(approved.id)
-              .entries.map((entry) => ({
-                staffId: entry.staffId,
-                amount: entry.payableAmount,
-              })),
+      run: (input) => {
+        if ("id" in input) return approve(input.id, input.version);
+        const period = computeMonth(input.month);
+        const shown = new Map(
+          input.expected.map((each) => [each.staffId, each.amount])
+        );
+        const { entries } = commission.statement.get(period.id);
+        if (
+          entries.length !== shown.size ||
+          entries.some(
+            (entry) => shown.get(entry.staffId) !== entry.payableAmount
+          )
+        )
+          throw serviceError("CONFLICT", world.texts.commissionChanged, {
+            details: { reason: "commissionChanged" },
           });
-        return approved;
+        return approve(period.id, period.version);
       },
     }),
-    // A month's period ("Ayın primini hesapla"): the period of the month's whole days, if any,
-    // with each person's prim and the work orders it comes from.
+    // A month ("Ayın primini hesapla"): its period, if it has one, with each person's prim and the
+    // work orders it comes from; computed as it stands now, without writing, until it is approved.
     "commission.month": operation({
-      input: z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }),
-      run: ({ month }) => {
-        const { startsOn, endsOn } = monthDays(month);
-        const period =
-          commission.periods
-            .list()
-            .find(
-              (each) => each.startsOn === startsOn && each.endsOn === endsOn
-            ) ?? null;
+      input: z.object({ month }),
+      run: (input) => {
+        const days = monthDays(input.month);
+        const period = monthPeriod(days);
+        const read = (id: string, totalAmount: number) => ({
+          totalAmount,
+          entries: basisOf(id),
+        });
         return {
-          month,
-          startsOn,
-          endsOn,
-          label: periodLabel(startsOn, endsOn),
+          month: input.month,
+          ...days,
+          label: periodLabel(days.startsOn, days.endsOn),
           period,
-          entries: period === null ? [] : basisOf(period.id),
+          ...(period !== null && ["approved", "paid"].includes(period.status)
+            ? read(period.id, period.totalAmount)
+            : preview(() => {
+                const computed = computeMonth(input.month);
+                return read(computed.id, computed.totalAmount);
+              })),
         };
       },
     }),

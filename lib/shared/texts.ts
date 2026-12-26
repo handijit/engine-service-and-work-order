@@ -97,6 +97,9 @@ const SERVICE_TEXTS = Object.freeze({
   /** The page shows an older state of the job. */
   workOrderChanged:
     "{term:workOrder} bu arada değişti; sayfayı yenileyip yeniden deneyin.",
+  /** The month's prim is not what the screen showed when it was approved. */
+  commissionChanged:
+    "Prim siz bakarken değişti; yeni tutarlar gösteriliyor. Kontrol edip yeniden onaylayın.",
   labelMismatch:
     "Okutulan etiket bu {lower:workOrder.gen} değil; doğru etiketi okutun.",
   labelKindUnknown: "Bu etiket türü tanımlı değil.",

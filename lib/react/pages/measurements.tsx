@@ -283,7 +283,7 @@ const MeasurementsTab = ({
       {filling === null ? null : (
         <MeasurementDialog
           workOrder={workOrder}
-          form={filling}
+          forms={[filling]}
           onClose={() => setFilling(null)}
           onSaved={() => {
             setFilling(null);
@@ -295,25 +295,19 @@ const MeasurementsTab = ({
   );
 };
 
-/**
- * Ölçüm gir (FormDialog by the form's field count): each field by its kind, a measurement with
- * its unit and its normal band under it, the object's previous value as its hint.
- */
-const MeasurementDialog = ({
-  workOrder,
-  form,
-  onClose,
-  onSaved,
-}: {
-  readonly workOrder: string;
-  readonly form: OrderForms["forms"][number];
-  readonly onClose: () => void;
-  readonly onSaved: () => void;
-}): ReactElement => {
-  const { call } = useService();
+/** What is typed in a form and not saved yet. */
+type FormDraft = {
+  readonly texts: Readonly<Record<string, string>>;
+  readonly checks: Readonly<Record<string, boolean>>;
+  readonly errors: Readonly<Record<string, string>>;
+  readonly isTouched: boolean;
+};
+
+/** A form as it opens: with what it was filled with before, else empty. */
+const draftOf = (form: OrderForms["forms"][number]): FormDraft => {
   const initial = form.filled?.answers ?? {};
-  const [texts, setTexts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
+  return {
+    texts: Object.fromEntries(
       form.fields.map((field) => {
         const value = initial[field.code];
         if (
@@ -326,10 +320,8 @@ const MeasurementDialog = ({
           ];
         return [field.code, typeof value === "string" ? value : ""];
       })
-    )
-  );
-  const [checks, setChecks] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(
+    ),
+    checks: Object.fromEntries(
       form.fields
         .filter((field) => field.kind === "yes_no")
         .map((field) => [
@@ -338,11 +330,55 @@ const MeasurementDialog = ({
             ? (initial[field.code] as boolean)
             : field.normal === true,
         ])
-    )
+    ),
+    errors: {},
+    isTouched: false,
+  };
+};
+
+/**
+ * Ölçüm gir (FormDialog by the form's field count): each field by its kind, a measurement with
+ * its unit and its normal band under it, the object's previous value as its hint. A device with
+ * several forms has the form as its first field; what is typed in one waits while another is open,
+ * and the window stays until every form written in is saved.
+ */
+const MeasurementDialog = ({
+  workOrder,
+  forms,
+  onClose,
+  onSaved,
+}: {
+  readonly workOrder: string;
+  readonly forms: readonly [
+    OrderForms["forms"][number],
+    ...OrderForms["forms"][number][],
+  ];
+  readonly onClose: () => void;
+  readonly onSaved: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  const [chosen, setChosen] = useState(forms[0].template);
+  const form = forms.find((each) => each.template === chosen) ?? forms[0];
+  const [drafts, setDrafts] = useState<Readonly<Record<string, FormDraft>>>(
+    () =>
+      Object.fromEntries(forms.map((each) => [each.template, draftOf(each)]))
   );
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const { texts, checks, errors } = drafts[form.template] ?? draftOf(form);
+  const change = (part: Partial<FormDraft>): void =>
+    setDrafts((all) => ({
+      ...all,
+      [form.template]: {
+        ...(all[form.template] ?? draftOf(form)),
+        ...part,
+      },
+    }));
+  const setTexts = (next: FormDraft["texts"]): void =>
+    change({ texts: next, isTouched: true });
+  const setChecks = (next: FormDraft["checks"]): void =>
+    change({ checks: next, isTouched: true });
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
+  const [isAnySaved, setAnySaved] = useState(false);
   const submit = async (): Promise<void> => {
     const values: Record<string, unknown> = {};
     const found: Record<string, string> = {};
@@ -361,7 +397,7 @@ const MeasurementDialog = ({
         else values[field.code] = text === "" ? null : text;
       } else values[field.code] = text.trim() === "" ? null : text.trim();
     }
-    setErrors(found);
+    change({ errors: found });
     if (Object.keys(found).length > 0) return;
     setSaving(true);
     try {
@@ -374,7 +410,22 @@ const MeasurementDialog = ({
           ? "Ölçüm kaydedildi."
           : `Ölçüm kaydedildi; sınır dışı: ${done.outOfNormal.join(", ")}.`
       );
-      onSaved();
+      const waiting = forms.find(
+        (each) =>
+          each.template !== form.template &&
+          drafts[each.template]?.isTouched === true
+      );
+      if (waiting === undefined) {
+        onSaved();
+        return;
+      }
+      // Something is typed in another form too: it opens, to be saved as well.
+      change({ isTouched: false });
+      setAnySaved(true);
+      setError(null);
+      setSaving(false);
+      setChosen(waiting.template);
+      toast.info(`${waiting.name} formunda yazdıklarınız henüz kaydedilmedi.`);
     } catch (cause) {
       setError(sayError(cause));
       setSaving(false);
@@ -384,15 +435,37 @@ const MeasurementDialog = ({
   return (
     <WriteFormDialog
       isOpen
-      onClose={onClose}
-      title={form.name}
+      onClose={isAnySaved ? onSaved : onClose}
+      title={forms.length === 1 ? form.name : "Ölçüm"}
       submitLabel="Ölçümü kaydet"
       onSubmit={submit}
       isSubmitting={isSaving}
+      isDirty={Object.values(drafts).some((draft) => draft.isTouched)}
       error={error}
       testId="measurement-dialog"
     >
       <FormGrid>
+        {forms.length === 1 ? null : (
+          <FormGridItem span={12}>
+            <Field label="Form" isRequired>
+              {(props) => (
+                <Select<string>
+                  id={props.id}
+                  label="Form"
+                  options={forms.map((each) => ({
+                    value: each.template,
+                    label: each.name,
+                  }))}
+                  value={form.template}
+                  onChange={(value) => {
+                    setError(null);
+                    setChosen(value);
+                  }}
+                />
+              )}
+            </Field>
+          </FormGridItem>
+        )}
         {form.fields.map((field) => {
           const hint = [
             field.kind === "measurement" && bandText(field) !== "–"

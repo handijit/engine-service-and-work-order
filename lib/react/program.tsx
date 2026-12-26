@@ -56,7 +56,7 @@ import { PartPage } from "./pages/part";
 import { PartsPage } from "./pages/parts";
 import { PurchaseOrderPage } from "./pages/purchase-order";
 import {
-  CommissionMonthWizard,
+  CommissionMonthPage,
   PersonnelPage,
   PersonPage,
 } from "./pages/personnel";
@@ -289,7 +289,7 @@ const screenOf = (
       );
     case "commission-month":
       if (!hasModule(profile, "commission")) return <TodayPage />;
-      return <CommissionMonthWizard />;
+      return <CommissionMonthPage />;
     // A route of a screen the program does not have opens Bugün.
     default:
       return <TodayPage />;

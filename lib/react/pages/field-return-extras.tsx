@@ -1,13 +1,4 @@
-import { WriteFormDialog } from "@handijitcom/app-kit/react";
-import {
-  Button,
-  Field,
-  FormGrid,
-  FormGridItem,
-  Select,
-  UISize,
-  UIVariant,
-} from "@handijitcom/ui";
+import { Button, UISize, UIVariant } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
@@ -16,11 +7,9 @@ import { MeasurementDialog } from "./measurements";
 import type { OrderForms } from "./measurements";
 import { JobPartsDialog } from "./work-order-lines";
 
-type Form = OrderForms["forms"][number];
-
 /**
  * Saha dönüşü's Ölçüm ve parça (the `measurements` module; kombi servis K3): on an open job's row,
- * "Ölçüm" fills its device's measurement form (a device with several forms asks which first) and
+ * "Ölçüm" fills its device's measurement form (one of several is chosen in the same window) and
  * "Parça" opens the job's parts, typed as on the work order.
  */
 const FieldReturnExtras = ({
@@ -30,33 +19,20 @@ const FieldReturnExtras = ({
 }): ReactElement => {
   const { call } = useService();
   const [round, setRound] = useState(0);
-  const [dialog, setDialog] = useState<
-    | { kind: "choose" }
-    | { kind: "measure"; form: Form }
-    | { kind: "part" }
-    | null
-  >(null);
+  const [dialog, setDialog] = useState<"measure" | "part" | null>(null);
   const load = useLoad(
     () => call<OrderForms>("forms.measurement.ofWorkOrder", { workOrder }),
     [workOrder, round]
   );
-  const forms = load.data?.forms ?? [];
-  const measure = (): void => {
-    const [only] = forms;
-    setDialog(
-      forms.length === 1 && only !== undefined
-        ? { kind: "measure", form: only }
-        : { kind: "choose" }
-    );
-  };
+  const [first, ...others] = load.data?.forms ?? [];
   return (
     <span className="hd-service-actions hd-service-nowrap">
-      {forms.length === 0 ? null : (
+      {first === undefined ? null : (
         <Button
           type="button"
           size={UISize.SMALL}
           variant={UIVariant.SECONDARY}
-          onClick={measure}
+          onClick={() => setDialog("measure")}
         >
           Ölçüm
         </Button>
@@ -65,21 +41,14 @@ const FieldReturnExtras = ({
         type="button"
         size={UISize.SMALL}
         variant={UIVariant.SECONDARY}
-        onClick={() => setDialog({ kind: "part" })}
+        onClick={() => setDialog("part")}
       >
         Parça
       </Button>
-      {dialog?.kind === "choose" ? (
-        <FormChooser
-          forms={forms}
-          onClose={() => setDialog(null)}
-          onChosen={(form) => setDialog({ kind: "measure", form })}
-        />
-      ) : null}
-      {dialog?.kind === "measure" ? (
+      {dialog === "measure" && first !== undefined ? (
         <MeasurementDialog
           workOrder={workOrder}
-          form={dialog.form}
+          forms={[first, ...others]}
           onClose={() => setDialog(null)}
           onSaved={() => {
             setDialog(null);
@@ -87,59 +56,10 @@ const FieldReturnExtras = ({
           }}
         />
       ) : null}
-      {dialog?.kind === "part" ? (
+      {dialog === "part" ? (
         <JobPartsDialog workOrder={workOrder} onClose={() => setDialog(null)} />
       ) : null}
     </span>
-  );
-};
-
-/** Ölçüm formu (FormDialog 480): which of the device's forms to fill (a klima's two). */
-const FormChooser = ({
-  forms,
-  onClose,
-  onChosen,
-}: {
-  readonly forms: readonly Form[];
-  readonly onClose: () => void;
-  readonly onChosen: (form: Form) => void;
-}): ReactElement => {
-  const [chosen, setChosen] = useState<string | null>(
-    forms[0]?.template ?? null
-  );
-  return (
-    <WriteFormDialog
-      isWrite={false}
-      isOpen
-      onClose={onClose}
-      title="Ölçüm formu"
-      submitLabel="Devam"
-      onSubmit={() => {
-        const form = forms.find((each) => each.template === chosen);
-        if (form !== undefined) onChosen(form);
-      }}
-      size="compact"
-      testId="measurement-form-chooser"
-    >
-      <FormGrid>
-        <FormGridItem span={12}>
-          <Field label="Form" isRequired>
-            {(props) => (
-              <Select<string>
-                id={props.id}
-                label="Form"
-                options={forms.map((form) => ({
-                  value: form.template,
-                  label: form.name,
-                }))}
-                value={chosen}
-                onChange={setChosen}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-      </FormGrid>
-    </WriteFormDialog>
   );
 };
 

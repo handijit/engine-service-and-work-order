@@ -28,7 +28,7 @@ const storageHelp = (
           lastiğin yanağındaki gibi (205/55 R16 91V), markayı, sezonu, adedi,
           DOT üretim haftasını ve en düşük diş derinliğini yazın. İsterseniz
           fotoğraf ekleyin. Takım daha önce geldiyse Kabul tarihini değiştirin.
-          Son adımda program ilk uygun boş gözü önerir; Takımı rafa koy ile
+          Program ilk uygun boş gözü aynı ekranda önerir; Takımı rafa koy ile
           takım göze konur ve etiketi yazdırılır.
         </p>
       ),

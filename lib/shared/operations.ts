@@ -37,7 +37,7 @@ const COLLECT = "service.billing.collect";
  * `commission.statement.print` is main's `outputs:print` of `commission-statement`, whose data
  * `commission.statement` also gives the screen; `commission.period.list` lists the periods;
  * `commission.month` reads a month's period and each person's prim with its work orders (Personel's
- * "Ayın primini hesapla"). `messaging.trigger` is inner work: a work
+ * "Ayın primini hesapla"), computed without writing until its approval. `messaging.trigger` is inner work: a work
  * order's event runs it in its write.
  *
  * Personel (the staff ledger of domain-employee): `personnel.summary` is the list's month,

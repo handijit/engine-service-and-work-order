@@ -122,14 +122,17 @@ const finishedJobs = (world: ServiceWorld): FinishedJobs => {
        FROM service_work_order_fault WHERE work_order_id = ? AND deleted_at IS NULL ORDER BY 1)`
   );
   const factsOf = (order: WorkOrder): FinishFacts => {
-    const coverage = coverageOf.get(order.id) as
-      { coverage_type: string; payer_account_id: string | null } | undefined;
+    // A work order is opened with its coverage, and keeps one.
+    const coverage = coverageOf.get(order.id) as Pick<
+      FinishFacts,
+      "coverage_type" | "payer_account_id"
+    >;
     const [profit] = workOrders.profitability({ workOrderIds: [order.id] });
     return {
       type_id: order.typeId,
       account_id: order.customerAccountId,
-      coverage_type: coverage?.coverage_type ?? "paid",
-      payer_account_id: coverage?.payer_account_id ?? null,
+      coverage_type: coverage.coverage_type,
+      payer_account_id: coverage.payer_account_id,
       return_job: order.returnJob,
       ...(amountOf.get(order.id) as Pick<
         FinishFacts,
@@ -183,16 +186,15 @@ const finishedJobs = (world: ServiceWorld): FinishedJobs => {
 
   return {
     sync: (orderId) => {
-      const order = workOrders.getWorkOrder({ id: orderId });
+      // Asked of a job just written: a deleted one, which never ended, tells nothing.
+      const order = workOrders.getWorkOrder({ id: orderId }) as WorkOrder;
       const row = standing(orderId);
-      const isDone =
-        order !== null &&
-        ["completed", "delivered", "closed"].includes(order.status);
+      const isDone = ["completed", "delivered", "closed"].includes(
+        order.status
+      );
       if (row === undefined && !isDone) return;
-      // A job is never told to have ended before it came.
-      const today = world.bookedOn();
-      const day =
-        order !== null && order.openedOn > today ? order.openedOn : today;
+      // Never before the day it came: the file's clock does not go back.
+      const day = world.bookedOn();
       const isDelivered = isDone && order.status !== "completed";
       const facts = isDone ? factsOf(order) : null;
       if (row !== undefined && facts !== null && isSame(row, facts)) {

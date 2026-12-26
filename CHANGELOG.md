@@ -40,6 +40,13 @@ registered report (`readPastReports` of `/testing`, for the programs' own report
 
 - An employee with a salary, a payment, a prim or a job, a person's place in the plan with work in it, and a job of an
   earlier day are not deleted; the refusal says why and names the way ("Ayrıldı", "İptal et").
+- "Ayın primini hesapla" is one screen: the month (the last one chosen), each person's prim, the total and the approval
+  beside the sentence that says it locks the month. Looking at a month writes nothing (`commission.month`);
+  `commission.period.approve` takes the month with what the screen showed, opens, computes and approves it in one write,
+  and refuses it when the prim has changed meanwhile. The statement is printed once the month is approved.
+- "Ölçüm" opens at once on a device with several forms: the form is chosen on top of the window, and what is typed in
+  one form stays while another is open.
+- The help on storage names the one-screen intake.
 - "Yaklaşan periyodik işler" and "Sözleşme yenileme takvimi" have no "Gün": they tell how things stand today.
 - The account's statement on the screen begins with what was owed before its range. Asks for `app-kit` 8.25.
 - The schema's step 4: the ends of the jobs day by day (`service_job_finish`, `service_job_finish_line`), the past

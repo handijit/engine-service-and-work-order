@@ -156,6 +156,16 @@ describe("the quantity counted on a shelf", () => {
       });
       expect(onHand()).toBe(30_000);
       expect(costs()).toEqual({ average: 4_000_000, value: 120_000 });
+      // Counted again on no shelf.
+      valueOf(
+        world.call("parts.stock.count", {
+          product: part,
+          counted: 20_000,
+          seen: 30_000,
+          place: { warehouse: place?.warehouseId, location: null },
+        })
+      );
+      expect(onHand()).toBe(20_000);
     },
     SLOW
   );
@@ -232,7 +242,7 @@ describe("the quantity counted on a shelf", () => {
     () => {
       enter(100_000);
       const [movement] = count(70_000).movements as [string];
-      for (const note of ["Sayım", "", "Kırık", "Kırık çıktı"]) {
+      for (const note of ["", "Sayım", "", "Kırık", "Kırık çıktı"]) {
         valueOf(world.call("parts.stock.note", { movement, note }));
         expect(movements().find((row) => row.id === movement)?.note).toBe(
           note === "" ? null : note

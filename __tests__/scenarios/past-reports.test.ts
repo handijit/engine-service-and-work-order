@@ -14,6 +14,7 @@ import {
   setLabour,
   SLOW,
   valueOf,
+  writer,
 } from "../support/world";
 
 const DAY = "2026-12-31";
@@ -703,6 +704,181 @@ describe("who and what the past knows", () => {
         );
       } finally {
         world.close();
+      }
+    },
+    SLOW
+  );
+});
+
+describe("what changes on a later day", () => {
+  it(
+    "leaves a past job's own day, a past plan and the capacity of the days before",
+    () => {
+      const set = shop();
+      const { world, go, account, type, usta, resource } = set;
+      try {
+        // Entered today for two days ago; its price is set right two days on.
+        const { workOrder: past } = valueOf<{ workOrder: { id: string } }>(
+          world.call("intake.finish", {
+            object: save(world, "vehicle.profile", {
+              plate: "34 GG 101",
+              owner: account,
+            }).object,
+            type,
+            receivedOn: "2026-12-28",
+            deliveredOn: "2026-12-29",
+          })
+        );
+        setLabour(world, past.id, { unitPrice: 10_000_000, employee: usta });
+        const planned = job(set, DAY, "09:00");
+        const net = (day: string): number =>
+          sumOf(
+            reportRows(world, "R16", on(day)).filter(
+              (row) => row.account === "Ayşe Yılmaz"
+            ),
+            "net"
+          );
+        const load = (day: string): unknown =>
+          reportRows(world, "R05", on(day)).find(
+            (row) => row.name === "Hasan Usta"
+          );
+        const told = net("2026-12-29");
+        expect(told).toBeGreaterThan(0);
+        const loaded = load(DAY);
+        go(LATER);
+        setLabour(world, past.id, { unitPrice: 12_000_000 });
+        expect(net("2026-12-29")).toBe(told);
+        expect(net(LATER)).toBe(Math.round(told / 5));
+
+        const capacity = (minutes: number): void => {
+          save(world, "planning.resource", {
+            id: resource,
+            version: rowOf(world.call("planning.resource:get", resource))
+              .version,
+            daily_capacity_min: minutes,
+          });
+        };
+        capacity(240);
+        capacity(120);
+        // Planned again for the same hour of the past day: nothing of it moved.
+        valueOf(
+          world.call("planning.assign", {
+            workOrder: planned,
+            resources: [resource],
+            startsAt: `${DAY}T10:00`,
+            durationMin: 60,
+            override: "Test",
+          })
+        );
+        expect(load(DAY)).toEqual(loaded);
+        expect(load(LATER)).toMatchObject({ capacity_min: 120 });
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "takes back a job completed before its ends were kept, with nothing it was not told",
+    () => {
+      const set = shop();
+      const { world, go } = set;
+      try {
+        const id = job(set, DAY, "09:00");
+        deliver(world, id);
+        // As the schema's step 4 wrote a job of an older file that was completed, not delivered.
+        const db = writer(world);
+        db.prepare(
+          "UPDATE service_job_finish SET cost = NULL, delivered_on = NULL WHERE work_order_id = ?"
+        ).run(id);
+        db.close();
+        const mine = (day: string) =>
+          reportRows(world, "R16", on(day)).filter(
+            (row) => row.account === "Ayşe Yılmaz"
+          );
+        const [told] = mine(DAY);
+        expect(told?.net).toBeGreaterThan(0);
+        go(LATER);
+        step(world, id, "reopen", "Eksik kaldı");
+        expect(mine(DAY)).toEqual([told]);
+        expect(mine(LATER)).toMatchObject([
+          { count: -1, net: -Number(told?.net) },
+        ]);
+        // The computer's clock is set back: the job still does not end before it came.
+        const late = job(set, LATER, "10:00");
+        go("2027-01-01");
+        deliver(world, late);
+        expect(
+          world.read(
+            "SELECT day, delivered_on FROM service_job_finish WHERE work_order_id = ?",
+            late
+          )
+        ).toEqual([{ day: LATER, delivered_on: LATER }]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+});
+
+describe("the guard itself", () => {
+  it(
+    "leaves out a report without a period, and says a refusal and a report longer than a page",
+    () => {
+      const column = { key: "n", label: "Sıra", kind: "integer" as const };
+      const report = (no: string, sql: string, filters: object[]) => ({
+        module: "workorder" as const,
+        no,
+        title: no,
+        description: no,
+        keywords: "",
+        source: () => ({ sql }),
+        rowKey: "id",
+        columns: [column],
+        filters,
+      });
+      const guarded = (rows: number): TestWorld =>
+        createTestWorld({
+          sector: {
+            reports: [
+              report("R91", "SELECT 1 AS id, 1 AS n", []),
+              report(
+                "R92",
+                `WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < ${String(rows)})
+                 SELECT n AS id, n, '${DAY}' AS day FROM c`,
+                [
+                  {
+                    key: "period",
+                    label: "Gün",
+                    type: "dateRange",
+                    column: "day",
+                  },
+                ]
+              ),
+            ] as never,
+          },
+        });
+      const short = guarded(2);
+      try {
+        const told = readPastReports(short, on(DAY));
+        expect(told.R91).toBeUndefined();
+        expect(told.R92).toHaveLength(2);
+        expect(() =>
+          readPastReports(
+            { ...short, call: () => ({ ok: false, message: "Yok." }) } as never,
+            on(DAY)
+          )
+        ).toThrow("dashboard.report.list: Yok.");
+      } finally {
+        short.close();
+      }
+      const long = guarded(2001);
+      try {
+        expect(() => readPastReports(long, on(DAY))).toThrow("R92: more rows");
+      } finally {
+        long.close();
       }
     },
     SLOW
