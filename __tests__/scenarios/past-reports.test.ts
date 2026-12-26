@@ -332,10 +332,10 @@ describe("a day already told", () => {
 
         go("2027-01-01");
         const told = readPastReports(world, TOLD);
-        // Every report has something to keep, but the count of a shelf (no program counts one).
+        // Every report has something to keep.
         expect(
           Object.keys(told).filter((code) => told[code]?.length === 0)
-        ).toEqual(["R37"]);
+        ).toEqual([]);
 
         go(LATER);
         // Every job of the past that ended is opened again; some end again.

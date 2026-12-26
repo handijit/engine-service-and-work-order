@@ -25,7 +25,6 @@ registered report (`readPastReports` of `/testing`, for the programs' own report
   capacity of the days before it was changed.
 - "Parça bekleyenler", "Ziyaret uyumu": a part given up and a visit cancelled after its day stay, as "İptal".
 - "Tekrarlayan arızalar" counts the days from the earlier job's end before the repeat, not from a later one.
-- "Sayım farkı" lists the counts' differences again; it looked for a movement kind the stock does not have.
 - A past job changed on a later day than it was entered on writes the difference on that day, in the account too.
 
 ### Changed
@@ -33,6 +32,7 @@ registered report (`readPastReports` of `/testing`, for the programs' own report
 - An employee with a salary, a payment, a prim or a job, a person's place in the plan with work in it, and a job of an
   earlier day are not deleted; the refusal says why and names the way ("Ayrıldı", "İptal et").
 - "Yaklaşan periyodik işler" and "Sözleşme yenileme takvimi" have no "Gün": they tell how things stand today.
+- "Eksi stok ve eksik parçayla iş emirleri" no longer names count differences: no screen writes one.
 - The account's statement on the screen begins with what was owed before its range. Asks for `app-kit` 8.25.
 - The schema's step 4: the ends of the jobs day by day (`service_job_finish`, `service_job_finish_line`), the past
   plan's minutes (`service_planned_load`) and capacities (`service_resource_capacity`). `finishLinesSql` of `/sqlite`
