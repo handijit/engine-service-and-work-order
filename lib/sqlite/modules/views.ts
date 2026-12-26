@@ -232,12 +232,14 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           code: string;
           warehouse: string;
           sourceType: string | null;
+          isReversal: number;
           workOrder: string | null;
           workOrderId: string | null;
         }>(db, {
           select: `m.id AS id, m.date AS date, m.kind AS kind, m.direction AS direction,
             m.quantity AS quantity, p.name AS product, p.id AS productId, p.code AS code,
             COALESCE(w.name, '') AS warehouse, m.source_type AS sourceType,
+            m.reverses_id IS NOT NULL AS isReversal,
             COALESCE((SELECT o.code FROM workorder_work_order o WHERE o.id = m.source_id),
               (SELECT o.code FROM workorder_line l JOIN workorder_work_order o
                 ON o.id = l.work_order_id WHERE l.id = m.source_id)) AS workOrder,

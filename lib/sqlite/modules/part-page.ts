@@ -6,6 +6,7 @@ import { z } from "zod";
 import { costMissing, costOf } from "../cost";
 import { labelFonts, shelfWords } from "../label-fonts";
 import { operation } from "../operation";
+import { CORRECTION_SOURCE } from "../stock-kinds";
 import type { OperationSpec } from "../operation";
 import { readPage } from "@handijitcom/engine-kit/sqlite";
 import { notFound } from "../world";
@@ -36,6 +37,8 @@ type MovementRaw = {
   note: string | null;
   sourceType: string | null;
   sourceId: string | null;
+  isReversal: number;
+  isTakenBack: number;
   workOrderId: string | null;
   workOrderCode: string | null;
   dispatchType: string | null;
@@ -200,15 +203,17 @@ const partPageOperations = (
         // not a shelf's); the totals are the warehouses' summaries.
         const locations = db
           .prepare(
-            `SELECT w.name AS warehouse, COALESCE(l.code, '') AS shelf,
-               SUM(b.quantity) AS onHand
+            `SELECT w.id AS warehouseId, w.name AS warehouse, l.id AS locationId,
+               COALESCE(l.code, '') AS shelf, SUM(b.quantity) AS onHand
              FROM stock_balance b JOIN stock_warehouse w ON w.id = b.warehouse_id
              LEFT JOIN stock_location l ON l.id = b.location_key
              WHERE b.variant_id = ? AND b.quantity <> 0 AND w.kind <> 'virtual'
-             GROUP BY w.name, l.code ORDER BY w.name, shelf`
+             GROUP BY w.id, l.id ORDER BY w.name, shelf`
           )
           .all(variantId) as {
+          warehouseId: string;
           warehouse: string;
+          locationId: string | null;
           shelf: string;
           onHand: number;
         }[];
@@ -222,6 +227,17 @@ const partPageOperations = (
           .get(variantId) as { onHand: number; reserved: number };
         const shelf = shelfOf(variantId);
         const critical = policy?.minQty ?? null;
+        // With nothing on hand its own shelf is there all the same: its quantity is typed on it.
+        if (card.trackStock && locations.length === 0)
+          locations.push({
+            warehouseId: mainWarehouse(),
+            warehouse: (
+              stock.warehouses.get(mainWarehouse() as never) as { name: string }
+            ).name,
+            locationId: shelf?.id ?? null,
+            shelf: shelf?.code ?? "",
+            onHand: 0,
+          });
         return {
           id: card.id,
           version: card.version,
@@ -281,8 +297,10 @@ const partPageOperations = (
         const page = readPage<MovementRaw>(db, {
           select: `m.id AS id, m.date AS date, m.kind AS kind, m.direction AS direction,
             m.quantity AS quantity, COALESCE(w.name, '') AS warehouse,
-            COALESCE(loc.code, '') AS shelf, m.note AS note,
+            COALESCE(loc.code, '') AS shelf, COALESCE(cn.note, m.note) AS note,
             m.source_type AS sourceType, m.source_id AS sourceId,
+            m.reverses_id IS NOT NULL AS isReversal,
+            EXISTS (SELECT 1 FROM stock_movement r WHERE r.reverses_id = m.id) AS isTakenBack,
             COALESCE(o.id, lo.id) AS workOrderId, COALESCE(o.code, lo.code) AS workOrderCode,
             d.type AS dispatchType, d.number AS dispatchNumber,
             od.id AS orderId, od.number AS orderNumber, a.name AS supplier`,
@@ -296,6 +314,8 @@ const partPageOperations = (
             LEFT JOIN commercialdocument_line dl ON dl.id = m.source_line_id
             LEFT JOIN commercialdocument_line ol ON ol.id = dl.source_line_id
             LEFT JOIN commercialdocument_document od ON od.id = ol.document_id
+            LEFT JOIN service_stock_correction_note cn ON cn.correction_id = m.source_id
+              AND cn.deleted_at IS NULL AND m.reverses_id IS NULL
             LEFT JOIN party_account a ON a.id = m.source_id`,
           where: {
             sql: "m.deleted_at IS NULL AND m.variant_id = ?",
@@ -341,6 +361,12 @@ const partPageOperations = (
             warehouse: row.warehouse,
             shelf: row.shelf === "" ? null : row.shelf,
             note: row.note === "" ? null : row.note,
+            isReversal: row.isReversal === 1,
+            /** A stock correction that still stands: its note is written, and it is taken back. */
+            isCorrection:
+              row.sourceType === CORRECTION_SOURCE &&
+              row.isReversal === 0 &&
+              row.isTakenBack === 0,
             document: documentOf(row),
           })),
         };
@@ -372,8 +398,8 @@ const partPageOperations = (
         return { product: productId };
       },
     }),
-    // Stok girişi: stock that came outside an order (bought at the counter, found at the
-    // count) onto the part's shelf at its purchase price; a new shelf becomes its shelf.
+    // Stok girişi: stock that came outside an order (bought at the counter)
+    // onto the part's shelf at its purchase price; a new shelf becomes its shelf.
     "parts.stock.enter": operation({
       input: z.object({
         product: id,

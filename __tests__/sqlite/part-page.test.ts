@@ -119,7 +119,8 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
         supplier: null,
         belowCritical: false,
         stock: { onHand: 0, reserved: 0, onOrder: 0, available: 0 },
-        locations: [],
+        // Its place is there with nothing on it, for a counted quantity.
+        locations: [{ warehouse: "Ana depo", shelf: "", onHand: 0 }],
       });
       valueOf(settings(card.id));
       orderAndReceive(world, [
@@ -240,10 +241,10 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
       valueOf(
         world.call("parts.stock.enter", { product: card.id, quantity: PIECE })
       );
-      expect(view(card.id).locations).toEqual([
+      expect(view(card.id).locations).toMatchObject([
         { warehouse: "Ana depo", shelf: "B-02", onHand: 5 * PIECE },
       ]);
-      expect(movements(card.id)).toEqual([
+      expect(movements(card.id)).toMatchObject([
         {
           id: expect.any(String),
           date: "2026-11-12",
@@ -279,7 +280,7 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
       valueOf(
         world.call("parts.stock.enter", { product: other.id, quantity: PIECE })
       );
-      expect(view(other.id).locations).toEqual([
+      expect(view(other.id).locations).toMatchObject([
         { warehouse: "Ana depo", shelf: "", onHand: PIECE },
       ]);
       expect(refusalOf(settings(card.id, { supplier: MISSING }))).toMatchObject(

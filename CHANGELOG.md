@@ -12,6 +12,15 @@ All notable changes to this package are documented here. The format follows
 A day already told never changes: what is taken back later is written on the day it is taken back. A guard over every
 registered report (`readPastReports` of `/testing`, for the programs' own reports too) holds it.
 
+### Added
+
+- Stok düzeltmesi: the quantity counted on the shelf is typed in the "Stok" cell of the parts list or in the "Elde" cell
+  of the part's page. The difference is a movement of today at the cost held (`parts.stock.count`); it touches no till,
+  account or purchase and sets a part below zero right. "Geri al" is in the message and on the part's movement
+  (`parts.stock.takeBack`), written on the day it is done, with an optional note beside it (`parts.stock.note`). A part
+  used meanwhile is not written over. "Stok düzeltmesi, eksi stok ve eksik parçayla iş emirleri" lists them; it named
+  count differences no screen could write.
+
 ### Fixed
 
 - "Hizmet ve ürün bazında ciro": an invoice cancelled on a later day stays on its own day and goes out on the day it is
@@ -32,10 +41,9 @@ registered report (`readPastReports` of `/testing`, for the programs' own report
 - An employee with a salary, a payment, a prim or a job, a person's place in the plan with work in it, and a job of an
   earlier day are not deleted; the refusal says why and names the way ("Ayrıldı", "İptal et").
 - "Yaklaşan periyodik işler" and "Sözleşme yenileme takvimi" have no "Gün": they tell how things stand today.
-- "Eksi stok ve eksik parçayla iş emirleri" no longer names count differences: no screen writes one.
 - The account's statement on the screen begins with what was owed before its range. Asks for `app-kit` 8.25.
 - The schema's step 4: the ends of the jobs day by day (`service_job_finish`, `service_job_finish_line`), the past
-  plan's minutes (`service_planned_load`) and capacities (`service_resource_capacity`). `finishLinesSql` of `/sqlite`
+  plan's minutes (`service_planned_load`) and capacities (`service_resource_capacity`), a stock correction's note (`service_stock_correction_note`). `finishLinesSql` of `/sqlite`
   gives a program's own report the lines of those ends.
 
 ## [15.1.5] - 2026-12-26

@@ -41,6 +41,7 @@ import {
 import type { Page } from "../kit";
 import { classLabel, useQualityClasses } from "../quality";
 import { ServiceRecordDialog } from "../record-dialog";
+import { correctionText, stockCell, useStockCount } from "../stock-count";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { useQualityClassesSection } from "./settings-sections";
@@ -66,6 +67,8 @@ type Product = {
   readonly quality_class: string | null;
   /** What the shop holds of it (`Qty4`); null for a card that keeps no stock. */
   readonly on_hand: number | null;
+  /** `serial` and `lot` cards change with their numbers, not by hand. */
+  readonly tracking: string;
 };
 
 type ToOrder = readonly {
@@ -141,6 +144,7 @@ type Movement = {
   readonly code: string;
   readonly warehouse: string;
   readonly sourceType: string | null;
+  readonly isReversal: number;
   readonly workOrder: string | null;
   readonly workOrderId: string | null;
 };
@@ -280,6 +284,7 @@ const PartsPage = ({
     products.reload();
     missing.reload();
   });
+  const stock = useStockCount(() => setRound((value) => value + 1));
   const missingCount = missing.data?.total ?? 0;
   const movements = useRows<Movement>("workorder.view.stockMovements", asked, [
     round,
@@ -622,11 +627,21 @@ const PartsPage = ({
                 key: "stock",
                 label: "Stok",
                 isNumeric: true,
-                readOnly: "computed",
                 render: (row) =>
                   row.on_hand === null
                     ? "–"
                     : formatQuantity(row.on_hand as never, 2, row.unit),
+                edit: stockCell<Product>(
+                  (row) =>
+                    row.on_hand === null || row.tracking !== "none"
+                      ? null
+                      : {
+                          product: row.id,
+                          seen: row.on_hand,
+                          unit: row.unit,
+                        },
+                  stock.save
+                ),
               },
               {
                 key: "price",
@@ -687,8 +702,10 @@ const PartsPage = ({
                 key: "kind",
                 label: "Hareket",
                 render: (row) =>
-                  MOVEMENT_KINDS[row.kind] ??
-                  (row.direction > 0 ? "Giriş" : "Çıkış"),
+                  row.kind === "stock_correction"
+                    ? correctionText(row.isReversal === 1)
+                    : (MOVEMENT_KINDS[row.kind] ??
+                      (row.direction > 0 ? "Giriş" : "Çıkış")),
               },
               {
                 key: "quantity",

@@ -36,6 +36,7 @@ import { SERVICE_TABLE } from "../schema";
 import { fieldOf } from "../values";
 import { notFound } from "../world";
 import { partPageOperations } from "./part-page";
+import { stockCorrectionOperations } from "./stock-correction";
 import type { ServiceWorld } from "../world";
 
 const id = z.string().min(1);
@@ -490,6 +491,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
 
   const handwritten = operationTable(world, "parts", {
     ...partPageOperations(world, mainWarehouse),
+    ...stockCorrectionOperations(world, mainWarehouse),
     "parts.toOrder.list": operation({
       input: z.object({}).optional(),
       run: () => {

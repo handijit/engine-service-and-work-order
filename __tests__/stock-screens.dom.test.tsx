@@ -1,7 +1,7 @@
 import { ProgramFrame } from "@handijitcom/app-kit/program-react";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -171,6 +171,58 @@ describe("the stock screens", () => {
         await Promise.resolve();
       });
       expect(await screen.findByRole("dialog")).toBeTruthy();
+    },
+    SLOW
+  );
+
+  /** Types a counted quantity over the one the cell shows. */
+  const type = async (cell: RegExp, counted: string): Promise<void> => {
+    await click(await screen.findByRole("button", { name: cell }));
+    const field = document.activeElement as HTMLInputElement;
+    fireEvent.change(field, { target: { value: counted } });
+    await act(async () => {
+      fireEvent.keyDown(field, { key: "Enter" });
+      await Promise.resolve();
+    });
+  };
+  const onHand = (product: string): number =>
+    valueOf<{ stock: { onHand: number } }>(
+      world.call("parts.part.view", { product })
+    ).stock.onHand;
+
+  it(
+    "take the counted quantity in the parts list, a service's cell closed",
+    async () => {
+      const part = partCard(world, "BALATA").id;
+      partCard(world, "SERI", { tracking: "serial" });
+      show(<PartsPage />);
+      await screen.findByText("Parça SERI");
+      // The serial part changes with its numbers: only one stock cell opens.
+      expect(screen.getAllByRole("button", { name: /^Stok:? /u })).toHaveLength(
+        1
+      );
+      await type(/^Stok:? /u, "12");
+      await vi.waitFor(() => expect(onHand(part)).toBe(12 * PIECE));
+    },
+    SLOW
+  );
+
+  it(
+    "take it on the part's page, and take it back from its movements",
+    async () => {
+      const part = partCard(world, "BALATA").id;
+      show(<PartPage id={part} tab="stock" />);
+      await type(/^Elde:? /u, "7");
+      await vi.waitFor(() => expect(onHand(part)).toBe(7 * PIECE));
+      await click(screen.getByRole("tab", { name: /Hareketler/ }));
+      expect(await screen.findByText("Stok düzeltmesi")).toBeTruthy();
+      const table = screen.getByRole("table");
+      await click(within(table).getByRole("button", { name: "Geri al" }));
+      await vi.waitFor(() => expect(onHand(part)).toBe(0));
+      expect(await screen.findByText("Stok düzeltmesi iptali")).toBeTruthy();
+      expect(
+        within(table).queryByRole("button", { name: "Geri al" })
+      ).toBeNull();
     },
     SLOW
   );

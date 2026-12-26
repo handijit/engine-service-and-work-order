@@ -1,4 +1,8 @@
-import type { ReportFilter, ReportPage } from "@handijitcom/report";
+import type {
+  FilterValues,
+  ReportFilter,
+  ReportPage,
+} from "@handijitcom/report";
 
 import type { TestWorld } from "./world";
 
@@ -13,7 +17,6 @@ const STATE_REPORTS: Readonly<Record<string, string>> = Object.freeze({
   R22: "what is on the shelves now",
   R25: "what is still owed of the contracts' fees",
   R26: "what is still owed of the jobs with a deposit or an invoice",
-  R37: "the stock below zero now, and the jobs that used it",
 });
 
 /**
@@ -24,6 +27,11 @@ const FOLLOWED_REPORTS: Readonly<Record<string, string>> = Object.freeze({
   R04: "each part waited for, until it comes",
   R11: "each reminder, until it is a job",
   R13: "each visit of the plan, until it is made",
+});
+
+/** The part of a report that is of its period alone: the rest of R37 is what is below zero now. */
+const PART: Readonly<Record<string, FilterValues>> = Object.freeze({
+  R37: { kind: "correction" },
 });
 
 type PastReports = Readonly<Record<string, readonly unknown[]>>;
@@ -67,7 +75,7 @@ const readPastReports = (
           {
             id,
             request: {
-              filters: { period },
+              filters: { period, ...PART[code] },
               grouping: null,
               limit: 2000,
             },

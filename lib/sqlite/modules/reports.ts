@@ -57,6 +57,7 @@ import {
 import { operation } from "../operation";
 import { PLAN_KIND_OPTIONS } from "./maintenance";
 import type { OperationSpec } from "../operation";
+import { CORRECTION_KIND } from "../stock-kinds";
 import { notFound } from "../world";
 import { orderStatusSql } from "../order-flow";
 import { HELD_MINUTES_SQL } from "../planned-load";
@@ -103,6 +104,7 @@ const CASH_KIND_OPTIONS = [
 ] as const;
 /** The rows of R37: what each row is. */
 const STOCK_ROW_OPTIONS = [
+  { value: "correction", label: "Stok düzeltmesi" },
   { value: "negative", label: "Eksiye düşen stok" },
   { value: "usage", label: `Eksik parçanın kullanıldığı ${WORK_ORDER_LOWER}` },
 ] as const;
@@ -1304,21 +1306,32 @@ const serviceReports = ({
       sort: { key: "day", direction: "desc" },
     }),
     report("parts", "R37", {
-      title: `Eksi stok ve eksik parçayla ${WORK_ORDERS_LOWER}`,
-      description: `Şu an eksiye düşmüş kalemler ve bu kalemlerin çıktığı ${WORK_ORDERS_LOWER}.`,
-      keywords: "eksi stok eksik parça",
-      source: `SELECT 'n:' || s.variant_id || ':' || s.warehouse_id AS id, 'negative' AS kind,
-          '${STOCK_ROW_OPTIONS[0].label}' AS kind_label,
+      title: `Stok düzeltmesi, eksi stok ve eksik parçayla ${WORK_ORDERS_LOWER}`,
+      description: `Dönemin stok düzeltmeleri; şu an eksiye düşmüş kalemler ve bu kalemlerin çıktığı ${WORK_ORDERS_LOWER}. Sonraki bir gün geri alınan düzeltme kendi gününde kalır, geri alındığı güne ters işaretle yazılır.`,
+      keywords: "düzeltme sayım eksi stok eksik parça",
+      source: `SELECT 'c:' || m.id AS id, 'correction' AS kind,
+          '${STOCK_ROW_OPTIONS[0].label}' || CASE WHEN m.reverses_id IS NULL THEN '' ELSE ' iptali' END
+            AS kind_label,
+          m.date AS day, p.code AS product_code, p.name AS product, wh.name AS warehouse,
+          m.direction * m.quantity AS quantity, '' AS work_order
+        FROM stock_movement m JOIN product_variant v ON v.id = m.variant_id
+        JOIN product_product p ON p.id = v.product_id
+        JOIN stock_warehouse wh ON wh.id = m.warehouse_id
+        WHERE m.deleted_at IS NULL AND m.kind = '${CORRECTION_KIND}'
+          -- Taken back on its own day, it is on neither side.
+          AND NOT EXISTS (SELECT 1 FROM stock_movement back WHERE back.reverses_id = m.id AND back.date = m.date)
+          AND NOT EXISTS (SELECT 1 FROM stock_movement o WHERE o.id = m.reverses_id AND o.date = m.date)
+        UNION ALL
+        SELECT 'n:' || s.variant_id || ':' || s.warehouse_id, 'negative', '${STOCK_ROW_OPTIONS[1].label}',
           (SELECT MAX(o.date) FROM stock_movement o WHERE o.variant_id = s.variant_id
-            AND o.warehouse_id = s.warehouse_id AND o.deleted_at IS NULL AND o.direction < 0) AS day,
-          p.code AS product_code, p.name AS product, wh.name AS warehouse, s.quantity AS quantity,
-          '' AS work_order
+            AND o.warehouse_id = s.warehouse_id AND o.deleted_at IS NULL AND o.direction < 0),
+          p.code, p.name, wh.name, s.quantity, ''
         FROM stock_summary s JOIN product_variant v ON v.id = s.variant_id
         JOIN product_product p ON p.id = v.product_id
         JOIN stock_warehouse wh ON wh.id = s.warehouse_id
         WHERE s.quantity < 0
         UNION ALL
-        SELECT 'u:' || m.id, 'usage', '${STOCK_ROW_OPTIONS[1].label}', m.date, p.code, p.name, wh.name,
+        SELECT 'u:' || m.id, 'usage', '${STOCK_ROW_OPTIONS[2].label}', m.date, p.code, p.name, wh.name,
           m.direction * m.quantity, w.code
         FROM stock_movement m JOIN product_variant v ON v.id = m.variant_id
         JOIN product_product p ON p.id = v.product_id

@@ -228,6 +228,29 @@ const STEPS: Readonly<
       })
     );
   },
+  // Somebody counts a shelf, now and then from an old screen, or takes a count back.
+  count: (state, [a, b, c]) => {
+    const product = pick(a, state.parts);
+    const [taken] = state.read<{ id: string }>(
+      "SELECT id FROM stock_movement WHERE kind = 'stock_correction' ORDER BY created_at DESC LIMIT 1"
+    );
+    if (taken !== undefined && (c ?? 0) < 0.25)
+      return `take back: ${told(
+        call(state, "parts.stock.takeBack", { movement: taken.id })
+      )}`;
+    const [held] = state.read<{ quantity: number }>(
+      `SELECT COALESCE(SUM(s.quantity), 0) AS quantity FROM stock_summary s
+         JOIN product_variant v ON v.id = s.variant_id WHERE v.product_id = ?`,
+      product
+    );
+    return told(
+      call(state, "parts.stock.count", {
+        product,
+        counted: pick(b, [0, 10_000, 40_000]),
+        seen: (held?.quantity ?? 0) + ((c ?? 0) > 0.9 ? 10_000 : 0),
+      })
+    );
+  },
   labour: (state, [a, b]) =>
     told(
       call(state, "workorder.labour.save", {

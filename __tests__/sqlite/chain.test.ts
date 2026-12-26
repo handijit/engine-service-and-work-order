@@ -73,6 +73,7 @@ describe("the migration chain", () => {
       "service_schema",
       "service_sequence",
       "service_setting",
+      "service_stock_correction_note",
       "service_work_order_amount",
       "service_work_order_fault",
       "service_work_order_field",

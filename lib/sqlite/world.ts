@@ -86,6 +86,7 @@ import type { SectorReport } from "./modules/reports";
 import { createCardMove } from "./merge";
 import type { CardMovers, SubjectMover } from "./merge";
 import type { OperationWorld } from "./operation";
+import { CORRECTION_KIND, COUNTED_KINDS_SQL } from "./stock-kinds";
 import { SERVICE_TABLES } from "./schema";
 import type { SlipOf } from "./slips";
 import { safekeepingTexts } from "./safekeeping-texts";
@@ -589,6 +590,7 @@ const createServiceWorld = (
     kept.service as SafekeepingService & SubjectMover;
   const stock = createStockService(data, {
     negativeStock: () => "warn",
+    movementKinds: { [CORRECTION_KIND]: { costed: true } },
     timeZone,
     onEvent: (event) => {
       safekeeping().onStockEvent(event);
@@ -681,7 +683,7 @@ const createServiceWorld = (
               context.db
                 .prepare(
                   `SELECT 1 FROM stock_movement WHERE variant_id = ? AND warehouse_id = ?
-                     AND kind IN ('count_surplus', 'count_shortage') AND date > ? LIMIT 1`
+                     AND kind IN ${COUNTED_KINDS_SQL} AND date > ? LIMIT 1`
                 )
                 .get(
                   input.variantId,

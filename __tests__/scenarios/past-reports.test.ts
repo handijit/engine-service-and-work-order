@@ -223,6 +223,19 @@ describe("a day already told", () => {
             version: quoteVersion(),
           })
         );
+        // The shelf is counted: one correction stays, one is taken back later.
+        const count = (counted: number): string =>
+          valueOf<{ movements: string[] }>(
+            world.call("parts.stock.count", {
+              product: part,
+              counted,
+              seen: valueOf<{ stock: { onHand: number } }>(
+                world.call("parts.part.view", { product: part })
+              ).stock.onHand,
+            })
+          ).movements[0] as string;
+        count(50_000);
+        const miscounted = count(30_000);
         // The same fault again, on a car whose brakes are measured.
         const repeated = save(world, "workorder.work-order", {
           type,
@@ -427,6 +440,9 @@ describe("a day already told", () => {
           "SELECT id, version FROM service_recall WHERE status = 'listed' AND deleted_at IS NULL"
         ))
           valueOf(world.call("recall.markInvited", { id, version }));
+        // The shelf's last count was wrong, and it is counted again.
+        valueOf(world.call("parts.stock.takeBack", { movement: miscounted }));
+        count(70_000);
         // The brand does not pay after all, the serial goes back, and the quote is accepted.
         cover(null);
         deliver(world, covered);

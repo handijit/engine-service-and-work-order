@@ -336,6 +336,13 @@ CREATE TABLE service_resource_capacity (
 );
 ${liveUniqueIndexSql("service_resource_capacity_day_idx", "service_resource_capacity", ["resource_id", "valid_to"])};
 
+CREATE TABLE service_stock_correction_note (
+  ${COMMON_COLUMNS_SQL},
+  correction_id TEXT NOT NULL,
+  note TEXT NOT NULL
+);
+${liveUniqueIndexSql("service_stock_correction_note_idx", "service_stock_correction_note", ["correction_id"])};
+
 -- The jobs that ended before this step, each on the day it ended; its cost is still the job's own.
 INSERT INTO service_job_finish (id, version, created_at, updated_at, work_order_id, day,
     delivered_on, step, type_id, account_id, coverage_type, payer_account_id, return_job,
@@ -690,6 +697,15 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     description:
       "The daily capacity a person had until a day, before it was changed (planning).",
   }),
+  table("service_stock_correction_note", {
+    class: "main",
+    columns: {
+      correction_id: { type: "text" },
+      note: { type: "text" },
+    },
+    description:
+      "Why the stock was corrected, by the correction's source id: its movements never change (parts).",
+  }),
 ]);
 
 /** The declarations of the engine's tables by name. */
@@ -717,7 +733,8 @@ type ServiceTableName =
   | "service_job_finish"
   | "service_job_finish_line"
   | "service_planned_load"
-  | "service_resource_capacity";
+  | "service_resource_capacity"
+  | "service_stock_correction_note";
 
 const SERVICE_TABLE = Object.freeze(
   Object.fromEntries(

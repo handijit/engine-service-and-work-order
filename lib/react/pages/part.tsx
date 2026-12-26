@@ -26,6 +26,7 @@ import {
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
+import { textCell } from "@handijitcom/ui/table-cells";
 import type { MenuItem, NextStep } from "@handijitcom/ui";
 import type { QualityClass } from "@handijitcom/engine-service-and-work-order";
 import type { ReactElement } from "react";
@@ -33,6 +34,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import {
   Reference,
+  saveCell,
   sayError,
   useLoad,
   useOpen,
@@ -48,6 +50,8 @@ import {
   useQualityClasses,
 } from "../quality";
 import { ServiceRecordDialog } from "../record-dialog";
+import { correctionText, stockCell, useStockCount } from "../stock-count";
+import type { StockCounting } from "../stock-count";
 import type { ServiceRoute } from "../routes";
 
 /** A part as `parts.part.view` answers it. */
@@ -81,8 +85,11 @@ type PartView = {
     readonly available: number;
   };
   readonly belowCritical: boolean;
+  readonly tracking: string;
   readonly locations: readonly {
+    readonly warehouseId: string;
     readonly warehouse: string;
+    readonly locationId: string | null;
     readonly shelf: string;
     readonly onHand: number;
   }[];
@@ -98,6 +105,9 @@ type PartMovement = {
   readonly warehouse: string;
   readonly shelf: string | null;
   readonly note: string | null;
+  readonly isReversal: boolean;
+  /** A stock correction that still stands. */
+  readonly isCorrection: boolean;
   readonly document:
     | {
         readonly view: "work-order" | "customer";
@@ -210,6 +220,7 @@ const PartPage = ({
     setPage(1);
     setRound((value) => value + 1);
   };
+  const stock = useStockCount(reload);
   const close = useCallback(() => setDialog(null), []);
   const part = load.data?.part ?? null;
   const stocked = part?.tracksStock === true;
@@ -300,7 +311,7 @@ const PartPage = ({
                         id: "stock",
                         label: "Stok",
                         frame: "cards" as const,
-                        content: <PartStock part={part} />,
+                        content: <PartStock part={part} save={stock.save} />,
                       },
                       {
                         id: "movements",
@@ -324,8 +335,12 @@ const PartPage = ({
                                   label: "Hareket",
                                   isAlwaysVisible: true,
                                   render: (row) =>
-                                    MOVEMENT_WORDS[row.kind] ??
-                                    (row.direction > 0 ? "Giriş" : "Çıkış"),
+                                    row.kind === "stock_correction"
+                                      ? correctionText(row.isReversal)
+                                      : (MOVEMENT_WORDS[row.kind] ??
+                                        (row.direction > 0
+                                          ? "Giriş"
+                                          : "Çıkış")),
                                 },
                                 {
                                   key: "quantity",
@@ -363,6 +378,38 @@ const PartPage = ({
                                   key: "note",
                                   label: "Not",
                                   render: (row) => row.note ?? "–",
+                                  edit: textCell<PartMovement>({
+                                    placeholder: "Açıklama ekleyin",
+                                    maxLength: 200,
+                                    value: (row) => row.note ?? "",
+                                    canEdit: (row) => row.isCorrection,
+                                    onSave: (row, note) =>
+                                      saveCell(async () => {
+                                        await call("parts.stock.note", {
+                                          movement: row.id,
+                                          note,
+                                        });
+                                        load.reload();
+                                      }),
+                                  }),
+                                },
+                                {
+                                  key: "takeBack",
+                                  srLabel: "Geri al",
+                                  isPrintHidden: true,
+                                  render: (row) =>
+                                    row.isCorrection ? (
+                                      <Button
+                                        type="button"
+                                        variant={UIVariant.SECONDARY}
+                                        size={UISize.SMALL}
+                                        onClick={() =>
+                                          void stock.takeBack(row.id)
+                                        }
+                                      >
+                                        Geri al
+                                      </Button>
+                                    ) : null,
                                 },
                               ]}
                             />
@@ -592,7 +639,13 @@ const PartSummary = ({
 );
 
 /** Stok: on hand, reserved for work orders, on order and available; on hand per shelf. */
-const PartStock = ({ part }: { readonly part: PartView }): ReactElement => (
+const PartStock = ({
+  part,
+  save,
+}: {
+  readonly part: PartView;
+  readonly save: StockCounting["save"];
+}): ReactElement => (
   <>
     <ContentCard title="Stok durumu" testId="part-stock">
       <FormGrid>
@@ -640,9 +693,23 @@ const PartStock = ({ part }: { readonly part: PartView }): ReactElement => (
             key: "onHand",
             label: "Elde",
             isNumeric: true,
-            readOnly: "computed",
             isAlwaysVisible: true,
             render: (row) => quantityText(row.onHand, part.unit),
+            edit: stockCell<PartView["locations"][number]>(
+              (row) =>
+                part.tracking === "none"
+                  ? {
+                      product: part.id,
+                      seen: row.onHand,
+                      unit: part.unit,
+                      place: {
+                        warehouse: row.warehouseId,
+                        location: row.locationId,
+                      },
+                    }
+                  : null,
+              save
+            ),
           },
         ]}
       />

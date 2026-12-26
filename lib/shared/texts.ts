@@ -107,6 +107,12 @@ const SERVICE_TEXTS = Object.freeze({
   partNotStocked: "Hizmet ve işçilik stok tutmaz; stok yalnız parçada olur.",
   partTracked:
     "Seri ya da lot izlenen parça stoğa mal kabulle girer; tedarikçi siparişinden teslim alın.",
+  partCountTracked:
+    "Seri ya da lot izlenen parçanın miktarı elle düzeltilmez; seri ve lotlarıyla değişir.",
+  stockMoved:
+    "Bu parçanın stoğu siz yazarken değişti; yeni miktar gösteriliyor. Raftakini yeniden yazın.",
+  correctionNotFound: "Bu hareket bir stok düzeltmesi değil.",
+  correctionTakenBack: "Bu düzeltme daha önce geri alınmış.",
   shelfMissing:
     "Parçanın raf yeri yok; önce Stok ayarları'ndan raf yerini yazın.",
   labelCode:

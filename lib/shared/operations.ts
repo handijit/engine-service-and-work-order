@@ -56,7 +56,8 @@ const COLLECT = "service.billing.collect";
  * The part page and the proforma (ux/oto-servis.md 1.2 and 1.3): `parts.part.view` is a
  * part's card and stock (on hand, reserved, on order, available, per shelf), `parts.part.movements`
  * its movements with their documents, `parts.part.settings` its shelf, critical level and
- * supplier, `parts.stock.enter` a stock entry onto its shelf, and `parts.label.render` its part
+ * supplier, `parts.stock.enter` a stock entry onto its shelf, `parts.stock.count` the quantity counted
+ * on it (`parts.stock.takeBack` and `.note` its movement), and `parts.label.render` its part
  * or shelf label (`@handijitcom/barcode`'s documents, printed through app-kit's document channel).
  * `billing.proforma.fromWorkOrder` makes a work order's proforma (no debt) for the `proforma`
  * output, `billing.proforma.list` lists them on its Fatura ve tahsilat tab.
@@ -149,6 +150,9 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "parts.part.movements": op("parts", "read"),
     "parts.part.settings": op("parts", "write"),
     "parts.stock.enter": op("parts", "write"),
+    "parts.stock.count": op("parts", "write"),
+    "parts.stock.takeBack": op("parts", "write"),
+    "parts.stock.note": op("parts", "write"),
     "parts.label.render": op("parts", "read"),
     // ux/oto-servis.md 1.11: Hizmetler and the labour line of a service.
     "catalog.service.list": op("catalog", "read"),
