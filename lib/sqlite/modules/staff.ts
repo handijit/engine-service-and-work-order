@@ -115,6 +115,27 @@ const staffOperations = (world: ServiceWorld): ModuleOps => {
           notFound(world, "skills", "skillNotFound")
         ).code
     );
+  /** Whether a month's report or a job knows the person: a card with a past is never deleted. */
+  const hasHistory = (id: string): boolean =>
+    (
+      world.engine.context.db
+        .prepare(
+          `SELECT EXISTS (SELECT 1 FROM employee_salary
+               WHERE staff_id = ?1 AND deleted_at IS NULL AND amount > 0)
+             OR EXISTS (SELECT 1 FROM employee_ledger_entry
+               WHERE staff_id = ?1 AND deleted_at IS NULL)
+             OR EXISTS (SELECT 1 FROM commission_line
+               WHERE staff_id = ?1 AND deleted_at IS NULL)
+             OR EXISTS (SELECT 1 FROM workorder_line
+               WHERE employee_id = ?1 AND deleted_at IS NULL)
+             OR EXISTS (SELECT 1 FROM service_job_finish_line
+               WHERE employee_id = ?1 AND deleted_at IS NULL)
+             OR EXISTS (SELECT 1 FROM scheduling_resource r
+               JOIN scheduling_allocation a ON a.resource_id = r.id
+               WHERE r.subject_id = ?1 AND r.deleted_at IS NULL) AS isUsed`
+        )
+        .get(id) as { isUsed: number }
+    ).isUsed === 1;
   const staffOps = world.bridge(EMPLOYEE as never, {
     list: ({ search, filters, offset, limit }) => {
       const wanted = Array.isArray(filters.skills)
@@ -199,6 +220,13 @@ const staffOperations = (world: ServiceWorld): ModuleOps => {
       return previous.id;
     },
     remove: ({ id, version }) => {
+      const card = employees.staff.get(id);
+      if (card !== null && hasHistory(id))
+        throw serviceError(
+          "WRONG_STATUS",
+          world.texts.staffInUse.replace("{name}", card.name),
+          { details: { reason: "staffInUse" } }
+        );
       employees.staff.remove(id, version);
     },
     restore: ({ id, version }) =>

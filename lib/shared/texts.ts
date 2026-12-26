@@ -169,6 +169,12 @@ const SERVICE_TEXTS = Object.freeze({
   // refusal when the period is over.
   supportReturn: "Destek süresi içinde geri geldi.",
   pastJob: "Geçmiş tarihli iş girildi.",
+  workOrderPastDay:
+    "{code} önceki bir günde alındı ve o günün raporunda sayılıyor; silinmez. Yapılmayacaksa iptal edin.",
+  staffInUse:
+    "{name} için maaş, prim, ödeme ya da iş kaydı var; silinirse geçmiş ayların raporu değişir. Kartını silmeyin, “Ayrıldı” yapın.",
+  resourceInUse:
+    "{name} planda iş ya da randevu almış; silinirse geçmiş günlerin raporu değişir. Silmeyin, personel kartını “Ayrıldı” yapın.",
   pastJobInvoiced:
     "Bu işin faturası var. Kalemlerini değiştirmek için önce faturayı iptal edin.",
   workTypeRequired: "İş türünü seçin.",

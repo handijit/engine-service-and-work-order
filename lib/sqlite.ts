@@ -30,6 +30,7 @@ export type {
   SplitLine,
 } from "./sqlite/payer-split";
 export { splitPayers } from "./sqlite/payer-split";
+export { finishLinesSql } from "./sqlite/finished-jobs";
 export { PERIOD_REPORT } from "./sqlite/modules/billing";
 export {
   SERVICE_SAMPLE_DATA,

@@ -89,7 +89,7 @@ describe("Bakımı gelenler (ux/oto-servis.md 1.8)", () => {
       const periodic = valueOf<{ rows: { values: { kind: unknown } }[] }>(
         world.call("dashboard.report.page", {
           id: "service.r10",
-          request: { filters: { as_of: "2026-12-18" } },
+          request: { filters: {} },
         })
       );
       expect(periodic.rows.map((row) => row.values.kind)).toEqual([

@@ -105,10 +105,13 @@ describe("a slip in the preview", () => {
     expect(kept()).toEqual([]);
   });
 
-  it.each(["Yazdır", "PDF kaydet"])("is kept once out: %s", async (name) => {
+  it.each([
+    ["Yazdır", "print"],
+    ["PDF kaydet", "pdf"],
+  ])("is kept once out: %s", async (name, by) => {
     await show();
     press(name);
-    await waitFor(() => expect(kept()).toEqual([{ items: [ITEM] }]));
+    await waitFor(() => expect(kept()).toEqual([{ items: [ITEM], by }]));
   });
 
   it("of a corrected job gives way to a new one, kept only when printed", async () => {
@@ -130,7 +133,7 @@ describe("a slip in the preview", () => {
     press("Yazdır");
     await waitFor(() =>
       expect(kept()).toEqual([
-        { items: [{ ...ITEM, params: { slip: "new" } }] },
+        { items: [{ ...ITEM, params: { slip: "new" } }], by: "print" },
       ])
     );
   });
@@ -159,6 +162,7 @@ describe("a slip in the preview", () => {
     expect(kept()).toEqual(
       Array.from({ length: 2 }, () => ({
         items: [{ ...ITEM, params: { slip: OLD } }],
+        by: "print",
       }))
     );
   });

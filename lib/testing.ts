@@ -5,3 +5,9 @@ export {
   createTestWorld,
   HOST_MODULES,
 } from "./testing/world";
+export type { PastReports } from "./testing/past-reports";
+export {
+  FOLLOWED_REPORTS,
+  readPastReports,
+  STATE_REPORTS,
+} from "./testing/past-reports";

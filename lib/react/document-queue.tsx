@@ -148,10 +148,10 @@ const QueuedPreview = ({
       isCurrent = false;
     };
   }, [call, item, round]);
-  const keep = async (): Promise<void> => {
+  const keep = async (by: "print" | "pdf"): Promise<void> => {
     if (asked === null) return;
     // A company file that takes no writes keeps nothing: the paper is out all the same.
-    await call("outputs.keep", { items: [asked] }).catch(() => undefined);
+    await call("outputs.keep", { items: [asked], by }).catch(() => undefined);
     // The new slip is the job's own from here on; an older one stays the one in sight.
     if (asked.params?.slip === NEW_SLIP) setShown((now) => ({ ...now, item }));
     setRound((value) => value + 1);
@@ -187,12 +187,12 @@ const QueuedPreview = ({
       }
       onPrint={async (request) => {
         const answer = await onPrint(request);
-        if (answer.printed) await keep();
+        if (answer.printed) await keep("print");
         return answer;
       }}
       onSavePdf={async (request) => {
         const answer = await onSavePdf(request);
-        if (answer.fileName !== null) await keep();
+        if (answer.fileName !== null) await keep("pdf");
         return answer;
       }}
       loadPreview={loadPreview}

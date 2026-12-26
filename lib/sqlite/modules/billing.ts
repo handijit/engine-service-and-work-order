@@ -217,18 +217,17 @@ const PERIOD_REPORT = defineReport({
   id: "service.period-report",
   title: "Dönem servis dökümü",
   source: (values: FilterValues) => ({
-    sql: `SELECT w.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object_code, COALESCE(o.name, '') AS object_name,
-        w.code AS code, w.completed_on AS completed_on, t.name AS type_name,
-        w.work_done AS work_done, tot.labour_net AS labour_net, tot.part_net AS part_net,
-        tot.net AS net, tot.vat AS vat, tot.gross AS gross
-      FROM workorder_work_order w
-      JOIN workorder_type t ON t.id = w.type_id
-      JOIN service_work_order_amount tot ON tot.work_order_id = w.id
-      LEFT JOIN workorder_coverage c ON c.work_order_id = w.id AND c.deleted_at IS NULL
+    // By the day each job ended; one opened again goes back out on the day it was.
+    sql: `SELECT f.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object_code, COALESCE(o.name, '') AS object_name,
+        w.code AS code, f.day AS completed_on, t.name AS type_name,
+        w.work_done AS work_done, f.labour_net AS labour_net, f.part_net AS part_net,
+        f.net AS net, f.vat AS vat, f.gross AS gross
+      FROM service_job_finish f JOIN workorder_work_order w ON w.id = f.work_order_id
+      JOIN workorder_type t ON t.id = f.type_id
       LEFT JOIN asset_object o ON o.id = w.object_id
-      WHERE w.deleted_at IS NULL AND w.status IN ('completed', 'delivered', 'closed')
-        AND (w.customer_account_id = ? OR c.payer_account_id = ?)
-        AND w.completed_on BETWEEN ? AND ?`,
+      WHERE f.deleted_at IS NULL AND w.deleted_at IS NULL
+        AND (f.account_id = ? OR f.payer_account_id = ?)
+        AND f.day BETWEEN ? AND ?`,
     params: [
       values.account as string,
       values.account as string,

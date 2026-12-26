@@ -42,6 +42,7 @@ import { WORKFLOW_MODULE } from "@handijitcom/workflow/sqlite";
 import {
   SERVICE_SCHEMA_SQL,
   SERVICE_SCHEMA_STEP_2_SQL,
+  SERVICE_SCHEMA_STEP_4_SQL,
   SERVICE_TABLES,
 } from "./schema";
 
@@ -59,12 +60,15 @@ const SERVICE_MODULE: EngineModule = defineEngineModule({
         companyRate: () => SERVICE_SETTINGS[VAT_RATE_SETTING] as Pct2,
       });
     },
+    SERVICE_SCHEMA_STEP_4_SQL,
   ],
   after: [
     "access",
     "party",
     "asset",
     "workorder",
+    "workflow",
+    "employee",
     "scheduling",
     "reminder",
     "attachment",

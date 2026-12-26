@@ -38,6 +38,7 @@ import { jobAddress } from "../job-address";
 import { labourOf } from "../labour";
 import { orderAmounts } from "../order-amount";
 import { orderFlow } from "../order-flow";
+import { finishedJobs } from "../finished-jobs";
 import { pastJobs } from "../past-jobs";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import { formAnswers } from "./intake-data";
@@ -104,6 +105,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     amounts.write(orderId);
     world.registry.debts.port?.sync(orderId);
   };
+  world.registry.settle.finish = finishedJobs(world).sync;
   const dayOf = (instant: string): string =>
     instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;
   const { workOrders, workflow, product, stock } = world.services;
@@ -301,6 +303,14 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     get: getOrder,
     save: saveOrder,
     remove: (item) => {
+      const order = workOrders.getWorkOrder({ id: item.id });
+      // The day it came is told already: it stays there, cancelled at most.
+      if (order !== null && dayOf(order.createdAt) < world.today())
+        throw serviceError(
+          "WRONG_STATUS",
+          world.texts.workOrderPastDay.replace("{code}", order.code),
+          { details: { reason: "workOrderPastDay" } }
+        );
       workOrders.removeWorkOrder(item);
       // Its lines went with it, and so does its debt (ORTAK §17).
       world.registry.settle.order?.(item.id);

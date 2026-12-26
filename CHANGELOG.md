@@ -7,6 +7,37 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [15.1.6] - 2026-12-26
+
+A day already told never changes: what is taken back later is written on the day it is taken back. A guard over every
+registered report (`readPastReports` of `/testing`, for the programs' own reports too) holds it.
+
+### Fixed
+
+- "Hizmet ve ürün bazında ciro": an invoice cancelled on a later day stays on its own day and goes out on the day it is
+  cancelled; it vanished from its day. A proforma is no longer counted, here and in "Kapora ve kalan tahsilat".
+- A job opened again stays on the day it ended and goes out on the day it is opened, then comes in on the day it ends
+  again: "Günlük iş özeti", "İş emri kârlılığı", "Ödeme şekline göre iş dağılımı", the usta's performance and workload,
+  "Dönem servis dökümü" and the prim. A prim already approved is taken back in the month of the reopening.
+- "Günlük iş özeti": a job cancelled later, a dropped contract's too, stays in "Kabul" on the day it came and stops
+  waiting on the day it is cancelled.
+- The usta's workload keeps what a past day's plan held when the job or the appointment is moved later, and the daily
+  capacity of the days before it was changed.
+- "Parça bekleyenler", "Ziyaret uyumu": a part given up and a visit cancelled after its day stay, as "İptal".
+- "Tekrarlayan arızalar" counts the days from the earlier job's end before the repeat, not from a later one.
+- "Sayım farkı" lists the counts' differences again; it looked for a movement kind the stock does not have.
+- A past job changed on a later day than it was entered on writes the difference on that day, in the account too.
+
+### Changed
+
+- An employee with a salary, a payment, a prim or a job, a person's place in the plan with work in it, and a job of an
+  earlier day are not deleted; the refusal says why and names the way ("Ayrıldı", "İptal et").
+- "Yaklaşan periyodik işler" and "Sözleşme yenileme takvimi" have no "Gün": they tell how things stand today.
+- The account's statement on the screen begins with what was owed before its range. Asks for `app-kit` 8.25.
+- The schema's step 4: the ends of the jobs day by day (`service_job_finish`, `service_job_finish_line`), the past
+  plan's minutes (`service_planned_load`) and capacities (`service_resource_capacity`). `finishLinesSql` of `/sqlite`
+  gives a program's own report the lines of those ends.
+
 ## [15.1.5] - 2026-12-26
 
 ### Fixed

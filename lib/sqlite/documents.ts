@@ -19,6 +19,25 @@ const STANDS_SQL = `d.status = 'final' AND d.deleted_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM commercialdocument_event taken
     WHERE taken.document_id = d.id AND taken.kind IN ('cancelled', 'rejected'))`;
 
+/**
+ * The sales invoices of the days: each on its own day (`step` 1), and one cancelled or rejected on a
+ * later day back out on that day (-1), so a day already told never changes; one taken back on its
+ * own day is on neither side.
+ */
+const INVOICE_DAYS_SQL = `SELECT d.id AS document_id, d.date AS day, 1 AS step
+    FROM commercialdocument_document d
+   WHERE d.status = 'final' AND d.deleted_at IS NULL AND d.type = 'sales_invoice'
+     AND NOT EXISTS (SELECT 1 FROM commercialdocument_event taken
+       WHERE taken.document_id = d.id AND taken.kind IN ('cancelled', 'rejected')
+         AND taken.date <= d.date)
+  UNION ALL
+  SELECT d.id, MIN(taken.date), -1
+    FROM commercialdocument_document d
+    JOIN commercialdocument_event taken ON taken.document_id = d.id
+      AND taken.kind IN ('cancelled', 'rejected')
+   WHERE d.status = 'final' AND d.deleted_at IS NULL AND d.type = 'sales_invoice'
+   GROUP BY d.id HAVING MIN(taken.date) > d.date`;
+
 /** Whether the payment `m` of a query was taken back after its till day closed (a refund). */
 const REFUNDED_SQL = `EXISTS (SELECT 1 FROM treasury_movement back
   WHERE back.document_ref_type = 'treasury.movement' AND back.document_ref_id = m.id
@@ -174,5 +193,6 @@ export {
   ensureSeries,
   REFUNDED_SQL,
   requiredDocument,
+  INVOICE_DAYS_SQL,
   STANDS_SQL,
 };

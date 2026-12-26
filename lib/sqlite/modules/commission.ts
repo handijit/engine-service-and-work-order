@@ -5,16 +5,18 @@ import {
   statementTemplate,
 } from "@handijitcom/domain-commission";
 import type {
+  RefundFact,
   ReturnFact,
   Rule,
   WorkFact,
 } from "@handijitcom/domain-commission";
 import { createCommissionService } from "@handijitcom/domain-commission/sqlite";
-import { lineNet, WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
+import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import { COMMISSION_RULE } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { FINISH_LINE_NET_SQL, finishLinesSql } from "../finished-jobs";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { fieldOf, textOf } from "../values";
@@ -65,34 +67,47 @@ const monthDays = (month: string): { startsOn: string; endsOn: string } => {
 
 /** A work order line's source type, as a fact names it. */
 const LINE_TYPE = "workorder.line";
+/** A reopening's, as what takes a prim back names it. */
+const FINISH_TYPE = "service.job_finish";
+
+/** Whether the finish `f` of a query is its job's first. */
+const FIRST_SQL = `NOT EXISTS (SELECT 1 FROM service_job_finish e WHERE e.deleted_at IS NULL
+    AND e.work_order_id = f.work_order_id AND e.step = 1 AND e.created_at < f.created_at)`;
 
 /**
- * The day a labour line's prim belongs to: the day its work was done; for a job entered after its
+ * What a prim names a finished job and its labour line by: the first time it ended the job and the
+ * line themselves, ended again the finish, so that what is taken back and paid again are two.
+ */
+const JOB_SQL = `CASE WHEN ${FIRST_SQL} THEN f.work_order_id ELSE f.id END`;
+const JOB_LINE_SQL = `CASE WHEN ${FIRST_SQL} THEN l.line_id ELSE f.id || ':' || l.line_id END`;
+
+/**
+ * The day a finished job's prim belongs to: the day its work was done; for a job entered after its
  * day whose period was approved without it, the day it was entered (an approved period never
  * changes).
  */
 const COMMISSION_DAY_SQL = `CASE WHEN EXISTS (
-    SELECT 1 FROM service_past_job j WHERE j.work_order_id = w.id AND j.deleted_at IS NULL)
+    SELECT 1 FROM service_past_job j WHERE j.work_order_id = f.work_order_id AND j.deleted_at IS NULL)
   AND EXISTS (SELECT 1 FROM commission_period p
     WHERE p.deleted_at IS NULL AND p.status IN ('approved', 'paid')
-      AND w.completed_on BETWEEN p.starts_on AND p.ends_on
+      AND f.day BETWEEN p.starts_on AND p.ends_on
       AND NOT EXISTS (SELECT 1 FROM commission_line c
-        WHERE c.period_id = p.id AND c.source_id = l.id AND c.deleted_at IS NULL))
-  THEN service_day(l.created_at) ELSE w.completed_on END`;
+        WHERE c.period_id = p.id AND c.job_id = f.work_order_id AND c.deleted_at IS NULL))
+  THEN service_day(f.created_at) ELSE f.day END`;
 
-/** A labour line of a completed work order, as the period's facts read it. */
+/** A labour line of a finished job, as the period's facts read it. */
 type LabourRow = {
-  id: string;
-  work_order_id: string;
+  line: string;
+  job: string;
   employee_id: string;
-  quantity: number;
-  unit_price: number;
-  discount_rate: number;
-  currency: string;
-  completed_on: string;
+  net: number;
+  day: string;
   type_id: string;
   return_job: number;
 };
+
+/** A finish the period takes back: the reopening, its day, and what it paid for. */
+type TakenRow = { id: string; day: string; job: string; line: string };
 
 /** A confirmed return job of the period and its earlier job. */
 type ReturnRow = {
@@ -184,48 +199,76 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
   });
 
   /**
-   * The facts of a period's days: its jobs' labour and its confirmed return jobs. A labour
-   * without a staff member pays no one.
+   * The facts of a period's days: its jobs' labour, its confirmed return jobs and the jobs of an
+   * earlier period opened again in it, whose prim goes back. A job ended and opened again within the
+   * period is on neither side. A labour without a staff member pays no one.
    */
   const factsOf = (
     startsOn: string,
     endsOn: string
-  ): { facts: WorkFact[]; returns: ReturnFact[] } => {
+  ): { facts: WorkFact[]; returns: ReturnFact[]; refunds: RefundFact[] } => {
     const labour = db
       .prepare(
-        `SELECT l.id AS id, l.work_order_id AS work_order_id, l.employee_id AS employee_id,
-           l.quantity AS quantity, l.unit_price AS unit_price, l.discount_rate AS discount_rate,
-           w.currency AS currency, ${COMMISSION_DAY_SQL} AS completed_on, w.type_id AS type_id,
-           w.return_job AS return_job
-         FROM workorder_line l
-         JOIN workorder_work_order w ON w.id = l.work_order_id
-         WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.kind = 'labour'
-           AND l.employee_id IS NOT NULL
-           AND w.status IN ('completed', 'delivered', 'closed')
-           AND ${COMMISSION_DAY_SQL} BETWEEN ? AND ?
-         ORDER BY ${COMMISSION_DAY_SQL}, l.work_order_id, l.sort_order, l.id`
+        finishLinesSql(
+          `${JOB_LINE_SQL} AS line, ${JOB_SQL} AS job, l.employee_id AS employee_id,
+           ${FINISH_LINE_NET_SQL} AS net, ${COMMISSION_DAY_SQL} AS day, f.type_id AS type_id,
+           f.return_job AS return_job, f.work_order_id AS work_order_id`,
+          `f.step = 1 AND l.kind = 'labour' AND l.employee_id IS NOT NULL
+           AND ${COMMISSION_DAY_SQL} BETWEEN ?1 AND ?2
+           AND NOT EXISTS (SELECT 1 FROM service_job_finish b WHERE b.takes_back_id = f.id
+             AND b.deleted_at IS NULL AND b.day BETWEEN ?1 AND ?2)`
+        ) + " ORDER BY day, work_order_id, line"
       )
       .all(startsOn, endsOn) as LabourRow[];
     const facts = labour.map((line): WorkFact => ({
       staffId: line.employee_id,
-      date: line.completed_on,
+      date: line.day,
       sourceType: LINE_TYPE,
-      sourceId: line.id,
+      sourceId: line.line,
       jobType: WORK_ORDER_TYPE,
-      jobId: line.work_order_id,
-      amount: lineNet(
-        {
-          quantity: line.quantity,
-          unitPrice: line.unit_price,
-          discountRate: line.discount_rate,
-        },
-        line.currency
-      ),
+      jobId: line.job,
+      amount: line.net,
       minutes: 0,
       returnJob: line.return_job === 1,
       attributes: { [REPAIR_TYPE]: line.type_id },
       stage: null,
     }));
+    const taken = db
+      .prepare(
+        `SELECT b.id AS id, b.day AS day, ${JOB_SQL} AS job, ${JOB_LINE_SQL} AS line
+           FROM service_job_finish b JOIN service_job_finish f ON f.id = b.takes_back_id
+           JOIN service_job_finish_line l ON l.finish_id = f.id AND l.deleted_at IS NULL
+           JOIN workorder_work_order w ON w.id = b.work_order_id
+          WHERE b.deleted_at IS NULL AND b.step = -1 AND w.deleted_at IS NULL
+            AND l.kind = 'labour' AND l.employee_id IS NOT NULL AND b.day BETWEEN ?1 AND ?2
+            AND ${COMMISSION_DAY_SQL} NOT BETWEEN ?1 AND ?2
+          ORDER BY b.day, b.id, l.line_id`
+      )
+      .all(startsOn, endsOn) as TakenRow[];
+    const refundOf = (
+      { id, day }: TakenRow,
+      sourceType: string,
+      sourceId: string
+    ): RefundFact => ({
+      sourceType,
+      sourceId,
+      refundType: FINISH_TYPE,
+      refundId: id,
+      date: day,
+    });
+    const refunds = [
+      ...taken.map((row) => refundOf(row, LINE_TYPE, row.line)),
+      // A per-job rule paid for the job itself.
+      ...[...new Map(taken.map((row) => [row.id, row])).values()].map((row) =>
+        refundOf(row, WORK_ORDER_TYPE, row.job)
+      ),
+    ];
+    // What the earlier job was paid by: its last end.
+    const lastJob = db.prepare(
+      `SELECT ${JOB_SQL} AS job FROM service_job_finish f
+          WHERE f.deleted_at IS NULL AND f.step = 1 AND f.work_order_id = ?
+          ORDER BY f.created_at DESC LIMIT 1`
+    );
     const returns = (
       db
         .prepare(
@@ -251,7 +294,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
           .get(row.repeat_of_id) as { occurred_at: string };
         return {
           jobType: WORK_ORDER_TYPE,
-          jobId: row.repeat_of_id,
+          jobId: (lastJob.get(row.repeat_of_id) as { job: string }).job,
           returnType: WORK_ORDER_TYPE,
           returnId: row.id,
           previousDeliveredOn:
@@ -261,7 +304,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
           date: dayOf(row.return_confirmed_at),
         };
       });
-    return { facts, returns };
+    return { facts, returns, refunds };
   };
 
   /**
@@ -276,6 +319,13 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     const lines = db.prepare(
       "SELECT work_order_id AS workOrder, description FROM workorder_line WHERE id = ?"
     );
+    const finishes = db.prepare(
+      "SELECT work_order_id AS workOrder FROM service_job_finish WHERE id = ?"
+    );
+    /** The job a prim names: the job itself, or the end it was paid by (`JOB_SQL`). */
+    const orderOf = (jobId: string): string =>
+      (finishes.get(jobId) as { workOrder: string } | undefined)?.workOrder ??
+      jobId;
     return (line: {
       jobId: string | null;
       sourceType: string | null;
@@ -287,10 +337,11 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     } => {
       const labour =
         line.sourceType === LINE_TYPE && line.sourceId !== null
-          ? (lines.get(line.sourceId) as
+          ? (lines.get(line.sourceId.split(":").at(-1) as string) as
               { workOrder: string; description: string } | undefined)
           : undefined;
-      const orderId = line.jobId ?? labour?.workOrder ?? null;
+      const orderId =
+        line.jobId === null ? (labour?.workOrder ?? null) : orderOf(line.jobId);
       const order =
         orderId === null
           ? undefined

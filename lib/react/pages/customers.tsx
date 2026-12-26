@@ -915,12 +915,15 @@ const CustomerPage = ({
   const statement = useLoad(
     () =>
       tab === "account"
-        ? call<{ rows: StatementLine[] }>("billing.statement", {
-            account: id,
-            from: range.from,
-            to: range.to,
-          })
-        : Promise.resolve({ rows: [] as StatementLine[] }),
+        ? call<{ opening: number; rows: StatementLine[] }>(
+            "billing.statement",
+            {
+              account: id,
+              from: range.from,
+              to: range.to,
+            }
+          )
+        : Promise.resolve({ opening: 0, rows: [] as StatementLine[] }),
     [id, round, tab, range.from, range.to]
   );
   const account = load.data?.account ?? null;
@@ -1211,6 +1214,7 @@ const CustomerPage = ({
               <StatementTable
                 title="Hesap dökümü"
                 rows={(statement.data?.rows ?? []).map(rowOf)}
+                opening={statement.data?.opening ?? 0}
                 range={range}
                 onRangeChange={setRange}
                 onPrint={(chosen) =>

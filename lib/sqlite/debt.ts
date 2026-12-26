@@ -262,7 +262,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     orderId: string,
     account: string
   ): { readonly reversedOn?: string } => {
-    const today = world.today();
+    const today = world.bookedOn();
     const start = new Date(
       zonedTimeToInstant(today, "00:00", { timeZone: world.timeZone })
     ).toISOString();

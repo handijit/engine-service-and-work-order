@@ -2,7 +2,7 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { refusalOf, save, SLOW, valueOf } from "../support/world";
+import { deliver, refusalOf, save, SLOW, valueOf } from "../support/world";
 import type { Row } from "../support/world";
 
 type Fault = {
@@ -122,6 +122,19 @@ describe("fault codes", () => {
           })
         )
       ).toMatchObject({ code: "NOT_FOUND", reason: "workOrderNotFound" });
+      // Written once the job has ended, it is one of its end too.
+      deliver(world, order.id);
+      valueOf(
+        world.call("workorder.fault.set", {
+          workOrder: order.id,
+          faultCode: f28.id,
+        })
+      );
+      expect(
+        world.read(
+          "SELECT step, faults_json FROM service_job_finish WHERE deleted_at IS NULL"
+        )
+      ).toEqual([{ step: 1, faults_json: JSON.stringify([f28.id]) }]);
     },
     SLOW
   );

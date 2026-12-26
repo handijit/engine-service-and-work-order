@@ -77,7 +77,6 @@ describe("the contract reports", () => {
     expect(
       page("service.r12", {
         period: { from: "2027-10-01", to: "2027-10-31" },
-        as_of: "2026-11-12",
       }).rows.map((row) => row.values)
     ).toEqual([
       expect.objectContaining({

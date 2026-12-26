@@ -132,6 +132,8 @@ const faultOperations = (world: ServiceWorld): ModuleOps => {
               fault_code_id: faultCode,
             });
           else faults.update(row.id, row.version, { fault_code_id: faultCode });
+          // A code written once the job has ended is one of its end too.
+          world.registry.settle.finish?.(workOrder);
           return {};
         },
       }),

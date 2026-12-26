@@ -86,6 +86,8 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
   const none = { work_order_id: null, request_id: null, item_id: null };
   const order = (orderId: string): WorkOrder =>
     workOrders.getWorkOrder({ id: orderId }) as WorkOrder;
+  const dayOf = (instant: string): string =>
+    instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;
   /** Hands the order over on its day. */
   const deliver = (orderId: string): void => {
     flow.finish(orderId, world.texts.pastJob);
@@ -112,11 +114,7 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
     },
     enteredOn: (column, recordId) => {
       const row = rowOf(column, recordId);
-      return row === null
-        ? null
-        : instantToZonedTime(Date.parse(row.created_at), {
-            timeZone: world.timeZone,
-          }).date;
+      return row === null ? null : dayOf(row.created_at);
     },
     daysOf: (given) => {
       const today = world.today();
@@ -148,8 +146,13 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
       return opened;
     },
     change: (orderId, work) => {
-      const deliveredOn = of(orderId)?.delivered_on ?? null;
-      if (deliveredOn === null || order(orderId).status !== "delivered")
+      const row = of(orderId);
+      const deliveredOn = row?.delivered_on ?? null;
+      if (
+        row === null ||
+        deliveredOn === null ||
+        order(orderId).status !== "delivered"
+      )
         return work();
       if (world.registry.invoices.has?.(orderId) === true)
         throw serviceError("WRONG_STATUS", world.texts.pastJobInvoiced, {
@@ -158,7 +161,13 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
       return world.onDay(
         deliveredOn,
         DELIVERED_AT,
-        { isDelivered: true },
+        // Changed on a later day than it was entered on, the difference is that day's.
+        {
+          isDelivered: true,
+          ...(dayOf(row.created_at) < dayOf(world.engine.context.now())
+            ? { bookedOn: world.today() }
+            : {}),
+        },
         () => {
           flow.step(orderId, "reopen", world.texts.pastJob);
           const done = work();

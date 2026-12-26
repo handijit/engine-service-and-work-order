@@ -268,6 +268,99 @@ CREATE TABLE service_object_warranty (
 ${liveUniqueIndexSql("service_object_warranty_object_idx", "service_object_warranty", ["object_id"])};
 `;
 
+/**
+ * The fourth step: what a past day's report was told, kept as it was told. A job's end is a row of
+ * the day it ended and its reopening one of its own day (`finished-jobs.ts`); the hours a plan
+ * held on a past day and the capacity a person had until a day stay when they change later.
+ */
+const SERVICE_SCHEMA_STEP_4_SQL = `
+CREATE TABLE service_job_finish (
+  ${COMMON_COLUMNS_SQL},
+  work_order_id TEXT NOT NULL REFERENCES workorder_work_order (id),
+  day TEXT NOT NULL,
+  delivered_on TEXT,
+  step INTEGER NOT NULL CHECK (step IN (1, -1)),
+  takes_back_id TEXT REFERENCES service_job_finish (id),
+  kept_lines INTEGER NOT NULL DEFAULT 0 CHECK (kept_lines IN (0, 1)),
+  type_id TEXT NOT NULL REFERENCES workorder_type (id),
+  account_id TEXT REFERENCES party_account (id),
+  coverage_type TEXT NOT NULL DEFAULT 'paid',
+  payer_account_id TEXT REFERENCES party_account (id),
+  return_job INTEGER NOT NULL DEFAULT 0 CHECK (return_job IN (0, 1)),
+  labour_net INTEGER NOT NULL,
+  part_net INTEGER NOT NULL,
+  net INTEGER NOT NULL,
+  vat INTEGER NOT NULL,
+  gross INTEGER NOT NULL,
+  cost INTEGER,
+  resources_json TEXT NOT NULL DEFAULT '[]',
+  faults_json TEXT NOT NULL DEFAULT '[]',
+  CHECK ((step = -1) = (takes_back_id IS NOT NULL)),
+  CHECK (step = 1 OR kept_lines = 1)
+);
+CREATE INDEX service_job_finish_day_idx
+  ON service_job_finish (day, step, type_id) WHERE deleted_at IS NULL;
+CREATE INDEX service_job_finish_delivered_idx
+  ON service_job_finish (delivered_on, step, type_id) WHERE deleted_at IS NULL;
+CREATE INDEX service_job_finish_order_idx
+  ON service_job_finish (work_order_id) WHERE deleted_at IS NULL;
+${liveUniqueIndexSql("service_job_finish_back_idx", "service_job_finish", ["takes_back_id"])};
+
+CREATE TABLE service_job_finish_line (
+  ${COMMON_COLUMNS_SQL},
+  finish_id TEXT NOT NULL REFERENCES service_job_finish (id),
+  line_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  employee_id TEXT REFERENCES employee_staff (id),
+  item_id TEXT,
+  quantity INTEGER NOT NULL,
+  net INTEGER NOT NULL
+);
+CREATE INDEX service_job_finish_line_finish_idx
+  ON service_job_finish_line (finish_id) WHERE deleted_at IS NULL;
+
+CREATE TABLE service_planned_load (
+  ${COMMON_COLUMNS_SQL},
+  resource_id TEXT NOT NULL REFERENCES scheduling_resource (id),
+  day TEXT NOT NULL,
+  minutes INTEGER NOT NULL
+);
+CREATE INDEX service_planned_load_day_idx
+  ON service_planned_load (resource_id, day) WHERE deleted_at IS NULL;
+
+CREATE TABLE service_resource_capacity (
+  ${COMMON_COLUMNS_SQL},
+  resource_id TEXT NOT NULL REFERENCES scheduling_resource (id),
+  valid_to TEXT NOT NULL,
+  minutes INTEGER
+);
+${liveUniqueIndexSql("service_resource_capacity_day_idx", "service_resource_capacity", ["resource_id", "valid_to"])};
+
+-- The jobs that ended before this step, each on the day it ended; its cost is still the job's own.
+INSERT INTO service_job_finish (id, version, created_at, updated_at, work_order_id, day,
+    delivered_on, step, type_id, account_id, coverage_type, payer_account_id, return_job,
+    labour_net, part_net, net, vat, gross, resources_json, faults_json)
+  SELECT w.id, 1, w.updated_at, w.updated_at, w.id, MAX(w.opened_on, w.completed_on),
+    (SELECT date(x.occurred_at, '+3 hours') FROM workflow_transition x
+      WHERE x.subject_type = 'workorder.work_order' AND x.subject_id = w.id
+        AND x.transition_key = 'deliver' AND x.deleted_at IS NULL ORDER BY x.seq DESC LIMIT 1),
+    1, w.type_id, w.customer_account_id,
+    COALESCE((SELECT c.coverage_type FROM workorder_coverage c
+      WHERE c.work_order_id = w.id AND c.deleted_at IS NULL ORDER BY c.created_at, c.id LIMIT 1), 'paid'),
+    (SELECT c.payer_account_id FROM workorder_coverage c
+      WHERE c.work_order_id = w.id AND c.deleted_at IS NULL ORDER BY c.created_at, c.id LIMIT 1),
+    w.return_job, COALESCE(t.labour_net, 0), COALESCE(t.part_net, 0), COALESCE(t.net, 0),
+    COALESCE(t.vat, 0), COALESCE(t.gross, 0),
+    (SELECT json_group_array(DISTINCT a.resource_id) FROM scheduling_plan p
+      JOIN scheduling_allocation a ON a.owner_type = 'scheduling.plan' AND a.owner_id = p.id
+      WHERE p.owner_id = w.id AND p.deleted_at IS NULL),
+    (SELECT json_group_array(DISTINCT f.fault_code_id) FROM service_work_order_fault f
+      WHERE f.work_order_id = w.id AND f.deleted_at IS NULL)
+  FROM workorder_work_order w LEFT JOIN service_work_order_amount t ON t.work_order_id = w.id
+  WHERE w.deleted_at IS NULL AND w.completed_on IS NOT NULL
+    AND w.status IN ('completed', 'delivered', 'closed');
+`;
+
 const table = (
   name: string,
   spec: Omit<Parameters<typeof defineTable>[0], "name" | "prefix">
@@ -537,6 +630,66 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     description:
       "The day a device's guarantee ends, when it is known; else it is worked out from its installation day (asset).",
   }),
+  table("service_job_finish", {
+    class: "main",
+    columns: {
+      work_order_id: requiredRef("workorder_work_order"),
+      day: { type: "date" },
+      delivered_on: optionalDate,
+      step: { type: "integer" },
+      takes_back_id: ref("service_job_finish"),
+      kept_lines: { type: "boolean" },
+      type_id: requiredRef("workorder_type"),
+      account_id: ref("party_account"),
+      coverage_type: text,
+      payer_account_id: ref("party_account"),
+      return_job: { type: "boolean" },
+      labour_net: { type: "integer", scale: "kurus" },
+      part_net: { type: "integer", scale: "kurus" },
+      net: { type: "integer", scale: "kurus" },
+      vat: { type: "integer", scale: "kurus" },
+      gross: { type: "integer", scale: "kurus" },
+      cost: { type: "integer", scale: "kurus", nullable: true },
+      resources_json: { type: "json" },
+      faults_json: { type: "json" },
+    },
+    description:
+      "A job's end on its day (1) and its reopening on its own day (-1), with what it came to: the period reports and the prim read these (workorder).",
+  }),
+  table("service_job_finish_line", {
+    class: "main",
+    columns: {
+      finish_id: requiredRef("service_job_finish"),
+      line_id: text,
+      kind: text,
+      employee_id: ref("employee_staff"),
+      item_id: optionalText,
+      quantity: { type: "integer", scale: "qty4" },
+      net: { type: "integer", scale: "kurus" },
+    },
+    description:
+      "The lines of a job's end that was taken back, as they were then; a job that stands has its own (workorder).",
+  }),
+  table("service_planned_load", {
+    class: "main",
+    columns: {
+      resource_id: requiredRef("scheduling_resource"),
+      day: { type: "date" },
+      minutes: { type: "integer" },
+    },
+    description:
+      "The minutes a past day's plan held that a later change moved away, or brought (below zero) (planning).",
+  }),
+  table("service_resource_capacity", {
+    class: "main",
+    columns: {
+      resource_id: requiredRef("scheduling_resource"),
+      valid_to: { type: "date" },
+      minutes: { type: "integer", nullable: true },
+    },
+    description:
+      "The daily capacity a person had until a day, before it was changed (planning).",
+  }),
 ]);
 
 /** The declarations of the engine's tables by name. */
@@ -560,7 +713,11 @@ type ServiceTableName =
   | "service_package_use"
   | "service_past_job"
   | "service_invoice_payer"
-  | "service_object_warranty";
+  | "service_object_warranty"
+  | "service_job_finish"
+  | "service_job_finish_line"
+  | "service_planned_load"
+  | "service_resource_capacity";
 
 const SERVICE_TABLE = Object.freeze(
   Object.fromEntries(
@@ -572,6 +729,7 @@ export type { ServiceTableName };
 export {
   SERVICE_SCHEMA_SQL,
   SERVICE_SCHEMA_STEP_2_SQL,
+  SERVICE_SCHEMA_STEP_4_SQL,
   SERVICE_TABLE,
   SERVICE_TABLES,
 };

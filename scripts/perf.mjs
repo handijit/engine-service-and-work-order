@@ -273,6 +273,24 @@ const amountInsert = insert("service_work_order_amount", [
   "vat",
   "gross",
 ]);
+const finishInsert = insert("service_job_finish", [
+  "id",
+  "version",
+  "created_at",
+  "updated_at",
+  "work_order_id",
+  "day",
+  "delivered_on",
+  "step",
+  "type_id",
+  "account_id",
+  "labour_net",
+  "part_net",
+  "net",
+  "vat",
+  "gross",
+  "cost",
+]);
 const stepInsert = insert("workflow_transition", [
   "id",
   "version",
@@ -400,6 +418,7 @@ for (let n = 0; n < ORDERS; n++) {
   const id = uuid(openedAt);
   const code = `IE${String(n + 2).padStart(6, "0")}`;
   const complaint = pick(COMPLAINTS);
+  const type = pick(types).id;
   const completedAt = FINISHED.has(status)
     ? Math.min(openedAt + Math.floor(random() * 3) * DAY + 3_600_000, NOW)
     : null;
@@ -410,7 +429,7 @@ for (let n = 0; n < ORDERS; n++) {
     at,
     code,
     code,
-    pick(types).id,
+    type,
     party.account,
     "asset.object",
     party.object,
@@ -428,7 +447,7 @@ for (let n = 0; n < ORDERS; n++) {
   coverageInsert.run(uuid(openedAt), 1, at, at, id, "paid", "TRY", "", "");
 
   // The one labour, the parts and the total they make (the VAT on top).
-  const sums = { labour: 0, part: 0 };
+  const sums = { labour: 0, part: 0, cost: 0 };
   const total = { count: 0, net: 0, vat: 0 };
   const counted = [];
   const lineCount = linesOf(n);
@@ -467,6 +486,7 @@ for (let n = 0; n < ORDERS; n++) {
     );
     const net = Math.round((quantity * line[2]) / 1_000_000);
     sums[line[0]] += net;
+    sums.cost += Math.round((quantity * (line[3] ?? 0)) / 1_000_000);
     total.net += net;
     total.vat += Math.round((net * 2000) / 10_000);
     counted.push({
@@ -506,6 +526,29 @@ for (let n = 0; n < ORDERS; n++) {
     total.vat,
     total.net + total.vat
   );
+
+  // Its end, on its day: what the period reports read.
+  if (FINISHED.has(status)) {
+    const ended = dayOf(completedAt);
+    finishInsert.run(
+      uuid(completedAt),
+      1,
+      iso(completedAt),
+      iso(completedAt),
+      id,
+      ended,
+      status === "completed" ? null : ended,
+      1,
+      type,
+      party.account,
+      sums.labour,
+      sums.part,
+      total.net,
+      total.vat,
+      total.net + total.vat,
+      sums.cost
+    );
+  }
 
   // The workflow history the timeline reads.
   let stepAt = openedAt + 1_000;

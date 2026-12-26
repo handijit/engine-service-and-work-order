@@ -43,12 +43,23 @@ import {
 import { readReport, runReport } from "@handijitcom/report/sqlite";
 import { z } from "zod";
 
-import { COLLECTED_SQL, REFUNDED_SQL, STANDS_SQL } from "../documents";
+import {
+  COLLECTED_SQL,
+  INVOICE_DAYS_SQL,
+  REFUNDED_SQL,
+  STANDS_SQL,
+} from "../documents";
+import {
+  FINISH_COST_SQL,
+  FINISH_LINE_NET_SQL,
+  finishLinesSql,
+} from "../finished-jobs";
 import { operation } from "../operation";
 import { PLAN_KIND_OPTIONS } from "./maintenance";
 import type { OperationSpec } from "../operation";
 import { notFound } from "../world";
 import { orderStatusSql } from "../order-flow";
+import { HELD_MINUTES_SQL } from "../planned-load";
 import type { ServiceWorld } from "../world";
 
 /** A list of choices as a `CASE` that writes each value's label (an unknown value as it is). */
@@ -112,11 +123,12 @@ const STORED_CONTRACT_STATUS_OPTIONS = [
   { value: "terminated", label: "Feshedildi" },
   { value: "not_renewed", label: "Yenilenmedi" },
 ] as const;
-/** A contract visit's status in words (a cancelled one is no visit to keep). */
+/** A contract visit's status in words. */
 const VISIT_STATUS_OPTIONS = [
   { value: "planned", label: "Planlandı" },
   { value: "done", label: "Yapıldı" },
   { value: "missed", label: "Yapılmadı" },
+  { value: "cancelled", label: "İptal edildi" },
 ] as const;
 /** An accrual line's age: paid, not yet due, or how long past its day. */
 const ACCRUAL_AGING_OPTIONS = [
@@ -129,7 +141,6 @@ const ACCRUAL_AGING_OPTIONS = [
 ] as const;
 
 const DONE = `('completed', 'delivered', 'closed', 'cancelled')`;
-const COMPLETED = `('completed', 'delivered', 'closed')`;
 /** A line that counts in a work order's totals. */
 
 // --- Filters every report shares (section 6.5: tarih, usta, iş türü, hesap) ---------------------
@@ -180,14 +191,6 @@ const RESOURCE: ReportFilter = {
   label: RESOURCE_TERM,
   type: "choice",
 };
-/** The day a report counts the days left to (what is coming): today unless another is chosen. */
-const AS_OF: ReportFilter = {
-  key: "as_of",
-  label: "Gün",
-  type: "date",
-  required: true,
-  default: "today",
-};
 const choice = (
   key: string,
   label: string,
@@ -214,7 +217,17 @@ const resourceOf = (
     params: [resource, resource],
   };
 };
-const asOf = (values: FilterValues): string => values.as_of as string;
+
+/** The resource filter over a finish `f`: who the plan held the job for as it ended. */
+const finishResourceOf = (
+  values: FilterValues
+): { sql: string; params: (string | null)[] } => {
+  const resource = (values.resource as string | undefined) ?? null;
+  return {
+    sql: `(? IS NULL OR EXISTS (SELECT 1 FROM json_each(f.resources_json) r WHERE r.value = ?))`,
+    params: [resource, resource],
+  };
+};
 
 /** A period's two days, for a source that reads it itself (a required filter: one end at least). */
 const daysOf = (values: FilterValues): [string, string] => {
@@ -355,6 +368,18 @@ const ORDER_JOINS = `JOIN workorder_type t ON t.id = w.type_id
 const ORDER_COLUMNS = `w.code AS code, COALESCE(a.name, '') AS account,
   COALESCE(a.search, '') AS account_search, COALESCE(service_object_code(o.id, o.code), '') AS object, t.name AS type_name,
   w.type_id AS type_id`;
+/**
+ * The ended jobs, each on the day it ended (`service_job_finish`): a job opened again on a later day
+ * goes back out on that day, so a day already told never changes.
+ */
+const FINISH_JOINS = `JOIN workorder_work_order w ON w.id = f.work_order_id
+  JOIN workorder_type t ON t.id = f.type_id
+  LEFT JOIN party_account a ON a.id = f.account_id
+  LEFT JOIN asset_object o ON o.id = w.object_id`;
+const FINISH_COLUMNS = ORDER_COLUMNS.replace("w.type_id", "f.type_id");
+const FINISH_LIVE = "f.deleted_at IS NULL AND w.deleted_at IS NULL";
+/** What a report of ended jobs says of one opened again. */
+const REOPENED_NOTE = ` Yeniden açılan ${WORK_ORDER_LOWER} açıldığı gün eksi satırla düşer.`;
 const ORDER_VIEW = [
   code("code", WORK_ORDER),
   text("account", "Müşteri", 28),
@@ -417,44 +442,41 @@ const serviceReports = ({
   return [
     report("workorder", "R01", {
       title: "Günlük iş özeti",
-      description:
-        "Gün gün giren, tamamlanan, teslim edilen ve gün sonunda bekleyen işler; kasaya giren tahsilat.",
+      description: `Gün gün giren, tamamlanan, teslim edilen ve gün sonunda bekleyen işler; kasaya giren tahsilat.${REOPENED_NOTE}`,
       keywords: "kabul teslim kasa",
       source: (values) => {
         const [from, to] = daysOf(values);
         const type = (values.type as string | undefined) ?? null;
         const typed = `(? IS NULL OR w.type_id = ?)`;
+        const finishTyped = `(? IS NULL OR f.type_id = ?)`;
         return {
           sql: `WITH RECURSIVE days(day) AS (
               SELECT ? UNION ALL SELECT date(day, '+1 day') FROM days WHERE day < ?),
             -- Each read once and counted by its day; a day then adds up counts, not jobs.
             arrived(day, jobs) AS MATERIALIZED (
               SELECT w.opened_on, COUNT(*) FROM workorder_work_order w
-              WHERE w.deleted_at IS NULL AND w.status <> 'cancelled' AND ${typed} GROUP BY 1),
+              WHERE w.deleted_at IS NULL AND ${typed} GROUP BY 1),
+            -- A job opened again goes back out on that day.
             finished(day, jobs) AS MATERIALIZED (
-              SELECT w.completed_on, COUNT(*) FROM workorder_work_order w
-              WHERE w.deleted_at IS NULL AND w.completed_on IS NOT NULL AND ${typed} GROUP BY 1),
-            -- The day a job stops waiting, never before it came.
-            gone(day, jobs) AS MATERIALIZED (
-              SELECT MAX(w.opened_on, w.completed_on), COUNT(*) FROM workorder_work_order w
-              WHERE w.deleted_at IS NULL AND w.status <> 'cancelled'
-                AND w.completed_on IS NOT NULL AND ${typed} GROUP BY 1),
-            -- By the flow and its state: the transitions' index begins with them.
+              SELECT f.day, SUM(f.step) FROM service_job_finish f
+              WHERE f.deleted_at IS NULL AND f.day <= ? AND ${finishTyped} GROUP BY 1),
             handed(day, jobs) AS MATERIALIZED (
-              SELECT service_day(x.occurred_at), COUNT(*) FROM workflow_transition x
-              JOIN workorder_work_order w ON w.id = x.subject_id
-              WHERE x.workflow_key IN ('${WORKSHOP_FLOW}', '${FIELD_FLOW}') AND x.to_state = 'delivered'
-                AND x.deleted_at IS NULL AND x.transition_key = 'deliver'
-                -- Only the moments near the period are turned into the program's day.
-                AND x.occurred_at >= date(?, '-1 day') AND x.occurred_at < date(?, '+2 days')
-                AND ${typed}
-              GROUP BY 1)
+              SELECT f.delivered_on, SUM(f.step) FROM service_job_finish f
+              WHERE f.deleted_at IS NULL AND f.delivered_on BETWEEN ? AND ? AND ${finishTyped} GROUP BY 1),
+            -- By the flow and its state: the transitions' index begins with them.
+            cancelled(day, jobs) AS MATERIALIZED (
+              SELECT MAX(w.opened_on, service_day(x.occurred_at)), COUNT(*)
+              FROM workflow_transition x JOIN workorder_work_order w ON w.id = x.subject_id
+              WHERE x.workflow_key IN ('${WORKSHOP_FLOW}', '${FIELD_FLOW}') AND x.to_state = 'cancelled'
+                AND x.deleted_at IS NULL AND x.kind = 'transition' AND w.deleted_at IS NULL
+                AND ${typed} GROUP BY 1)
             SELECT d.day AS id, d.day AS day,
               COALESCE((SELECT a.jobs FROM arrived a WHERE a.day = d.day), 0) AS opened,
-              COALESCE((SELECT f.jobs FROM finished f WHERE f.day = d.day), 0) AS completed,
+              COALESCE((SELECT e.jobs FROM finished e WHERE e.day = d.day), 0) AS completed,
               COALESCE((SELECT h.jobs FROM handed h WHERE h.day = d.day), 0) AS delivered,
               COALESCE((SELECT SUM(a.jobs) FROM arrived a WHERE a.day <= d.day), 0)
-                - COALESCE((SELECT SUM(g.jobs) FROM gone g WHERE g.day <= d.day), 0) AS waiting,
+                - COALESCE((SELECT SUM(e.jobs) FROM finished e WHERE e.day <= d.day), 0)
+                - COALESCE((SELECT SUM(c.jobs) FROM cancelled c WHERE c.day <= d.day), 0) AS waiting,
               (SELECT COALESCE(SUM(m.amount_base), 0) FROM treasury_movement m
                  WHERE ${COLLECTED_SQL} AND m.date = d.day)
                 AS collected
@@ -462,9 +484,15 @@ const serviceReports = ({
           params: [
             from,
             to,
-            ...Array<string | null>(6).fill(type),
+            type,
+            type,
+            to,
+            type,
+            type,
             from,
             to,
+            type,
+            type,
             type,
             type,
           ],
@@ -535,19 +563,23 @@ const serviceReports = ({
       source: (values) => {
         const resource = resourceOf(values);
         return {
-          sql: `SELECT q.*, CAST(julianday(COALESCE(q.arrived_on, ?)) - julianday(q.since)
+          sql: `SELECT q.*, CAST(julianday(COALESCE(q.arrived_on, q.dropped_on, ?)) - julianday(q.since)
                 AS INTEGER) AS waited_days
             FROM (SELECT pw.id AS id, ${ORDER_COLUMNS}, l.description AS part,
                 COALESCE(s.name, '') AS supplier, COALESCE(s.search, '') AS supplier_search,
                 pw.status AS status, ${labelSql("pw.status", PART_WAIT_STATUS_OPTIONS)} AS status_label,
                 pw.wait_reason AS reason, service_day(pw.created_at) AS since,
                 pw.expected_on AS expected_on, CASE WHEN pw.arrived_at IS NULL THEN NULL
-                  ELSE service_day(pw.arrived_at) END AS arrived_on, 1 AS count
+                  ELSE service_day(pw.arrived_at) END AS arrived_on,
+                CASE WHEN pw.status = 'cancelled' THEN service_day(pw.updated_at) END AS dropped_on,
+                1 AS count
               FROM service_part_wait pw
               JOIN workorder_line l ON l.id = pw.work_order_line_id
               JOIN workorder_work_order w ON w.id = l.work_order_id ${ORDER_JOINS}
               LEFT JOIN party_account s ON s.id = pw.supplier_account_id
-              WHERE pw.deleted_at IS NULL AND pw.status <> 'cancelled' AND ${resource.sql}) q`,
+              WHERE pw.deleted_at IS NULL AND ${resource.sql}) q
+            -- One given up on the day it began was never waited for.
+            WHERE q.dropped_on IS NULL OR q.dropped_on > q.since`,
           params: [today(), ...resource.params],
         };
       },
@@ -566,14 +598,7 @@ const serviceReports = ({
       ],
       filters: [
         period("since", "Bekleme başladı"),
-        choice(
-          "status",
-          "Durum",
-          "status",
-          PART_WAIT_STATUS_OPTIONS.filter(
-            (option) => option.value !== "cancelled"
-          )
-        ),
+        choice("status", "Durum", "status", PART_WAIT_STATUS_OPTIONS),
         {
           key: "supplier",
           label: "Tedarikçi",
@@ -597,32 +622,45 @@ const serviceReports = ({
       source: (values) => {
         const [from, to] = daysOf(values);
         return {
-          sql: `SELECT q.*, CASE WHEN q.capacity_min IS NULL OR q.capacity_min = 0 THEN NULL
+          sql: `WITH RECURSIVE days(day) AS (
+              SELECT ? UNION ALL SELECT date(day, '+1 day') FROM days WHERE day < ?),
+            ended(resource_id, jobs) AS MATERIALIZED (
+              SELECT r.value, SUM(f.step) FROM service_job_finish f
+              JOIN workorder_work_order w ON w.id = f.work_order_id, json_each(f.resources_json) r
+              WHERE ${FINISH_LIVE} AND f.day BETWEEN ? AND ? AND (? IS NULL OR f.type_id = ?)
+              GROUP BY 1)
+            SELECT q.*, CASE WHEN q.capacity_min IS NULL OR q.capacity_min = 0 THEN NULL
                 ELSE CAST(q.planned_min * 10000 / q.capacity_min AS INTEGER) END AS occupancy
             FROM (SELECT r.id AS id, r.name AS name, r.name_sort AS name_sort,
-                r.daily_capacity_min * (julianday(?) - julianday(?) + 1)
-                  AS capacity_min,
-                COALESCE((SELECT SUM(CAST(round((julianday(sa.ends_at) - julianday(sa.starts_at))
-                    * 1440) AS INTEGER)) FROM scheduling_allocation sa
+                service_day(r.created_at) AS since,
+                -- Each day by the capacity it had: the first one kept until that day or later.
+                (SELECT SUM(CASE WHEN k.id IS NULL THEN r.daily_capacity_min ELSE k.minutes END)
+                  FROM days d LEFT JOIN service_resource_capacity k ON k.id = (
+                    SELECT k2.id FROM service_resource_capacity k2
+                    WHERE k2.resource_id = r.id AND k2.deleted_at IS NULL AND k2.valid_to >= d.day
+                    ORDER BY k2.valid_to LIMIT 1)) AS capacity_min,
+                COALESCE((SELECT SUM(${HELD_MINUTES_SQL}) FROM scheduling_allocation sa
                   WHERE sa.resource_id = r.id AND substr(sa.starts_at, 1, 10) BETWEEN ? AND ?), 0)
+                + COALESCE((SELECT SUM(m.minutes) FROM service_planned_load m
+                  WHERE m.resource_id = r.id AND m.deleted_at IS NULL AND m.day BETWEEN ? AND ?), 0)
                   AS planned_min,
-                (SELECT COUNT(DISTINCT w.id) FROM scheduling_allocation sa
-                  JOIN scheduling_plan sp ON sa.owner_type = 'scheduling.plan' AND sp.id = sa.owner_id
-                  JOIN workorder_work_order w ON w.id = sp.owner_id
-                  WHERE sa.resource_id = r.id AND sp.deleted_at IS NULL AND w.deleted_at IS NULL
-                    AND w.status IN ${COMPLETED} AND w.completed_on BETWEEN ? AND ?
-                    AND (? IS NULL OR w.type_id = ?)) AS completed
+                COALESCE((SELECT e.jobs FROM ended e WHERE e.resource_id = r.id), 0) AS completed
               FROM scheduling_resource r
-              WHERE r.deleted_at IS NULL AND r.kind = 'person') q`,
+              WHERE r.deleted_at IS NULL AND r.kind = 'person') q
+            -- Somebody who came after the period is there with work in it alone.
+            WHERE q.since <= ? OR q.planned_min <> 0 OR q.completed <> 0`,
           params: [
-            to,
-            from,
             from,
             to,
             from,
             to,
             (values.type as string | undefined) ?? null,
             (values.type as string | undefined) ?? null,
+            from,
+            to,
+            from,
+            to,
+            to,
           ],
         };
       },
@@ -655,7 +693,11 @@ const serviceReports = ({
         const resource = resourceOf(values);
         return {
           sql: `SELECT w.id AS id, w.opened_on AS day, ${ORDER_COLUMNS},
-              e.code AS related, CAST(julianday(w.opened_on) - julianday(e.completed_on) AS INTEGER)
+              e.code AS related, CAST(julianday(w.opened_on) - julianday(COALESCE(
+                -- Its end before this one came: opened and ended again later, it says the same.
+                (SELECT MAX(f.day) FROM service_job_finish f WHERE f.work_order_id = e.id
+                  AND f.step = 1 AND f.deleted_at IS NULL AND f.day <= w.opened_on),
+                e.completed_on)) AS INTEGER)
                 AS days, w.complaint AS detail, 1 AS count
             FROM workorder_work_order w ${ORDER_JOINS}
             JOIN workorder_work_order e ON e.id = w.repeat_of_id
@@ -684,7 +726,7 @@ const serviceReports = ({
       description:
         "Bakım, muayene ve sigorta gibi periyodik işlerin gelen ve geçen günleri.",
       keywords: "bakım muayene sigorta süresi geçen",
-      source: (values) => {
+      source: () => {
         settlePlans();
         return {
           sql: `SELECT r.id AS id, service_object_code(o.id, o.code) AS object, o.name AS object_name, r.name AS plan,
@@ -701,7 +743,7 @@ const serviceReports = ({
             ORDER BY ow.from_date DESC LIMIT 1)
           WHERE r.deleted_at IS NULL AND r.active = 1 AND o.deleted_at IS NULL
             AND s.due_on IS NOT NULL`,
-          params: [asOf(values), asOf(values)],
+          params: [today(), today()],
         };
       },
       rowKey: "id",
@@ -726,7 +768,6 @@ const serviceReports = ({
           column: "overdue",
         },
         ACCOUNT,
-        AS_OF,
       ],
       groupings: [{ key: "kind", label: "Türe göre", columns: ["kind"] }],
       sort: { key: "due_on", direction: "asc" },
@@ -777,21 +818,18 @@ const serviceReports = ({
     }),
     report("workorder", "R16", {
       title: `${WORK_ORDER} kârlılığı`,
-      description:
-        "Tamamlanan işlerin işçilik ve parça matrahı, parça maliyeti ve kalan.",
+      description: `Tamamlanan işlerin işçilik ve parça matrahı, parça maliyeti ve kalan.${REOPENED_NOTE}`,
       keywords: "kâr maliyet marj",
       source: (values) => {
-        const resource = resourceOf(values);
+        const resource = finishResourceOf(values);
         return {
           sql: `SELECT q.*, q.net - q.cost AS margin
-            FROM (SELECT w.id AS id, ${ORDER_COLUMNS}, w.completed_on AS completed_on,
-                tot.labour_net AS labour_net, tot.part_net AS part_net,
-                tot.net AS net,
-                service_order_cost(w.id) AS cost,
-                w.currency AS currency, 1 AS count
-              FROM workorder_work_order w ${ORDER_JOINS}
-              JOIN service_work_order_amount tot ON tot.work_order_id = w.id
-              WHERE w.deleted_at IS NULL AND w.status IN ${COMPLETED} AND ${resource.sql}) q`,
+            FROM (SELECT f.id AS id, ${FINISH_COLUMNS}, f.day AS completed_on,
+                f.labour_net AS labour_net, f.part_net AS part_net, f.net AS net,
+                ${FINISH_COST_SQL} AS cost,
+                w.currency AS currency, f.step AS count
+              FROM service_job_finish f ${FINISH_JOINS}
+              WHERE ${FINISH_LIVE} AND ${resource.sql}) q`,
           params: resource.params,
         };
       },
@@ -815,23 +853,18 @@ const serviceReports = ({
     }),
     report("billing", "R20", {
       title: "Ödeme şekline göre iş dağılımı",
-      description:
-        "Tamamlanan işlerin ücretli, filo, sigorta, güvence ve sözleşme kapsamına dağılımı.",
+      description: `Tamamlanan işlerin ücretli, filo, sigorta, güvence ve sözleşme kapsamına dağılımı.${REOPENED_NOTE}`,
       keywords: "kapsam ödeyen sigorta filo",
       source: (values) => {
-        const resource = resourceOf(values);
+        const resource = finishResourceOf(values);
         return {
           sql: `SELECT q.*, ${labelSql("q.coverage", COVERAGE_TYPE_OPTIONS)} AS coverage_label,
               COALESCE((SELECT p.name FROM party_account p WHERE p.id = q.payer_id), '') AS payer
-            FROM (SELECT w.id AS id, ${ORDER_COLUMNS}, w.completed_on AS completed_on,
-                COALESCE(c.coverage_type, 'paid') AS coverage, c.payer_account_id AS payer_id,
-                tot.net AS net, tot.gross AS gross, w.currency AS currency, 1 AS count
-              FROM workorder_work_order w ${ORDER_JOINS}
-              JOIN service_work_order_amount tot ON tot.work_order_id = w.id
-              LEFT JOIN workorder_coverage c ON c.id = (SELECT c2.id FROM workorder_coverage c2
-                WHERE c2.work_order_id = w.id AND c2.deleted_at IS NULL
-                ORDER BY c2.created_at, c2.id LIMIT 1)
-              WHERE w.deleted_at IS NULL AND w.status IN ${COMPLETED} AND ${resource.sql}) q`,
+            FROM (SELECT f.id AS id, ${FINISH_COLUMNS}, f.day AS completed_on,
+                f.coverage_type AS coverage, f.payer_account_id AS payer_id,
+                f.net AS net, f.gross AS gross, w.currency AS currency, f.step AS count
+              FROM service_job_finish f ${FINISH_JOINS}
+              WHERE ${FINISH_LIVE} AND ${resource.sql}) q`,
           params: resource.params,
         };
       },
@@ -976,27 +1009,29 @@ const serviceReports = ({
     },
     report("planning", "R24", {
       title: `${RESOURCE_TERM} performansı`,
-      description: `Dönemde her ${RESOURCE_LOWER} için tamamlanan işler, işçilik saati ve matrahı, geri dönüşler. ${RESOURCE_TERM} primi Personel'dedir.`,
+      description: `Dönemde her ${RESOURCE_LOWER} için tamamlanan işler, işçilik saati ve matrahı, geri dönüşler.${REOPENED_NOTE} ${RESOURCE_TERM} primi Personel'dedir.`,
       keywords: "usta teknisyen performans işçilik",
       source: (values) => {
         const [from, to] = daysOf(values);
         const type = (values.type as string | undefined) ?? null;
         return {
-          sql: `WITH lab AS (SELECT l.employee_id AS employee_id, w.currency AS currency,
-                COUNT(DISTINCT l.work_order_id) AS jobs, SUM(l.quantity) AS hours,
-                SUM(service_line_net(l.quantity, l.unit_price, l.discount_rate, w.currency)) AS net,
-                COUNT(DISTINCT CASE WHEN w.return_job = 1 THEN w.id END) AS returns
-              FROM workorder_line l JOIN workorder_work_order w ON w.id = l.work_order_id
-              WHERE l.deleted_at IS NULL AND w.deleted_at IS NULL AND l.kind = 'labour'
-                AND l.employee_id IS NOT NULL
-                AND w.status IN ${COMPLETED} AND w.completed_on BETWEEN ? AND ?
-                AND (? IS NULL OR w.type_id = ?)
-              GROUP BY l.employee_id, w.currency)
+          sql: `WITH part AS (${finishLinesSql(
+            `f.id AS finish_id, f.step AS step, f.return_job AS return_job, w.currency AS currency,
+              l.employee_id AS employee_id, l.quantity AS quantity, ${FINISH_LINE_NET_SQL} AS net`,
+            `l.kind = 'labour' AND l.employee_id IS NOT NULL AND f.day BETWEEN ? AND ?
+              AND (? IS NULL OR f.type_id = ?)`
+          )}),
+            job AS (SELECT employee_id, currency, step, return_job, SUM(quantity) AS hours,
+                SUM(net) AS net FROM part GROUP BY finish_id, employee_id),
+            lab AS (SELECT employee_id, currency, SUM(step) AS jobs, SUM(step * hours) AS hours,
+                SUM(step * net) AS net, SUM(step * return_job) AS returns
+              FROM job GROUP BY employee_id, currency)
             SELECT lab.employee_id || ':' || lab.currency AS id, e.id AS employee, e.name AS name,
               e.name_sort AS name_sort, lab.currency AS currency, lab.jobs AS jobs,
               lab.hours AS hours, lab.net AS labour_net, lab.returns AS returns
             FROM lab JOIN employee_staff e ON e.id = lab.employee_id`,
-          params: [from, to, type, type],
+          // The jobs that stand, then the ones taken back.
+          params: [from, to, type, type, from, to, type, type],
         };
       },
       rowKey: "id",
@@ -1130,7 +1165,7 @@ const serviceReports = ({
               GROUP BY m.source_id),
             inv AS (SELECT d.origin_id AS wo, SUM(d.payable_amount) AS invoiced
               FROM commercialdocument_document d
-              WHERE ${STANDS_SQL} AND d.direction = 'sales'
+              WHERE ${STANDS_SQL} AND d.type = 'sales_invoice'
                 AND d.origin_type = ?
               GROUP BY d.origin_id),
             debt AS (SELECT m.source_id AS wo, SUM(COALESCE(oi.open_amount, 0)) AS open
@@ -1218,24 +1253,25 @@ const serviceReports = ({
     report("billing", "R33", {
       title: "Hizmet ve ürün bazında ciro",
       description:
-        "Kesilen satış faturalarının kalemleri; hizmet ve ürüne göre miktar ve matrah.",
+        "Kesilen satış faturalarının kalemleri; hizmet ve ürüne göre miktar ve matrah. Sonradan iptal edilen fatura, iptal edildiği gün eksi satırla düşer.",
       keywords: "ciro satış hizmet ürün",
-      source: `SELECT l.id AS id, d.date AS day, COALESCE(d.number, '') AS number,
+      source: `SELECT l.id || CASE WHEN e.step = 1 THEN '' ELSE ':iptal' END AS id, e.day AS day,
+          COALESCE(d.number, '') || CASE WHEN e.step = 1 THEN '' ELSE ' (iptal)' END AS number,
           COALESCE(d.party_name, '') AS account, COALESCE(a.search, '') AS account_search,
           COALESCE(p.code, l.item_code, '') AS item_code, l.description AS description,
           COALESCE(${labelSql("p.kind", PRODUCT_KIND_OPTIONS)},
             ${labelSql("wl.kind", LINE_KIND_OPTIONS)}, '') AS kind_label,
-          l.quantity AS quantity, COALESCE(l.unit_code, '') AS unit, l.base_amount AS net,
-          l.vat_amount AS vat, d.currency AS currency
-        FROM commercialdocument_line l JOIN commercialdocument_document d ON d.id = l.document_id
+          e.step * l.quantity AS quantity, COALESCE(l.unit_code, '') AS unit,
+          e.step * l.base_amount AS net, e.step * l.vat_amount AS vat, d.currency AS currency
+        FROM (${INVOICE_DAYS_SQL}) e JOIN commercialdocument_document d ON d.id = e.document_id
+        JOIN commercialdocument_line l ON l.document_id = d.id
         LEFT JOIN party_account a ON a.id = d.account_id
         LEFT JOIN workorder_line wl ON l.origin_type = 'workorder.line' AND wl.id = l.origin_id
         LEFT JOIN product_variant v ON v.id = COALESCE(
           CASE WHEN l.item_type = 'product.variant' THEN l.item_id END,
           CASE WHEN wl.item_type = 'product.variant' THEN wl.item_id END)
         LEFT JOIN product_product p ON p.id = v.product_id
-        WHERE l.deleted_at IS NULL AND ${STANDS_SQL}
-          AND d.direction = 'sales'`,
+        WHERE l.deleted_at IS NULL`,
       rowKey: "id",
       columns: [
         day("day", "Gün"),
@@ -1278,7 +1314,7 @@ const serviceReports = ({
         FROM stock_movement m JOIN product_variant v ON v.id = m.variant_id
         JOIN product_product p ON p.id = v.product_id
         JOIN stock_warehouse wh ON wh.id = m.warehouse_id
-        WHERE m.deleted_at IS NULL AND m.kind = 'count'
+        WHERE m.deleted_at IS NULL AND m.kind IN ('count_surplus', 'count_shortage')
         UNION ALL
         SELECT 'n:' || s.variant_id || ':' || s.warehouse_id, 'negative', '${STOCK_ROW_OPTIONS[1].label}',
           (SELECT MAX(o.date) FROM stock_movement o WHERE o.variant_id = s.variant_id
@@ -1385,7 +1421,7 @@ const serviceReports = ({
       description:
         "Bitişi dönemde olan sözleşmeler: kalan gün, durum; yenilenmeyenin ve feshedilenin nedeni.",
       keywords: "sözleşme yenileme bitiş kayıp neden fesih",
-      source: (values) => ({
+      source: () => ({
         sql: `SELECT c.id AS id, c.contract_no AS code, COALESCE(a.name, '') AS account,
             COALESCE(a.search, '') AS account_search,
             ${labelSql("c.kind", CONTRACT_KIND_OPTIONS)} AS kind_label, c.ends_on AS ends_on,
@@ -1396,7 +1432,7 @@ const serviceReports = ({
             c.currency AS currency
           FROM contract_contract c LEFT JOIN party_account a ON a.id = c.account_id
           WHERE c.deleted_at IS NULL AND c.status <> 'draft'`,
-        params: [asOf(values)],
+        params: [today()],
       }),
       rowKey: "id",
       columns: [
@@ -1414,7 +1450,6 @@ const serviceReports = ({
         period("ends_on", "Bitiş"),
         choice("status", "Durum", "status", STORED_CONTRACT_STATUS_OPTIONS),
         ACCOUNT,
-        AS_OF,
       ],
       sort: { key: "ends_on", direction: "asc" },
     }),
@@ -1437,7 +1472,9 @@ const serviceReports = ({
           JOIN contract_scope_line s ON s.id = v.scope_line_id
           LEFT JOIN asset_object o ON o.id = s.subject_id
           LEFT JOIN workorder_work_order w ON w.id = v.work_order_id
-          WHERE v.deleted_at IS NULL AND v.status <> 'cancelled'`,
+          -- One given up after its day stays on it, one given up before was no visit to keep.
+          WHERE v.deleted_at IS NULL
+            AND (v.status <> 'cancelled' OR service_day(v.updated_at) > v.due_on)`,
         params: [],
       }),
       rowKey: "id",

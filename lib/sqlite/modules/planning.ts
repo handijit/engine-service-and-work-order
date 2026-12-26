@@ -13,6 +13,7 @@ import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import {
   APPOINTMENT,
   RESOURCE,
+  serviceError,
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
@@ -20,6 +21,7 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { fieldOf, textOf } from "../values";
 import { orderStatusSql } from "../order-flow";
+import { plannedLoad } from "../planned-load";
 import { notFound } from "../world";
 import type { PlanAssignment, ServiceWorld } from "../world";
 import { shownCode } from "../object-card";
@@ -64,6 +66,7 @@ const OVER: readonly string[] = ["delivered", "closed", "cancelled"];
 const STAFF = "employee.staff";
 /** What holds a resource for a plan entry (domain-scheduling's allocation owner). */
 const PLAN_TYPE = "scheduling.plan";
+const APPOINTMENT_TYPE = "scheduling.appointment";
 
 /**
  * The planning module (`planning`, section 5.2): the staff's places in the plan (domain-
@@ -75,6 +78,7 @@ const PLAN_TYPE = "scheduling.plan";
 const planningOperations = (world: ServiceWorld): ModuleOps => {
   const { scheduling, employees, workOrders } = world.services;
   const db = world.engine.context.db;
+  const load = plannedLoad(world);
   const now = (): string =>
     wallOfInstant(Date.parse(world.engine.context.now()), world.timeZone);
 
@@ -139,6 +143,9 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     save: ({ values, version }, previous) => {
       const value = fieldOf(values, previous);
       const phone = textOf(value("phone"));
+      const before = previous === null ? null : resourceOf(previous.id);
+      if (before !== null)
+        load.capacity(before, value("daily_capacity_min") as number | null);
       return scheduling.resources.save({
         ...(previous === null
           ? {}
@@ -154,6 +161,22 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       }).id;
     },
     remove: ({ id: resourceId, version }) => {
+      const resource = resourceOf(resourceId);
+      const { isUsed } = db
+        .prepare(
+          `SELECT EXISTS (SELECT 1 FROM scheduling_allocation WHERE resource_id = ?1)
+             OR EXISTS (SELECT 1 FROM service_planned_load
+               WHERE resource_id = ?1 AND deleted_at IS NULL)
+             OR EXISTS (SELECT 1 FROM service_job_finish f, json_each(f.resources_json) r
+               WHERE f.deleted_at IS NULL AND r.value = ?1) AS isUsed`
+        )
+        .get(resourceId) as { isUsed: number };
+      if (resource !== null && isUsed === 1)
+        throw serviceError(
+          "WRONG_STATUS",
+          world.texts.resourceInUse.replace("{name}", resource.name),
+          { details: { reason: "resourceInUse" } }
+        );
       scheduling.resources.remove(resourceId, version);
     },
   });
@@ -232,7 +255,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       const value = fieldOf(values, previous);
       const object = value("object") as string | null;
       const reason = textOf(value("override_reason"));
-      const saved = inFormNames(() =>
+      const save = () =>
         scheduling.appointments.save(
           {
             ...(previous === null
@@ -250,7 +273,11 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
             note: textOf(value("note")) || null,
           },
           reason === "" ? {} : { override: { reason } }
-        )
+        );
+      const saved = inFormNames(() =>
+        previous === null
+          ? save()
+          : load.change({ type: APPOINTMENT_TYPE, id: previous.id }, save)
       );
       const workOrder = value("work_order") as string | null;
       if (workOrder !== null && workOrder !== saved.linkId)
@@ -264,9 +291,11 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     },
     // An appointment is never deleted: it is cancelled and stays in the day's history.
     remove: ({ id: appointmentId }) => {
-      scheduling.appointments.cancel(
-        appointmentId,
-        world.texts.appointmentRemoved
+      load.change({ type: APPOINTMENT_TYPE, id: appointmentId }, () =>
+        scheduling.appointments.cancel(
+          appointmentId,
+          world.texts.appointmentRemoved
+        )
       );
     },
   });
@@ -288,20 +317,25 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     const order = requiredOrder(workOrder);
     const endsAt = addMinutes(startsAt, durationMin);
     const previous = planOf(order.id);
-    const entry = scheduling.plan.save(
-      {
-        ...(previous === undefined
-          ? {}
-          : { id: previous.id, version: previous.version }),
-        ownerType: WORK_ORDER_TYPE,
-        ownerId: order.id,
-        title: order.code,
-        startsAt,
-        endsAt,
-        resources: resources.map((resourceId) => ({ resourceId })),
-      },
-      override === undefined ? {} : { override: { reason: override } }
-    );
+    const save = () =>
+      scheduling.plan.save(
+        {
+          ...(previous === undefined
+            ? {}
+            : { id: previous.id, version: previous.version }),
+          ownerType: WORK_ORDER_TYPE,
+          ownerId: order.id,
+          title: order.code,
+          startsAt,
+          endsAt,
+          resources: resources.map((resourceId) => ({ resourceId })),
+        },
+        override === undefined ? {} : { override: { reason: override } }
+      );
+    const entry =
+      previous === undefined
+        ? save()
+        : load.change({ type: PLAN_TYPE, id: previous.id }, save);
     workOrders.updateWorkOrder({
       id: order.id,
       version: order.version,
@@ -453,7 +487,9 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({ id, reason: z.string().trim().min(1) }),
       undo: "Randevu iptal edildi",
       run: ({ id: appointmentId, reason }) => {
-        scheduling.appointments.cancel(appointmentId, reason);
+        load.change({ type: APPOINTMENT_TYPE, id: appointmentId }, () =>
+          scheduling.appointments.cancel(appointmentId, reason)
+        );
         return {};
       },
     }),

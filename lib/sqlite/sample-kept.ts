@@ -8,7 +8,7 @@ const WORKED_OUT: ReadonlySet<string> = new Set(["auxiliary", "derived"]);
 
 /**
  * What the program writes about a record by itself (a reminder, a maintenance plan, a step's
- * trace): it keeps no sample record, and goes with the one it is about.
+ * trace, the day a job ended): it keeps no sample record, and goes with the one it is about.
  */
 const FOLLOWERS: readonly string[] = [
   "asset_plan_rule",
@@ -17,8 +17,12 @@ const FOLLOWERS: readonly string[] = [
   "reminder_decision",
   "reminder_manual",
   "reminder_task",
+  "service_job_finish",
+  "service_job_finish_line",
+  "service_planned_load",
   "service_recall",
   "service_request_priority",
+  "service_resource_capacity",
   "workflow_transition",
 ];
 
@@ -47,7 +51,11 @@ const PARTS: readonly (readonly [table: string, column: string])[] = [
   ["safekeeping_period", "item_id"],
   ["scheduling_allocation", "owner_id"],
   ["service_invoice_payer", "document_id"],
+  ["service_job_finish", "work_order_id"],
+  ["service_job_finish_line", "finish_id"],
   ["service_object_warranty", "object_id"],
+  ["service_planned_load", "resource_id"],
+  ["service_resource_capacity", "resource_id"],
   ["service_work_order_fault", "work_order_id"],
   ["service_work_order_field", "work_order_id"],
   ["stock_movement", "variant_id"],

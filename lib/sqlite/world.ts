@@ -201,7 +201,11 @@ type ServiceRegistry = {
    */
   readonly debts: { port: Debts | null };
   /** Writes an order's amount and its debts again after a change of it (`workorder`). */
-  readonly settle: { order: ((orderId: string) => void) | null };
+  readonly settle: {
+    order: ((orderId: string) => void) | null;
+    /** Keeps the job's end, or its reopening, on its day (`finished-jobs.ts`). */
+    finish: ((orderId: string) => void) | null;
+  };
   /** Whether an order has an invoice not cancelled (`billing`). */
   readonly invoices: {
     has: ((orderId: string) => boolean) | null;
@@ -400,13 +404,19 @@ type ServiceWorld = OperationWorld & {
    * Runs work as done on a past day of the company (a job entered after its day, `past-jobs.ts`):
    * `today()` and `moment()` are that day's while it runs, the stamps and the journal stay the
    * file's clock. `isDelivered` says the job is over: nothing is proposed or reminded for it.
+   * `bookedOn` is the day its change is told on, when that is not the past day itself.
    */
   readonly onDay: <T>(
     day: string,
     time: string,
-    past: { readonly isDelivered: boolean },
+    past: { readonly isDelivered: boolean; readonly bookedOn?: string },
     work: () => T
   ) => T;
+  /**
+   * The day what is written now is told on in the reports and the accounts: `today()`, but for a
+   * past job changed on a later day than it was entered. A day already told never changes.
+   */
+  readonly bookedOn: () => string;
   /** The work running now is of a past job that is over (`onDay`). */
   readonly isPastDelivered: () => boolean;
   /** The signed-in user, or null for the system. */
@@ -504,7 +514,7 @@ const createServiceWorld = (
     stock: { defaultWarehouse: null },
     parts: { sync: null },
     debts: { port: null },
-    settle: { order: null },
+    settle: { order: null, finish: null },
     invoices: { has: null, issue: null, cancel: null },
     packages: { port: null },
     statementSources: new Map(),
@@ -520,14 +530,20 @@ const createServiceWorld = (
     commission: { ofStaff: null },
   };
   /** The past day whose work is being written (`onDay`), else null. */
-  const past: { now: { at: string; isDelivered: boolean } | null } = {
-    now: null,
-  };
-  const onDay: ServiceWorld["onDay"] = (day, time, { isDelivered }, work) => {
+  const past: {
+    now: { at: string; isDelivered: boolean; bookedOn: string } | null;
+  } = { now: null };
+  const onDay: ServiceWorld["onDay"] = (
+    day,
+    time,
+    { isDelivered, bookedOn: booked = day },
+    work
+  ) => {
     const before = past.now;
     past.now = {
       at: new Date(zonedTimeToInstant(day, time, { timeZone })).toISOString(),
       isDelivered,
+      bookedOn: booked,
     };
     try {
       return work();
@@ -546,6 +562,7 @@ const createServiceWorld = (
   };
   const today = (): string =>
     instantToZonedTime(Date.parse(moment()), { timeZone }).date;
+  const bookedOn = (): string => past.now?.bookedOn ?? today();
   // The services whose moments are business facts (the work order's history, a kept item's
   // intake) read the company's moment as their clock.
   const facts = { ...data, now: moment };
@@ -717,6 +734,7 @@ const createServiceWorld = (
         event.to === "cancelled"
       )
         registry.settle.order?.(event.workOrderId);
+      registry.settle.finish?.(event.workOrderId);
       // The whole event goes on (a transition's states, which the triggers read), with the record's id as every event's.
       emit({
         ...event,
@@ -860,6 +878,7 @@ const createServiceWorld = (
     today,
     moment,
     onDay,
+    bookedOn,
     isPastDelivered,
     actor: () => context.actor(),
     setting,

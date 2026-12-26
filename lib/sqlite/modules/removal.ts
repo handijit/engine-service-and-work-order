@@ -50,6 +50,8 @@ const OWN_TABLES: Pick<
     ["service_work_order_fault", "work_order_id"],
     ["service_work_order_field", "work_order_id"],
     ["service_package_use", "work_order_id"],
+    ["service_job_finish", "work_order_id"],
+    ["service_job_finish_line", "finish_id"],
     ["service_past_job", "work_order_id"],
     ["service_past_job", "request_id"],
     ["service_past_job", "item_id"],
@@ -61,6 +63,7 @@ const OWN_TABLES: Pick<
     ["service_request", "contact_id"],
     ["service_recall", "account_id"],
     ["service_invoice_payer", "account_id"],
+    ["service_job_finish", "account_id"],
   ],
   loose: ["service_recall.source_id"],
   roles: [
