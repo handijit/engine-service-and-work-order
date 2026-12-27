@@ -21,7 +21,8 @@ type SampleContext = {
    * Runs `work` at a moment of the company's past, `day` at `time` (local, "HH:MM", default
    * "09:00"): every date and instant a service takes from the clock (an opening, a transition in
    * the work order's history, a movement, an invoice, a payment, a tyre set's intake, a task's
-   * due day) is that moment's (section 10: the sample's dates follow the day it is loaded on).
+   * due day) is that moment's (section 10: the sample's dates follow the day it is loaded on);
+   * an hour of today still to come is the moment of the load.
    */
   readonly on: (day: string, work: () => void, time?: string) => void;
   /** Whether the program has a module: a script writes only through the modules it has. */

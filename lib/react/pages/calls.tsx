@@ -313,6 +313,7 @@ const CallsPage = ({
             {
               key: "phone",
               label: "Telefon",
+              className: "hd-service-nowrap",
               render: (row) =>
                 row.phone === "" ? null : formatPhone(row.phone),
               edit: textCell({

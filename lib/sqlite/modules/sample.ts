@@ -139,11 +139,15 @@ const sampleOperations = (
         const today = world.today();
         script(call, {
           today,
-          // The moment's local time in the company's time zone, from the file's clock.
+          // The moment's local time in the company's time zone, from the file's clock; an hour of
+          // today still to come is now: loaded early in the morning, no call waits from the future.
           on: (on, work, time = "09:00") =>
             clock.shifted(
-              zonedTimeToInstant(on, time, { timeZone: world.timeZone }) -
-                Date.parse(world.engine.context.now()),
+              Math.min(
+                0,
+                zonedTimeToInstant(on, time, { timeZone: world.timeZone }) -
+                  Date.parse(world.engine.context.now())
+              ),
               work
             ),
           has: world.isModuleOn,

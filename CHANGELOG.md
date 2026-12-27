@@ -7,6 +7,22 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [16.0.2] - 2026-12-28
+
+### Fixed
+
+- A phone, a day with its hour or its state and an amount stay on one line in every table. A guard reads every table's
+  columns.
+- In a window 1280 wide the last button of a row stood outside the table in Bakımı gelenler. There, in Hatırlatmalar,
+  Sezon daveti and Teslim alınmayanlar the phone is under the customer's name, still typed in its place (the printed list
+  keeps its own column), and a row shows two buttons, the others in its ⋯: "Mesaj yaz", "Ertele", "Davet metni" or
+  "Listeden kaldır". The column "Mesaj" of the first two is gone.
+- A renamed customer is named so in the jobs, the vehicles, the reminders and the reports, which said the old name; a file
+  of an earlier version is put right as it opens. Issued invoices and papers already given keep the name they were given
+  with.
+- The sample data loaded early in the morning wrote its calls of 08:00 and later into the future, so a call taken right
+  after it stood before them: an hour of today still to come is the moment of the load.
+
 ## [16.0.1] - 2026-12-28
 
 ### Added

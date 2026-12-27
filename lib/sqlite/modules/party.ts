@@ -234,15 +234,38 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     }
     const accountKind = ACCOUNT_KIND_OF[kind] ?? null;
     const account = party.accounts.get(accountId);
-    if (account !== null && account.kind !== accountKind)
+    // The account follows its card: the jobs, the vehicles, the reminders and the reports say its
+    // name. One that was not called as the card was keeps its own.
+    const isRenamed =
+      account !== null &&
+      account.name !== contact.name &&
+      account.name === previous?.name;
+    if (account !== null && (account.kind !== accountKind || isRenamed))
       party.accounts.save({
         id: account.id,
         version: account.version,
         contactId: contact.id,
         kind: accountKind as never,
+        ...(isRenamed ? { name: contact.name } : {}),
       });
     return accountId;
   };
+  // An earlier version renamed the card and left its account with the old name; put right once, as
+  // the file opens. No version ever wrote an account's own name, on a screen or by an operation, so
+  // one that differs is the card's old name. What is removed or merged away stays as it was.
+  for (const { id, version, contactId, name } of db
+    .prepare(
+      `SELECT a.id AS id, a.version AS version, c.id AS contactId, c.name AS name
+         FROM party_account a JOIN party_contact c ON c.id = a.contact_id
+        WHERE a.deleted_at IS NULL AND c.deleted_at IS NULL AND a.name <> c.name`
+    )
+    .all() as {
+    id: string;
+    version: number;
+    contactId: string;
+    name: string;
+  }[])
+    party.accounts.save({ id, version, contactId, name } as never);
 
   const accountOps = world.bridge(ACCOUNT, {
     list: ({ search, filters, offset, limit }) => {

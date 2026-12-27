@@ -145,6 +145,7 @@ const WorkOrdersPage = ({
           {
             key: "planned",
             label: "Gün",
+            className: "hd-service-nowrap",
             render: (row: WorkOrderRow) =>
               row.plannedStart === null
                 ? "Planlanmadı"

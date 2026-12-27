@@ -251,14 +251,16 @@ describe("a job of an earlier version on the screen", () => {
             .getByText("Ertelenen iş: Rot değişimi")
             .closest("tr") as HTMLElement;
         // Nothing defers it again.
+        await press("button", /^Diğer işlemler, /u);
         expect(
-          within(row()).queryByRole("button", { name: "Ertele" })
-        ).toBeNull();
+          screen.getAllByRole("menuitem").map((item) => item.textContent)
+        ).toEqual(["Listeden kaldır"]);
+        fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
         fireEvent.click(within(row()).getByRole("button", { name: "Aradım" }));
         await waitFor(() => expect(row().textContent).toContain("22.12.2026"));
         cleanup();
         show(<CustomersPage tab="recalls" />);
-        await screen.findByText(/Ertelenen iş: Rot değişimi \(/u);
+        await screen.findByText(/Ertelenen iş: Rot değişimi/u);
         await press("button", "Listeden kaldır");
         await waitFor(() =>
           expect(

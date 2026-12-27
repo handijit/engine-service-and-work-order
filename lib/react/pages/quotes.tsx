@@ -1722,6 +1722,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
                           {
                             key: "before",
                             label: "Önce",
+                            className: "hd-service-nowrap",
                             render: (row) =>
                               row.before === null
                                 ? "–"
@@ -1730,6 +1731,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
                           {
                             key: "after",
                             label: "Sonra",
+                            className: "hd-service-nowrap",
                             render: (row) =>
                               row.after === null
                                 ? "–"

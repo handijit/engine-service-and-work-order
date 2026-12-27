@@ -183,13 +183,16 @@ describe("the works an earlier version deferred, in a program without reminders"
       for (let left = 3; left > 0; left -= 1) {
         await waitFor(() =>
           expect(
-            screen.getAllByRole("button", { name: "Listeden kaldır" })
+            screen.getAllByRole("button", { name: /^Diğer işlemler, /u })
           ).toHaveLength(left)
         );
         await press(
           screen.getAllByRole("button", {
-            name: "Listeden kaldır",
+            name: /^Diğer işlemler, /u,
           })[0] as HTMLElement
+        );
+        await press(
+          await screen.findByRole("menuitem", { name: "Listeden kaldır" })
         );
       }
       await waitFor(() =>

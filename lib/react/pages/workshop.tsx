@@ -190,6 +190,7 @@ const WorkshopPage = ({
                 {
                   key: "when",
                   label: "Gün ve saat",
+                  className: "hd-service-nowrap",
                   isAlwaysVisible: true,
                   render: (row) => wallText(row.starts_at),
                   edit: dateCell({

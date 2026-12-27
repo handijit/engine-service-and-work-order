@@ -1197,6 +1197,7 @@ const ContractPage = ({
                           {
                             key: "day",
                             label: "Gün",
+                            className: "hd-service-nowrap",
                             isAlwaysVisible: true,
                             render: (row) =>
                               row.holiday

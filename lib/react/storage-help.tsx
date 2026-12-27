@@ -60,10 +60,10 @@ const storageHelp = (
         <p>
           Sezon başlamadan önce rafta bekleyen o sezonun takımları Sezon daveti
           sekmesinde listelenir. Arama listesini yazdırın; aradığınız müşteriyi
-          Aradım ile işaretleyin. Davet metni hazır metni kopyalar; kendi
-          mesajınızla gönderirsiniz. Randevu ver, günlük kapasitesi dolmayan ilk
-          günü önerir; randevu verilen takım o gün Bugün&apos;deki çıkacak
-          takımlarda görünür.
+          Aradım ile işaretleyin. Satırın ⋯ menüsündeki Davet metni hazır metni
+          kopyalar; kendi mesajınızla gönderirsiniz. Randevu ver, günlük
+          kapasitesi dolmayan ilk günü önerir; randevu verilen takım o gün
+          Bugün&apos;deki çıkacak takımlarda görünür.
         </p>
       ),
       keywords: ["sezon", "davet", "randevu", "kapasite", "arama listesi"],

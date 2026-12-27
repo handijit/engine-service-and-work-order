@@ -112,6 +112,7 @@ const StaffPage = (): ReactElement => {
             {
               key: "phone",
               label: "Telefon",
+              className: "hd-service-nowrap",
               render: (row) =>
                 row.phone === null
                   ? null

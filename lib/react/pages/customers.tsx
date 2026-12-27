@@ -9,7 +9,6 @@ import {
   useAccountStatus,
   useLanding,
   useNavigation,
-  WriteButton,
 } from "@handijitcom/app-kit/react";
 import type {
   ListMoreAction,
@@ -37,7 +36,6 @@ import {
   ReadOnlyValue,
   StatusBadge,
   toast,
-  UISize,
   UIVariant,
 } from "@handijitcom/ui";
 import type { DataTableColumn } from "@handijitcom/ui";
@@ -60,8 +58,10 @@ import {
 import type { Page } from "../kit";
 import { MergeDialog, useMergeBack, useDuplicateWarning } from "./duplicates";
 import { RemovalDialog } from "./removal";
-import { MessageButton, MessageDialog, objectValues } from "../messages";
+import { MessageDialog, objectValues } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
+import { customerPhoneColumn, RowActions } from "../row-parts";
+import type { RowAction } from "../row-parts";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { FaultCodesSection } from "./faults";
@@ -404,6 +404,39 @@ const CustomersPage = ({
       toast.error(sayError(error));
     }
   };
+  /** A reminder's buttons: a deferred work is booked from its row, a maintenance has its message. */
+  const recallActions = (row: Recall): Parameters<typeof RowActions>[0] => {
+    const call: RowAction[] =
+      row.status === "listed"
+        ? [{ label: "Aradım", onPress: () => markInvited(row) }]
+        : [];
+    const letGo: RowAction = {
+      label: "Listeden kaldır",
+      onPress: () => dismiss(row),
+    };
+    if (isDeferredOnly) {
+      const book: RowAction = {
+        label: "Randevu ver",
+        isReading: true,
+        onPress: () => setBooking(row),
+      };
+      return { of: row.title, actions: [...call, book], more: [letGo] };
+    }
+    const write: RowAction[] =
+      row.reason === "maintenance" && row.phone !== null
+        ? [
+            {
+              label: "Mesaj yaz",
+              isReading: true,
+              onPress: () => setWriting(row),
+            },
+          ]
+        : [];
+    return {
+      of: row.title,
+      actions: [...call, ...(row.reason === "deferred" ? [letGo] : write)],
+    };
+  };
   const moreActions: ListMoreAction[] =
     tab === "recalls" && !isDeferredOnly
       ? [
@@ -564,6 +597,7 @@ const CustomersPage = ({
               {
                 key: "phone",
                 label: "Telefon",
+                className: "hd-service-nowrap",
                 render: (row) =>
                   row.phone === null ? null : formatPhone(row.phone),
                 edit: textCell({
@@ -724,6 +758,7 @@ const CustomersPage = ({
               {
                 key: "phone",
                 label: "Telefon",
+                className: "hd-service-nowrap",
                 render: (row) =>
                   row.phone === "" ? null : formatPhone(row.phone),
                 // The customer's own phone, wherever it is written.
@@ -788,36 +823,13 @@ const CustomersPage = ({
                 isAlwaysVisible: true,
                 render: (row) => row.title,
               },
-              {
-                key: "phone",
-                label: "Telefon",
-                render: (row) =>
-                  row.phone === null ? null : formatPhone(row.phone),
-                edit: textCell({
-                  type: "tel",
-                  placeholder: "Telefon ekleyin",
-                  value: (row) => row.phone ?? "",
-                  canEdit: (row) => row.account !== null,
-                  onSave: (row, phone) =>
-                    saveRecallPhone(row.account as string, row.phone, phone),
-                }),
-              },
-              // The ready text is the maintenance's.
-              ...(isDeferredOnly
-                ? []
-                : [
-                    {
-                      key: "message",
-                      label: "Mesaj",
-                      isPrintHidden: true,
-                      render: (row: Recall) =>
-                        row.phone === null || row.reason !== "maintenance" ? (
-                          "–"
-                        ) : (
-                          <MessageButton onClick={() => setWriting(row)} />
-                        ),
-                    },
-                  ]),
+              customerPhoneColumn<Recall>({
+                name: (row) => row.customer,
+                phone: (row) => row.phone,
+                canEdit: (row) => row.account !== null,
+                onSave: (row, phone) =>
+                  saveRecallPhone(row.account as string, row.phone, phone),
+              }),
               {
                 key: "due",
                 label: "Zamanı",
@@ -842,43 +854,7 @@ const CustomersPage = ({
                 key: "actions",
                 srLabel: "İşlemler",
                 isPrintHidden: true,
-                render: (row) =>
-                  row.status !== "listed" && row.reason !== "deferred" ? (
-                    "–"
-                  ) : (
-                    <div className="hd-service-actions hd-service-nowrap">
-                      {row.status === "listed" ? (
-                        <WriteButton
-                          type="button"
-                          variant={UIVariant.SECONDARY}
-                          size={UISize.SMALL}
-                          onClick={() => markInvited(row)}
-                        >
-                          Aradım
-                        </WriteButton>
-                      ) : null}
-                      {isDeferredOnly ? (
-                        <Button
-                          type="button"
-                          variant={UIVariant.SECONDARY}
-                          size={UISize.SMALL}
-                          onClick={() => setBooking(row)}
-                        >
-                          Randevu ver
-                        </Button>
-                      ) : null}
-                      {row.reason === "deferred" ? (
-                        <WriteButton
-                          type="button"
-                          variant={UIVariant.SECONDARY}
-                          size={UISize.SMALL}
-                          onClick={() => dismiss(row)}
-                        >
-                          Listeden kaldır
-                        </WriteButton>
-                      ) : null}
-                    </div>
-                  ),
+                render: (row) => <RowActions {...recallActions(row)} />,
               },
             ]}
           />
@@ -888,7 +864,12 @@ const CustomersPage = ({
         <BookingDialog
           account={booking.account as string}
           object={booking.object}
-          title={booking.title}
+          // The appointments' list has no column of its customer: one without an object names it.
+          title={
+            booking.plate === ""
+              ? `${booking.title} (${booking.customer})`
+              : booking.title
+          }
           label={booking.customer}
           onClose={() => setBooking(null)}
           onBooked={(appointment) => {

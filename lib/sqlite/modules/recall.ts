@@ -135,10 +135,11 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
         .replace("{size}", set.size)
         .replace("{label}", set.label);
     }
-    if (raw.source_type === LINE_SOURCE)
-      return `${deferredWork(world, raw.source_id)} (${
-        objectOf(raw.object_id).plate || customerOf(raw.account_id)
-      })`;
+    if (raw.source_type === LINE_SOURCE) {
+      const { plate } = objectOf(raw.object_id);
+      const work = deferredWork(world, raw.source_id);
+      return plate === "" ? work : `${work} (${plate})`;
+    }
     const plan = db
       .prepare(
         `SELECT r.name AS name, o.code AS code, o.id AS object FROM asset_plan_rule r

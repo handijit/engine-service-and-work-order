@@ -90,7 +90,7 @@ describe("what few files of an earlier version hold", () => {
     ]);
   });
 
-  it("reminds a deferred work of a customer without a vehicle by the customer's name", () => {
+  it("reminds a deferred work of a customer without a vehicle, the customer beside it", () => {
     now = Date.parse("2026-12-22T07:00:00.000Z");
     const { rows } = valueOf<{
       rows: { object: string | null; plate: string; customer: string }[];
@@ -100,9 +100,12 @@ describe("what few files of an earlier version hold", () => {
     const { rows: listed } = world.call("recall.recall:list", {
       filters: { status: ["listed"] },
       limit: 10,
-    }) as { rows: { title: string }[] };
-    expect(listed.map(({ title }) => title)).toContain(
-      "Ertelenen iş: Rot değişimi (Ayşe Kaya)"
+    }) as { rows: { title: string; customer: string }[] };
+    expect(listed).toContainEqual(
+      expect.objectContaining({
+        title: "Ertelenen iş: Rot değişimi",
+        customer: "Ayşe Kaya",
+      })
     );
     expect(
       refusalOf(

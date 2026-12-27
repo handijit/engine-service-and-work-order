@@ -3,7 +3,6 @@ import {
   ListPage,
   RulesPanel,
   useNavigation,
-  WriteButton,
 } from "@handijitcom/app-kit/react";
 import {
   intakeOf,
@@ -16,7 +15,6 @@ import {
   DataTable,
   formatDate,
   formatDateTime,
-  formatPhone,
   StatusBadge,
   TableCheckbox,
   toast,
@@ -25,7 +23,6 @@ import {
 } from "@handijitcom/ui";
 import type { ListMoreAction } from "@handijitcom/app-kit/react";
 import type { DataTableColumn } from "@handijitcom/ui";
-import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
 
@@ -41,6 +38,7 @@ import {
 } from "../kit";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
+import { customerPhoneColumn, RowActions } from "../row-parts";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { RacksSection, useSeasonSection } from "./settings-sections";
@@ -465,30 +463,17 @@ const StoragePage = ({
             getRowKey={(row) => row.id}
             onRowActivate={(row) => openSet(row.source)}
             columns={[
-              {
-                key: "customer",
-                label: "Müşteri",
-                isAlwaysVisible: true,
-                render: (row) => (
+              customerPhoneColumn<SeasonRow>({
+                name: (row) => (
                   <Reference
                     text={row.customer}
                     onOpen={open("customer", row.account)}
                   />
                 ),
-              },
-              {
-                key: "phone",
-                label: "Telefon",
-                render: (row) =>
-                  row.phone === null ? null : formatPhone(row.phone),
-                edit: textCell({
-                  type: "tel",
-                  placeholder: "Telefon ekleyin",
-                  value: (row) => row.phone ?? "",
-                  onSave: (row, phone) =>
-                    saveSeasonPhone(row.account, row.phone, phone),
-                }),
-              },
+                phone: (row) => row.phone,
+                onSave: (row, phone) =>
+                  saveSeasonPhone(row.account, row.phone, phone),
+              }),
               {
                 key: "plate",
                 label: intakeOf(profile).codeLabel,
@@ -517,36 +502,24 @@ const StoragePage = ({
                 srLabel: "İşlemler",
                 isPrintHidden: true,
                 render: (row) => (
-                  <div className="hd-service-actions hd-service-nowrap">
-                    <Button
-                      type="button"
-                      variant={UIVariant.SECONDARY}
-                      size={UISize.SMALL}
-                      onClick={() => setInviting(row)}
-                    >
-                      Davet metni
-                    </Button>
-                    {row.status === "listed" ? (
-                      <WriteButton
-                        type="button"
-                        variant={UIVariant.SECONDARY}
-                        size={UISize.SMALL}
-                        onClick={() => called(row)}
-                      >
-                        Aradım
-                      </WriteButton>
-                    ) : null}
-                    {row.status === "booked" ? null : (
-                      <WriteButton
-                        type="button"
-                        variant={UIVariant.SECONDARY}
-                        size={UISize.SMALL}
-                        onClick={() => book(row)}
-                      >
-                        Randevu ver
-                      </WriteButton>
-                    )}
-                  </div>
+                  <RowActions
+                    of={row.customer}
+                    actions={[
+                      ...(row.status === "listed"
+                        ? [{ label: "Aradım", onPress: () => called(row) }]
+                        : []),
+                      ...(row.status === "booked"
+                        ? []
+                        : [{ label: "Randevu ver", onPress: () => book(row) }]),
+                    ]}
+                    more={[
+                      {
+                        label: "Davet metni",
+                        isReading: true,
+                        onPress: () => setInviting(row),
+                      },
+                    ]}
+                  />
                 ),
               },
             ]}
@@ -601,29 +574,17 @@ const StoragePage = ({
                 isAlwaysVisible: true,
                 render: (row) => <strong>{row.item.label}</strong>,
               },
-              {
-                key: "owner",
-                label: "Müşteri",
-                render: (row) => (
+              customerPhoneColumn<UncollectedRow>({
+                name: (row) => (
                   <Reference
                     text={row.owner}
                     onOpen={open("customer", row.item.account)}
                   />
                 ),
-              },
-              {
-                key: "phone",
-                label: "Telefon",
-                render: (row) =>
-                  row.phone === null ? null : formatPhone(row.phone),
-                edit: textCell({
-                  type: "tel",
-                  placeholder: "Telefon ekleyin",
-                  value: (row) => row.phone ?? "",
-                  onSave: (row, phone) =>
-                    saveOwnerPhone(row.item.account, row.phone, phone),
-                }),
-              },
+                phone: (row) => row.phone,
+                onSave: (row, phone) =>
+                  saveOwnerPhone(row.item.account, row.phone, phone),
+              }),
               {
                 key: "waiting",
                 label: "Bekleme",
@@ -632,6 +593,7 @@ const StoragePage = ({
               {
                 key: "notices",
                 label: "Bildirim",
+                className: "hd-service-nowrap",
                 render: (row) =>
                   row.lastNoticeAt === null
                     ? "Yok"

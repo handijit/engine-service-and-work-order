@@ -222,6 +222,47 @@ describe("sample: a device program's devices and calls", () => {
   );
 
   it(
+    "writes nothing of an hour still to come when it is loaded before the day starts",
+    () => {
+      // 01:15 in Istanbul: the sample's calls are of 08:00 and later.
+      let now = Date.parse("2026-12-13T22:15:00.000Z");
+      const world = createTestWorld({
+        modules: HOST_MODULES,
+        sector: { sample: DEVICE_SAMPLE },
+        now: () => now,
+      });
+      try {
+        valueOf(world.call("sample.load"));
+        const received = world.read<{ at: string }>(
+          "SELECT received_at AS at FROM service_request"
+        );
+        expect(received).not.toHaveLength(0);
+        for (const { at } of received)
+          expect(Date.parse(at)).toBeLessThanOrEqual(now + 60_000);
+        // An urgent call taken after it waits behind the sample's own.
+        now += 5 * 60_000;
+        valueOf(
+          world.call("request.create", {
+            name: "Ayşe Yılmaz",
+            description: "Mutfakta gaz kokusu var",
+            triage: { urgency: "urgent" },
+          })
+        );
+        expect(
+          valueOf<{ rows: { callerName: string }[] }>(
+            world.call("request.queue", { tab: "open" })
+          )
+            .rows.slice(0, 2)
+            .map((row) => row.callerName)
+        ).toEqual(["Selin Demir (örnek)", "Ayşe Yılmaz"]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
     "keeps a brand with no device of the sample without a warranty job",
     () => {
       const world = createTestWorld({

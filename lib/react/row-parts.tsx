@@ -1,0 +1,129 @@
+import { useReadOnly, WriteButton } from "@handijitcom/app-kit/react";
+import {
+  formatPhone,
+  IconButton,
+  Menu,
+  UISize,
+  UIVariant,
+} from "@handijitcom/ui";
+import type { DataTableColumn } from "@handijitcom/ui";
+import { textCell } from "@handijitcom/ui/table-cells";
+import type { ReactElement, ReactNode } from "react";
+import { ThreeDots } from "react-bootstrap-icons";
+
+/** What a row's button does. */
+type RowAction = {
+  readonly label: string;
+  readonly onPress: () => void | Promise<void>;
+  /** It only opens a window or reads: open in the read-only mode too. */
+  readonly isReading?: boolean;
+};
+
+/** The buttons a row shows; the rest are in its ⋯. */
+const SHOWN = 2;
+
+/**
+ * A row's actions, the most used first: two of them are buttons and the others wait in ⋯, so a
+ * list with a long name and plate still shows every one at 1280 without scrolling sideways.
+ */
+const RowActions = ({
+  of,
+  actions,
+  more = [],
+}: {
+  /** The row's name, said with ⋯. */
+  readonly of: string;
+  readonly actions: readonly RowAction[];
+  /** What always waits in ⋯, so that a row's button does not move with its state. */
+  readonly more?: readonly RowAction[];
+}): ReactElement => {
+  const readOnly = useReadOnly();
+  const waiting = [...actions.slice(SHOWN), ...more];
+  return (
+    <div className="hd-service-actions hd-service-nowrap">
+      {actions.slice(0, SHOWN).map(({ label, onPress, isReading = false }) => (
+        <WriteButton
+          key={label}
+          type="button"
+          isWrite={!isReading}
+          variant={UIVariant.SECONDARY}
+          size={UISize.SMALL}
+          onClick={() => onPress()}
+        >
+          {label}
+        </WriteButton>
+      ))}
+      {waiting.length === 0 ? null : (
+        // The row's own press opens the record; the menu's presses stay here.
+        <span role="presentation" onClick={(event) => event.stopPropagation()}>
+          <Menu
+            label="Diğer işlemler"
+            align="end"
+            trigger={
+              <IconButton
+                icon={<ThreeDots aria-hidden="true" />}
+                label={`Diğer işlemler, ${of}`}
+                size="sm"
+              />
+            }
+            items={waiting.map(({ label, onPress, isReading = false }) => ({
+              id: label,
+              label,
+              onSelect: onPress,
+              ...(readOnly === null || isReading
+                ? {}
+                : { isDisabled: true, disabledReason: readOnly.tooltip }),
+            }))}
+          />
+        </span>
+      )}
+    </div>
+  );
+};
+
+/**
+ * The customer of a call list: the name and, under it, the phone, typed in its place. The two
+ * share a column, so the row's buttons fit beside them; the printed list has the phone's own.
+ */
+const customerPhoneColumn = <Row,>({
+  name,
+  phone,
+  canEdit,
+  onSave,
+}: {
+  readonly name: (row: Row) => ReactNode;
+  readonly phone: (row: Row) => string | null;
+  readonly canEdit?: (row: Row) => boolean;
+  readonly onSave: (row: Row, phone: string) => Promise<string | null>;
+}): DataTableColumn<Row> => {
+  const cell = textCell<Row>({
+    type: "tel",
+    placeholder: "Telefon ekleyin",
+    value: (row) => phone(row) ?? "",
+    ...(canEdit === undefined ? {} : { canEdit }),
+    onSave,
+  });
+  const phoneOf = (row: Row): string | null => {
+    const written = phone(row);
+    return written === null || written === "" ? null : formatPhone(written);
+  };
+  return {
+    key: "customer",
+    label: "Müşteri",
+    isAlwaysVisible: true,
+    render: name,
+    edit: {
+      draw: (slot) => (
+        <div className="hd-service-stack">
+          <span>{name(slot.row)}</span>
+          <div className="hd-service-sub">
+            {cell.draw({ ...slot, label: "Telefon", render: phoneOf })}
+          </div>
+        </div>
+      ),
+    },
+  };
+};
+
+export type { RowAction };
+export { customerPhoneColumn, RowActions };

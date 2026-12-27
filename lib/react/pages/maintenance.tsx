@@ -1,8 +1,4 @@
-import {
-  ListPage,
-  WriteFormDialog,
-  WriteButton,
-} from "@handijitcom/app-kit/react";
+import { ListPage, WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   Button,
   DataTable,
@@ -10,16 +6,13 @@ import {
   Field,
   formatDate,
   formatDateTime,
-  formatPhone,
   FormGrid,
   FormGridItem,
   ReadOnlyValue,
   StatusBadge,
   toast,
-  UISize,
   UIVariant,
 } from "@handijitcom/ui";
-import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
@@ -34,8 +27,9 @@ import {
   WholeNumberInput,
 } from "../kit";
 import type { Page } from "../kit";
-import { MessageButton, MessageDialog, objectValues } from "../messages";
+import { MessageDialog, objectValues } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
+import { customerPhoneColumn, RowActions } from "../row-parts";
 
 /** A row of Bakımı gelenler (`maintenance.due`). */
 type DueRow = {
@@ -242,38 +236,15 @@ const MaintenancePage = (): ReactElement => {
                   },
                 ]
               : []),
-            {
-              key: "customer",
-              label: "Müşteri",
-              render: (row) => row.customer,
-            },
-            {
-              key: "phone",
-              label: "Telefon",
-              render: (row) =>
-                row.phone === null ? null : formatPhone(row.phone),
-              edit: textCell({
-                type: "tel",
-                placeholder: "Telefon ekleyin",
-                value: (row) => row.phone ?? "",
-                onSave: (row, phone) =>
-                  savePhone(row.account, row.phone, phone),
-              }),
-            },
-            {
-              key: "message",
-              label: "Mesaj",
-              isPrintHidden: true,
-              render: (row) =>
-                row.phone === null || row.recall !== null ? (
-                  "–"
-                ) : (
-                  <MessageButton onClick={() => setWriting(row)} />
-                ),
-            },
+            customerPhoneColumn<DueRow>({
+              name: (row) => row.customer,
+              phone: (row) => row.phone,
+              onSave: (row, phone) => savePhone(row.account, row.phone, phone),
+            }),
             {
               key: "due",
               label: "Bakım günü",
+              className: "hd-service-nowrap",
               render: (row) => (
                 <StatusBadge tone={row.isOverdue ? "danger" : "warning"}>
                   {row.isOverdue
@@ -297,6 +268,7 @@ const MaintenancePage = (): ReactElement => {
             {
               key: "called",
               label: "Son arama",
+              className: "hd-service-nowrap",
               render: (row) =>
                 row.isBooked
                   ? "Randevu verildi"
@@ -309,43 +281,42 @@ const MaintenancePage = (): ReactElement => {
               srLabel: "İşlemler",
               isPrintHidden: true,
               render: (row) => (
-                <div className="hd-service-actions hd-service-nowrap">
-                  <Button
-                    type="button"
-                    variant={UIVariant.SECONDARY}
-                    size={UISize.SMALL}
-                    onClick={() => setBooking(row)}
-                  >
-                    Randevu ver
-                  </Button>
-                  <WriteButton
-                    type="button"
-                    variant={UIVariant.SECONDARY}
-                    size={UISize.SMALL}
-                    onClick={() => called(row)}
-                  >
-                    Aradım
-                  </WriteButton>
-                  {row.recall === null ? (
-                    <Button
-                      type="button"
-                      variant={UIVariant.SECONDARY}
-                      size={UISize.SMALL}
-                      onClick={() => setPostponing(row)}
-                    >
-                      Ertele
-                    </Button>
-                  ) : (
-                    <WriteButton
-                      type="button"
-                      variant={UIVariant.SECONDARY}
-                      size={UISize.SMALL}
-                      onClick={() => dismiss(row)}
-                    >
-                      Listeden kaldır
-                    </WriteButton>
-                  )}
-                </div>
+                <RowActions
+                  of={row.plate || row.customer}
+                  actions={[
+                    {
+                      label: "Randevu ver",
+                      isReading: true,
+                      onPress: () => setBooking(row),
+                    },
+                    { label: "Aradım", onPress: () => called(row) },
+                  ]}
+                  more={
+                    row.recall === null
+                      ? [
+                          ...(row.phone === null
+                            ? []
+                            : [
+                                {
+                                  label: "Mesaj yaz",
+                                  isReading: true,
+                                  onPress: () => setWriting(row),
+                                },
+                              ]),
+                          {
+                            label: "Ertele",
+                            isReading: true,
+                            onPress: () => setPostponing(row),
+                          },
+                        ]
+                      : [
+                          {
+                            label: "Listeden kaldır",
+                            onPress: () => dismiss(row),
+                          },
+                        ]
+                  }
+                />
               ),
             },
           ]}

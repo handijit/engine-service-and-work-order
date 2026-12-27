@@ -403,6 +403,7 @@ const StorageItemPage = ({
                   {
                     key: "at",
                     label: "Zaman",
+                    className: "hd-service-nowrap",
                     render: (row) => formatDateTime(row.at),
                   },
                   { key: "what", label: "İşlem", render: (row) => row.what },
