@@ -168,7 +168,8 @@ describe("the month's prim", () => {
       expect(screen.queryByRole("button", { name: "İleri" })).toBeNull();
       const total = (): string =>
         screen.getByText("Toplam prim").parentElement?.textContent ?? "";
-      expect(total()).toContain("100,00");
+      // 10% of the labour without its VAT: 1.000,00 with 20% in it.
+      expect(total()).toContain("83,33");
       // Looked at, nothing is written and there is nothing to print yet.
       const periods = (): number =>
         world.read("SELECT id FROM commission_period").length;
@@ -184,7 +185,7 @@ describe("the month's prim", () => {
         rate: 2000,
       });
       await click(screen.getByRole("button", { name: "Primi onayla" }));
-      await vi.waitFor(() => expect(total()).toContain("200,00"));
+      await vi.waitFor(() => expect(total()).toContain("166,67"));
       expect(periods()).toBe(0);
 
       await click(screen.getByRole("button", { name: "Primi onayla" }));
@@ -197,7 +198,7 @@ describe("the month's prim", () => {
         valueOf<{ period: { status: string }; totalAmount: number }>(
           world.call("commission.month", { month: "2026-11" })
         )
-      ).toMatchObject({ period: { status: "approved" }, totalAmount: 20_000 });
+      ).toMatchObject({ period: { status: "approved" }, totalAmount: 16_667 });
       expect(asked).not.toContain("commission.period.compute");
     },
     SLOW

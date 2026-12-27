@@ -337,8 +337,8 @@ describe("a job entered after its day", () => {
       };
       labour(enter().id);
       const march = compute("2026-03-01", "2026-03-31");
-      // Its month still open: the prim is that month's.
-      expect(march.totalAmount).toBe(10_000);
+      // Its month still open: the prim is that month's, 10% of 1.000,00 without its 20% VAT.
+      expect(march.totalAmount).toBe(8_333);
       valueOf(
         world.call("commission.period.approve", {
           id: march.id,
@@ -346,7 +346,7 @@ describe("a job entered after its day", () => {
         })
       );
       labour(enter().id);
-      expect(compute("2026-11-01", "2026-11-30").totalAmount).toBe(10_000);
+      expect(compute("2026-11-01", "2026-11-30").totalAmount).toBe(8_333);
     },
     SLOW
   );
