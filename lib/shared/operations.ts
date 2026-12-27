@@ -276,6 +276,9 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     // Bugün of a call-led program: the new, the urgent and the calls to ring back.
     "request.today": op("request", "read"),
 
+    // The works an earlier version deferred, in a program without the reminders' module.
+    "workorder.deferred.list": op("workorder", "read"),
+    "workorder.deferred.answer": op("workorder", "write"),
     "recall.scan": op("recall", "write"),
     "recall.markInvited": op("recall", "write"),
     "recall.markBooked": op("recall", "write"),

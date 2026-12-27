@@ -7,6 +7,16 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [16.0.1] - 2026-12-28
+
+### Added
+
+- A program without the reminders' module lists the works an earlier version deferred too: Müşteriler has the tab
+  "Hatırlatmalar" while one is waiting (each with its day; "Aradım", "Randevu ver", "Listeden kaldır") and none after the
+  last, and Bugün's waiting jobs say from their day on how many have come and open it (`workorder.deferred.list`,
+  `.answer`). A booked one is asked about again on its appointment's day; one called or booked leaves with its object's
+  next job. Nothing is deferred anew, and a program with reminders is as it was.
+
 ## [16.0.0] - 2026-12-27
 
 A picked service is a row of its own, the day end is one screen, and a file of any published version opens in this one.

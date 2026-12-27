@@ -71,6 +71,17 @@ const HAS_COME = "(reason_code <> 'deferred' OR due_on <= ?)";
 const HAS_CUSTOMER =
   "account_id IN (SELECT id FROM party_account WHERE deleted_at IS NULL)";
 
+/** An earlier version's deferred work nobody has closed yet; `r` its row, `v` its appointment. */
+const WAITING = `r.deleted_at IS NULL AND r.reason_code = 'deferred'
+  AND r.status IN ('listed', 'invited', 'booked') AND r.${HAS_CUSTOMER}`;
+/** The day it is asked about: its appointment's once one is given. */
+const ASKED_ON = "COALESCE(substr(v.starts_at, 1, 10), r.due_on)";
+const DEFERRED_STATUS = {
+  called: "invited",
+  booked: "booked",
+  dismissed: "dismissed",
+} as const;
+
 /** A plan rule of domain-asset, as a recall row's source. */
 const PLAN_SOURCE = "asset.plan_rule";
 
@@ -85,6 +96,9 @@ const PLAN_SOURCE = "asset.plan_rule";
  * invitation (`season`, `recall.seasons`); its booking plans the set out on the appointment's day,
  * and its hand-back closes its rows as converted. The contract's source (`renewal`) comes with
  * its module.
+ *
+ * A program without the module may still open a file whose earlier version deferred works
+ * (`workorder.deferred.*`): each is listed with its day until its customer's job or its dismissal.
  */
 const recallOperations = (world: ServiceWorld): ModuleOps => {
   const { asset } = world.services;
@@ -313,35 +327,34 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
     });
 
   /** A booked or invited row of the object converts when a work order is opened for it. */
-  if (world.isModuleOn("recall"))
-    world.engine.context.events.on("workorder.work_order.saved", (raised) => {
-      const event = raised as unknown as {
-        workOrderId: string;
-        created: boolean;
-      };
-      // A visit that is over answers no invitation of today.
-      if (!event.created || world.isPastDelivered()) return;
-      const order = db
-        .prepare(
-          `SELECT object_type, object_id, customer_account_id FROM workorder_work_order
+  world.engine.context.events.on("workorder.work_order.saved", (raised) => {
+    const event = raised as unknown as {
+      workOrderId: string;
+      created: boolean;
+    };
+    // A visit that is over answers no invitation of today.
+    if (!event.created || world.isPastDelivered()) return;
+    const order = db
+      .prepare(
+        `SELECT object_type, object_id, customer_account_id FROM workorder_work_order
             WHERE id = ?`
-        )
-        .get(event.workOrderId) as {
-        object_type: string | null;
-        object_id: string | null;
-        customer_account_id: string | null;
-      };
-      if (order.object_type !== OBJECT_ENTITY) return;
-      for (const raw of rows.list({
-        where:
-          "deleted_at IS NULL AND object_id = ? AND status IN ('invited', 'booked')",
-        params: [order.object_id as string],
-      }))
-        rows.update(raw.id, raw.version, {
-          status: "converted",
-          work_order_id: event.workOrderId,
-        });
-    });
+      )
+      .get(event.workOrderId) as {
+      object_type: string | null;
+      object_id: string | null;
+      customer_account_id: string | null;
+    };
+    if (order.object_type !== OBJECT_ENTITY) return;
+    for (const raw of rows.list({
+      where:
+        "deleted_at IS NULL AND object_id = ? AND status IN ('invited', 'booked')",
+      params: [order.object_id as string],
+    }))
+      rows.update(raw.id, raw.version, {
+        status: "converted",
+        work_order_id: event.workOrderId,
+      });
+  });
 
   /** A set handed back closes its season rows: it is on its car (no call to make). */
   if (world.isModuleOn("recall"))
@@ -457,7 +470,70 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
     }),
   });
 
-  return { ...recallOps, ...handwritten };
+  const deferredOps = operationTable(world, "workorder", {
+    "workorder.deferred.list": operation({
+      input: z.object({
+        search: z.string().default(""),
+        offset: z.number().int().min(0).default(0),
+        limit: z.number().int().min(1).default(1),
+      }),
+      run: ({ search, offset, limit }) => {
+        const from = `service_recall r JOIN party_account a ON a.id = r.account_id
+          JOIN party_contact c ON c.id = a.contact_id
+          LEFT JOIN scheduling_appointment v ON v.id = r.appointment_id`;
+        const page = readPage<{ id: string; day: string }>(db, {
+          select: `r.id AS id, ${ASKED_ON} AS day`,
+          from,
+          where: allOf([
+            { sql: WAITING, params: [] },
+            searchClause("c.search", search),
+          ]),
+          orderBy: "day, r.id",
+          offset,
+          limit,
+        });
+        // Bugün says the ones whose day has come and whose customer is not called yet.
+        const { due } = db
+          .prepare(
+            `SELECT COUNT(*) AS due FROM ${from}
+              WHERE ${WAITING} AND r.status <> 'invited' AND ${ASKED_ON} <= ?`
+          )
+          .get(world.today()) as { due: number };
+        return {
+          rows: page.rows.map((row) => ({
+            ...recallRow(requiredRow(row.id)),
+            due_on: row.day,
+          })),
+          total: page.total,
+          due,
+        };
+      },
+    }),
+    "workorder.deferred.answer": operation({
+      input: z.object({
+        id,
+        version,
+        answer: z.enum(["called", "booked", "dismissed"]),
+        appointment: id.optional(),
+      }),
+      undo: "Hatırlatma",
+      run: ({ id: rowId, version: stored, answer, appointment }) => {
+        const raw = requiredRow(rowId);
+        if (
+          raw.reason_code !== "deferred" ||
+          !["listed", "invited", "booked"].includes(raw.status)
+        )
+          wrongStatus();
+        return rows.update(rowId, stored, {
+          status: DEFERRED_STATUS[answer],
+          ...(answer === "called" ? { invited_at: world.moment() } : {}),
+          ...(appointment === undefined ? {} : { appointment_id: appointment }),
+        }).version;
+      },
+    }),
+  });
+
+  return { ...recallOps, ...handwritten, ...deferredOps };
 };
 
 export { recallOperations };

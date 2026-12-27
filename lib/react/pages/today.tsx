@@ -44,40 +44,49 @@ const TodayPage = (): ReactElement => {
   const home = homeOf(profile);
   const isStorage = home.nextUp === "storage";
   const load = useLoad(async () => {
-    const [data, open, company, backups, staff, sets] = await Promise.all([
-      loadHome(call, profile),
-      isStorage
-        ? Promise.resolve({ rows: [] as WorkOrderRow[], total: 0 })
-        : listWorkOrders(call, {
-            statuses: OPEN_STATES,
-            limit: 100,
-          }),
-      call<{ name?: string; phone?: string | null } | null>(
-        "shell.company.get",
-        {}
-      ).catch(() => null),
-      program.backups.list().catch(() => []),
-      has("personnel")
-        ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
-            (summary) => summary.counts.active,
-            () => 0
-          )
-        : call<Page<unknown>>("staff.employee:list", { limit: 1 }).then(
-            (page) => page.total,
-            () => 0
-          ),
-      isStorage
-        ? call<Page<unknown>>("safekeeping.view.list", {
-            statuses: ["received", "stored", "out", "released"],
-            limit: 1,
-          }).then(
-            (page) => page.total,
-            () => 0
-          )
-        : Promise.resolve(0),
-    ]);
+    const [data, open, deferred, company, backups, staff, sets] =
+      await Promise.all([
+        loadHome(call, profile),
+        isStorage
+          ? Promise.resolve({ rows: [] as WorkOrderRow[], total: 0 })
+          : listWorkOrders(call, {
+              statuses: OPEN_STATES,
+              limit: 100,
+            }),
+        // A program without reminders says the works an earlier version deferred to a day come.
+        isStorage || profile.customerTabs.includes("recalls")
+          ? Promise.resolve(0)
+          : call<{ due: number }>("workorder.deferred.list", {}).then(
+              ({ due }) => due,
+              () => 0
+            ),
+        call<{ name?: string; phone?: string | null } | null>(
+          "shell.company.get",
+          {}
+        ).catch(() => null),
+        program.backups.list().catch(() => []),
+        has("personnel")
+          ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
+              (summary) => summary.counts.active,
+              () => 0
+            )
+          : call<Page<unknown>>("staff.employee:list", { limit: 1 }).then(
+              (page) => page.total,
+              () => 0
+            ),
+        isStorage
+          ? call<Page<unknown>>("safekeeping.view.list", {
+              statuses: ["received", "stored", "out", "released"],
+              limit: 1,
+            }).then(
+              (page) => page.total,
+              () => 0
+            )
+          : Promise.resolve(0),
+      ]);
     return {
       data,
+      deferred,
       waiting: [...open.rows].sort(
         (a, b) =>
           Number(a.status === "awaiting_parts") -
@@ -169,6 +178,7 @@ const TodayPage = (): ReactElement => {
   const isChecklistShown =
     checklistSeen.isSeen === false && checklist.some((item) => !item.isDone);
   const waiting: readonly WorkOrderRow[] = load.data?.waiting ?? [];
+  const deferred = load.data?.deferred ?? 0;
   const goingOut: readonly StoredItem[] =
     load.data?.data.storage?.goingOut ?? [];
   const tiles =
@@ -221,41 +231,58 @@ const TodayPage = (): ReactElement => {
               onOpen: () =>
                 navigation.navigate({ view: "storage-item", id: item.id }),
             }))
-          : waiting.slice(0, 10).map((row) => ({
-              id: row.id,
-              title: row.code,
-              // The row is the job: its number and its plate open it, the customer's name theirs.
-              references: [
-                ...(objectText(row) === ""
-                  ? []
-                  : [
-                      {
-                        label: objectText(row),
-                        onOpen: () =>
-                          navigation.navigate({
-                            view: "work-order",
-                            id: row.id,
-                          }),
-                      },
-                    ]),
-                ...(row.customerId === null || row.customer === ""
-                  ? []
-                  : [
-                      {
-                        label: row.customer,
-                        onOpen: () =>
-                          navigation.navigate({
-                            view: "customer",
-                            id: row.customerId as string,
-                          }),
-                      },
-                    ]),
-              ],
-              meta: workOrderMeta(row),
-              status: workOrderStatus(row.status, term, row.flow),
-              onOpen: () =>
-                navigation.navigate({ view: "work-order", id: row.id }),
-            }))
+          : [
+              ...(deferred === 0
+                ? []
+                : [
+                    {
+                      id: "deferred",
+                      title: "Ertelenen işler",
+                      meta: `${String(deferred)} işin günü geldi`,
+                      status: { label: term("recall"), tone: "warning" },
+                      onOpen: () =>
+                        navigation.navigate({
+                          view: "customers",
+                          tab: "recalls",
+                        }),
+                    } as const,
+                  ]),
+              ...waiting.slice(0, 10).map((row) => ({
+                id: row.id,
+                title: row.code,
+                // The row is the job: its number and its plate open it, the customer's name theirs.
+                references: [
+                  ...(objectText(row) === ""
+                    ? []
+                    : [
+                        {
+                          label: objectText(row),
+                          onOpen: () =>
+                            navigation.navigate({
+                              view: "work-order",
+                              id: row.id,
+                            }),
+                        },
+                      ]),
+                  ...(row.customerId === null || row.customer === ""
+                    ? []
+                    : [
+                        {
+                          label: row.customer,
+                          onOpen: () =>
+                            navigation.navigate({
+                              view: "customer",
+                              id: row.customerId as string,
+                            }),
+                        },
+                      ]),
+                ],
+                meta: workOrderMeta(row),
+                status: workOrderStatus(row.status, term, row.flow),
+                onOpen: () =>
+                  navigation.navigate({ view: "work-order", id: row.id }),
+              })),
+            ]
       }
       {...(isStorage
         ? {}

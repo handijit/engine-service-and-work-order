@@ -43,7 +43,7 @@ import {
 import type { DataTableColumn } from "@handijitcom/ui";
 import { dateCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   Reference,
@@ -82,7 +82,7 @@ import { QuotesTab } from "./quotes";
 import { DeviceDialog, DeviceFields, useDevice } from "./devices";
 import { ObjectMeasurementsTab } from "./measurements";
 import type { AccountStateRow } from "./account";
-import { usePrintCard, VehicleMaintenance } from "./maintenance";
+import { BookingDialog, usePrintCard, VehicleMaintenance } from "./maintenance";
 import { ReleaseDialog } from "./storage-dialogs";
 
 type Account = {
@@ -230,7 +230,7 @@ const CustomersPage = ({
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
   // Every customer is a cari (ORTAK §17): the list has its debtors beside it.
-  const tabs = profile.customerTabs
+  const ownTabs = profile.customerTabs
     .filter((each) =>
       ["customers", "objects", "recalls", "quotes", "contracts"].includes(each)
     )
@@ -241,7 +241,9 @@ const CustomersPage = ({
       ? [{ id: "brands", label: "Markalar", content: <FaultCodesSection /> }]
       : [];
   // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
-  const tab: string = initial ?? tabs[0] ?? "customers";
+  const tab: string = initial ?? ownTabs[0] ?? "customers";
+  // A program without reminders lists the works an earlier version deferred, while there are any.
+  const isDeferredOnly = !profile.customerTabs.includes("recalls");
   const panel = panels.find((each) => each.id === tab);
   const [search, setSearch] = useState("");
   const [isAdding, setAdding] = useState(false);
@@ -249,6 +251,7 @@ const CustomersPage = ({
   const [isAddingObject, setAddingObject] = useState(false);
   // A maintenance reminder's "Bakım zamanı" message (WhatsApp'ı metinle aç, ORTAK §13).
   const [writing, setWriting] = useState<Recall | null>(null);
+  const [booking, setBooking] = useState<Recall | null>(null);
   const identity = objectIdentity(profile);
   // A program without an intake adds its objects on their own (Yeni cihaz).
   const addsObjects = profile.intake === undefined;
@@ -260,10 +263,13 @@ const CustomersPage = ({
       await Promise.all([
         call<Page<unknown>>("party.account:list", { limit: 1 }),
         call<Page<unknown>>("workorder.view.objects", { limit: 1 }),
-        call<Page<unknown>>("recall.recall:list", {
-          filters: { status: ["listed", "invited"] },
-          limit: 1,
-        }).catch(() => ({ rows: [], total: 0 })),
+        (isDeferredOnly
+          ? call<Page<unknown>>("workorder.deferred.list", {})
+          : call<Page<unknown>>("recall.recall:list", {
+              filters: { status: ["listed", "invited"] },
+              limit: 1,
+            })
+        ).catch(() => ({ rows: [], total: 0 })),
         call<Page<unknown>>("billing.debtors", { limit: 1 }).catch(() => ({
           rows: [],
           total: 0,
@@ -289,6 +295,16 @@ const CustomersPage = ({
       quotes: quotes.open,
     };
   }, [round]);
+  const tabs =
+    isDeferredOnly && (counts.data?.recalls ?? 0) > 0
+      ? [...ownTabs, "recalls"]
+      : ownTabs;
+  // The last one is closed: its tab goes, the customers are shown.
+  const isTabGone =
+    isDeferredOnly && tab === "recalls" && counts.data?.recalls === 0;
+  useEffect(() => {
+    if (isTabGone) land({ view: "customers" }, "replace");
+  }, [isTabGone, land]);
   const asked = { search };
   const accounts = useRows<Account>(
     "party.account:list",
@@ -321,13 +337,19 @@ const CustomersPage = ({
     tab === "debtors" ? asked : null,
     [round]
   );
-  const recalls = useRows<Recall>(
+  const reminders = useRows<Recall>(
     "recall.recall:list",
-    tab === "recalls"
+    tab === "recalls" && !isDeferredOnly
       ? { filters: { status: ["listed", "invited"] }, ...asked }
       : null,
     [round]
   );
+  const deferred = useRows<Recall>(
+    "workorder.deferred.list",
+    tab === "recalls" && isDeferredOnly ? asked : null,
+    [round]
+  );
+  const recalls = isDeferredOnly ? deferred : reminders;
   const saveRecallPhone = usePhoneSave(recalls.reload);
   const current =
     tab === "customers"
@@ -350,9 +372,17 @@ const CustomersPage = ({
             : id === "quotes"
               ? "Teklifler"
               : term("recall.plural");
+  const answerDeferred = (
+    { id, version }: Recall,
+    answer: "called" | "booked" | "dismissed",
+    appointment?: string
+  ): Promise<unknown> =>
+    call("workorder.deferred.answer", { id, version, answer, appointment });
   const markInvited = async (row: Recall): Promise<void> => {
     try {
-      await call("recall.markInvited", { id: row.id, version: row.version });
+      await (isDeferredOnly
+        ? answerDeferred(row, "called")
+        : call("recall.markInvited", { id: row.id, version: row.version }));
       toast.success("Arandı olarak işaretlendi.");
       setRound((value) => value + 1);
     } catch (error) {
@@ -361,11 +391,13 @@ const CustomersPage = ({
   };
   const dismiss = async (row: Recall): Promise<void> => {
     try {
-      await call("recall.recall:save", {
-        id: row.id,
-        version: row.version,
-        status: "dismissed",
-      });
+      await (isDeferredOnly
+        ? answerDeferred(row, "dismissed")
+        : call("recall.recall:save", {
+            id: row.id,
+            version: row.version,
+            status: "dismissed",
+          }));
       toast.success(`${row.title} listeden kaldırıldı.`);
       setRound((value) => value + 1);
     } catch (error) {
@@ -373,7 +405,7 @@ const CustomersPage = ({
     }
   };
   const moreActions: ListMoreAction[] =
-    tab === "recalls"
+    tab === "recalls" && !isDeferredOnly
       ? [
           {
             id: "call-list",
@@ -770,17 +802,22 @@ const CustomersPage = ({
                     saveRecallPhone(row.account as string, row.phone, phone),
                 }),
               },
-              {
-                key: "message",
-                label: "Mesaj",
-                isPrintHidden: true,
-                render: (row) =>
-                  row.phone === null || row.reason !== "maintenance" ? (
-                    "–"
-                  ) : (
-                    <MessageButton onClick={() => setWriting(row)} />
-                  ),
-              },
+              // The ready text is the maintenance's.
+              ...(isDeferredOnly
+                ? []
+                : [
+                    {
+                      key: "message",
+                      label: "Mesaj",
+                      isPrintHidden: true,
+                      render: (row: Recall) =>
+                        row.phone === null || row.reason !== "maintenance" ? (
+                          "–"
+                        ) : (
+                          <MessageButton onClick={() => setWriting(row)} />
+                        ),
+                    },
+                  ]),
               {
                 key: "due",
                 label: "Zamanı",
@@ -820,6 +857,16 @@ const CustomersPage = ({
                           Aradım
                         </WriteButton>
                       ) : null}
+                      {isDeferredOnly ? (
+                        <Button
+                          type="button"
+                          variant={UIVariant.SECONDARY}
+                          size={UISize.SMALL}
+                          onClick={() => setBooking(row)}
+                        >
+                          Randevu ver
+                        </Button>
+                      ) : null}
                       {row.reason === "deferred" ? (
                         <WriteButton
                           type="button"
@@ -837,6 +884,23 @@ const CustomersPage = ({
           />
         )}
       </ListPage>
+      {booking === null ? null : (
+        <BookingDialog
+          account={booking.account as string}
+          object={booking.object}
+          title={booking.title}
+          label={booking.customer}
+          onClose={() => setBooking(null)}
+          onBooked={(appointment) => {
+            const row = booking;
+            setBooking(null);
+            void answerDeferred(row, "booked", appointment).then(
+              () => setRound((value) => value + 1),
+              (error: unknown) => toast.error(sayError(error))
+            );
+          }}
+        />
+      )}
       {writing === null ? null : (
         <MessageDialog
           recipient={{ name: writing.customer, phone: writing.phone }}

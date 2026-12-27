@@ -152,17 +152,6 @@ const MaintenancePage = (): ReactElement => {
   const [booking, setBooking] = useState<DueRow | null>(null);
   // The row's "Bakım zamanı" message (WhatsApp'ı metinle aç, ORTAK §13).
   const [writing, setWriting] = useState<DueRow | null>(null);
-  // An appointment books an usta: the first one is offered (the user changes it).
-  const [usta, setUsta] = useState<string | null>(null);
-  useEffect(() => {
-    void call<{ rows: { id: string }[] }>("planning.resource:list", {
-      filters: { status: ["in_service"] },
-      limit: 1,
-    }).then(
-      (page) => setUsta(page.rows[0]?.id ?? null),
-      () => setUsta(null)
-    );
-  }, [call]);
   // Every vehicle gets its plan first (a write: refused in the read-only mode, the list still reads).
   useEffect(() => {
     void call("maintenance.plans.ensure", {}).then(
@@ -388,31 +377,18 @@ const MaintenancePage = (): ReactElement => {
         />
       )}
       {booking === null ? null : (
-        <ServiceRecordDialog
-          record="appointment"
-          fields={[
-            "starts_at",
-            "ends_at",
-            "resources",
-            "account",
-            "object",
-            "title",
-          ]}
-          initial={{
-            ...(usta === null ? {} : { resources: [usta] }),
-            account: booking.account,
-            object: booking.object,
-            title: booking.work,
-          }}
-          title={`Randevu ver · ${booking.plate || booking.customer}`}
-          submitLabel="Randevu ver"
+        <BookingDialog
+          account={booking.account}
+          object={booking.object}
+          title={booking.work}
+          label={booking.plate || booking.customer}
           onClose={() => setBooking(null)}
-          onSaved={(saved) => {
+          onBooked={(appointment) => {
             const row = booking;
             setBooking(null);
             void call("maintenance.booked", {
               ...subjectOf(row),
-              appointment: saved.id,
+              appointment,
             }).then(
               () => setRound((value) => value + 1),
               (cause: unknown) => toast.error(sayError(cause))
@@ -421,6 +397,56 @@ const MaintenancePage = (): ReactElement => {
         />
       )}
     </>
+  );
+};
+
+/** Randevu ver: the appointment of a reminder's work, its customer and object filled in. */
+const BookingDialog = ({
+  account,
+  object,
+  title,
+  label,
+  onClose,
+  onBooked,
+}: {
+  readonly account: string;
+  readonly object: string | null;
+  readonly title: string;
+  /** Whom the window's title names. */
+  readonly label: string;
+  readonly onClose: () => void;
+  readonly onBooked: (appointment: string) => void;
+}): ReactElement | null => {
+  const { call } = useService();
+  // An appointment books an usta: the first one is offered (the user changes it).
+  const ustas = useLoad(
+    () =>
+      call<{ rows: { id: string }[] }>("planning.resource:list", {
+        filters: { status: ["in_service"] },
+        limit: 1,
+      }).then(
+        (page) => page.rows.map((row) => row.id),
+        () => []
+      ),
+    []
+  );
+  return ustas.data === null ? null : (
+    <ServiceRecordDialog
+      record="appointment"
+      fields={[
+        "starts_at",
+        "ends_at",
+        "resources",
+        "account",
+        "object",
+        "title",
+      ]}
+      initial={{ resources: ustas.data, account, object, title }}
+      title={`Randevu ver · ${label}`}
+      submitLabel="Randevu ver"
+      onClose={onClose}
+      onSaved={(saved) => onBooked(saved.id)}
+    />
   );
 };
 
@@ -657,6 +683,7 @@ const IntervalDialog = ({
 };
 
 export {
+  BookingDialog,
   MaintenancePage,
   useIsMaintenanceType,
   usePrintCard,
