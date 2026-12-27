@@ -60,10 +60,10 @@ JS
 cat > cjs.cjs <<'JS'
 const { moduleSetGaps } = require("@handijitcom/engine-service-and-work-order");
 const { ServiceProgram } = require("@handijitcom/engine-service-and-work-order/react");
-const { SERVICE_SCHEMA_SQL } = require("@handijitcom/engine-service-and-work-order/sqlite");
+const { SERVICE_TABLES } = require("@handijitcom/engine-service-and-work-order/sqlite");
 const { createTestWorld } = require("@handijitcom/engine-service-and-work-order/testing");
 
-if (moduleSetGaps(["core", "vehicle"]).length !== 1 || !SERVICE_SCHEMA_SQL.includes("service_brand"))
+if (moduleSetGaps(["core", "vehicle"]).length !== 1 || !SERVICE_TABLES.some(({ name }) => name === "service_brand"))
   throw new Error("CJS: the pure or sqlite entry is broken");
 if (typeof ServiceProgram !== "function") throw new Error("CJS: the react entry is broken");
 const world = createTestWorld({ modules: ["core", "party", "attachments"] });

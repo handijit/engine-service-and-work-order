@@ -87,6 +87,8 @@ A picked service is a row of its own, the day end is one screen, and a file of a
 
 ### Removed
 
+- `SERVICE_SCHEMA_SQL` of the `/sqlite` entry: the published steps are the chain's own; `SERVICE_TABLES`
+  says what the engine keeps.
 - An earlier version's file is no longer set aside for an empty one.
 
 ## [15.1.6] - 2026-12-26
