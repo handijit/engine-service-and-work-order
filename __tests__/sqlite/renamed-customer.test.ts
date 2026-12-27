@@ -95,6 +95,39 @@ describe("a renamed customer", () => {
     SLOW
   );
 
+  it("is named so on the receipt, in the till and on the statement of a payment taken after", () => {
+    world = createTestWorld();
+    const { account } = orderSetup(world);
+    const before = String(cardOf(account.id).name);
+    const collect = (): string =>
+      valueOf<{ id: string }>(
+        world.call("billing.payment.collect", {
+          account: account.id,
+          amount: 10_000,
+          method: "cash",
+        })
+      ).id;
+    collect();
+    rename(account.id, "Bambaşka Bir Ad");
+    const paid = collect();
+    for (const [output, record] of [
+      ["receipt", paid],
+      ["account-statement", account.id],
+    ] as const) {
+      const { html } = valueOf<{ html: string }>(
+        world.call("outputs.render", { output, record })
+      );
+      expect(html).toContain("Bambaşka Bir Ad");
+      expect(html).not.toContain(before);
+    }
+    // The till keeps each movement as it was written, the last first.
+    expect(
+      valueOf<{ rows: { party: string }[] }>(
+        world.call("billing.movements", { limit: 10 })
+      ).rows.map(({ party }) => party)
+    ).toEqual(["Bambaşka Bir Ad", before]);
+  });
+
   it(
     "leaves the names of a merged and of a removed customer's records whole",
     () => {

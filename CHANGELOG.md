@@ -7,6 +7,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [16.0.3] - 2026-12-28
+
+### Fixed
+
+- Bakımı gelenler: a long make and model goes on to the next line under its plate, which stays on one line; it pushed the
+  row's ⋯ out of the table in a window 1280 wide.
+
 ## [16.0.2] - 2026-12-28
 
 ### Fixed

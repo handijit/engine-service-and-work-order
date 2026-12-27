@@ -161,6 +161,11 @@ td:last-child > .hd-service-actions {
   white-space: nowrap;
 }
 
+/* The plate stays on one line; a long make and model under it goes on to the next. */
+.hd-service-vehicle > strong + span {
+  white-space: normal;
+}
+
 .hd-service-vehicle > span {
   color: var(--hd-text-2);
   font-size: var(--hd-type-caption-size);
