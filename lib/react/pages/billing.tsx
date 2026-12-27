@@ -5,7 +5,7 @@ import {
   useLanding,
   useNavigation,
 } from "@handijitcom/app-kit/react";
-import { asKurus } from "@handijitcom/decimal";
+import type { Kurus } from "@handijitcom/decimal";
 import { formatCashDifference } from "@handijitcom/domain-treasury";
 import type { SessionSummary } from "@handijitcom/domain-treasury";
 import { CashCloseWizard } from "@handijitcom/domain-treasury/react";
@@ -842,11 +842,9 @@ const CashCloseScreen = ({
               lines: [
                 {
                   label: "Personele ödenen ve masraflar",
-                  amount: asKurus(
-                    summary.byKind
-                      .filter((row) => row.kind === "expense")
-                      .reduce((sum, row) => sum + row.out - row.in, 0)
-                  ),
+                  amount: summary.byKind
+                    .filter((row) => row.kind === "expense")
+                    .reduce((sum, row) => sum + row.out - row.in, 0) as Kurus,
                 },
               ],
             },

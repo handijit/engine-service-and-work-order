@@ -11,8 +11,8 @@ import { pathToFileURL } from "node:url";
 // of the packages of the migration chain, the pure entries it needs and Zod, and reaches the pure
 // one by the package's published name, and Node's files, paths and SQLite by name, since it runs
 // in the data process only; the React entry only app-kit, ui and its table cells, engine-kit,
-// domain-dynamic-form's and domain-product's pure entries, report,
-// program-identity's pure and React entries (the logo), tr and React; the testing entry Node,
+// domain-dynamic-form's and domain-product's pure entries, domain-treasury's pure and React entries
+// (the day end's screen), report, program-identity's pure and React entries (the logo), tr and React; the testing entry Node,
 // data and the engine's own entries.
 const SQLITE = [
   "access",
@@ -118,6 +118,8 @@ const ALLOWED = {
     "@handijitcom/domain-product",
     // 14.3: a till's difference in the words of its report (the pure entry, without React or Node).
     "@handijitcom/domain-treasury",
+    // 16.0: the day end's one screen, shared by every program with a till.
+    "@handijitcom/domain-treasury/react",
     "@handijitcom/ui",
     // 15.0: a table's cells edited in place; ui gives them by this address only.
     "@handijitcom/ui/table-cells",
