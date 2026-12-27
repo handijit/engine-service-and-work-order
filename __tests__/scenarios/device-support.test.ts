@@ -316,7 +316,7 @@ describe("a phone repair's device, model prices and support periods", () => {
       expect(slip).toContain(`Onarım no ${intake.workOrder.code}`);
       expect(slip).not.toContain("Sayaç");
 
-      // The model price in the labour with its class; a part of its own class beside it.
+      // The model price on its own line with its class; a part of its own class beside it.
       valueOf(
         world.call("workorder.line.addService", {
           workOrder: order,
@@ -356,9 +356,8 @@ describe("a phone repair's device, model prices and support periods", () => {
       ]);
       // The delivery slip prints each class and its days.
       const slipOut = render("delivery-receipt", order);
-      expect(slipOut).toContain("Kalite");
-      expect(slipOut).toContain("Ekran değişimi");
-      expect(slipOut).toContain("Kalite Orijinal Destek (gün) 180");
+      expect(slipOut).toContain("Hizmet Miktar Kalite Destek (gün)");
+      expect(slipOut).toContain("Ekran değişimi 1 Orijinal 180");
       expect(slipOut).toContain("iPhone 13 batarya 1 Servis paketi 180");
       expect(
         valueOf<{ title: string }>(

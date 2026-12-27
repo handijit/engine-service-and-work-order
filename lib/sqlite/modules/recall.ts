@@ -22,7 +22,11 @@ import { fieldOf } from "../values";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 import { shownCode } from "../object-card";
-import { maintenanceOperations } from "./maintenance";
+import {
+  deferredWork,
+  LINE_SOURCE,
+  maintenanceOperations,
+} from "./maintenance";
 import { ITEM_SOURCE, seasonRows, seasonSlot } from "./season";
 
 type RecallRaw = {
@@ -61,6 +65,12 @@ const filter = z.object({
   status: z.array(z.string()).optional(),
 });
 
+/** A work an earlier version deferred is reminded from its day on. */
+const HAS_COME = "(reason_code <> 'deferred' OR due_on <= ?)";
+/** Who was deleted since is called by nobody. */
+const HAS_CUSTOMER =
+  "account_id IN (SELECT id FROM party_account WHERE deleted_at IS NULL)";
+
 /** A plan rule of domain-asset, as a recall row's source. */
 const PLAN_SOURCE = "asset.plan_rule";
 
@@ -91,7 +101,9 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       >
     )(account);
 
-  /** The row's subject in words: the plan's name and the plate, the set. */
+  const customerOf = (account: string): string =>
+    (world.services.party.accounts.get(account) as { name: string }).name;
+  /** The row's subject in words: the plan's name and the plate, the deferred work, the set. */
   const titleOf = (raw: RecallRaw): string => {
     if (raw.source_type === ITEM_SOURCE) {
       const set = (
@@ -109,6 +121,10 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
         .replace("{size}", set.size)
         .replace("{label}", set.label);
     }
+    if (raw.source_type === LINE_SOURCE)
+      return `${deferredWork(world, raw.source_id)} (${
+        objectOf(raw.object_id).plate || customerOf(raw.account_id)
+      })`;
     const plan = db
       .prepare(
         `SELECT r.name AS name, o.code AS code, o.id AS object FROM asset_plan_rule r
@@ -146,9 +162,7 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       deleted_at: raw.deleted_at,
       account: raw.account_id,
       // The names a list reads beside the ids (Sezon daveti: the customer, the plate, the set).
-      customer: (
-        world.services.party.accounts.get(raw.account_id) as { name: string }
-      ).name,
+      customer: customerOf(raw.account_id),
       plate: shown.plate,
       // The object's name, for the ready text of its maintenance (Bakım zamanı).
       object_name: shown.name,
@@ -175,7 +189,10 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
   /** The rows of a filter (the list's: reasons and statuses), due first. */
   const select = (wanted: z.output<typeof filter>): RecallRaw[] => {
     const where = allOf([
-      { sql: "deleted_at IS NULL", params: [] },
+      {
+        sql: `deleted_at IS NULL AND ${HAS_COME} AND ${HAS_CUSTOMER}`,
+        params: [world.today()],
+      },
       inClause("reason_code", wanted.reason),
       inClause("status", wanted.status),
     ]);
@@ -192,7 +209,10 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
         select: "r.id AS id",
         from: "service_recall r JOIN party_account a ON a.id = r.account_id JOIN party_contact c ON c.id = a.contact_id",
         where: allOf([
-          { sql: "r.deleted_at IS NULL", params: [] },
+          {
+            sql: `r.deleted_at IS NULL AND ${HAS_COME} AND r.${HAS_CUSTOMER}`,
+            params: [world.today()],
+          },
           searchClause("c.search", search),
           inClause("r.reason_code", filters.reason),
           inClause("r.status", filters.status),
@@ -210,7 +230,8 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       const raw = rows.get(rowId);
       return raw === undefined ? null : recallRow(raw);
     },
-    // A row comes from the scan only; by hand it is dismissed or listed again.
+    // A row comes from the scan only; by hand it is dismissed or listed again. A deferred work no
+    // plan renews: it is dismissed after its call or its booking too.
     save: ({ values, version: stored }, previous) => {
       if (previous === null)
         throw serviceError("INVALID", world.texts.recallFromScan, {
@@ -220,7 +241,12 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       const allowed = ["listed", "dismissed"];
       if (
         !allowed.includes(status) ||
-        !allowed.includes(previous.status as string)
+        !(
+          allowed.includes(previous.status as string) ||
+          (previous.reason === "deferred" &&
+            previous.status !== "converted" &&
+            status === "dismissed")
+        )
       )
         throw serviceError("INVALID", world.texts.recallStatus, {
           fields: [{ field: "status", message: world.texts.recallStatus }],
@@ -343,11 +369,7 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
         },
         rows: select(filter.parse(params)).map((raw, index) => ({
           position: index + 1,
-          account: (
-            world.services.party.accounts.get(raw.account_id) as {
-              name: string;
-            }
-          ).name,
+          account: customerOf(raw.account_id),
           phone: phoneOf(raw.account_id),
           title: titleOf(raw),
           dueOn: raw.due_on,
@@ -363,8 +385,11 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       description: "Listede bekleyen hatırlatmalar",
       restricted: "service.recall.read",
       kind: "value",
-      source:
-        "SELECT COUNT(*) AS count FROM service_recall WHERE deleted_at IS NULL AND status = 'listed'",
+      source: (values) => ({
+        sql: `SELECT COUNT(*) AS count FROM service_recall
+               WHERE deleted_at IS NULL AND status = 'listed' AND ${HAS_COME} AND ${HAS_CUSTOMER}`,
+        params: [values.today as string],
+      }),
       columns: [{ key: "count", label: "Satır", kind: "integer" }],
       link: "recalls",
     });

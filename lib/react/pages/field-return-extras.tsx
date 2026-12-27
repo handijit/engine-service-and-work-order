@@ -45,7 +45,7 @@ const FieldReturnExtras = ({
       >
         Parça
       </Button>
-      {dialog === "measure" && first !== undefined ? (
+      {dialog === "measure" && first !== undefined && !load.isLoading ? (
         <MeasurementDialog
           workOrder={workOrder}
           forms={[first, ...others]}

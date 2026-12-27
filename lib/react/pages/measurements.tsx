@@ -237,11 +237,19 @@ const MeasurementsTab = ({
                       value === null && row.required
                         ? "Bu ölçümü yazın."
                         : saveCell(async () => {
+                            // Over the answers as they are now: another cell of the form may
+                            // have been written since the table was read.
+                            const now = await call<OrderForms>(
+                              "forms.measurement.ofWorkOrder",
+                              { workOrder }
+                            );
                             await call("forms.measurement.save", {
                               workOrder,
                               template: form.template,
                               values: {
-                                ...form.filled?.answers,
+                                ...now.forms.find(
+                                  (each) => each.template === form.template
+                                )?.filled?.answers,
                                 [row.code]: value,
                               },
                             });
@@ -280,7 +288,7 @@ const MeasurementsTab = ({
           </ContentCard>
         ))
       )}
-      {filling === null ? null : (
+      {filling === null || load.isLoading ? null : (
         <MeasurementDialog
           workOrder={workOrder}
           forms={[filling]}

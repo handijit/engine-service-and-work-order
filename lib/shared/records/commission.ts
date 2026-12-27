@@ -24,7 +24,8 @@ const COMMISSION_PERIOD_STATUS_OPTIONS = Object.freeze([
  * Prim kuralı (`commission.rule`, section 4.2): domain-commission's rule. The rate is a
  * percentage (`pct2`, 1000 is 10 %), the amount kuruş; the return window is the days from the
  * earlier job's delivery a return job takes its prim back within (empty: no deduction); the scope
- * is the repair types (work order types) it pays and the staff member it is for (empty: everyone).
+ * is the repair types (work order types) and the services it pays and the staff member it is for
+ * (empty: everyone).
  */
 const COMMISSION_RULE = defineRecord({
   id: "commission_rule",
@@ -55,6 +56,13 @@ const COMMISSION_RULE = defineRecord({
       record: "work_order_type",
       display: "name",
       table: "workorder_type",
+    },
+    services: {
+      kind: "ref-list",
+      label: "Hizmetler",
+      record: "product",
+      display: "name",
+      table: "product_product",
     },
     employee: {
       kind: "ref",

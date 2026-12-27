@@ -16,7 +16,8 @@ import {
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
-import type { MenuItem } from "@handijitcom/ui";
+import type { RecordAction } from "@handijitcom/app-kit/react";
+import type {} from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useRef, useState } from "react";
 import { Clipboard } from "react-bootstrap-icons";
@@ -98,6 +99,7 @@ const CopyButton = ({
       label={`${label} kopyala`}
       size="sm"
       variant="ghost"
+      // eslint-disable-next-line handijit/no-dropped-press -- the clipboard answers at once and an icon button has no waiting state
       onClick={() => void copyValue(label, value)}
     />
   </Tooltip>
@@ -307,7 +309,7 @@ const useEInvoice = (
   isIssued: boolean,
   number: string
 ): {
-  readonly actions: readonly MenuItem[];
+  readonly actions: readonly RecordAction[];
   readonly card: ReactElement | null;
   readonly dialog: ReactElement | null;
 } => {
@@ -346,7 +348,7 @@ const useEInvoice = (
       {
         id: "e-invoice",
         label: "e-Fatura XML olarak kaydet",
-        onSelect: () => void save(),
+        onSelect: () => save(),
       },
       {
         id: "e-document",

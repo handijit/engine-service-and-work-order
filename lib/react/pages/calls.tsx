@@ -38,7 +38,7 @@ import {
 } from "@handijitcom/ui";
 import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   fieldError,
@@ -54,7 +54,7 @@ import {
   instantOf,
   wallOf,
 } from "../kit";
-import type { Page } from "../kit";
+import type { Load, Page } from "../kit";
 import { ListFilter } from "../list-filter";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
@@ -405,13 +405,13 @@ const NewCallDialog = ({
   readonly onSaved: (saved: SavedCall) => void;
 }): ReactElement => {
   const { call, term } = useService();
-  const [triageFields, setTriageFields] = useState<readonly TriageField[]>([]);
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [device, setDevice] = useState("");
   const [description, setDescription] = useState("");
-  const [triage, setTriage] = useState<Record<string, string | boolean>>({});
+  // What was answered; a choice nobody touched is on its first option (the calmest: "Normal").
+  const [answers, setAnswers] = useState<Record<string, string | boolean>>({});
   const [window, setWindow] = useState("");
   const [caller, setCaller] = useState<Caller | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -424,44 +424,57 @@ const NewCallDialog = ({
     error,
   });
   const isOver = past.days.deliveredOn !== undefined;
-  const { types, type, setType } = useWorkTypes(setError);
-  useEffect(() => {
-    void call<readonly TriageField[]>("request.triage", {}).then(
-      (fields) => {
-        setTriageFields(fields);
-        // A choice starts on its first option (the calmest: "Normal").
-        setTriage(
-          Object.fromEntries(
-            fields.flatMap((field) =>
-              field.kind === "choice" && field.options?.[0] !== undefined
-                ? [[field.key, field.options[0].value]]
-                : []
-            )
-          )
-        );
-      },
-      () => undefined
-    );
-  }, [call]);
-  /** The caller by the phone just typed: a known customer fills the name and the address. */
-  const lookUp = async (): Promise<void> => {
-    if (phone.replace(/\D/g, "").length < 10) {
-      setCaller(null);
-      return;
-    }
-    try {
-      const [found] = await call<readonly Caller[]>("party.caller.lookup", {
-        phone,
-      });
-      setCaller(found ?? null);
-      if (found !== undefined) {
-        if (name === "") setName(found.name);
-        if (address === "" && found.locations[0] !== undefined)
-          setAddress(found.locations[0].label);
-      }
-    } catch {
-      setCaller(null);
-    }
+  const { types, type, setType, load: typesRead } = useWorkTypes();
+  const triageRead = useLoad(
+    () => call<readonly TriageField[]>("request.triage", {}),
+    []
+  );
+  const triageFields = triageRead.data ?? [];
+  const triage = {
+    ...Object.fromEntries(
+      triageFields.flatMap((field) =>
+        field.kind === "choice" && field.options?.[0] !== undefined
+          ? [[field.key, field.options[0].value]]
+          : []
+      )
+    ),
+    ...answers,
+  };
+  // What the last caller found filled in: another phone's caller takes its place, typed words stay.
+  const filled = useRef({ name: "", address: "" });
+  const lookUps = useRef(0);
+  /**
+   * The caller by the phone as it is now, with the name and the address the call is saved with;
+   * null once another look-up was started.
+   */
+  const lookUp = async (): Promise<{
+    readonly account: string | undefined;
+    readonly name: string;
+    readonly address: string;
+  } | null> => {
+    lookUps.current += 1;
+    const turn = lookUps.current;
+    const found =
+      phone.replace(/\D/g, "").length < 10
+        ? undefined
+        : (await call<readonly Caller[]>("party.caller.lookup", { phone }))[0];
+    if (turn !== lookUps.current) return null;
+    const before = filled.current;
+    const next = {
+      name: found?.name ?? "",
+      address: found?.locations[0]?.label ?? "",
+    };
+    const taken = (typed: string, last: string, now: string): string =>
+      typed === "" || typed === last ? now : typed;
+    filled.current = next;
+    setCaller(found ?? null);
+    setName((typed) => taken(typed, before.name, next.name));
+    setAddress((typed) => taken(typed, before.address, next.address));
+    return {
+      account: found?.account,
+      name: taken(name, before.name, next.name),
+      address: taken(address, before.address, next.address),
+    };
   };
   const warnings = triageWarnings(triageFields, triage);
   const submit = async (): Promise<void> => {
@@ -472,11 +485,18 @@ const NewCallDialog = ({
     setSaving(true);
     setError(null);
     try {
+      // Enter in the phone's field saves before it is left: the caller is this phone's, never the
+      // one of the phone written before it.
+      const known = await lookUp();
+      if (known === null) {
+        setSaving(false);
+        return;
+      }
       const saved = await call<SavedCall>("request.create", {
         phone,
-        name,
-        ...(caller?.account === undefined ? {} : { account: caller.account }),
-        address,
+        name: known.name,
+        ...(known.account === undefined ? {} : { account: known.account }),
+        address: known.address,
         device,
         description,
         triage,
@@ -503,6 +523,7 @@ const NewCallDialog = ({
         phone !== "" || name !== "" || description !== "" || past.isTouched
       }
       error={fieldError(error, "") === null ? message : null}
+      reads={[triageRead, typesRead]}
       testId="new-call"
     >
       <FormGrid>
@@ -525,8 +546,12 @@ const NewCallDialog = ({
                 type="tel"
                 placeholder="0532 123 45 67"
                 value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-                onBlur={() => void lookUp()}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setCaller(null);
+                }}
+                // An unreadable phone is said when the call is saved.
+                onBlur={() => void lookUp().catch(() => setCaller(null))}
               />
             )}
           </Field>
@@ -599,7 +624,7 @@ const NewCallDialog = ({
                 label={field.label}
                 checked={triage[field.key] === true}
                 onChange={(event) =>
-                  setTriage((current) => ({
+                  setAnswers((current) => ({
                     ...current,
                     [field.key]: event.target.checked,
                   }))
@@ -617,7 +642,7 @@ const NewCallDialog = ({
                     }))}
                     value={String(triage[field.key] ?? "")}
                     onChange={(value) =>
-                      setTriage((current) => ({
+                      setAnswers((current) => ({
                         ...current,
                         [field.key]: value ?? "",
                       }))
@@ -668,30 +693,29 @@ type WorkType = {
 type SavedCall = { readonly code: string; readonly workOrder: string | null };
 
 /** The work types, on the usual job of the business's calls (`workorder.type.usual`). */
-const useWorkTypes = (
-  onError: (cause: unknown) => void
-): {
+const useWorkTypes = (): {
   readonly types: readonly WorkType[];
   readonly type: string | null;
   readonly setType: (type: string | null) => void;
+  readonly load: Load<unknown>;
 } => {
   const { call } = useService();
-  const [types, setTypes] = useState<readonly WorkType[]>([]);
-  const [type, setType] = useState<string | null>(null);
-  const said = useRef(onError);
-  useEffect(() => {
-    void Promise.all([
-      call<Page<WorkType>>("workorder.type:list", { limit: 200 }),
-      call<{ type: string | null }>("workorder.type.usual", { from: "call" }),
-    ]).then(
-      ([found, usual]) => {
-        setTypes(found.rows);
-        setType((picked) => picked ?? usual.type);
-      },
-      (cause: unknown) => said.current(cause)
-    );
-  }, [call]);
-  return { types, type, setType };
+  const [picked, setPicked] = useState<{ readonly type: string | null }>();
+  const load = useLoad(
+    () =>
+      Promise.all([
+        call<Page<WorkType>>("workorder.type:list", { limit: 200 }),
+        call<{ type: string | null }>("workorder.type.usual", { from: "call" }),
+      ]),
+    []
+  );
+  const [found, usual] = load.data ?? [null, null];
+  return {
+    types: found?.rows ?? [],
+    type: picked === undefined ? (usual?.type ?? null) : picked.type,
+    setType: (type) => setPicked({ type }),
+    load,
+  };
 };
 
 const WorkTypeField = ({
@@ -744,27 +768,23 @@ const ConvertDialog = ({
   readonly onConverted: (workOrder: string) => void;
 }): ReactElement => {
   const { call, term, lower } = useService();
-  const [technicians, setTechnicians] = useState<readonly Technician[]>([]);
-  const [technician, setTechnician] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   const [startsAt, setStartsAt] = useState(tomorrowAtTen);
   const [hours, setHours] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
-  const { types, type, setType } = useWorkTypes((cause) =>
-    setError(sayError(cause))
+  const { types, type, setType, load: typesRead } = useWorkTypes();
+  const people = useLoad(
+    () =>
+      call<Page<Technician>>("planning.resource:list", {
+        filters: { status: ["in_service"] },
+        limit: 200,
+      }),
+    []
   );
-  useEffect(() => {
-    void call<Page<Technician>>("planning.resource:list", {
-      filters: { status: ["in_service"] },
-      limit: 200,
-    }).then(
-      (people) => {
-        setTechnicians(people.rows);
-        setTechnician(people.rows[0]?.id ?? null);
-      },
-      (cause: unknown) => setError(sayError(cause))
-    );
-  }, [call]);
+  const technicians = people.data?.rows ?? [];
+  // The first one is offered until another is picked.
+  const technician = picked ?? technicians[0]?.id ?? null;
   const chosen = types.find((each) => each.id === type);
   const isField = chosen?.flow === "field";
   const technicianWord = term("resource");
@@ -823,6 +843,7 @@ const ConvertDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[typesRead, people]}
       testId="convert-call"
     >
       <FormGrid>
@@ -843,7 +864,7 @@ const ConvertDialog = ({
                       label: each.name,
                     }))}
                     value={technician}
-                    onChange={setTechnician}
+                    onChange={setPicked}
                   />
                 )}
               </Field>
@@ -1396,14 +1417,14 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
                 {
                   id: "appointment",
                   label: "Randevu bekliyor",
-                  onSelect: () => void awaitAppointment(),
+                  onSelect: () => awaitAppointment(),
                 },
                 ...(hasQuotes
                   ? [
                       {
                         id: "quote",
                         label: "Teklif hazırla",
-                        onSelect: () => void toQuote(),
+                        onSelect: () => toQuote(),
                       },
                     ]
                   : []),

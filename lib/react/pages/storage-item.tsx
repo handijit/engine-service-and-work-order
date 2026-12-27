@@ -19,7 +19,8 @@ import {
   toast,
   Select,
 } from "@handijitcom/ui";
-import type { MenuItem } from "@handijitcom/ui";
+import type { RecordAction } from "@handijitcom/app-kit/react";
+import type {} from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
@@ -127,10 +128,10 @@ const StorageItemPage = ({
     item !== null && ["received", "stored", "out"].includes(item.status);
   const advice = item === null ? null : adviceText(item);
   const status = item === null ? null : safekeepingStatus(item.status);
-  const printLabel = (): void =>
-    void print({ output: "label", record: id, params: { kind: "item" } });
-  const printSlip = (): void =>
-    void print({
+  const printLabel = (): Promise<void> =>
+    print({ output: "label", record: id, params: { kind: "item" } });
+  const printSlip = (): Promise<void> =>
+    print({
       output: "safekeeping-receipt",
       record: id,
       layout: item?.status === "released" ? "A5:release" : "A5",
@@ -144,7 +145,7 @@ const StorageItemPage = ({
     }
     reload();
   };
-  const actions: MenuItem[] =
+  const actions: RecordAction[] =
     item === null
       ? []
       : [
@@ -162,7 +163,7 @@ const StorageItemPage = ({
                 {
                   id: "ready",
                   label: "Teslime hazırla",
-                  onSelect: () => void ready(),
+                  onSelect: () => ready(),
                 },
               ]
             : []),

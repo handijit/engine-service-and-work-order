@@ -13,8 +13,8 @@ import {
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
-import { fieldError, readSetting, sayError, useService } from "../kit";
-import type { Page } from "../kit";
+import { fieldError, readSetting, sayError, useLoad, useService } from "../kit";
+import type { Load, Page } from "../kit";
 import { typedPlate } from "../plate";
 import type { ServiceRoute } from "../routes";
 import { candidatesOf, useDuplicates } from "./duplicates";
@@ -51,6 +51,8 @@ type IntakeObject = {
    * Asked again after a cut save it answers the same object: nothing is registered twice.
    */
   readonly resolve: () => Promise<FoundObject | string>;
+  /** What the cells offer, for the page's `reads`. */
+  readonly reads: readonly Load<unknown>[];
 };
 
 /** A new object's fields the intake cannot go on without. */
@@ -84,10 +86,6 @@ const useIntakeObject = (
   /** A customer found while the owner is typed and taken instead of a new one. */
   const [taken, setTaken] = useState<{ id: string; name: string } | null>(null);
   const [card, setCard] = useState({ make: "", model: "", name: "" });
-  const [types, setTypes] = useState<
-    readonly { id: string; name: string; code: string }[]
-  >([]);
-  const [imeiTypes, setImeiTypes] = useState<readonly string[]>([]);
   const [chosenType, setChosenType] = useState<string | null>(null);
   const [missing, setMissing] = useState<Missing>({});
   const [error, setError] = useState<unknown>(null);
@@ -125,22 +123,23 @@ const useIntakeObject = (
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per code typed
   }, [code]);
 
-  useEffect(() => {
-    if (intake.isVehicle || !isUnknown) return;
-    void Promise.all([
-      call<Page<{ id: string; name: string; code: string }>>(
-        "asset.type:list",
-        { limit: 100 }
-      ),
-      readSetting<readonly string[]>(call, "asset.imeiTypes"),
-    ]).then(
-      ([page, imei]) => {
-        setTypes(page.rows);
-        setImeiTypes(imei ?? []);
-      },
-      () => setTypes([])
-    );
-  }, [call, intake.isVehicle, isUnknown]);
+  const isTypeAsked = !intake.isVehicle && isUnknown;
+  const typesRead = useLoad(
+    () =>
+      isTypeAsked
+        ? Promise.all([
+            call<Page<{ id: string; name: string; code: string }>>(
+              "asset.type:list",
+              { limit: 100 }
+            ),
+            readSetting<readonly string[]>(call, "asset.imeiTypes"),
+          ])
+        : Promise.resolve(null),
+    [isTypeAsked]
+  );
+  const [typePage, imei] = typesRead.data ?? [null, null];
+  const types = typePage?.rows ?? [];
+  const imeiTypes = imei ?? [];
   // One type, or the first type an IMEI names (a phone): chosen for the user.
   const type =
     chosenType ??
@@ -421,6 +420,7 @@ const useIntakeObject = (
       [...Object.values(owner), ...Object.values(card)].some(Boolean),
     cells,
     notices,
+    reads: [typesRead],
     resolve,
   };
 };

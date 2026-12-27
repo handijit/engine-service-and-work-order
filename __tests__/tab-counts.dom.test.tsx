@@ -6,7 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ServiceProvider, todayIso } from "../lib/react/kit";
-import { BillingPage, CashCloseWizard } from "../lib/react/pages/billing";
+import { BillingPage, CashCloseScreen } from "../lib/react/pages/billing";
 import { DayPlanPage } from "../lib/react/pages/day-plan";
 import { WorkshopPage } from "../lib/react/pages/workshop";
 import { save, SLOW, valueOf } from "./support/world";
@@ -216,7 +216,7 @@ describe("the day's close", () => {
     async () => {
       show("billing", (tab) =>
         tab === "cash" ? (
-          <CashCloseWizard from="collections" />
+          <CashCloseScreen from="collections" />
         ) : (
           <BillingPage
             key={tab ?? "invoices"}

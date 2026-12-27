@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -118,6 +118,8 @@ type TestWorldOptions = {
   readonly actorId?: string | null;
   /** The clock in milliseconds; default `Date.now()`. */
   readonly now?: () => number;
+  /** A database file to start from: a copy of it is opened, and migrated when it is older. */
+  readonly file?: string;
 };
 
 /**
@@ -131,8 +133,13 @@ const createTestWorld = ({
   sector,
   actorId = null,
   now,
+  file,
 }: TestWorldOptions = {}): TestWorld => {
   const directory = mkdtempSync(join(tmpdir(), "engine-service-"));
+  if (file !== undefined) {
+    mkdirSync(join(directory, "data"));
+    copyFileSync(file, join(directory, "data", "service.db"));
+  }
   let id = 0;
   const open = (): DataHost => {
     const opened = createServiceDataHost({

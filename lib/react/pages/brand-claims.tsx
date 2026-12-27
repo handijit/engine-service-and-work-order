@@ -1,7 +1,10 @@
 import { findsText } from "@handijitcom/engine-service-and-work-order";
-import { TableCard, WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
-  Button,
+  TableCard,
+  WriteFormDialog,
+  WriteButton,
+} from "@handijitcom/app-kit/react";
+import {
   DataTable,
   Field,
   FormGrid,
@@ -145,14 +148,15 @@ const useBrandClaims = ({
       <TableCard
         toolbar={
           <>
-            <Button
+            <WriteButton
+              isWrite={false}
               type="button"
               variant={UIVariant.SECONDARY}
               disabled={shown === null}
               disabledReason="Bu ay hakedişi olan marka yok."
-              onClick={() => {
+              onClick={async () => {
                 if (shown !== null)
-                  void print({
+                  await print({
                     output: "brand-claims",
                     record: shown,
                     params: { period: month },
@@ -160,15 +164,16 @@ const useBrandClaims = ({
               }}
             >
               Dökümü yazdır
-            </Button>
-            <Button
+            </WriteButton>
+            <WriteButton
+              isWrite={false}
               type="button"
               variant={UIVariant.SECONDARY}
               disabled={shown === null}
               disabledReason="Bu ay hakedişi olan marka yok."
-              onClick={() => {
+              onClick={async () => {
                 if (shown !== null)
-                  void excel({
+                  await excel({
                     output: "brand-claims",
                     record: shown,
                     params: { period: month },
@@ -176,16 +181,16 @@ const useBrandClaims = ({
               }}
             >
               Excel&apos;e aktar
-            </Button>
-            <Button
+            </WriteButton>
+            <WriteButton
               type="button"
               variant={UIVariant.SECONDARY}
               disabled={ready.length === 0}
               disabledReason="Bildirime hazır iş yok."
-              onClick={() => void markReported()}
+              onClick={() => markReported()}
             >
               Bildirildi olarak işaretle
-            </Button>
+            </WriteButton>
           </>
         }
       >
@@ -340,11 +345,16 @@ const WarrantyDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[load]}
       testId="warranty-set"
     >
       <FormGrid>
         <FormGridItem span={12}>
-          <Field label="Marka" isRequired hint={hint}>
+          <Field
+            label="Marka"
+            isRequired
+            {...(load.data === null ? {} : { hint })}
+          >
             {(props) => (
               <Select<string>
                 id={props.id}

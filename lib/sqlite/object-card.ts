@@ -1,4 +1,5 @@
 import type { ObjectId } from "@handijitcom/domain-asset";
+import { formatPlate } from "@handijitcom/domain-vehicle";
 
 import type { ServiceWorld } from "./world";
 
@@ -46,6 +47,22 @@ type ObjectCard = {
 const vehicleOf = (world: ServiceWorld, objectId: string) =>
   world.services.vehicles.byObject(objectId as ObjectId);
 
+type Database = ServiceWorld["engine"]["context"]["db"];
+const plates = new WeakMap<Database, ReturnType<Database["prepare"]>>();
+
+/** The stored plate of an object's vehicle card, by index: a list asks it for each of its rows. */
+const plateOf = (world: ServiceWorld, objectId: string): string | undefined => {
+  const { db } = world.engine.context;
+  const read =
+    plates.get(db) ??
+    db.prepare(
+      `SELECT o.code AS code FROM vehicle_profile p JOIN asset_object o ON o.id = p.object_id
+        WHERE p.object_id = ? AND p.deleted_at IS NULL AND o.deleted_at IS NULL`
+    );
+  plates.set(db, read);
+  return (read.get(objectId) as { code: string } | undefined)?.code;
+};
+
 /**
  * An object's identity as it is shown: a vehicle's plate as its card shows it, any other code as
  * kept. Every screen and document that names an object takes it from here.
@@ -54,7 +71,10 @@ const shownCode = (
   world: ServiceWorld,
   objectId: string,
   code: string
-): string => vehicleOf(world, objectId)?.plate ?? code;
+): string => {
+  const plate = plateOf(world, objectId);
+  return plate === undefined ? code : formatPlate(plate);
+};
 
 /** The object's card (see `ObjectCard`); null for an object that is not there. */
 const objectCard = (

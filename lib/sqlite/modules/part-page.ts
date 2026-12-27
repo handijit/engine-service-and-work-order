@@ -3,6 +3,7 @@ import type { ProductDetail } from "@handijitcom/domain-product";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { STANDS_SQL } from "../documents";
 import { costMissing, costOf } from "../cost";
 import { labelFonts, shelfWords } from "../label-fonts";
 import { operation } from "../operation";
@@ -146,13 +147,13 @@ const partPageOperations = (
         .prepare(
           `SELECT COALESCE(SUM(MAX(l.quantity - COALESCE((
              SELECT SUM(r.quantity) FROM commercialdocument_line r
-             JOIN commercialdocument_document rd ON rd.id = r.document_id
-             WHERE r.source_line_id = l.id AND r.deleted_at IS NULL AND rd.deleted_at IS NULL
-               AND rd.status <> 'cancelled'), 0), 0)), 0) AS quantity
+             JOIN commercialdocument_document d ON d.id = r.document_id
+             WHERE r.source_line_id = l.id AND r.deleted_at IS NULL AND ${STANDS_SQL}
+           ), 0), 0)), 0) AS quantity
            FROM commercialdocument_line l
            JOIN commercialdocument_document d ON d.id = l.document_id
-           WHERE d.type = 'purchase_order' AND d.status = 'final' AND d.deleted_at IS NULL
-             AND l.deleted_at IS NULL AND l.item_id = ?`
+           WHERE d.type = 'purchase_order' AND ${STANDS_SQL}
+             AND l.deleted_at IS NULL AND l.item_type = 'product.variant' AND l.item_id = ?`
         )
         .get(variantId) as { quantity: number }
     ).quantity;

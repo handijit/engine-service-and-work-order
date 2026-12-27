@@ -511,8 +511,23 @@ const workshopSampleScript =
             }).id)
     );
 
+    /** The shop's services (Hizmetler), one a kind of job: a job takes its own from the list. */
+    let services: string[] = [];
+    on(
+      addDays(today, -118),
+      () => {
+        services = data.jobs.map((job) =>
+          call<string>("catalog.service.save", {
+            name: `${job.name}${MARK}`,
+            price: 15_000_000,
+          })
+        );
+      },
+      "07:00"
+    );
+
     // 40 work orders, one every three days over the last four months, on the five kinds of job,
-    // each with its labour and a part from the stock. Each is opened in the morning of its day; the
+    // each with its service (every fourth one with a labour of its own words) and a part from the stock. Each is opened in the morning of its day; the
     // first 34 are delivered, paid and invoiced the next morning in one step (Teslim et); of the
     // last six, still in the shop, two wait for a part.
     const move = (orderId: string, transition: string): void => {
@@ -607,13 +622,22 @@ const workshopSampleScript =
               at: `${opened}T06:00:00.000Z`,
               source: { type: WORK_ORDER_TYPE, id: order },
             });
+          // One job, its fee (ux/oto-servis.md 1.6): 1.500, 2.250 or 3.000 TL.
+          const fee = 15_000_000 + (index % 3) * 7_500_000;
+          const isWritten = index % 4 === 3;
           call("workorder.labour.save", {
             workOrder: order,
-            // One job, its fee (ux/oto-servis.md 1.6): 1.500, 2.250 or 3.000 TL.
-            unitPrice: 15_000_000 + (index % 3) * 7_500_000,
+            ...(isWritten
+              ? { unitPrice: fee, workDone: (data.jobs[job] as SampleJob).name }
+              : {}),
             employee: technicians[index % technicians.length],
-            workDone: (data.jobs[job] as SampleJob).name,
           });
+          if (!isWritten)
+            call("workorder.line.addService", {
+              workOrder: order,
+              service: services[job] as string,
+              price: fee,
+            });
           const part = partOf(
             index,
             data.jobs[job] as SampleJob,

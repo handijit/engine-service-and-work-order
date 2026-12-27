@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { sayError, todayIso, useLoad, useService } from "../kit";
 import type { Load } from "../kit";
+import { movedResources } from "../plan-move";
 import type { ServiceRoute } from "../routes";
 
 /** The plan of the days a calendar shows (`planning.board`). */
@@ -71,7 +72,7 @@ const usePlanCalendar = ({
   /** An appointment opened on the calendar (Atölye's dialog); none, it does not open. */
   readonly onAppointmentOpen?: (id: string) => void;
 }): PlanCalendar => {
-  const { call } = useService();
+  const { call, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [date, setDate] = useState(todayIso);
   const [view, setView] = useState<"day" | "week" | "month">("day");
@@ -91,12 +92,29 @@ const usePlanCalendar = ({
   );
   const assign = async (
     workOrder: string,
-    slot: { start: string; end: string; resourceId?: string }
+    slot: {
+      start: string;
+      end: string;
+      resourceId?: string;
+      fromResourceId?: string;
+    }
   ): Promise<void> => {
+    const resources = movedResources(
+      (plan.data?.items ?? [])
+        .filter((item) => item.workOrder === workOrder)
+        .map((item) => item.resourceId),
+      slot
+    );
+    if (resources.length === 0) {
+      toast.error(
+        `Gün ya da hafta görünümünde bir ${lower("resource")} sütununa bırakın.`
+      );
+      return;
+    }
     try {
       await call("planning.assign", {
         workOrder,
-        resources: slot.resourceId === undefined ? [] : [slot.resourceId],
+        resources,
         startsAt: slot.start,
         durationMin: minutesOf(slot.start, slot.end),
       });

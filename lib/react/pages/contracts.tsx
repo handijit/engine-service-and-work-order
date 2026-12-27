@@ -5,6 +5,7 @@ import {
   useLanding,
   useNavigation,
   WriteFormDialog,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
 import {
   accrualStatus,
@@ -16,6 +17,7 @@ import {
   visitStatus,
   workOrderStatus,
 } from "@handijitcom/engine-service-and-work-order";
+import type { RecordAction } from "@handijitcom/app-kit/react";
 import type { ContractShownStatus } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
@@ -39,9 +41,9 @@ import {
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
-import type { MenuItem, StatusTabItem } from "@handijitcom/ui";
+import type { StatusTabItem } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   DayField,
@@ -55,7 +57,7 @@ import {
   useService,
 } from "../kit";
 import { CustomerField } from "./customer-field";
-import type { Page } from "../kit";
+import type { Load, Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 
 /** A row of Sözleşmeler (`contract.list`). */
@@ -190,16 +192,16 @@ const StatusOf = ({ shown }: { readonly shown: string }): ReactElement => {
 /** A storage contract (a tyre hotel's fee) covers no objects and plans no visits. */
 const isStorage = (kind: string): boolean => kind === "safekeeping";
 
-/** The program's contract kinds (setting `contract.kinds`); null while it loads. */
-const useContractKinds = (): readonly string[] | null => {
+/** The program's contract kinds (setting `contract.kinds`). */
+const useContractKinds = (): Load<readonly string[]> => {
   const { call } = useService();
-  const [kinds, setKinds] = useState<readonly string[] | null>(null);
-  useEffect(() => {
-    void readSetting<string[]>(call, "contract.kinds").then((found) => {
-      setKinds(found ?? ["maintenance"]);
-    });
-  }, [call]);
-  return kinds;
+  return useLoad(
+    async () =>
+      (await readSetting<readonly string[]>(call, "contract.kinds")) ?? [
+        "maintenance",
+      ],
+    []
+  );
 };
 
 /**
@@ -230,7 +232,8 @@ const ContractsTab = ({
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<"new" | "accrual" | null>(null);
   // Visits only where a contract kind covers objects (not a tyre hotel's storage fees).
-  const visits = useContractKinds()?.some((kind) => !isStorage(kind)) ?? false;
+  const visits =
+    useContractKinds().data?.some((kind) => !isStorage(kind)) ?? false;
   const list = useLoad(
     () =>
       call<Page<ContractRow>>("contract.list", {
@@ -365,7 +368,10 @@ const ContractsTab = ({
 /** The customer's objects (the scope's choices), loaded when the customer is chosen. */
 const useCustomerObjects = (
   account: string | null
-): readonly ObjectChoice[] => {
+): {
+  readonly objects: readonly ObjectChoice[];
+  readonly load: Load<unknown>;
+} => {
   const { call } = useService();
   const load = useLoad(
     () =>
@@ -377,11 +383,14 @@ const useCustomerObjects = (
           }),
     [account]
   );
-  return load.data?.rows ?? [];
+  return { objects: load.data?.rows ?? [], load };
 };
 
 /** The accounts to buy from, as a select's choices. */
-const useSuppliers = (): readonly { value: string; label: string }[] => {
+const useSuppliers = (): {
+  readonly options: readonly { value: string; label: string }[];
+  readonly load: Load<unknown>;
+} => {
   const { call } = useService();
   const load = useLoad(
     () =>
@@ -390,10 +399,13 @@ const useSuppliers = (): readonly { value: string; label: string }[] => {
       }),
     []
   );
-  return (load.data?.rows ?? []).map((row) => ({
-    value: row.id,
-    label: row.name,
-  }));
+  return {
+    options: (load.data?.rows ?? []).map((row) => ({
+      value: row.id,
+      label: row.name,
+    })),
+    load,
+  };
 };
 
 /** One of a few choices as chips; one is always chosen. */
@@ -445,7 +457,8 @@ const ContractDialog = ({
   readonly onSaved: (id: string) => void;
 }): ReactElement => {
   const { call, term } = useService();
-  const kinds = useContractKinds() ?? [];
+  const kindsRead = useContractKinds();
+  const kinds = kindsRead.data ?? [];
   const [picked, setPicked] = useState<string | null>(null);
   const kind = picked ?? kinds[0] ?? null;
   const [account, setAccount] = useState<string | null>(fixed ?? null);
@@ -454,12 +467,11 @@ const ContractDialog = ({
   const [amount, setAmount] = useState("");
   const [paymentTerms, setPaymentTerms] = useState("monthly");
   const [frequency, setFrequency] = useState("yearly");
-  const objects = useCustomerObjects(account);
+  const { objects, load: objectsRead } = useCustomerObjects(account);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const submit = async (): Promise<void> => {
-    // The kinds are still loading.
     if (kind === null) return;
     if (account === null) {
       setError("Müşteriyi seçin.");
@@ -504,6 +516,7 @@ const ContractDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[kindsRead, objectsRead]}
       testId="contract-dialog"
     >
       <FormGrid>
@@ -675,6 +688,7 @@ const AccrualDialog = ({
       submitLabel="Tahakkuk et"
       onSubmit={submit}
       isSubmitting={isSaving}
+      reads={[preview]}
       isSubmitDisabled={rows.length === 0}
       submitDisabledReason="Bu ayın tahakkuku yapılmış; yazılacak bedel yok."
       error={error}
@@ -836,7 +850,7 @@ const ContractPage = ({
       : isDraft
         ? {
             label: "Yürürlüğe al",
-            onClick: () => void activate(),
+            onClick: () => activate(),
             isLoading: isActivating,
           }
         : contract.shown === "overdue"
@@ -857,7 +871,7 @@ const ContractPage = ({
                   onClick: () => setDialog("scope"),
                 }
               : undefined;
-  const actions: MenuItem[] =
+  const actions: RecordAction[] =
     contract === null
       ? []
       : [
@@ -1121,12 +1135,12 @@ const ContractPage = ({
                                   render: (
                                     row: ContractDetail["scope"][number]
                                   ) => (
-                                    <Button
+                                    <WriteButton
                                       type="button"
                                       variant={UIVariant.SECONDARY}
                                       size={UISize.SMALL}
                                       onClick={() =>
-                                        void call("contract.scope.remove", {
+                                        call("contract.scope.remove", {
                                           id: row.id,
                                           version: row.version,
                                         }).then(
@@ -1136,13 +1150,14 @@ const ContractPage = ({
                                             );
                                             reload();
                                           },
-                                          (cause: unknown) =>
-                                            toast.error(sayError(cause))
+                                          (cause: unknown) => {
+                                            toast.error(sayError(cause));
+                                          }
                                         )
                                       }
                                     >
                                       Kapsamdan çıkar
-                                    </Button>
+                                    </WriteButton>
                                   ),
                                 },
                               ]
@@ -1625,9 +1640,10 @@ const ScopeDialog = ({
 }): ReactElement => {
   const { call, term, lower } = useService();
   const covered = new Set(contract.scope.map((line) => line.object));
-  const objects = useCustomerObjects(contract.account).filter(
-    (object) => !covered.has(object.id)
+  const { objects: owned, load: objectsRead } = useCustomerObjects(
+    contract.account
   );
+  const objects = owned.filter((object) => !covered.has(object.id));
   const [object, setObject] = useState<string | null>(null);
   const [frequency, setFrequency] = useState("yearly");
   const [start, setStart] = useState(
@@ -1664,6 +1680,7 @@ const ScopeDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[objectsRead]}
       testId="contract-scope-dialog"
     >
       <FormGrid>

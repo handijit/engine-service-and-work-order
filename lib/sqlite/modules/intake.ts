@@ -118,6 +118,7 @@ const intakeOperations = (
   const supported = (line: {
     readonly description: string;
     readonly quantity: number;
+    readonly net: number;
     readonly itemId: string | null;
     readonly partClass: string | null;
   }) => {
@@ -135,6 +136,7 @@ const intakeOperations = (
     return {
       description: line.description,
       quantity: line.quantity,
+      net: line.net,
       qualityClass,
       className: known?.label ?? null,
       supportDays: card?.days ?? known?.supportDays ?? null,
@@ -223,19 +225,34 @@ const intakeOperations = (
         const parts = lines
           .filter((line) => line.kind === "part")
           .map(supported);
+        const services = lines
+          .filter((line) => line.kind === "service")
+          .map(supported);
         const delivered = deliveryOf(orderId);
+        const sumOf = (kind: string): number =>
+          lines.reduce(
+            (sum, line) => (line.kind === kind ? sum + line.net : sum),
+            0
+          );
         return {
           ...orderData(orderId),
           company,
           document: { title: "TESLİM FİŞİ", subtitle: order.code },
           issuedOn: issuedOn(requiredOrder(orderId)),
           hasReport: order.complaint !== "" || order.finding !== "",
-          // A model price's repair: the quality class and the support period of the work itself.
-          repair:
-            lines
-              .filter((line) => line.partClass !== null && line.kind !== "part")
-              .map(supported)
-              .find((line) => line.className !== null) ?? null,
+          // What the parts, the services and the labour come to: together, the slip's total.
+          amounts: {
+            parts: sumOf("part"),
+            services: sumOf("service"),
+            labour: sumOf("labour"),
+          },
+          // The services done; a model price's has its quality class and its support period.
+          services,
+          hasServices: services.length > 0,
+          showServiceQuality: services.some((line) => line.className !== null),
+          showServiceSupport: services.some(
+            (line) => line.supportDays !== null
+          ),
           // The parts changed, each with its quality class and support period.
           parts,
           showQuality: parts.some((line) => line.qualityClass !== null),

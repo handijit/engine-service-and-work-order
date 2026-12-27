@@ -576,9 +576,8 @@ describe("the sales module", () => {
       expect(
         lines.map((each) => [each.kind, each.description, each.quantity])
       ).toEqual([
-        ["labour", "İşçilik", 10_000],
-        ["part", "Parça BORU", 30_000],
-        ["part", "Parça BORU", 30_000],
+        ["service", "Klima montajı", 20_000],
+        ["part", "Parça BORU", 60_000],
         ["part", "Parça BORU", 10_000],
       ]);
       expect(
@@ -618,7 +617,7 @@ describe("the sales module", () => {
         quantity: 15_000,
         vatRate: 2000,
       });
-      // Half a service brings no parts: it is a line of its own words.
+      // Half a service brings no parts.
       line(plain, { product: service, kind: "part", quantity: 5_000 });
       valueOf(
         world.call("sales.quote.give", {
@@ -684,9 +683,9 @@ describe("the sales module", () => {
         valueOf<{ lines: object[] }>(
           world.call("workorder.line.list", { workOrder: later.workOrder.id })
         ).lines
-        // One labour amount: 1,5 × 150,00.
+        // The half service is a line of its own; what is written is the one labour: 1,5 × 150,00.
       ).toMatchObject([
-        { kind: "part", quantity: 5_000, itemId: null },
+        { kind: "service", quantity: 5_000, description: "Klima montajı" },
         { kind: "labour", quantity: 10_000, unitPrice: 2_250_000 },
       ]);
     },

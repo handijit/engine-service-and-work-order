@@ -3,7 +3,8 @@ import {
   TableCard,
   WriteButton,
 } from "@handijitcom/app-kit/react";
-import { formatQuantity } from "@handijitcom/app-kit";
+import { formatPct, formatQuantity } from "@handijitcom/app-kit";
+import { withoutVat } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
   Combobox,
@@ -40,8 +41,9 @@ import { classLabel, useQualityClasses } from "../quality";
 import { useSearch } from "../use-search";
 
 /**
- * The work of a job (ux/oto-servis.md 1.6): its parts, each typed in the table itself, and under
- * them the one labour with who did it and what was done, then the one total.
+ * The work of a job (ux/oto-servis.md 1.6): its parts, each typed in the table itself, the services
+ * picked from the list in a table of their own, then the one labour typed for work of no list, who
+ * did the job and what was done, and the one total.
  */
 
 /** A work order line as `workorder.line.list` answers it. */
@@ -60,8 +62,13 @@ type Line = {
   readonly warehouseId: string | null;
   readonly deductStock: boolean;
   readonly employeeId: string | null;
-  /** `Qty4`. */
+  /** `Qty4`; hours on an earlier version's labour row (`HUR`). */
   readonly quantity: number;
+  readonly unitCode?: string | null;
+  /** `Pct2`: an earlier version's row alone has one. */
+  readonly discountRate?: number;
+  /** The customer pays this row of a job another pays for (an earlier version's). */
+  readonly isCustomerPaid?: boolean;
   /** `Price4`. */
   readonly unitPrice: number;
   /** Kuruş. */
@@ -71,11 +78,13 @@ type Line = {
   readonly included: number | null;
 };
 
-/** `workorder.line.list`: the parts and the labour, and what they come to as they are typed. */
+/** `workorder.line.list`: the parts, the services and the labour, and what they come to as they are typed. */
 type JobLines = {
   readonly lines: readonly Line[];
   /** Kuruş. */
   readonly total: number;
+  /** An earlier version's job: its prices are typed without their VAT. */
+  readonly isPricedNet: boolean;
   /** The VAT that came on top of the total at Teslim et (kuruş); 0 while it is in it. */
   readonly vatOnTop: number;
   /** What the customer still owes of the job (kuruş). */
@@ -90,6 +99,7 @@ type JobLines = {
 type JobWork = {
   readonly data: JobLines | null;
   readonly parts: readonly Line[];
+  readonly services: readonly Line[];
   readonly labour: Line | undefined;
   /**
    * One write at a time, over the lines as the one before it left them; it ends once they are read
@@ -98,8 +108,11 @@ type JobWork = {
   readonly write: (
     save: (line: (id: string) => Line) => Promise<unknown>
   ) => Promise<string | null>;
-  /** Ends when nothing typed is on its way any more. */
-  readonly settled: () => Promise<unknown>;
+  /**
+   * Ends when nothing typed is on its way any more: null, or why the last of it was not saved
+   * (said once).
+   */
+  readonly settled: () => Promise<string | null>;
 };
 
 const ignore = (): void => undefined;
@@ -115,7 +128,7 @@ const useJobWork = (
   const [data, setData] = useState<JobLines | null>(null);
   const newest = useRef<JobLines | null>(null);
   const asked = useRef(0);
-  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const last = useRef<Promise<string | null>>(Promise.resolve(null));
   const written = useRef(onWritten);
   useEffect(() => {
     written.current = onWritten;
@@ -156,9 +169,14 @@ const useJobWork = (
   return {
     data,
     parts: lines.filter((line) => line.kind === "part"),
+    services: lines.filter((line) => line.kind === "service"),
     labour: lines.find((line) => line.kind === "labour"),
     write,
-    settled: useCallback(() => last.current, []),
+    settled: useCallback(async () => {
+      const problem = await last.current;
+      last.current = Promise.resolve(null);
+      return problem;
+    }, []),
   };
 };
 
@@ -168,13 +186,15 @@ type Product = {
   readonly code: string;
   /** What the shop holds (`Qty4`); null for a card that keeps no stock. */
   readonly on_hand: number | null;
-  /** `Price4`. */
+  /** `Price4`, its VAT in it. */
   readonly sale_price: number | null;
+  readonly vat: { readonly sale: { readonly rate: number } };
 };
 
 /** A part as the table's list offers it. */
 type PartOption = ComboboxOption & {
   readonly price: number | null;
+  readonly vatRate: number;
   readonly isStocked: boolean;
 };
 
@@ -205,6 +225,7 @@ const usePartSearch = () => {
                 .filter(Boolean)
                 .join(" · "),
               price: row.sale_price,
+              vatRate: row.vat.sale.rate,
               isStocked: row.on_hand !== null,
             }))
           )
@@ -218,6 +239,20 @@ const usePartSearch = () => {
 /** Kuruş of a `Price4`, and back. */
 const toKurus = (price: number): number => Math.round(price / 100);
 const toPrice = (kurus: number): number => kurus * 100;
+
+/** A row's words with what an earlier version's row has beside its price. */
+const wordsOf = (
+  row: Pick<Line, "description" | "discountRate" | "isCustomerPaid">
+): string =>
+  [
+    row.description,
+    (row.discountRate ?? 0) > 0
+      ? `${formatPct(row.discountRate as never)} iskontolu`
+      : "",
+    row.isCustomerPaid === true ? "müşteri öder" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
 /** What a new row comes to so far: its quantity at its price. */
 const netOf = (quantity: number, price: number): number =>
@@ -264,13 +299,20 @@ const usePartRows = ({
   work,
   isLocked,
   onRemove,
-}: PartsProps & { readonly onRemove: (row: PartRow) => void }) => {
+}: PartsProps & {
+  readonly onRemove: (row: PartRow) => void | Promise<void>;
+}) => {
   const { call } = useService();
   const open = useOpen();
   const { options, search, isLoading } = usePartSearch();
   const { write, data } = work;
   const warehouses = data?.warehouses ?? [];
   const hasWarehouses = warehouses.length > 1;
+  /** The card's price as the job's prices are typed. */
+  const priceOf = (option: PartOption | null): number | null =>
+    option?.price != null && data?.isPricedNet === true
+      ? withoutVat(option.price, option.vatRate)
+      : (option?.price ?? null);
   const change = (
     row: PartRow,
     fields: Readonly<Record<string, unknown>>
@@ -294,12 +336,9 @@ const usePartRows = ({
       isAlwaysVisible: true,
       render: (row) =>
         isLocked ? (
-          <Reference
-            text={row.description}
-            onOpen={open("part", row.productId)}
-          />
+          <Reference text={wordsOf(row)} onOpen={open("part", row.productId)} />
         ) : (
-          row.description
+          wordsOf(row)
         ),
       ...edited(
         searchCell<PartRow, PartOption>({
@@ -327,7 +366,7 @@ const usePartRows = ({
               productId: option?.value ?? null,
               description: option?.label ?? value ?? "",
               warehouseId: option?.isStocked === true ? "" : null,
-              unitPrice: option?.price ?? row.unitPrice,
+              unitPrice: priceOf(option) ?? row.unitPrice,
             }),
         })
       ),
@@ -505,6 +544,105 @@ const usePartRows = ({
   return { columns, drafts };
 };
 
+/** The services' columns: as the parts', without a stock; the row's card stays as it was picked. */
+const serviceColumns = ({
+  change,
+  isLocked,
+  onRemove,
+}: {
+  readonly change: (
+    row: Line,
+    fields: Readonly<Record<string, unknown>>
+  ) => Promise<string | null>;
+  readonly isLocked: boolean;
+  readonly onRemove: (row: Line) => void | Promise<void>;
+}): DataTableColumn<Line>[] => {
+  const edited = <Edit,>(edit: Edit) =>
+    isLocked ? { readOnly: "final" as const } : { edit };
+  return [
+    {
+      key: "service",
+      label: "Hizmet",
+      isAlwaysVisible: true,
+      render: wordsOf,
+      ...edited(
+        textCell<Line>({
+          value: (row) => row.description,
+          onSave: (row, description) =>
+            description === ""
+              ? "Hizmetin adını yazın."
+              : change(row, { description }),
+        })
+      ),
+    },
+    {
+      key: "quantity",
+      label: "Miktar",
+      isNumeric: true,
+      render: (row) =>
+        `${formatQuantity(row.quantity as never, 2)}${row.unitCode === "HUR" ? " saat" : ""}`,
+      ...edited(
+        numberCell<Line>({
+          scaleDigits: 4,
+          min: 1,
+          value: (row) => row.quantity,
+          onSave: (row, quantity) =>
+            quantity === null || quantity <= 0
+              ? "Miktarı yazın."
+              : change(row, { quantity }),
+        })
+      ),
+    },
+    {
+      key: "price",
+      label: "Fiyat",
+      isMoney: true,
+      render: (row) => formatMoney(toKurus(row.unitPrice)),
+      ...edited(
+        moneyCell<Line>({
+          minorDigits: 2,
+          min: 0,
+          value: (row) => toKurus(row.unitPrice),
+          onSave: (row, kurus) =>
+            kurus === null
+              ? "Fiyatı yazın."
+              : change(row, { unitPrice: toPrice(kurus) }),
+        })
+      ),
+    },
+    {
+      key: "amount",
+      label: "Tutar",
+      isMoney: true,
+      isAlwaysVisible: true,
+      readOnly: "computed",
+      render: (row) => formatMoney(row.net),
+    },
+    ...(isLocked
+      ? []
+      : [
+          {
+            key: "remove",
+            srLabel: "İşlem",
+            isAlwaysVisible: true,
+            render: (row: Line) => (
+              <div className="hd-service-actions hd-service-nowrap">
+                <WriteButton
+                  type="button"
+                  size={UISize.SMALL}
+                  variant={UIVariant.GHOST}
+                  aria-label={`Sil: ${row.description}`}
+                  onClick={() => onRemove(row)}
+                >
+                  Sil
+                </WriteButton>
+              </div>
+            ),
+          },
+        ]),
+  ];
+};
+
 /** A field that saves itself when it is left: what is typed, until the job says it. */
 const useTyped = <Value,>(
   saved: Value,
@@ -554,7 +692,7 @@ type ServiceOption = {
   readonly qualityClass?: string | null;
 };
 
-/** Hizmet seç: a service's price joins the labour, its work what was done, its parts the table. */
+/** Hizmet seç: a service is a row by its name and price, its parts rows of Parçalar. */
 const ServicePicker = ({
   workOrder,
   device,
@@ -643,23 +781,23 @@ const ServicePicker = ({
 
 /** The labour is nobody's yet. */
 const NOBODY = "";
+/** An earlier version's job: its rows are several staff members', each paid for their own. */
+const SEVERAL = "several";
 
 /** İşçilik, Usta and Yapılan işler: one of each for the job, saved as they are left. */
 const LabourFields = ({
   workOrder,
   workDone,
-  device,
   work,
   isLocked,
 }: {
   readonly workOrder: string;
   readonly workDone: string;
-  readonly device: string;
   readonly work: JobWork;
   readonly isLocked: boolean;
 }): ReactElement => {
   const { call, term } = useService();
-  const { labour, write } = work;
+  const { labour, services, write } = work;
   const save = (fields: Readonly<Record<string, unknown>>) =>
     write(() => call("workorder.labour.save", { workOrder, ...fields }));
   const [staff, setStaff] = useState<
@@ -691,8 +829,23 @@ const LabourFields = ({
       : toKurus(labour.unitPrice),
     (kurus) => save({ unitPrice: toPrice(kurus ?? 0) })
   );
-  const employee = useTyped<string | null>(labour?.employeeId ?? null, (id) =>
-    save({ employee: id })
+  const workers = [
+    ...new Set(
+      [...services, ...(labour === undefined ? [] : [labour])].flatMap(
+        (line) => line.employeeId ?? []
+      )
+    ),
+  ];
+  const nameOf = (id: string | null): string =>
+    staff.find((each) => each.value === id)?.label ?? "–";
+  const names = workers.map(nameOf).join(", ");
+  const employee = useTyped<string | null>(
+    workers.length > 1 ? SEVERAL : (workers[0] ?? null),
+    (id) => save({ employee: id })
+  );
+  /** Who takes every row of a job of several; null while nobody is asked about. */
+  const [asked, setAsked] = useState<{ readonly id: string | null } | null>(
+    null
   );
   const done = useTyped<string>(workDone, (text) => save({ workDone: text }));
   if (isLocked)
@@ -701,9 +854,7 @@ const LabourFields = ({
         <ReadOnlyValue label="İşçilik" value={formatMoney(amount.value ?? 0)} />
         <ReadOnlyValue
           label={term("resource")}
-          value={
-            staff.find((each) => each.value === employee.value)?.label ?? "–"
-          }
+          value={workers.length === 0 ? "–" : names}
         />
         <div className="hd-service-labour__done">
           <ReadOnlyValue label="Yapılan işler" value={workDone || "–"} />
@@ -712,9 +863,6 @@ const LabourFields = ({
     );
   return (
     <div className="hd-service-labour">
-      <div className="hd-service-labour__service">
-        <ServicePicker workOrder={workOrder} device={device} work={work} />
-      </div>
       <Field label="İşçilik" {...amount.field}>
         {(props) => (
           <MoneyInput
@@ -738,6 +886,7 @@ const LabourFields = ({
             // "Seçilmedi" takes the choice back; who left stays only where they are written.
             options={[
               { value: NOBODY, label: "Seçilmedi" },
+              ...(workers.length > 1 ? [{ value: SEVERAL, label: names }] : []),
               ...staff
                 .filter(
                   (each) => each.isActive || each.value === employee.value
@@ -745,10 +894,29 @@ const LabourFields = ({
                 .map(({ value, label }) => ({ value, label })),
             ]}
             value={employee.value ?? NOBODY}
-            onChange={(id) => employee.pick(id === NOBODY ? null : id)}
+            onChange={(id) => {
+              const picked = id === NOBODY ? null : id;
+              if (workers.length < 2) employee.pick(picked);
+              else if (id !== SEVERAL) setAsked({ id: picked });
+            }}
           />
         )}
       </Field>
+      <ConfirmDialog
+        isOpen={asked !== null}
+        title="Bütün satırlar tek kişiye geçsin mi?"
+        description={`Bu işin satırları ayrı kişilerde: ${names}. Devam ederseniz bütün hizmet ve işçilik satırları ${
+          asked?.id == null
+            ? "kimsenin olmaz ve bu işten prim yazılmaz"
+            : `${nameOf(asked.id)} adına geçer ve primi yalnız ona yazılır`
+        }.`}
+        confirmLabel="Satırları geçir"
+        onConfirm={() => {
+          if (asked !== null) employee.pick(asked.id);
+          setAsked(null);
+        }}
+        onClose={() => setAsked(null)}
+      />
       <div className="hd-service-labour__done">
         <Field label="Yapılan işler" {...done.field}>
           {(props) => (
@@ -769,7 +937,7 @@ const LabourFields = ({
   );
 };
 
-/** Parçalar, İşçilik and Toplam: the job's whole work on one card. */
+/** Parçalar, Hizmetler and İşçilik with the Toplam: the job's whole work. */
 const WorkOrderLines = ({
   workOrder,
   workDone,
@@ -785,104 +953,155 @@ const WorkOrderLines = ({
   readonly device: string;
   /** "Parça bekliyor": a mark on the job; undefined where it cannot be put (the device is out). */
   readonly isWaiting: boolean;
-  readonly onWaiting?: ((isWaiting: boolean) => void) | undefined;
+  readonly onWaiting?: ((isWaiting: boolean) => Promise<void>) | undefined;
 }): ReactElement => {
   const { call, lower } = useService();
-  const [removed, setRemoved] = useState<PartRow | null>(null);
+  const [removed, setRemoved] = useState<Pick<
+    Line,
+    "id" | "kind" | "description"
+  > | null>(null);
   const { columns, drafts } = usePartRows({
     workOrder,
     work,
     isLocked,
     onRemove: setRemoved,
   });
-  const { parts, write } = work;
+  const { parts, services, write } = work;
+  const isService = removed?.kind === "service";
+  const columnsOfServices = serviceColumns({
+    change: (row, fields) =>
+      write((line) =>
+        call("workorder.line.update", {
+          id: row.id,
+          version: line(row.id).version,
+          ...fields,
+        })
+      ),
+    isLocked,
+    onRemove: setRemoved,
+  });
   const { total = 0, vatOnTop = 0 } = work.data ?? {};
+  // What the total is made of; a kind with nothing in it has no row.
+  const subtotals = [
+    { term: "Parçalar", lines: parts },
+    { term: "Hizmetler", lines: services },
+    { term: "İşçilik", lines: work.labour === undefined ? [] : [work.labour] },
+  ]
+    .map(({ term, lines }) => ({
+      term,
+      amount: lines.reduce((sum, line) => sum + line.net, 0),
+    }))
+    .filter(({ amount }) => amount !== 0)
+    .map(({ term, amount }) => ({ term, description: formatMoney(amount) }));
   const short = isLocked
     ? []
     : parts.filter((line) => line.stock?.toOrder === true);
   return (
-    <TableCard
-      title="Parçalar"
-      {...(isLocked
-        ? {}
-        : {
-            toolbar: (
-              <>
-                {onWaiting === undefined ? null : (
+    <>
+      <TableCard
+        title="Parçalar"
+        {...(isLocked
+          ? {}
+          : {
+              toolbar: (
+                <>
+                  {onWaiting === undefined ? null : (
+                    <WriteButton
+                      type="button"
+                      variant={UIVariant.SECONDARY}
+                      onClick={() => onWaiting(!isWaiting)}
+                    >
+                      {isWaiting ? "Parça geldi" : "Parça bekliyor"}
+                    </WriteButton>
+                  )}
                   <WriteButton
                     type="button"
                     variant={UIVariant.SECONDARY}
-                    onClick={() => onWaiting(!isWaiting)}
+                    onClick={drafts.add}
+                    data-testid="add-part"
                   >
-                    {isWaiting ? "Parça geldi" : "Parça bekliyor"}
+                    Parça ekle
                   </WriteButton>
-                )}
-                <WriteButton
-                  type="button"
-                  variant={UIVariant.SECONDARY}
-                  onClick={drafts.add}
-                  data-testid="add-part"
-                >
-                  Parça ekle
-                </WriteButton>
-              </>
-            ),
-          })}
-      totals={
-        <TotalsList
-          items={
-            vatOnTop === 0
-              ? [
-                  {
-                    term: "Toplam",
-                    description: formatMoney(total),
-                    isTotal: true,
-                  },
-                ]
-              : [
-                  { term: "KDV hariç tutar", description: formatMoney(total) },
-                  { term: "KDV", description: formatMoney(vatOnTop) },
-                  {
-                    term: "Toplam",
-                    description: formatMoney(total + vatOnTop),
-                    isTotal: true,
-                  },
-                ]
-          }
+                </>
+              ),
+            })}
+      >
+        <DataTable<PartRow>
+          label="Parçalar"
+          columns={columns}
+          rows={parts}
+          getRowKey={(row) => row.id}
+          draftRows={drafts}
+          emptyMessage={isLocked ? "Parça kullanılmadı." : "Henüz parça yok."}
         />
-      }
-    >
-      <DataTable<PartRow>
-        label="Parçalar"
-        columns={columns}
-        rows={parts}
-        getRowKey={(row) => row.id}
-        draftRows={drafts}
-        emptyMessage={isLocked ? "Parça kullanılmadı." : "Henüz parça yok."}
-      />
-      {short.length === 0 ? null : (
-        <p className="hd-service-line__note hd-service-parts-note">
-          {`Stokta olmayan: ${short.map((line) => line.description).join(", ")}. Sipariş edilecekler listesinde.`}
-        </p>
-      )}
-      {!isLocked && parts.some((line) => line.included !== null) ? (
-        <p className="hd-service-line__note hd-service-parts-note">
-          Pakete dahil miktarın fazlası İşçilik tutarına eklenir.
-        </p>
-      ) : null}
-      <LabourFields
-        workOrder={workOrder}
-        workDone={workDone}
-        device={device}
-        work={work}
-        isLocked={isLocked}
-      />
+        {short.length === 0 ? null : (
+          <p className="hd-service-line__note hd-service-parts-note">
+            {`Stokta olmayan: ${short.map((line) => line.description).join(", ")}. Sipariş edilecekler listesinde.`}
+          </p>
+        )}
+        {!isLocked && parts.some((line) => line.included !== null) ? (
+          <p className="hd-service-line__note hd-service-parts-note">
+            Pakete dahil miktarın fazlası Hizmetler’e ayrı satır olarak eklenir.
+          </p>
+        ) : null}
+      </TableCard>
+      <TableCard title="Hizmetler" testId="job-services">
+        {isLocked ? null : (
+          <div className="hd-service-pick">
+            <ServicePicker workOrder={workOrder} device={device} work={work} />
+          </div>
+        )}
+        <DataTable<Line>
+          label="Hizmetler"
+          columns={columnsOfServices}
+          rows={services}
+          getRowKey={(row) => row.id}
+          emptyMessage={isLocked ? "Hizmet eklenmedi." : "Henüz hizmet yok."}
+        />
+      </TableCard>
+      <TableCard
+        title="İşçilik ve toplam"
+        totals={
+          <TotalsList
+            items={[
+              ...subtotals,
+              ...(vatOnTop === 0
+                ? [
+                    {
+                      term: "Toplam",
+                      description: formatMoney(total),
+                      isTotal: true,
+                    },
+                  ]
+                : [
+                    {
+                      term: "KDV hariç tutar",
+                      description: formatMoney(total),
+                    },
+                    { term: "KDV", description: formatMoney(vatOnTop) },
+                    {
+                      term: "Toplam",
+                      description: formatMoney(total + vatOnTop),
+                      isTotal: true,
+                    },
+                  ]),
+            ]}
+          />
+        }
+      >
+        <LabourFields
+          workOrder={workOrder}
+          workDone={workDone}
+          work={work}
+          isLocked={isLocked}
+        />
+      </TableCard>
       <LeaveQuestion isDirty={drafts.hasUnsaved} />
       <ConfirmDialog
         isOpen={removed !== null}
-        title="Parça silinsin mi?"
-        description={`${removed?.description ?? ""} ${lower("workOrder.abl")} çıkarılır.`}
-        confirmLabel="Parçayı sil"
+        title={isService ? "Hizmet silinsin mi?" : "Parça silinsin mi?"}
+        description={`${removed?.description ?? ""} ${lower("workOrder.abl")} çıkarılır.${isService && parts.length > 0 ? " Onunla gelen parçalar Parçalar’da kalır." : ""}`}
+        confirmLabel={isService ? "Hizmeti sil" : "Parçayı sil"}
         variant="destructive"
         onClose={() => setRemoved(null)}
         onConfirm={async () => {
@@ -895,7 +1114,7 @@ const WorkOrderLines = ({
           setRemoved(null);
         }}
       />
-    </TableCard>
+    </>
   );
 };
 
@@ -914,7 +1133,7 @@ const JobPartsDialog = ({
     work,
     isLocked: false,
     onRemove: ({ id }) =>
-      void work
+      work
         .write((line) =>
           call("workorder.line.remove", { id, version: line(id).version })
         )

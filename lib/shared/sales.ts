@@ -78,7 +78,9 @@ const QUOTE_TEMPLATE: TemplateDefinition = Object.freeze({
 </tbody>
 </table>
 <table class="hd-totals">
-<tr><td>Toplam (KDV dahil)</td><td class="num">{{option.totals.grandTotal | money}}</td></tr>
+{{#if option.isVatOnTop}}<tr><td>Ara toplam</td><td class="num">{{option.totals.subtotal | money}}</td></tr>
+<tr><td>KDV</td><td class="num">{{option.totals.vatTotal | money}}</td></tr>
+{{/if}}<tr><td>Toplam (KDV dahil)</td><td class="num">{{option.totals.grandTotal | money}}</td></tr>
 </table>
 {{/each}}
 <p class="hd-note">Bu belge tekliftir, fatura değildir; {{quote.validUntil | day}} tarihine kadar geçerlidir.</p>

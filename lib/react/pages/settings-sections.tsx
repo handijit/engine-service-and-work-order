@@ -1,4 +1,10 @@
-import { TableCard, WriteFormDialog } from "@handijitcom/app-kit/react";
+import {
+  PatternState,
+  TableCard,
+  WriteFormDialog,
+} from "@handijitcom/app-kit/react";
+import { useSettingsForm } from "@handijitcom/app-kit/program-react";
+import type { SettingsForm } from "@handijitcom/app-kit/program-react";
 import {
   MESSAGE_TEXTS,
   qualityClassesOf,
@@ -19,16 +25,9 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { ReactElement, ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import {
-  readSetting,
-  saveSetting,
-  sayError,
-  useLoad,
-  useService,
-  WholeNumberInput,
-} from "../kit";
+import { sayError, useLoad, useService, WholeNumberInput } from "../kit";
 import { PanelAdd } from "../panels";
 import { objectMarkOf } from "../messages";
 
@@ -248,53 +247,24 @@ const BlockDialog = ({
   );
 };
 
-/** The settings a section edits, as read and as typed. */
-const useSettingsForm = <T extends Readonly<Record<string, unknown>>>(
-  keys: readonly string[],
-  read: (values: Readonly<Record<string, unknown>>) => T,
-  write: (form: T) => Readonly<Record<string, unknown>>
-) => {
-  const { call } = useService();
-  const [stored, setStored] = useState<T | null>(null);
-  const [form, setForm] = useState<T | null>(null);
-  const [isSaving, setSaving] = useState(false);
-  useEffect(() => {
-    void Promise.all(keys.map((key) => readSetting<unknown>(call, key))).then(
-      (values) => {
-        const read_ = read(
-          Object.fromEntries(keys.map((key, index) => [key, values[index]]))
-        );
-        setStored(read_);
-        setForm(read_);
-      },
-      () => undefined
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per call
-  }, [call]);
-  const isDirty =
-    form !== null &&
-    stored !== null &&
-    JSON.stringify(form) !== JSON.stringify(stored);
-  const save = async (check: (form: T) => string | null): Promise<void> => {
-    if (form === null) return;
-    const problem = check(form);
-    if (problem !== null) {
-      toast.error(problem);
-      return;
-    }
-    setSaving(true);
-    try {
-      for (const [key, value] of Object.entries(write(form)))
-        await saveSetting(call, key, value);
-      setStored(form);
-      toast.success("Kaydedildi.");
-    } catch (cause) {
-      toast.error(sayError(cause));
-    }
-    setSaving(false);
-  };
-  return { form, setForm, isDirty, isSaving, save };
-};
+/** A section over app-kit's `useSettingsForm`: its fields once read, why they could not be. */
+const sectionOf = <T,>(
+  settings: SettingsForm<T>,
+  fields: (form: T) => ReactNode
+): SavedSection => ({
+  isDirty: settings.isDirty,
+  isSaving: settings.isSaving,
+  onSave: settings.save,
+  content: (
+    <PatternState
+      isLoading={settings.form === null && settings.loadError === null}
+      error={settings.loadError}
+      onRetry={settings.reload}
+    >
+      {settings.form === null ? null : fields(settings.form)}
+    </PatternState>
+  ),
+});
 
 /** "11-15" as people write it ("15.11"), and back. */
 const dayMonth = (value: string): string =>
@@ -334,57 +304,61 @@ const SEASON_KEYS = [
  * the age at which a set is worth replacing ("öneri").
  */
 const useSeasonSection = (): SavedSection => {
-  const { form, setForm, isDirty, isSaving, save } =
-    useSettingsForm<SeasonForm>(
-      SEASON_KEYS,
-      (values) => {
-        const seasons = (values["recall.seasons"] ?? []) as {
-          season: string;
-          startsOn: string;
-        }[];
-        const start = (season: string): string =>
-          dayMonth(
-            seasons.find((each) => each.season === season)?.startsOn ?? ""
-          );
-        return {
-          winter: start("winter"),
-          summer: start("summer"),
-          lead: String(values["recall.seasonLeadDays"] ?? ""),
-          capacity: String(values["recall.seasonCapacity"] ?? ""),
-          tread: (values["safekeeping.treadMin"] as number | null) ?? null,
-          age: String(values["safekeeping.maxAgeYears"] ?? ""),
-        };
-      },
-      (values) => ({
-        "recall.seasons": [
-          { season: "winter", startsOn: monthDay(values.winter) },
-          { season: "summer", startsOn: monthDay(values.summer) },
-        ],
-        "recall.seasonLeadDays": Number(values.lead),
-        "recall.seasonCapacity": Number(values.capacity),
-        "safekeeping.treadMin": values.tread ?? 0,
-        "safekeeping.maxAgeYears": Number(values.age === "" ? 0 : values.age),
-      })
-    );
-  const change = (patch: Partial<SeasonForm>): void =>
-    setForm(form === null ? null : { ...form, ...patch });
-  const check = (values: SeasonForm): string | null => {
-    if (monthDay(values.winter) === null || monthDay(values.summer) === null)
-      return "Sezon başlangıçlarını gün ve ay olarak yazın (ör. 15.11).";
-    if (!(Number(values.lead) >= 0 && Number(values.lead) <= 120))
-      return "Davetin kaç gün önce başlayacağını 0 ile 120 arasında yazın.";
-    if (!(Number(values.capacity) >= 1 && Number(values.capacity) <= 200))
-      return "Günlük kapasiteyi 1 ile 200 arasında yazın.";
-    return null;
-  };
+  const settings = useSettingsForm<SeasonForm>({
+    keys: SEASON_KEYS,
+    read: (values) => {
+      const seasons = (values["recall.seasons"] ?? []) as {
+        season: string;
+        startsOn: string;
+      }[];
+      const start = (season: string): string =>
+        dayMonth(
+          seasons.find((each) => each.season === season)?.startsOn ?? ""
+        );
+      return {
+        winter: start("winter"),
+        summer: start("summer"),
+        lead: String(values["recall.seasonLeadDays"] ?? ""),
+        capacity: String(values["recall.seasonCapacity"] ?? ""),
+        tread: (values["safekeeping.treadMin"] as number | null) ?? null,
+        age: String(values["safekeeping.maxAgeYears"] ?? ""),
+      };
+    },
+    write: (values) => ({
+      "recall.seasons": [
+        { season: "winter", startsOn: monthDay(values.winter) },
+        { season: "summer", startsOn: monthDay(values.summer) },
+      ],
+      "recall.seasonLeadDays": Number(values.lead),
+      "recall.seasonCapacity": Number(values.capacity),
+      "safekeeping.treadMin": values.tread ?? 0,
+      "safekeeping.maxAgeYears": Number(values.age === "" ? 0 : values.age),
+    }),
+    check: (values) => ({
+      ...(monthDay(values.winter) === null
+        ? { winter: "Gün ve ay olarak yazın (ör. 15.11)." }
+        : {}),
+      ...(monthDay(values.summer) === null
+        ? { summer: "Gün ve ay olarak yazın (ör. 15.04)." }
+        : {}),
+      ...(Number(values.lead) >= 0 && Number(values.lead) <= 120
+        ? {}
+        : { lead: "0 ile 120 arasında yazın." }),
+      ...(Number(values.capacity) >= 1 && Number(values.capacity) <= 200
+        ? {}
+        : { capacity: "1 ile 200 arasında yazın." }),
+    }),
+  });
+  const { errors, setForm } = settings;
   /** A season's first day, with its legal day as the example. */
   const text = (
     label: string,
     value: string,
     onChange: (value: string) => void,
-    example: string
+    example: string,
+    error: string | undefined
   ): ReactNode => (
-    <Field label={label} hint={`Gün ve ay (ör. ${example}).`}>
+    <Field label={label} hint={`Gün ve ay (ör. ${example}).`} error={error}>
       {(props) => (
         <Input
           {...props}
@@ -395,96 +369,98 @@ const useSeasonSection = (): SavedSection => {
       )}
     </Field>
   );
-  return {
-    isDirty,
-    isSaving,
-    onSave: () => save(check),
-    content:
-      form === null ? null : (
-        <FormGrid>
-          <FormGridItem span={6}>
-            {text(
-              "Kış sezonu başlangıcı",
-              form.winter,
-              (winter) => change({ winter }),
-              "15.11"
+  return sectionOf(settings, (form) => {
+    const change = (patch: Partial<SeasonForm>): void =>
+      setForm({ ...form, ...patch });
+    return (
+      <FormGrid>
+        <FormGridItem span={6}>
+          {text(
+            "Kış sezonu başlangıcı",
+            form.winter,
+            (winter) => change({ winter }),
+            "15.11",
+            errors["winter"]
+          )}
+        </FormGridItem>
+        <FormGridItem span={6}>
+          {text(
+            "Yaz sezonu başlangıcı",
+            form.summer,
+            (summer) => change({ summer }),
+            "15.04",
+            errors["summer"]
+          )}
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field
+            label="Davet kaç gün önce başlar"
+            hint="Sezon daveti listesi bu kadar gün önce dolar."
+            error={errors["lead"]}
+          >
+            {(props) => (
+              <WholeNumberInput
+                {...props}
+                unit="gün"
+                value={form.lead}
+                onChange={(lead) => change({ lead })}
+              />
             )}
-          </FormGridItem>
-          <FormGridItem span={6}>
-            {text(
-              "Yaz sezonu başlangıcı",
-              form.summer,
-              (summer) => change({ summer }),
-              "15.04"
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field
+            label="Günlük kapasite"
+            hint="Randevu ver, bu sayı dolmayan ilk günü önerir."
+            error={errors["capacity"]}
+          >
+            {(props) => (
+              <WholeNumberInput
+                {...props}
+                unit="takım"
+                value={form.capacity}
+                onChange={(capacity) => change({ capacity })}
+              />
             )}
-          </FormGridItem>
-          <FormGridItem span={6}>
-            <Field
-              label="Davet kaç gün önce başlar"
-              hint="Sezon daveti listesi bu kadar gün önce dolar."
-            >
-              {(props) => (
-                <WholeNumberInput
-                  {...props}
-                  unit="gün"
-                  value={form.lead}
-                  onChange={(lead) => change({ lead })}
-                />
-              )}
-            </Field>
-          </FormGridItem>
-          <FormGridItem span={6}>
-            <Field
-              label="Günlük kapasite"
-              hint="Randevu ver, bu sayı dolmayan ilk günü önerir."
-            >
-              {(props) => (
-                <WholeNumberInput
-                  {...props}
-                  unit="takım"
-                  value={form.capacity}
-                  onChange={(capacity) => change({ capacity })}
-                />
-              )}
-            </Field>
-          </FormGridItem>
-          <FormGridItem span={6}>
-            <Field
-              label="Diş derinliği eşiği"
-              hint="Bu derinlik ve altındaki takıma değişim önerilir. 0 kapalıdır."
-            >
-              {(props) => (
-                <ScaledInput
-                  {...props}
-                  scaleDigits={4}
-                  maxFractionDigits={1}
-                  min={0}
-                  max={300_000}
-                  suffix="mm"
-                  value={form.tread}
-                  onChange={(tread) => change({ tread })}
-                />
-              )}
-            </Field>
-          </FormGridItem>
-          <FormGridItem span={6}>
-            <Field
-              label="Yaş eşiği"
-              hint="DOT haftasına göre bu yaştaki ve daha eski takıma değişim önerilir. 0 kapalıdır."
-            >
-              {(props) => (
-                <WholeNumberInput
-                  {...props}
-                  unit="yıl"
-                  value={form.age}
-                  onChange={(age) => change({ age })}
-                />
-              )}
-            </Field>
-          </FormGridItem>
-        </FormGrid>
-      ),
-  };
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field
+            label="Diş derinliği eşiği"
+            hint="Bu derinlik ve altındaki takıma değişim önerilir. 0 kapalıdır."
+          >
+            {(props) => (
+              <ScaledInput
+                {...props}
+                scaleDigits={4}
+                maxFractionDigits={1}
+                min={0}
+                max={300_000}
+                suffix="mm"
+                value={form.tread}
+                onChange={(tread) => change({ tread })}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <Field
+            label="Yaş eşiği"
+            hint="DOT haftasına göre bu yaştaki ve daha eski takıma değişim önerilir. 0 kapalıdır."
+          >
+            {(props) => (
+              <WholeNumberInput
+                {...props}
+                unit="yıl"
+                value={form.age}
+                onChange={(age) => change({ age })}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    );
+  });
 };
 
 /** A text of Ayarlar > Mesaj metinleri: its setting, its name and the marks it fills. */
@@ -543,54 +519,53 @@ const useTextsSection = (): SavedSection => {
       : []),
   ];
   const keys = fields.map((field) => field.setting);
-  const { form, setForm, isDirty, isSaving, save } = useSettingsForm<
-    Readonly<Record<string, string>>
-  >(
+  const settings = useSettingsForm<Readonly<Record<string, string>>>({
     keys,
-    (values) =>
+    read: (values) =>
       Object.fromEntries(keys.map((key) => [key, String(values[key] ?? "")])),
-    (values) =>
-      Object.fromEntries(keys.map((key) => [key, (values[key] ?? "").trim()]))
-  );
-  return {
-    isDirty,
-    isSaving,
-    onSave: () =>
-      save((values) =>
-        keys.some((key) => (values[key] ?? "").trim() === "")
-          ? "Mesaj metinlerinin hiçbiri boş kalmaz."
-          : null
+    write: (values) =>
+      Object.fromEntries(keys.map((key) => [key, (values[key] ?? "").trim()])),
+    check: (values) =>
+      Object.fromEntries(
+        keys
+          .filter((key) => (values[key] ?? "").trim() === "")
+          .map((key) => [key, "Metni yazın; boş kalmaz."])
       ),
-    content:
-      form === null ? null : (
-        <FormGrid>
-          {fields.map((field) => (
-            <FormGridItem key={field.setting} span={12}>
-              <Field
-                label={field.label}
-                hint={`${marksText(field.marks)} her mesajda kendi değeriyle yazılır.`}
-              >
-                {(props) => (
-                  <Textarea
-                    {...props}
-                    rows={3}
-                    value={form[field.setting] ?? ""}
-                    onChange={(event) =>
-                      setForm({ ...form, [field.setting]: event.target.value })
-                    }
-                  />
-                )}
-              </Field>
-            </FormGridItem>
-          ))}
-        </FormGrid>
-      ),
-  };
+  });
+  return sectionOf(settings, (form) => (
+    <FormGrid>
+      {fields.map((field) => (
+        <FormGridItem key={field.setting} span={12}>
+          <Field
+            label={field.label}
+            hint={`${marksText(field.marks)} her mesajda kendi değeriyle yazılır.`}
+            error={settings.errors[field.setting]}
+          >
+            {(props) => (
+              <Textarea
+                {...props}
+                rows={3}
+                value={form[field.setting] ?? ""}
+                onChange={(event) =>
+                  settings.setForm({
+                    ...form,
+                    [field.setting]: event.target.value,
+                  })
+                }
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      ))}
+    </FormGrid>
+  ));
 };
 
 /** A class's days as typed: "" for none. */
 const daysText = (days: number | null): string =>
   days === null ? "" : String(days);
+
+const QUALITY_CLASSES = "catalog.qualityClasses";
 
 /**
  * Parça ve stok › Kurallar (`ux/service-and-work-order.md` section
@@ -599,75 +574,58 @@ const daysText = (days: number | null): string =>
  * days of its own keeps them.
  */
 const useQualityClassesSection = (): SavedSection => {
-  const { call } = useService();
-  const [stored, setStored] = useState<readonly QualityClass[]>([]);
-  const [days, setDays] = useState<Readonly<Record<string, string>>>({});
-  const [isSaving, setSaving] = useState(false);
-  useEffect(() => {
-    void readSetting(call, "catalog.qualityClasses").then(
-      (value) => {
-        const classes = qualityClassesOf(value);
-        setStored(classes);
-        setDays(
-          Object.fromEntries(
-            classes.map((each) => [each.code, daysText(each.supportDays)])
-          )
-        );
-      },
-      () => setStored([])
-    );
-  }, [call]);
-  const isDirty = stored.some(
-    (each) => (days[each.code] ?? "") !== daysText(each.supportDays)
-  );
-  const onSave = async (): Promise<void> => {
-    const next = stored.map((each) => {
-      const typed = (days[each.code] ?? "").trim();
-      return { ...each, supportDays: typed === "" ? null : Number(typed) };
-    });
-    if (
-      next.some(
-        (each) =>
-          each.supportDays !== null &&
-          (!Number.isInteger(each.supportDays) || each.supportDays > 36_500)
-      )
-    ) {
-      toast.error("Destek süresini gün olarak, tam sayıyla yazın.");
-      return;
-    }
-    setSaving(true);
-    try {
-      await saveSetting(call, "catalog.qualityClasses", next);
-      setStored(next);
-      toast.success("Destek süreleri kaydedildi.");
-    } catch (error) {
-      toast.error(sayError(error));
-    }
-    setSaving(false);
-  };
-  return {
-    content: (
-      <FormGrid>
-        {stored.map((each) => (
-          <FormGridItem key={each.code} span={4}>
-            <Field label={`${each.label}: destek süresi (gün)`}>
-              {(props) => (
-                <WholeNumberInput
-                  {...props}
-                  unit="gün"
-                  value={days[each.code] ?? ""}
-                  onChange={(value) => setDays({ ...days, [each.code]: value })}
-                />
-              )}
-            </Field>
-          </FormGridItem>
-        ))}
-      </FormGrid>
-    ),
-    onSave,
-    isDirty,
-    isSaving,
-  };
+  const settings = useSettingsForm<
+    readonly (Omit<QualityClass, "supportDays"> & { readonly days: string })[]
+  >({
+    keys: [QUALITY_CLASSES],
+    read: (values) =>
+      qualityClassesOf(values[QUALITY_CLASSES]).map(
+        ({ supportDays, ...each }) => ({ ...each, days: daysText(supportDays) })
+      ),
+    write: (classes) => ({
+      [QUALITY_CLASSES]: classes.map(({ days, ...each }) => ({
+        ...each,
+        supportDays: days.trim() === "" ? null : Number(days.trim()),
+      })),
+    }),
+    check: (classes) =>
+      Object.fromEntries(
+        classes
+          .filter(({ days }) => {
+            const count = Number(days.trim());
+            return !Number.isInteger(count) || count > 36_500;
+          })
+          .map(({ code }) => [code, "Gün olarak, tam sayıyla yazın."])
+      ),
+    savedText: "Destek süreleri kaydedildi.",
+  });
+  return sectionOf(settings, (classes) => (
+    <FormGrid>
+      {classes.map((each) => (
+        <FormGridItem key={each.code} span={4}>
+          <Field
+            label={`${each.label}: destek süresi (gün)`}
+            error={settings.errors[each.code]}
+          >
+            {(props) => (
+              <WholeNumberInput
+                {...props}
+                unit="gün"
+                value={each.days}
+                onChange={(days) =>
+                  settings.setForm(
+                    classes.map((other) =>
+                      other.code === each.code ? { ...other, days } : other
+                    )
+                  )
+                }
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      ))}
+    </FormGrid>
+  ));
 };
 
 export {

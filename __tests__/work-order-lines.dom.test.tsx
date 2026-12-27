@@ -56,8 +56,14 @@ const PROFILE = defineServiceProgram({
 let world: TestWorld;
 let order: string;
 let part: string;
+/** What the page opened to be printed, as main rendered it. */
+let printed: { output: string; text: string }[] = [];
+/** The next document cannot be drawn. */
+let isUndrawn = false;
 beforeEach(() => {
   world = createTestWorld();
+  printed = [];
+  isUndrawn = false;
   (window as unknown as { desktop: object }).desktop = {
     invoke: () => Promise.resolve(null),
     on: () => () => undefined,
@@ -81,8 +87,32 @@ const show = (screenOf: ReactElement): void => {
     invoke: (
       channel: string,
       input: { channel: string; input: unknown }
-    ): Promise<unknown> =>
-      Promise.resolve(
+    ): Promise<unknown> => {
+      if (channel === "outputs:render" && isUndrawn) {
+        isUndrawn = false;
+        return Promise.resolve({ document: null, error: "Belge çizilemedi." });
+      }
+      if (channel === "outputs:render") {
+        const [item] = (input as unknown as { items: { output: string }[] })
+          .items as [{ output: string }];
+        const document = valueOf<{ html: string }>(
+          world.call("outputs.render", item)
+        );
+        printed.push({
+          output: item.output,
+          text: document.html
+            .replace(/<style[\s\S]*?<\/style>/g, " ")
+            .replace(/<[^>]+>/g, " ")
+            .replace(/&nbsp;|\s+/g, " "),
+        });
+        return Promise.resolve({ document, error: null });
+      }
+      // A write takes its time: what is pressed next must wait for it.
+      if (input?.channel === "workorder.labour.save")
+        return new Promise((resolve) =>
+          setTimeout(() => resolve(world.call(input.channel, input.input)), 80)
+        );
+      return Promise.resolve(
         channel === "program:invoke"
           ? world.call(input.channel, input.input)
           : channel === "program:info"
@@ -90,7 +120,8 @@ const show = (screenOf: ReactElement): void => {
             : channel === "encryption:state"
               ? { status: "off" }
               : []
-      ),
+      );
+    },
   };
   render(
     <ProgramFrame
@@ -251,6 +282,49 @@ describe("a work order's parts and labour", () => {
   );
 
   it(
+    "has each picked service as a row of Hizmetler, changed in its cell and removed after a question",
+    async () => {
+      for (const [name, price] of [
+        ["Fren bakımı", 12_000_000],
+        ["Rot ayarı", 0],
+      ] as const)
+        valueOf(
+          world.call("catalog.service.save", { name, price, vatRate: 2000 })
+        );
+      show(<WorkOrderPage id={order} />);
+      const pick = async (name: RegExp): Promise<void> => {
+        const picker = await screen.findByRole("combobox", { name: "Hizmet" });
+        await settle(() => fireEvent.click(picker));
+        const option = await screen.findByRole("option", { name });
+        await settle(() => fireEvent.click(option));
+      };
+      await pick(/Fren bakımı/);
+      await cell(/^Fiyat.*1\.200,00/);
+      await pick(/Rot ayarı/);
+      // One of no price is a row too; nothing is added to the labour.
+      await waitFor(() =>
+        expect(lines()).toMatchObject([
+          { kind: "service", description: "Fren bakımı" },
+          { kind: "service", description: "Rot ayarı", unitPrice: 0 },
+        ])
+      );
+      screen.getByRole("heading", { name: "Hizmetler" });
+      await fill(/^Fiyat.*1\.200,00/, "Fiyat", "1500");
+      await waitFor(() => expect(lines()[0]?.unitPrice).toBe(15_000_000));
+      const remove = await screen.findByRole("button", {
+        name: "Sil: Rot ayarı",
+      });
+      await settle(() => fireEvent.click(remove));
+      const confirm = await screen.findByRole("button", {
+        name: "Hizmeti sil",
+      });
+      await settle(() => fireEvent.click(confirm));
+      await waitFor(() => expect(lines()).toHaveLength(1));
+    },
+    SLOW
+  );
+
+  it(
     "marks the wait for a part, and is only read once the job is over",
     async () => {
       partLine(world, order, part, 10_000);
@@ -303,6 +377,96 @@ describe("a job's papers and its customer", () => {
       deliver(world, order);
       show(<WorkOrderPage id={order} />);
       expect(await papers()).toEqual(["Servis raporu"]);
+    },
+    SLOW
+  );
+
+  it(
+    "prints the labour typed a moment ago, on the work order and on its proforma",
+    async () => {
+      partLine(world, order, part, 10_000);
+      for (const [name, price] of [
+        ["Fren bakımı", 12_000_000],
+        ["Rot ayarı", 3_000_000],
+      ] as const)
+        valueOf(
+          world.call("workorder.line.addService", {
+            workOrder: order,
+            service: valueOf<string>(
+              world.call("catalog.service.save", { name, price, vatRate: 2000 })
+            ),
+          })
+        );
+      show(<WorkOrderPage id={order} />);
+      const type = async (value: string): Promise<void> => {
+        const amount =
+          await screen.findByTestId<HTMLInputElement>("labour-amount");
+        await settle(() => amount.focus());
+        await settle(() => fireEvent.change(amount, { target: { value } }));
+        // The press on the button is what takes the focus from the field.
+        amount.blur();
+      };
+      await type("450");
+      const button = screen.getByRole("button", { name: "İş emri yazdır" });
+      await settle(() => fireEvent.click(button));
+      await waitFor(() => expect(printed).toHaveLength(1));
+      expect(printed[0]?.output).toBe("work-order");
+      expect(printed[0]?.text).toMatch(
+        /Parça BALATA .*600,00 TL .*Fren bakımı .*1\.200,00 TL .*Rot ayarı .*300,00 TL .*İşçilik .*450,00 TL .*Toplam 2\.550,00 TL/
+      );
+      // On the screen too: what each kind comes to, and their sum.
+      const totals = screen.getByText("Parçalar", { selector: "dt" })
+        .parentElement?.parentElement as HTMLElement;
+      expect(totals.textContent).toMatch(
+        /Parçalar600,00.*Hizmetler1\.500,00.*İşçilik450,00.*Toplam2\.550,00/
+      );
+      cleanup();
+      show(<WorkOrderPage id={order} />);
+      await type("900");
+      await papers();
+      await settle(() =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Proforma hazırla", hidden: true })
+        )
+      );
+      await waitFor(() => expect(printed).toHaveLength(2));
+      expect(printed[1]?.output).toBe("proforma");
+      expect(printed[1]?.text).toMatch(
+        /Parça BALATA .*Fren bakımı .*Rot ayarı .*İşçilik .*750,00 TL .*\(KDV dahil\) 3\.000,00 TL/
+      );
+    },
+    SLOW
+  );
+
+  it(
+    "keeps Belgeler open until the paper is there, and makes one proforma",
+    async () => {
+      partLine(world, order, part, 10_000);
+      show(<WorkOrderPage id={order} />);
+      await papers();
+      const press = (): Promise<void> =>
+        settle(() =>
+          fireEvent.click(
+            screen.getByRole("button", {
+              name: "Proforma hazırla",
+              hidden: true,
+            })
+          )
+        );
+      isUndrawn = true;
+      await press();
+      await screen.findByText("Belge çizilemedi.");
+      const isOpen = (): boolean =>
+        screen.queryByTestId<HTMLDialogElement>("papers-dialog")?.open === true;
+      expect(isOpen()).toBe(true);
+      await press();
+      await waitFor(() => expect(printed).toHaveLength(1));
+      await waitFor(() => expect(isOpen()).toBe(false));
+      expect(
+        valueOf<unknown[]>(
+          world.call("billing.proforma.list", { workOrder: order })
+        )
+      ).toHaveLength(1);
     },
     SLOW
   );

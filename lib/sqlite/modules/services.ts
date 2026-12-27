@@ -31,7 +31,7 @@ type ServiceView = {
   readonly vatRate: number | null;
   /** The rate it sells with and where that comes from. */
   readonly vat: ProductVat;
-  /** "Yapılan işler": the labour line's description by default. */
+  /** "Yapılan işler": what a job says of the work done once it is picked; empty for nothing. */
   readonly description: string;
   readonly workHours: number | null;
   /** The device model it is priced for (Model fiyatları, a product code); null for any model. */
@@ -62,7 +62,7 @@ const version = z.number().int().min(1);
  * Hizmetler (ux/oto-servis.md 1.11): the shop's services on domain-product's service card (kind
  * `service`, its price with VAT, its kind of work, hours and parts, domain-product 2.3), listed,
  * read, saved and removed; its code is the program's (`H-000001`). Picked on a job,
- * a service adds its price to the labour and one part line per part
+ * a service is a line by its name and price, with one part line per part
  * (`workorder.line.addService`).
  */
 const serviceOperations = (

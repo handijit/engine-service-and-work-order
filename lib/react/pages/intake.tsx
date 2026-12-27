@@ -14,12 +14,13 @@ import {
   toast,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   fieldError,
   readSetting,
   sayError,
+  useLoad,
   useService,
   WholeNumberInput,
 } from "../kit";
@@ -71,15 +72,32 @@ const IntakeWizard = ({
   const land = useLanding<ServiceRoute>();
   // The route draws the wizard only for a profile with an intake (`screenOf`).
   const intake = given ?? (profile.intake as ServiceIntake);
-  const [types, setTypes] = useState<readonly WorkType[]>([]);
-  const [type, setType] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<{ readonly type: string | null }>();
+  const typesRead = useLoad(
+    () =>
+      Promise.all([
+        call<Page<WorkType>>("workorder.type:list", { limit: 100 }),
+        call<{ type: string | null }>("workorder.type.usual", {
+          from: "intake",
+        }),
+      ]),
+    []
+  );
+  const [typePage, usual] = typesRead.data ?? [null, null];
+  const types = typePage?.rows ?? [];
+  // The business's usual job, until another is picked.
+  const picked = chosen === undefined ? (usual?.type ?? null) : chosen.type;
   const [meter, setMeter] = useState("");
   const [complaint, setComplaint] = useState("");
   // The program's own intake fields (a phone's screen lock), by key.
   const [extra, setExtra] = useState<Readonly<Record<string, string>>>({});
   // Taken in as the free return of this earlier repair, within its support period.
   const [returnOf, setReturnOf] = useState<string | null>(null);
-  const [categories, setCategories] = useState<readonly Category[]>([]);
+  const categoriesRead = useLoad(
+    () => readSetting<readonly Category[]>(call, "intake.complaintCategories"),
+    []
+  );
+  const categories = categoriesRead.data ?? [];
   const [category, setCategory] = useState<string | null>(null);
   const [finished, setFinished] = useState<Finished | null>(null);
   // The finish runs right after the write, before the page is drawn with it.
@@ -115,7 +133,7 @@ const IntakeWizard = ({
   });
   // Save was pressed: a work type still missing is said on its field too.
   const [isTypeAsked, setTypeAsked] = useState(false);
-  const { found, isTouched, cells, notices, resolve } = useIntakeObject(
+  const { found, isTouched, cells, notices, reads, resolve } = useIntakeObject(
     intake,
     initialCode,
     {
@@ -132,25 +150,10 @@ const IntakeWizard = ({
     }
   );
 
-  useEffect(() => {
-    void Promise.all([
-      call<Page<WorkType>>("workorder.type:list", { limit: 100 }),
-      call<{ type: string | null }>("workorder.type.usual", { from: "intake" }),
-    ]).then(
-      ([page, usual]) => {
-        setTypes(page.rows);
-        // The business's usual job comes chosen; one picked meanwhile stays.
-        setType((picked) => picked ?? usual.type);
-      },
-      () => setTypes([])
-    );
-    void readSetting<Category[]>(call, "intake.complaintCategories").then(
-      (value) => setCategories(value ?? []),
-      () => setCategories([])
-    );
-  }, [call]);
   const support = found?.support?.isActive === true ? found.support : null;
   const isSupportReturn = support !== null && returnOf === support.workOrder.id;
+  // A free return takes its repair's work type, while it is one.
+  const type = isSupportReturn ? support.workOrder.type : picked;
   const fields = intake.fields ?? [];
   /**
    * The check of the button: the object found or registered, the work order opened, its photos
@@ -236,6 +239,7 @@ const IntakeWizard = ({
               id: finished.workOrder.id,
             })
       }
+      reads={[typesRead, categoriesRead, ...reads]}
       testId="intake"
       more={past.fields}
       hasMoreProblem={
@@ -296,7 +300,7 @@ const IntakeWizard = ({
                         label: each.name,
                       }))}
                       value={type}
-                      onChange={setType}
+                      onChange={(id) => setChosen({ type: id })}
                       isDisabled={isOpen || isSupportReturn}
                     />
                   )}
@@ -351,13 +355,9 @@ const IntakeWizard = ({
             <Checkbox
               label={`Garantili dönüş: ${support.workOrder.code} için ücret alınmaz`}
               checked={isSupportReturn}
-              onChange={(event) => {
-                setReturnOf(event.target.checked ? support.workOrder.id : null);
-                // A free return takes its repair's work type.
-                if (event.target.checked) {
-                  setType(support.workOrder.type);
-                }
-              }}
+              onChange={(event) =>
+                setReturnOf(event.target.checked ? support.workOrder.id : null)
+              }
               disabled={isOpen}
               testId="intake-support-return"
             />

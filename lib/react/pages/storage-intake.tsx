@@ -6,7 +6,7 @@ import {
 import { intakeOf } from "@handijitcom/engine-service-and-work-order";
 import { Alert, Field, Combobox, toast } from "@handijitcom/ui";
 import type { ReactElement, ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { fieldError, sayError, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
@@ -75,15 +75,24 @@ const TyreIntakeWizard = ({
     isReadOnly: received !== null,
     error,
   });
-  const [bins, setBins] = useState<readonly { id: string; code: string }[]>([]);
-  const [bin, setBin] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ readonly bin: string | null }>();
+  const free = useLoad(
+    () => call<{ id: string; code: string }[]>("safekeeping.bins.free", {}),
+    []
+  );
+  const bins = free.data ?? [];
+  // The first free bin in pick order, until another is chosen.
+  const bin = picked === undefined ? (bins[0]?.id ?? null) : picked.bin;
   const photos = useIntakePhotos("safekeeping.item", "tyre-photos");
-  const { isTouched, cells, notices, resolve } = useIntakeObject(
+  const { isTouched, cells, notices, reads, resolve } = useIntakeObject(
     intake,
     initialCode,
     {
       isLocked: received !== null,
-      notice: (found) => <KeptNotice object={found.object.id} />,
+      notice: (found) => (
+        // Its own for each vehicle: the last one's sets are never said of this one.
+        <KeptNotice key={found.object.id} object={found.object.id} />
+      ),
     }
   );
   /** The set taken in the first time, its columns changed on a later pass; then its photos. */
@@ -141,17 +150,6 @@ const TyreIntakeWizard = ({
     }
   };
 
-  // The free bins, the first in pick order suggested.
-  useEffect(() => {
-    void call<{ id: string; code: string }[]>("safekeeping.bins.free", {}).then(
-      (free) => {
-        setBins(free);
-        setBin(free[0]?.id ?? null);
-      },
-      () => setBins([])
-    );
-  }, [call]);
-
   const done = async (): Promise<void> => {
     const set = written.current as { id: string; label: string };
     const code = bins.find((each) => each.id === bin)?.code;
@@ -186,6 +184,8 @@ const TyreIntakeWizard = ({
           ? navigation.back()
           : navigation.replace({ view: "storage-item", id: received.id })
       }
+      // Unread, the set would be kept off the shelves as if no bin were free.
+      reads={[free, ...reads]}
       testId="tyre-intake"
       more={past.fields}
       hasMoreProblem={
@@ -202,7 +202,7 @@ const TyreIntakeWizard = ({
               node: (
                 <Field
                   label="Göz"
-                  {...(bins.length === 0
+                  {...(free.data?.length === 0
                     ? {
                         hint: "Boş göz yok: takım rafa konmadan kaydedilir.",
                       }
@@ -217,11 +217,11 @@ const TyreIntakeWizard = ({
                         label: each.code,
                       }))}
                       value={bin}
-                      onChange={setBin}
+                      onChange={(id) => setPicked({ bin: id })}
                       isDisabled={received !== null}
                       labels={{
                         placeholder:
-                          bins.length === 0 ? "Boş göz yok" : "Seçin",
+                          free.data?.length === 0 ? "Boş göz yok" : "Seçin",
                         searchPlaceholder: "Göz kodunu yazın ya da okutun",
                         emptyMessage: "Bu kodla boş göz yok.",
                         clearLabel: "Seçimi kaldır",

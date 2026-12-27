@@ -1,6 +1,7 @@
 import { formatQuantity, parseQuantity } from "@handijitcom/app-kit";
 import { useVatRateHint } from "@handijitcom/app-kit/program-react";
 import { vatText } from "@handijitcom/domain-product";
+import type { RecordAction } from "@handijitcom/app-kit/react";
 import type { ProductVat } from "@handijitcom/domain-product";
 import {
   ContentCard,
@@ -8,6 +9,7 @@ import {
   TableCard,
   useNavigation,
   WriteFormDialog,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
 import {
   Alert,
@@ -27,7 +29,7 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import { textCell } from "@handijitcom/ui/table-cells";
-import type { MenuItem, NextStep } from "@handijitcom/ui";
+import type { NextStep } from "@handijitcom/ui";
 import type { QualityClass } from "@handijitcom/engine-service-and-work-order";
 import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
@@ -227,7 +229,7 @@ const PartPage = ({
   const nextStep: NextStep | undefined = stocked
     ? { label: "Stok girişi", onClick: () => setDialog("enter") }
     : undefined;
-  const actions: MenuItem[] = [
+  const actions: RecordAction[] = [
     ...(stocked
       ? [
           {
@@ -399,16 +401,14 @@ const PartPage = ({
                                   isPrintHidden: true,
                                   render: (row) =>
                                     row.isCorrection ? (
-                                      <Button
+                                      <WriteButton
                                         type="button"
                                         variant={UIVariant.SECONDARY}
                                         size={UISize.SMALL}
-                                        onClick={() =>
-                                          void stock.takeBack(row.id)
-                                        }
+                                        onClick={() => stock.takeBack(row.id)}
                                       >
                                         Geri al
-                                      </Button>
+                                      </WriteButton>
                                     ) : null,
                                 },
                               ]}
@@ -983,7 +983,7 @@ const PartSettingsDialog = ({
   const [supplier, setSupplier] = useState<string | null>(
     part.supplier?.id ?? null
   );
-  const suppliers = useSuppliers();
+  const { options: suppliers, load: suppliersRead } = useSuppliers();
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const submit = async (): Promise<void> => {
@@ -1016,6 +1016,7 @@ const PartSettingsDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[suppliersRead]}
       size="compact"
       testId="part-settings-dialog"
     >

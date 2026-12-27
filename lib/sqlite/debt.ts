@@ -36,14 +36,17 @@ const balanceText = (kurus: number): string =>
       ? `${lira(kurus)} borçlu`
       : `${lira(-kurus)} alacaklı`;
 
-/** An invoice's work orders (its origin's, its lines' and their work order lines'): `origin_id`. */
+/**
+ * An invoice's work orders (its origin's, its lines' and their work order lines'): `origin_id`.
+ * The `+` keeps the lines read by their document; by their origin they are every invoice's.
+ */
 const INVOICE_ORDERS_SQL = `SELECT d.origin_id FROM commercialdocument_document d
      WHERE d.id = ? AND d.origin_type = ?
    UNION SELECT l.origin_id FROM commercialdocument_line l
-     WHERE l.document_id = ? AND l.origin_type = ? AND l.deleted_at IS NULL
+     WHERE l.document_id = ? AND +l.origin_type = ? AND l.deleted_at IS NULL
    UNION SELECT w.work_order_id FROM commercialdocument_line l
      JOIN workorder_line w ON w.id = l.origin_id
-     WHERE l.document_id = ? AND l.origin_type = 'workorder.line' AND l.deleted_at IS NULL`;
+     WHERE l.document_id = ? AND +l.origin_type = 'workorder.line' AND l.deleted_at IS NULL`;
 
 /** The parameters of `INVOICE_ORDERS_SQL` for one invoice. */
 const invoiceOrdersParams = (invoiceId: string): string[] => [
@@ -518,6 +521,12 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     return isOlder ? open : Math.max(0, open - payableOf(order, other));
   };
 
+  const openOfOrders = db.prepare(
+    `SELECT COALESCE(SUM(o.open_amount), 0) AS open
+     FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
+     WHERE m.account_id = ? AND m.source_type = ? AND m.side = 'debit'
+       AND m.source_id IN (${INVOICE_ORDERS_SQL})`
+  );
   /**
    * What is unpaid of an issued invoice: its work orders' debts on its payer's account that are still
    * open, never more than it asks; of a job in two parts on one account, its own part's. Null for a
@@ -539,16 +548,11 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     const payer = payerOf(invoice) as string;
     const own = partOpen(invoice, payer);
     if (own !== null) return Math.min(own, invoice.payable);
-    const { open } = db
-      .prepare(
-        `SELECT COALESCE(SUM(o.open_amount), 0) AS open
-         FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
-         WHERE m.account_id = ? AND m.source_type = ? AND m.side = 'debit'
-           AND m.source_id IN (${INVOICE_ORDERS_SQL})`
-      )
-      .get(payer, WORK_ORDER_TYPE, ...invoiceOrdersParams(invoice.id)) as {
-      open: number;
-    };
+    const { open } = openOfOrders.get(
+      payer,
+      WORK_ORDER_TYPE,
+      ...invoiceOrdersParams(invoice.id)
+    ) as { open: number };
     return Math.min(open, invoice.payable);
   };
 

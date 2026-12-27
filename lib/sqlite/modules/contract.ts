@@ -245,21 +245,33 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
     return byType[objectType] ?? maintenance[0] ?? "";
   };
 
-  const objectOf = (
-    object: string
-  ): { id: string; code: string; name: string; type: string; owner: string } =>
-    (db
+  type ScopeObject = {
+    readonly id: string;
+    readonly code: string;
+    readonly name: string;
+    readonly type: string;
+    readonly owner: string;
+    readonly isLive: number;
+  };
+  /** The object of a line already there; one deleted since is still named by the contract. */
+  const coveredObject = (object: string): ScopeObject | undefined =>
+    db
       .prepare(
         `SELECT o.id AS id, o.code AS code, o.name AS name, t.code AS type,
+            o.deleted_at IS NULL AS isLive,
             COALESCE((SELECT s.party_id FROM asset_ownership s
               WHERE s.object_id = o.id AND s.role = 'owner' AND s.deleted_at IS NULL
                 AND s.to_date IS NULL ORDER BY s.from_date DESC LIMIT 1), '') AS owner
            FROM asset_object o JOIN asset_type t ON t.id = o.type_id
-          WHERE o.id = ? AND o.deleted_at IS NULL`
+          WHERE o.id = ?`
       )
-      .get(object) as
-      | { id: string; code: string; name: string; type: string; owner: string }
-      | undefined) ?? notFound(world, "object", "objectNotFound");
+      .get(object) as ScopeObject | undefined;
+  const objectOf = (object: string): ScopeObject => {
+    const found = coveredObject(object);
+    return found?.isLive === 1
+      ? found
+      : notFound(world, "object", "objectNotFound");
+  };
 
   /** A scope line for an object of the contract's customer, visited by `frequency` from `start`. */
   const addScope = (input: {
@@ -270,6 +282,9 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
     readonly note?: string;
   }): ScopeLine => {
     const object = objectOf(input.object);
+    // The scope is the customer's own: a visit to another's would be free on this contract.
+    if (object.owner !== input.contract.accountId)
+      refuse("INVALID", "contractObjectOwner", "object");
     const serviceCode = visitWorkType(object.type);
     if (serviceCode === "")
       refuse("INVALID", "contractVisitWorkType", "object");
@@ -540,7 +555,7 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
         const contract = contractOf(contractId);
         const today = world.today();
         const scope = contracts.scope.list(contract.id).map((line) => {
-          const object = objectOf(line.subject.id);
+          const object = coveredObject(line.subject.id) as ScopeObject;
           return {
             id: line.id,
             version: line.version,
@@ -569,7 +584,7 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
                 "SELECT subject_id AS object FROM contract_scope_line WHERE id = ?"
               )
               .get(visit.scopeLineId) as { object: string };
-            const object = objectOf(line.object);
+            const object = coveredObject(line.object) as ScopeObject;
             const order =
               visit.workOrder === null
                 ? null
@@ -661,6 +676,17 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
               input.endsOn !== previous.endsOn)
           )
             refuse("WRONG_STATUS", "contractTermLocked", "endsOn");
+          // Made over to another customer, it cannot keep covering the first one's objects.
+          if (
+            input.account !== previous.accountId &&
+            contracts.scope
+              .list(previous.id)
+              .some(
+                ({ subject }) =>
+                  coveredObject(subject.id)?.owner !== input.account
+              )
+          )
+            refuse("INVALID", "contractObjectOwner", "account");
           const saved = contracts.contracts.save({
             ...fields,
             id: input.id,

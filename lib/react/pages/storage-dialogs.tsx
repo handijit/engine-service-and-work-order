@@ -15,7 +15,7 @@ import {
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
-import { readSetting, sayError, useService } from "../kit";
+import { readSetting, sayError, useLoad, useService } from "../kit";
 import { seasonLabel } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
 
@@ -31,19 +31,6 @@ const NOTICE_CHANNELS = [
   { value: "letter", label: "Mektup" },
   { value: "in_person", label: "Yüz yüze" },
 ] as const;
-
-/** The company's name and phone, read once for a ready text. */
-const useCompany = (): Company | null => {
-  const { call } = useService();
-  const [company, setCompany] = useState<Company | null>(null);
-  useEffect(() => {
-    void call<Company | null>("shell.company.get", {}).then(
-      (found) => setCompany(found ?? {}),
-      () => setCompany({})
-    );
-  }, [call]);
-  return company;
-};
 
 /** Teslim et (FormDialog 480): the set's label scanned; a wrong one is refused, nothing written. */
 const ReleaseDialog = ({
@@ -138,22 +125,20 @@ const PlaceDialog = ({
   readonly onPlaced: () => void;
 }): ReactElement => {
   const { call, print } = useService();
-  const [bins, setBins] = useState<readonly { id: string; code: string }[]>([]);
-  const [bin, setBin] = useState<string | null>(null);
+  const [picked, setPicked] = useState<{ readonly bin: string | null }>();
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const isMove = item.bin !== null;
-  useEffect(() => {
-    void call<{ id: string; code: string }[]>("safekeeping.bins.free", {
-      item: item.id,
-    }).then(
-      (free) => {
-        setBins(free);
-        setBin(free[0]?.id ?? null);
-      },
-      (cause: unknown) => setError(sayError(cause))
-    );
-  }, [call, item.id]);
+  const free = useLoad(
+    () =>
+      call<{ id: string; code: string }[]>("safekeeping.bins.free", {
+        item: item.id,
+      }),
+    [item.id]
+  );
+  const bins = free.data ?? [];
+  // The bin suggested first, until another is chosen.
+  const bin = picked === undefined ? (bins[0]?.id ?? null) : picked.bin;
   const submit = async (): Promise<void> => {
     if (bin === null) {
       setError(
@@ -194,6 +179,7 @@ const PlaceDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[free]}
       size="compact"
       testId="place-dialog"
     >
@@ -213,7 +199,7 @@ const PlaceDialog = ({
                   label: each.code,
                 }))}
                 value={bin}
-                onChange={setBin}
+                onChange={(id) => setPicked({ bin: id })}
                 labels={{
                   placeholder: bins.length === 0 ? "Boş göz yok" : "Seçin",
                   searchPlaceholder: "Göz kodunu yazın ya da okutun",
@@ -253,23 +239,22 @@ const InviteTextDialog = ({
   readonly onDone: () => void;
 }): ReactElement | null => {
   const { call } = useService();
-  const company = useCompany();
   const [text, setText] = useState<string | null>(null);
   useEffect(() => {
-    if (company === null) return;
     void Promise.all([
+      call<Company | null>("shell.company.get", {}),
       readSetting<string>(call, "recall.seasonText"),
       call<{ item: StoredItem }>("safekeeping.view.get", { id: row.source }),
     ]).then(
-      ([template, found]) =>
+      ([company, template, found]) =>
         setText(
           fillMessage(template ?? "", {
             müşteri: row.customer,
             plaka: row.plate,
             sezon: seasonLabel(found.item.season).toLocaleLowerCase("tr-TR"),
-            firma: company.name ?? "",
+            firma: company?.name ?? "",
             telefon:
-              company.phone === null || company.phone === undefined
+              company?.phone === null || company?.phone === undefined
                 ? ""
                 : formatPhone(company.phone),
           })
@@ -279,8 +264,8 @@ const InviteTextDialog = ({
         onClose();
       }
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per row and company
-  }, [call, company, row]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per row
+  }, [call, row]);
   /** The row is invited once the text went out by WhatsApp or by the user's copy. */
   const invited = async (): Promise<void> => {
     try {
@@ -326,12 +311,20 @@ const NoticeDialog = ({
   readonly onDone: () => void;
 }): ReactElement => {
   const { call } = useService();
-  const company = useCompany();
   const [channel, setChannel] = useState<string>("phone");
-  const [template, setTemplate] = useState<string | null>(null);
+  const [typed, setTyped] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const one = items.length === 1 ? items[0] : undefined;
+  const read = useLoad(
+    () =>
+      Promise.all([
+        call<Company | null>("shell.company.get", {}),
+        readSetting<string>(call, "safekeeping.noticeText"),
+      ]),
+    []
+  );
+  const [company, ready] = read.data ?? [null, null];
   const valuesOf = (item: (typeof items)[number]) => ({
     müşteri: item.owner,
     etiket: item.label,
@@ -339,21 +332,13 @@ const NoticeDialog = ({
     firma: company?.name ?? "",
     telefon: company?.phone ?? "",
   });
-  useEffect(() => {
-    if (company === null) return;
-    void readSetting<string>(call, "safekeeping.noticeText").then(
-      (text) =>
-        setTemplate(
-          one === undefined
-            ? (text ?? "")
-            : fillMessage(text ?? "", valuesOf(one))
-        ),
-      (cause: unknown) => setError(sayError(cause))
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the company is read
-  }, [call, company]);
+  const template =
+    typed ??
+    (one === undefined
+      ? (ready ?? "")
+      : fillMessage(ready ?? "", valuesOf(one)));
   const submit = async (): Promise<void> => {
-    if (template === null || template.trim() === "") {
+    if (template.trim() === "") {
       setError("Bildirimin metnini yazın.");
       return;
     }
@@ -390,6 +375,7 @@ const NoticeDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[read]}
       size="compact"
       testId="notice-dialog"
     >
@@ -424,8 +410,8 @@ const NoticeDialog = ({
               <Textarea
                 {...props}
                 rows={5}
-                value={template ?? ""}
-                onChange={(event) => setTemplate(event.target.value)}
+                value={template}
+                onChange={(event) => setTyped(event.target.value)}
               />
             )}
           </Field>

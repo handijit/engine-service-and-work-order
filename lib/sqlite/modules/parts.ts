@@ -27,6 +27,7 @@ import {
   documentRow,
   ensureSeries,
   requiredDocument,
+  STANDS_SQL,
 } from "../documents";
 import { costOf } from "../cost";
 import { operation, operationTable } from "../operation";
@@ -154,6 +155,14 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       .get(variantId) as { id: string };
     return product.products.get(row.id) as ProductDetail;
   };
+  /** The card an order's line names; one deleted since is named by it all the same. */
+  const orderedCard = (variantId: string) =>
+    db
+      .prepare(
+        `SELECT p.id AS id, p.tracking AS tracking FROM product_variant v
+           JOIN product_product p ON p.id = v.product_id WHERE v.id = ?`
+      )
+      .get(variantId) as { id: string; tracking: ProductDetail["tracking"] };
   const requiredLine = (lineId: string) =>
     workOrders.getLine({ id: lineId }) ??
     notFound(world, "line", "lineNotFound");
@@ -615,8 +624,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
         const received = db.prepare(
           `SELECT COALESCE(SUM(l.quantity), 0) AS quantity FROM commercialdocument_line l
            JOIN commercialdocument_document d ON d.id = l.document_id
-           WHERE l.source_line_id = ? AND l.deleted_at IS NULL AND d.deleted_at IS NULL
-             AND d.status <> 'cancelled'`
+           WHERE l.source_line_id = ? AND l.deleted_at IS NULL AND ${STANDS_SQL}`
         );
         return {
           id: order.id,
@@ -631,15 +639,14 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
                FROM commercialdocument_document d
                JOIN commercialdocument_line l ON l.document_id = d.id
                JOIN commercialdocument_line ol ON ol.id = l.source_line_id
-               WHERE ol.document_id = ? AND d.deleted_at IS NULL AND l.deleted_at IS NULL
-                 AND d.status <> 'cancelled'
+               WHERE ol.document_id = ? AND l.deleted_at IS NULL AND ${STANDS_SQL}
                GROUP BY d.id, d.number, d.date, d.external_ref
                ORDER BY d.date, d.number`
             )
             .all(order.id),
           lines: order.lines.map((line) => {
             // Every line of an order the engine drafts names its part's variant.
-            const card = cardOfVariant((line.item as { id: string }).id);
+            const card = orderedCard((line.item as { id: string }).id);
             return {
               id: line.id,
               position: line.position,

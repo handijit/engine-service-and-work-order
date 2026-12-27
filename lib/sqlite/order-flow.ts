@@ -2,6 +2,7 @@ import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
 import {
   FIELD_STATUS_LABELS,
+  READY_LABEL,
   WORK_ORDER_STATUS_OPTIONS,
 } from "@handijitcom/engine-service-and-work-order";
 
@@ -20,7 +21,7 @@ const orderStatusSql = (status: string, workshop: string): string =>
     .join(" ")} ${WORK_ORDER_STATUS_OPTIONS.map(
     ({ value, label }) =>
       `WHEN ${status} = ${quoted(value)} THEN ${quoted(label)}`
-  ).join(" ")} END`;
+  ).join(" ")} WHEN ${status} = 'completed' THEN ${quoted(READY_LABEL)} END`;
 
 type OrderFlow = {
   /** Moves a work order by its flow's transition, at its version now. */
@@ -65,6 +66,8 @@ const orderFlow = (world: ServiceWorld): OrderFlow => {
     },
     finish: (orderId, reason) => {
       const { status } = order(orderId);
+      // An earlier version's job whose work ended already: it is only handed over.
+      if (status === "completed") return;
       if (status === "open") step(orderId, "start", reason);
       else if (status !== "in_progress") step(orderId, "resume", reason);
       step(orderId, "complete", reason);

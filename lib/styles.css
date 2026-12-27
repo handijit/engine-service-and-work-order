@@ -15,6 +15,7 @@
 @import "@handijitcom/app-kit/styles.css";
 @import "@handijitcom/app-kit/records.css";
 @import "@handijitcom/domain-attachment/styles.css";
+@import "@handijitcom/domain-treasury/styles.css";
 @import "@handijitcom/report/styles.css";
 @import "@handijitcom/license/styles.css";
 @import "@handijitcom/electron/styles.css";
@@ -236,11 +237,16 @@ td:last-child > .hd-service-actions {
 /* Under the parts of a job: its one labour, who did it and what was done. */
 .hd-service-labour {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
   gap: var(--hd-space-4);
   padding: var(--hd-space-4) var(--hd-space-5);
-  border-top: 1px solid var(--hd-border);
+}
+
+/* The field that adds a service, above the rows it adds to. */
+.hd-service-pick {
+  max-width: 32rem;
+  padding: var(--hd-space-4) var(--hd-space-5);
 }
 
 .hd-service-labour__done {

@@ -553,7 +553,7 @@ describe("a job opened again on a later day", () => {
           )?.payableAmount ?? 0;
         go(LATER);
         const december = computed("2026-12-01", DAY);
-        expect(primOf(december.id)).toBe(30_000);
+        expect(primOf(december.id)).toBe(25_000);
         valueOf(
           world.call("commission.period.approve", {
             id: december.id,
@@ -582,13 +582,13 @@ describe("a job opened again on a later day", () => {
             row.jobs,
             row.labour_net,
           ])
-        ).toEqual([[-1, -1_000_00]]);
+        ).toEqual([[-1, -833_33]]);
         expect(
           mine(reportRows(world, "R24", on("2027-01-05"))).map((row) => [
             row.jobs,
             row.labour_net,
           ])
-        ).toEqual([[1, 1_500_00]]);
+        ).toEqual([[1, 1_250_00]]);
         expect(
           mine(reportRows(world, "R05", on(LATER))).map((row) => row.completed)
         ).toEqual([-1]);
@@ -602,9 +602,9 @@ describe("a job opened again on a later day", () => {
         );
         // The two jobs and their total.
         expect(listed.tables[0]?.rows).toHaveLength(3);
-        // December paid 1.000 of it and January takes that back, then pays 1.500.
+        // December paid a tenth of 833,33 and January takes that back, then pays one of 1.250.
         const january = computed("2027-01-01", "2027-01-31");
-        expect(primOf(january.id)).toBe(-10_000 + 15_000);
+        expect(primOf(january.id)).toBe(-8_333 + 12_500);
         expect(
           valueOf<{
             entries: {
@@ -615,8 +615,8 @@ describe("a job opened again on a later day", () => {
             (entry) => entry.staffId === usta
           )?.workOrders
         ).toEqual([
-          expect.objectContaining({ workOrderId: id, amount: -10_000 }),
-          expect.objectContaining({ workOrderId: id, amount: 15_000 }),
+          expect.objectContaining({ workOrderId: id, amount: -8_333 }),
+          expect.objectContaining({ workOrderId: id, amount: 12_500 }),
         ]);
       } finally {
         world.close();

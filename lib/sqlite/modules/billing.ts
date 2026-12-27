@@ -58,12 +58,17 @@ import {
   documentRow,
   ensureSeries,
   requiredDocument,
+  searchedDocuments,
+  STANDS_SQL,
 } from "../documents";
 import { createDebts, SALES_INVOICE } from "../debt";
+import { doneWorkSql } from "../finished-jobs";
+import { namedAccount } from "../named-account";
 import { operation, operationTable, RECIPIENTS } from "../operation";
 import { SERVICE_TABLE } from "../schema";
 import type { ModuleOps } from "../operation";
-import { orderAmounts } from "../order-amount";
+import { placeOf } from "../labour";
+import { discountRatesOf, orderAmounts } from "../order-amount";
 import { splitPayers } from "../payer-split";
 import type { DraftPlan, PlanLine } from "../payer-split";
 import { fieldOf, textOf } from "../values";
@@ -220,7 +225,7 @@ const PERIOD_REPORT = defineReport({
     // By the day each job ended; one opened again goes back out on the day it was.
     sql: `SELECT f.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object_code, COALESCE(o.name, '') AS object_name,
         w.code AS code, f.day AS completed_on, t.name AS type_name,
-        w.work_done AS work_done, f.labour_net AS labour_net, f.part_net AS part_net,
+        ${doneWorkSql("w")} AS work_done, f.labour_net AS labour_net, f.part_net AS part_net,
         f.net AS net, f.vat AS vat, f.gross AS gross
       FROM service_job_finish f JOIN workorder_work_order w ON w.id = f.work_order_id
       JOIN workorder_type t ON t.id = f.type_id
@@ -243,7 +248,12 @@ const PERIOD_REPORT = defineReport({
     { key: "completed_on", label: "Tamamlanma", kind: "date", sort: true },
     { key: "type_name", label: "Tür", kind: "text" },
     { key: "work_done", label: "Yapılan işler", kind: "text", width: 40 },
-    { key: "labour_net", label: "İşçilik", kind: "money", total: "sum" },
+    {
+      key: "labour_net",
+      label: "Hizmet ve işçilik",
+      kind: "money",
+      total: "sum",
+    },
     { key: "part_net", label: "Parça", kind: "money", total: "sum" },
     { key: "net", label: "Matrah", kind: "money", total: "sum" },
     { key: "vat", label: "KDV", kind: "money", total: "sum" },
@@ -733,7 +743,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           quantity: line.line.quantity as never,
           unitCode: line.line.unitCode,
           unitPrice: line.line.unitPrice as never,
-          discountRates: [],
+          discountRates: discountRatesOf(line.line) as never,
           vatRate: line.line.vatRate as never,
           origin: { type: LINE_TYPE, id: line.line.id },
         }
@@ -765,12 +775,19 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       .listLines({ workOrderId: order.id })
       // A labour kept for its staff member alone is no work to charge.
       .filter((line) => line.kind !== "labour" || line.net !== 0);
+    const places = new Map(lines.map((line) => [line.id, placeOf(line)]));
+    const rank = (line: PlanLine): number =>
+      line.kind === "line" ? (places.get(line.line.id) as number) : 0;
     return splitPayers(coverage, lines).map((plan) => ({
       account:
         plan.payer === "payer"
           ? (coverage.payerAccountId as string)
           : (order.customerAccountId as string),
-      plan,
+      // As the work order's own printout has them: the parts, the services, the labour.
+      plan: {
+        ...plan,
+        lines: plan.lines.toSorted((a, b) => rank(a) - rank(b)),
+      },
     }));
   };
   const debts = createDebts(world, {
@@ -912,7 +929,10 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         const order = requiredOrder(orderId);
         return [
           ...new Set(uninvoiced(order).map(({ account }) => account)),
-        ].map((account) => ({ account, name: customerOf(account).name }));
+        ].map((account) => ({
+          account,
+          name: namedAccount(world, account).name,
+        }));
       },
     }),
     // Proforma yazdır (ux/oto-servis.md 1.2): the work order's counted lines as a proforma per
@@ -1180,39 +1200,60 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         limit: z.number().int().min(1).max(1000).default(200),
       }),
       run: ({ search, offset, limit }) => {
-        // Only an account with an open debt can have one: the paid years are not read.
-        const accountIds = (
-          db
-            .prepare(
-              `WITH owing AS (
-                 SELECT DISTINCT m.account_id AS id
-                 FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
-                 WHERE m.side = 'debit' AND o.open_amount > 0)
-               SELECT id FROM owing
-               UNION SELECT d.account_id FROM service_invoice_payer p
-                 JOIN commercialdocument_document d ON d.id = p.document_id
-                 WHERE p.deleted_at IS NULL AND p.account_id IN (SELECT id FROM owing)`
-            )
-            .all() as { id: string }[]
-        ).map((row) => row.id);
-        const rows: RecordServiceRow[] = [];
-        for (let from = 0, total = 1; accountIds.length > 0 && from < total;) {
-          const page = documents.list({
-            types: [SALES_INVOICE],
-            accountIds,
-            ...(search === undefined || search === "" ? {} : { search }),
-            offset: from,
-            limit: 200,
-          });
-          rows.push(
-            ...page.rows
-              .map(invoiceRow)
-              .filter((row) => Number(row.open_amount) > 0)
-          );
-          from += 200;
-          total = page.total;
-        }
-        return { rows: rows.slice(offset, offset + limit), total: rows.length };
+        // Only a job with an open debt can have one: the paid years are not read.
+        const found = searchedDocuments(db, search);
+        const issued = db
+          .prepare(
+            `WITH owing AS (SELECT DISTINCT m.source_id AS id
+                FROM party_open_item o CROSS JOIN party_movement m ON m.id = o.movement_id
+                WHERE m.side = 'debit' AND o.open_amount > 0
+                  AND m.source_type = '${WORK_ORDER_TYPE}'),
+              billed AS (SELECT o.id AS document, owing.id AS id
+                  FROM owing CROSS JOIN commercialdocument_document o
+                    ON o.origin_type = '${WORK_ORDER_TYPE}' AND o.origin_id = owing.id
+                  WHERE o.deleted_at IS NULL
+                -- A period's invoice of an earlier version names its jobs by its lines alone.
+                UNION SELECT p.id, owing.id FROM commercialdocument_document p
+                  CROSS JOIN commercialdocument_line l
+                    ON l.document_id = p.id AND l.deleted_at IS NULL
+                  LEFT JOIN workorder_line w
+                    ON +l.origin_type = 'workorder.line' AND w.id = l.origin_id
+                  CROSS JOIN owing ON owing.id =
+                    CASE WHEN +l.origin_type = '${WORK_ORDER_TYPE}' THEN l.origin_id
+                      ELSE w.work_order_id END
+                  WHERE p.type = '${SALES_INVOICE}' AND p.deleted_at IS NULL
+                    AND p.origin_type IS NOT '${WORK_ORDER_TYPE}')
+             SELECT d.id AS id, d.account_id AS accountId, d.status AS status,
+                d.payable_amount AS payable,
+                MAX(EXISTS (SELECT 1 FROM workorder_work_order w
+                  JOIN workorder_coverage c ON c.work_order_id = w.id AND c.deleted_at IS NULL
+                  WHERE w.id = billed.id AND c.payer_account_id = w.customer_account_id)) AS isInParts
+              FROM billed CROSS JOIN commercialdocument_document d ON d.id = billed.document
+              WHERE d.type = '${SALES_INVOICE}' AND d.payable_amount > 0 AND ${STANDS_SQL}
+                AND EXISTS (SELECT 1 FROM party_movement m
+                  JOIN party_open_item o ON o.movement_id = m.id
+                  WHERE m.source_type = '${WORK_ORDER_TYPE}' AND m.source_id = billed.id
+                    AND m.side = 'debit' AND o.open_amount > 0
+                    AND m.account_id = COALESCE((SELECT p.account_id FROM service_invoice_payer p
+                      WHERE p.document_id = d.id AND p.deleted_at IS NULL), d.account_id))
+                ${found.sql}
+              GROUP BY d.id
+              ORDER BY d.date DESC, d.number DESC, d.created_at DESC, d.id DESC`
+          )
+          .all(...found.params) as (Parameters<typeof debts.invoiceOpen>[0] & {
+          isInParts: number;
+        })[];
+        // What is open of a job is open of its invoice, unless its two payers became one account.
+        const unpaid = issued.filter(
+          (invoice) =>
+            invoice.isInParts === 0 || Number(debts.invoiceOpen(invoice)) > 0
+        );
+        return {
+          rows: unpaid
+            .slice(offset, offset + limit)
+            .map(({ id: invoiceId }) => invoiceRow(requiredInvoice(invoiceId))),
+          total: unpaid.length,
+        };
       },
     }),
     "billing.debtors": operation({
@@ -1334,6 +1375,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({
         session: id,
         counted: kurus.optional(),
+        /** What the screen said the till should hold: refused when it no longer does. */
+        expected: z.number().int().optional(),
         breakdown: z
           .array(z.object({ value: kurus, count: z.number().int().min(0) }))
           .optional(),
@@ -1341,11 +1384,12 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         handoverTill: id.optional(),
       }),
       write: true,
-      run: ({ session, counted, breakdown, note, handoverTill }) =>
+      run: ({ session, counted, expected, breakdown, note, handoverTill }) =>
         treasury.closeSession({
           sessionId: session as never,
           date: world.today(),
           ...(counted === undefined ? {} : { counted: counted as never }),
+          ...(expected === undefined ? {} : { expected: expected as never }),
           ...(breakdown === undefined ? {} : { breakdown: breakdown as never }),
           ...(note === undefined ? {} : { note }),
           ...(handoverTill === undefined

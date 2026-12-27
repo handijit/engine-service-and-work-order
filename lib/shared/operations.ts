@@ -79,7 +79,9 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
       "write",
       "service.core.settings.write"
     ),
+    // A file an earlier program put beside the open one: what each has, and opening it instead.
     "core.earlierFile": op("core", "read"),
+    "core.earlierFile.open": op("core", "write", "service.core.settings.write"),
     "core.terms.get": op("core", "read"),
     // Deleting a customer or a vehicle with everything of theirs (ORTAK §7).
     "records.removal.read": op("party", "read"),

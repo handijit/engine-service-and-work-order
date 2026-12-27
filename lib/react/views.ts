@@ -50,6 +50,8 @@ const OPEN_STATES = [
   "in_progress",
   "awaiting_parts",
   "at_external_service",
+  // An earlier version's job, its work ended and not handed over yet.
+  "completed",
 ] as const;
 
 /** The jobs waiting for a part, among the open ones: what Bugün counts and its list then shows. */

@@ -1,6 +1,6 @@
 import { TableCard } from "@handijitcom/app-kit/react";
 import { COMMISSION_METHOD_OPTIONS } from "@handijitcom/engine-service-and-work-order";
-import { DataTable } from "@handijitcom/ui";
+import { Alert, DataTable } from "@handijitcom/ui";
 import { checkCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
@@ -22,16 +22,28 @@ const RULE_METHODS: Readonly<Record<string, string>> = Object.fromEntries(
   COMMISSION_METHOD_OPTIONS.map(({ value, label }) => [value, label])
 );
 
+/** The methods of the earlier versions: they pay the jobs of before the update alone. */
+const EARLIER_METHODS: Readonly<Record<string, string>> = {
+  hourly: "Saatlik · yalnız eski işler",
+  stage_share: "Aşama payı · yalnız eski işler",
+};
+const isEarlier = (rule: Rule | undefined): boolean =>
+  rule !== undefined && Object.hasOwn(EARLIER_METHODS, rule.method);
+
 const RULE_FIELDS = [
   "name",
   "method",
   "rate",
   "amount",
   "repair_types",
+  "services",
   "employee",
   "return_window_days",
   "active",
 ] as const;
+/** What is left to change on an earlier version's rule. */
+const EARLIER_FIELDS = ["name", "employee", "active"] as const;
+const ONLY_SERVICES = { product: { kind: ["service"] } } as const;
 
 /** Personel › Kurallar (the commission module only): how a job's prim is counted. */
 const PrimRulesSection = (): ReactElement => {
@@ -46,7 +58,13 @@ const PrimRulesSection = (): ReactElement => {
   return (
     <>
       <PanelAdd label="Yeni prim kuralı" onAdd={() => setDialog({})} />
-      <TableCard>
+      {(rules.data?.rows ?? []).some((row) => row.active && isEarlier(row)) ? (
+        <Alert tone="info">
+          Saatlik ve aşama paylı kurallar yalnız güncellemeden önceki işlerin
+          primini hesaplar. Yeni işler için yeni bir kural ekleyin.
+        </Alert>
+      ) : null}
+      <TableCard footer="Yüzdeli prim, hizmet ve işçiliğin KDV'siz tutarından hesaplanır.">
         <DataTable<Rule>
           label="Prim kuralları"
           rows={rules.data?.rows ?? []}
@@ -63,7 +81,8 @@ const PrimRulesSection = (): ReactElement => {
             {
               key: "method",
               label: "Tür",
-              render: (row) => RULE_METHODS[row.method] ?? "–",
+              render: (row) =>
+                RULE_METHODS[row.method] ?? EARLIER_METHODS[row.method] ?? "–",
             },
             {
               key: "active",
@@ -80,7 +99,8 @@ const PrimRulesSection = (): ReactElement => {
       {dialog === null ? null : (
         <ServiceRecordDialog
           record="commission_rule"
-          fields={RULE_FIELDS}
+          fields={isEarlier(dialog.row) ? EARLIER_FIELDS : RULE_FIELDS}
+          filters={ONLY_SERVICES}
           {...(dialog.row === undefined ? {} : { row: dialog.row })}
           title={
             dialog.row === undefined ? "Yeni prim kuralı" : dialog.row.name

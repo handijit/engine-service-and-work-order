@@ -1,0 +1,280 @@
+{
+  "jobs": {
+    "m0904": "01a2b247-55e7-74ae-ba9f-62d73d097419",
+    "m0911": "01a2b247-560d-76b7-89b3-b6dfd534b2dc",
+    "m0917": "01a2b247-5628-7382-9690-f8907bf8efa6",
+    "m0926": "01a2b247-5642-723f-b27b-b00e3dadacf1",
+    "m1004": "01a2b247-567a-7442-913f-94cd7677f511",
+    "m1011": "01a2b247-56af-7369-84d3-cc33f9241b8e",
+    "m1017": "01a2b247-56d6-723e-a9b7-cb5ab1dbfd19",
+    "m1026": "01a2b247-5700-7605-9182-0c052a404a07",
+    "m1104": "01a2b247-572e-7643-8132-4d28044bbb9c",
+    "m1111": "01a2b247-5742-73c6-ba42-8afa21a2973f",
+    "m1117": "01a2b247-5765-7155-a132-4af0e16039e6",
+    "m1126": "01a2b247-5784-7229-a092-a4ae342f899c",
+    "m1203": "01a2b247-57a5-746c-aa34-7923945048d1",
+    "m1208": "01a2b247-57c5-7201-a961-da62574a82aa",
+    "m1215": "01a2b247-57de-7548-afe0-c38f62bdf2cb",
+    "open": "01a2b247-57ff-7518-b0f3-6d2a4bfc91b1",
+    "many": "01a2b247-580a-7676-b0ce-f5dc3b7dcfb7",
+    "approval": "01a2b247-5820-7655-a964-0932a6e72ebf",
+    "answered": "01a2b247-5837-744e-8370-0997695f22c2",
+    "deferred": "01a2b247-5862-73c1-ae04-6c54888a9858",
+    "moved": "01a2b247-5886-7029-a20b-733b169236b7",
+    "movedFrom": "01a2b247-5889-76da-ad66-ab16dc2c7e41",
+    "ready": "01a2b247-589a-77e4-a752-681702eaf398",
+    "parts": "01a2b247-58a9-7767-8d00-40c20a6b9bf9",
+    "external": "01a2b247-58b1-70c0-97d0-b78c805ec53b",
+    "externalBack": "01a2b247-58b7-704f-9e2c-e3c1ab7600e6",
+    "cancelled": "01a2b247-58c2-776b-aa58-365e94f90642",
+    "package": "01a2b247-58d5-74fa-b3cc-c2357a637f57",
+    "warranty": "01a2b247-58e3-72f7-a050-17bdacf660c7",
+    "mixedOpen": "01a2b247-58fc-7183-87dc-f7e6f56f14e2",
+    "returned": "01a2b247-590b-7500-981a-a948b3f48aae",
+    "returned2": "01a2b247-5918-7419-8f5b-9f8cc554581d",
+    "fromQuote": "01a2b247-592a-7243-a7f1-a6e7e5c82279",
+    "fieldPlanned": "01a2b247-593b-76a8-b400-12b0b2055878",
+    "fieldRoute": "01a2b247-5943-76f7-8f26-e823607db4c9"
+  },
+  "facts": {
+    "balances": {
+      "Ayşe Kaya 34354c": 581033,
+      "Mehmet Öz 09cf5e": 4054125,
+      "Zeynep Ak 2bad08": 4418033,
+      "Filo A.Ş. d45f77": 1276127
+    },
+    "till": [
+      {
+        "a": "01a2b247-558b-76ad-87a2-c6e57ec82935",
+        "currency": "TRY",
+        "n": 9404,
+        "k": 7
+      },
+      {
+        "a": "01a2b247-563f-75ab-966b-4ce9c60bfd9c",
+        "currency": "TRY",
+        "n": 49412,
+        "k": 4
+      }
+    ],
+    "stock": [
+      {
+        "v": "01a2b247-55c9-7302-abcd-d535aa18ec6f",
+        "w": "01a2b247-5584-7636-84f4-e286aa85a34c",
+        "q": 290000,
+        "value": 340123
+      },
+      {
+        "v": "01a2b247-55cb-73dc-9596-9b380a867d88",
+        "w": "01a2b247-5584-7636-84f4-e286aa85a34c",
+        "q": 425000,
+        "value": 70833
+      },
+      {
+        "v": "01a2b247-55cd-718d-8bdc-b5ebd3662755",
+        "w": "01a2b247-5584-7636-84f4-e286aa85a34c",
+        "q": 280000,
+        "value": 140707
+      }
+    ],
+    "stockMoves": { "n": 31, "q": 995000 },
+    "revenue": [
+      {
+        "m": "2026-09",
+        "n": 4,
+        "net": 598196,
+        "vat": 119139,
+        "gross": 717335,
+        "part": 165843,
+        "labour": 432353
+      },
+      {
+        "m": "2026-10",
+        "n": 4,
+        "net": 581518,
+        "vat": 115304,
+        "gross": 696822,
+        "part": 147386,
+        "labour": 434132
+      },
+      {
+        "m": "2026-11",
+        "n": 4,
+        "net": 598396,
+        "vat": 119179,
+        "gross": 717575,
+        "part": 162487,
+        "labour": 435909
+      },
+      {
+        "m": "2026-12",
+        "n": 8,
+        "net": 694525,
+        "vat": 138404,
+        "gross": 832929,
+        "part": 142386,
+        "labour": 552139
+      }
+    ],
+    "jobTotals": {
+      "IE000001": [75309, 15062, 90371],
+      "IE000002": [132683, 26037, 158720],
+      "IE000003": [238842, 47768, 286610],
+      "IE000004": [151362, 30272, 181634],
+      "IE000005": [57296, 10959, 68255],
+      "IE000006": [148229, 29646, 177875],
+      "IE000007": [242643, 48529, 291172],
+      "IE000008": [133350, 26170, 159520],
+      "IE000009": [72842, 14568, 87410],
+      "IE000010": [152029, 30406, 182435],
+      "IE000011": [224630, 44426, 269056],
+      "IE000012": [148895, 29779, 178674],
+      "IE000013": [76642, 15328, 91970],
+      "IE000014": [134016, 26303, 160319],
+      "IE000015": [240176, 48035, 288211],
+      "IE000016": [96914, 19383, 116297],
+      "IE000017": [223580, 43716, 267296],
+      "IE000018": [5000, 1000, 6000],
+      "IE000019": [310000, 62000, 372000],
+      "IE000020": [8000, 1600, 9600],
+      "IE000021": [0, 0, 0],
+      "IE000022": [1000, 200, 1200],
+      "IE000023": [101234, 20247, 121481],
+      "IE000024": [2999997, 300000, 3299997],
+      "IE000025": [15000, 3000, 18000],
+      "IE000026": [2500000, 500000, 3000000],
+      "IE000027": [33457, 6691, 40148],
+      "IE000028": [191793, 38359, 230152],
+      "IE000029": [133457, 26691, 160148],
+      "IE000030": [55000, 11000, 66000],
+      "IE000031": [0, 0, 0],
+      "IE000032": [0, 0, 0],
+      "IE000033": [86667, 16667, 103334],
+      "IE000034": [30000, 6000, 36000],
+      "IE000035": [7000, 1400, 8400]
+    },
+    "primPeriods": [
+      { "label": "Eylül 2026", "status": "approved", "amount": 48552 },
+      { "label": "Ekim 2026", "status": "approved", "amount": 60252 }
+    ],
+    "primMonths": {
+      "2026-08": { "people": [] },
+      "2026-09": {
+        "people": [
+          ["Ali Usta", 85518, 8552, 0, 8552],
+          ["Cem Usta", 52074, 25000, 0, 25000],
+          ["Veli Usta", 70482, 15000, 0, 15000]
+        ]
+      },
+      "2026-10": {
+        "people": [
+          ["Ali Usta", 52519, 5252, 0, 5252],
+          ["Cem Usta", 70927, 40000, 0, 40000],
+          ["Veli Usta", 86407, 15000, 0, 15000]
+        ]
+      },
+      "2026-11": {
+        "people": [
+          ["Ali Usta", 71371, 7137, 0, 7137],
+          ["Cem Usta", 87296, 35000, 0, 35000],
+          ["Veli Usta", 52963, 10000, 0, 10000]
+        ]
+      },
+      "2026-12": {
+        "people": [
+          ["Ali Usta", 61185, 6119, -3467, 2652],
+          ["Cem Usta", 132185, 45000, 0, 45000],
+          ["Veli Usta", 163296, 15000, 0, 15000]
+        ]
+      }
+    },
+    "invoices": [
+      {
+        "type": "quote",
+        "status": "final",
+        "n": 2,
+        "vat": 33334,
+        "pay": 206668
+      },
+      {
+        "type": "sales_invoice",
+        "status": "final",
+        "n": 5,
+        "vat": 139596,
+        "pay": 837581
+      }
+    ],
+    "debtors": [
+      ["Ayşe Kaya", 581033],
+      ["Filo A.Ş.", 1276127],
+      ["Mehmet Öz", 4054125],
+      ["Zeynep Ak", 4418033]
+    ],
+    "staff": [
+      { "kind": "advance", "n": 1, "a": 100000 },
+      { "kind": "commission", "n": 6, "a": 108804 }
+    ]
+  },
+  "rows": {
+    "asset_object": 4,
+    "asset_ownership": 4,
+    "asset_schema": 1,
+    "asset_search_row": 4,
+    "asset_type": 1,
+    "asset_type_revision": 1,
+    "attachment_schema": 1,
+    "commercialdocument_document": 7,
+    "commercialdocument_line": 25,
+    "commission_line": 16,
+    "commission_period": 2,
+    "commission_rule": 5,
+    "commission_schema": 1,
+    "employee_ledger_entry": 7,
+    "employee_schema": 1,
+    "employee_staff": 3,
+    "party_account": 4,
+    "party_allocation": 10,
+    "party_balance": 4,
+    "party_contact": 7,
+    "party_movement": 209,
+    "party_open_item": 33,
+    "party_schema": 1,
+    "product_axis": 4,
+    "product_axis_value": 14,
+    "product_component": 3,
+    "product_product": 6,
+    "product_schema": 1,
+    "product_search_row": 6,
+    "product_unit": 17,
+    "product_variant": 6,
+    "scheduling_schema": 1,
+    "service_external_job": 2,
+    "service_package": 1,
+    "service_package_use": 5,
+    "service_part_wait": 1,
+    "service_setting": 1,
+    "service_stage_work": 45,
+    "stock_balance": 3,
+    "stock_daily": 26,
+    "stock_item_cost": 3,
+    "stock_item_total": 3,
+    "stock_movement": 31,
+    "stock_reason": 29,
+    "stock_reservation": 37,
+    "stock_schema": 1,
+    "stock_summary": 3,
+    "stock_warehouse": 5,
+    "treasury_account": 2,
+    "treasury_balance": 2,
+    "treasury_movement": 11,
+    "treasury_schema": 1,
+    "treasury_session": 2,
+    "vehicle_profile": 4,
+    "workflow_transition": 111,
+    "workorder_coverage": 35,
+    "workorder_line": 109,
+    "workorder_type": 2,
+    "workorder_work_order": 35
+  },
+  "papers": []
+}

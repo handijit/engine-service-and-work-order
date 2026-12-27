@@ -11,6 +11,7 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { refuseInUse } from "../in-use";
 import { fieldOf, textOf } from "../values";
 import type {
   RecordServiceRow,
@@ -272,7 +273,13 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     get: getAccount,
     save: saveAccount,
     remove: ({ id, version }) => {
+      refuseInUse(world, "account", [id]);
       party.contacts.remove(contactOf(id), version);
+    },
+    // An import taken back: the "Önceki borcu" it wrote itself is no use of the card.
+    undoInsert: ({ id, version }) => {
+      refuseInUse(world, "account", [id]);
+      party.contacts.undoInsert(contactOf(id) as never, version);
     },
     restore: ({ id, version }) => {
       const removed = db

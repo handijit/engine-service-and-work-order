@@ -10,11 +10,7 @@ export type {
 
 export { createServiceDataHost } from "./sqlite/host";
 export type { OperationAnswer } from "./sqlite/operation";
-export {
-  SERVICE_SCHEMA_SQL,
-  SERVICE_TABLE,
-  SERVICE_TABLES,
-} from "./sqlite/schema";
+export { SERVICE_TABLE, SERVICE_TABLES } from "./sqlite/schema";
 export type {
   OutputProvider,
   ServiceRegistry,

@@ -1,3 +1,4 @@
+import type { SqlValue } from "@handijitcom/data/sqlite";
 import { addDays } from "@handijitcom/date";
 import type {
   CommercialDocument,
@@ -9,6 +10,7 @@ import {
   QUOTE_OPTION_LIMIT,
   QUOTE_TEMPLATE,
   serviceError,
+  withoutVat,
 } from "@handijitcom/engine-service-and-work-order";
 import type {
   QuoteState,
@@ -17,7 +19,9 @@ import type {
 import { lineNet } from "@handijitcom/domain-work-order";
 import { z } from "zod";
 
-import { ensureSeries } from "../documents";
+import { ensureSeries, searchedDocuments } from "../documents";
+import { namedAccount } from "../named-account";
+import { orderAmounts } from "../order-amount";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound } from "../world";
@@ -70,6 +74,14 @@ const stateOf = (
   if (quote.outcome === "lost") return "lost";
   return quote.decision === "considering" ? "considering" : "sent";
 };
+
+/** Whether the quote `d` of a query is open, as `stateOf` tells it: a draft, given or thought over. */
+const OPEN_SQL = `(d.status <> 'final' OR (
+  NOT EXISTS (SELECT 1 FROM commercialdocument_event s
+    WHERE s.document_id = d.id AND s.kind = 'superseded')
+  AND COALESCE((SELECT e.kind FROM commercialdocument_event e
+    WHERE e.document_id = d.id AND e.kind IN ('accepted', 'rejected', 'lost', 'considering')
+    ORDER BY e.created_at DESC, e.id DESC LIMIT 1), 'considering') = 'considering'))`;
 
 const lineOf = (line: DocumentLine): QuoteLine => ({
   id: line.id,
@@ -126,6 +138,7 @@ const optionsOf = (quote: CommercialDocument): QuoteOptionInput[] =>
 const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const { documents, party, product, workOrders } = world.services;
   const db = world.engine.context.db;
+  const amounts = orderAmounts(world);
   if (world.isModuleOn("sales"))
     ensureSeries(world, { prefix: "TKL", name: "Teklif", type: QUOTE });
 
@@ -175,22 +188,6 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       });
     return quote;
   };
-  const customerOf = (
-    accountId: string | null
-  ): { id: string; name: string; phone: string | null } => {
-    const account =
-      party.accounts.get(accountId as never) ??
-      notFound(world, "account", "accountNotFound");
-    const card = party.contacts.get(account.contactId) as {
-      name: string;
-      phoneE164: string;
-    };
-    return {
-      id: account.id,
-      name: card.name,
-      phone: card.phoneE164 === "" ? null : card.phoneE164,
-    };
-  };
   /** The work order an accepted quote became, if any. */
   const workOrderOf = (quoteId: string): { id: string; code: string } | null =>
     (db
@@ -238,9 +235,11 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       date: quote.date,
       validUntil: quote.validUntil,
       subject: quote.note as string,
+      // Only an earlier version's quote has its VAT on top of its prices.
+      isVatOnTop: !quote.pricesIncludeVat,
       state: stateOf(quote),
       decisionReason: quote.decisionReason,
-      customer: customerOf(quote.accountId),
+      customer: namedAccount(world, quote.accountId as string),
       selectedOption: quote.selectedOption,
       options: quote.options.map((option) => ({
         key: option.key,
@@ -286,40 +285,67 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       lines,
     });
 
-  /** The quotes, a chain as its latest revision; the open ones first, the newest first. */
-  const listOf = (query: { search?: string; accountId?: string }) => {
-    const found = documents.list({
-      types: [QUOTE],
-      ...query,
-      limit: 5_000,
-    }).rows;
-    const revised = new Set(
-      found.flatMap((row) => (row.revisionOf === null ? [] : [row.revisionOf]))
-    );
-    return found
-      .filter((row) => !revised.has(row.id))
-      .map((row) => {
-        const state = stateOf(row);
-        return {
-          id: row.id,
-          version: row.version,
-          number: row.number,
-          revision: row.revisionNo + 1,
-          date: row.date,
-          validUntil: row.validUntil,
-          // The engine writes every quote's subject (`sales.quote.create`), "" for none.
-          subject: row.note as string,
-          customer: customerOf(row.accountId),
-          grandTotal: row.totals.grandTotal,
-          state,
-          isOpen:
-            state === "draft" || state === "sent" || state === "considering",
-        };
-      })
-      .sort(
-        (a, b) =>
-          Number(b.isOpen) - Number(a.isOpen) || b.date.localeCompare(a.date)
-      );
+  /** The quotes asked for, a chain as its latest revision (alias `d`), and their values. */
+  const quotesOf = ({
+    search,
+    accountId,
+  }: {
+    search?: string | undefined;
+    accountId?: string | undefined;
+  }): { sql: string; params: SqlValue[] } => {
+    const found = searchedDocuments(db, search);
+    return {
+      sql: `commercialdocument_document d
+        WHERE d.type = '${QUOTE}' AND d.deleted_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM commercialdocument_document later
+            WHERE later.revision_of = d.id AND later.deleted_at IS NULL)
+          ${found.sql}
+          ${accountId === undefined ? "" : "AND d.account_id = ?"}`,
+      params: [
+        ...found.params,
+        ...(accountId === undefined ? [] : [accountId]),
+      ],
+    };
+  };
+  const countOf = (
+    query: Parameters<typeof quotesOf>[0]
+  ): { all: number; open: number } => {
+    const { sql, params } = quotesOf(query);
+    return db
+      .prepare(
+        `SELECT COUNT(*) AS "all", COALESCE(SUM(${OPEN_SQL}), 0) AS open FROM ${sql}`
+      )
+      .get(...params) as { all: number; open: number };
+  };
+
+  /** A page of the quotes: the open ones first, the newest first. */
+  const listOf = (query: Parameters<typeof quotesOf>[0], limit: number) => {
+    const { sql, params } = quotesOf(query);
+    const ids = db
+      .prepare(
+        `SELECT d.id AS id FROM ${sql}
+          ORDER BY ${OPEN_SQL} DESC, d.date DESC, d.number DESC, d.created_at DESC, d.id DESC LIMIT ?`
+      )
+      .all(...params, limit) as { id: string }[];
+    return ids.map(({ id: quoteId }) => {
+      const row = required(quoteId);
+      const state = stateOf(row);
+      return {
+        id: row.id,
+        version: row.version,
+        number: row.number,
+        revision: row.revisionNo + 1,
+        date: row.date,
+        validUntil: row.validUntil,
+        // The engine writes every quote's subject (`sales.quote.create`), "" for none.
+        subject: row.note as string,
+        customer: namedAccount(world, row.accountId as string),
+        grandTotal: row.totals.grandTotal,
+        state,
+        isOpen:
+          state === "draft" || state === "sent" || state === "considering",
+      };
+    });
   };
 
   const reasons = (): readonly string[] =>
@@ -347,12 +373,13 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             validUntil: quote.validUntil,
             subject: quote.note as string,
           },
-          customer: customerOf(quote.accountId),
+          customer: namedAccount(world, quote.accountId as string),
           options: quote.options.map((option, index) => ({
             heading: single
               ? "02 · KALEMLER"
               : `${String(index + 2).padStart(2, "0")} · ${option.name.toLocaleUpperCase("tr-TR")}`,
             totals: option.totals,
+            isVatOnTop: !quote.pricesIncludeVat,
             lines: quote.lines
               .filter((line) => line.option === option.key)
               .map((line, position) => ({
@@ -375,22 +402,13 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         limit: z.number().int().min(1).max(1000).default(200),
       }),
       run: ({ search, account, limit }) => {
-        const rows = listOf({
-          ...(search === undefined || search === "" ? {} : { search }),
-          ...(account === undefined ? {} : { accountId: account }),
-        });
-        return { rows: rows.slice(0, limit), total: rows.length };
+        const query = { search, accountId: account };
+        return { rows: listOf(query, limit), total: countOf(query).all };
       },
     }),
     "sales.quote.counts": operation({
       input: z.object({}).optional(),
-      run: () => {
-        const rows = listOf({});
-        return {
-          all: rows.length,
-          open: rows.filter((row) => row.isOpen).length,
-        };
-      },
+      run: () => countOf({}),
     }),
     "sales.quote.get": operation({
       input: z.object({ id }),
@@ -408,7 +426,8 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       }),
       undo: "Teklif hazırlandı",
       run: ({ account, subject, request }) => {
-        customerOf(account);
+        if (party.accounts.get(account as never) === null)
+          notFound(world, "account", "accountNotFound");
         const today = world.today();
         const days = world.setting("sales.validDays") as number;
         const draft = documents.createDraft({
@@ -478,8 +497,13 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             : (product.products.get(given.product as never) ??
               notFound(world, "product", "productNotFound"));
         const variant = card?.variants[0] as { salePrice: number } | undefined;
-        // The card's price as it is; the quote's prices have their VAT in them.
-        const fromCard = variant?.salePrice ?? null;
+        // The card's price as it is, the quote's prices with their VAT in them; an earlier
+        // version's quote takes it without the VAT.
+        const price = variant?.salePrice ?? null;
+        const fromCard =
+          price !== null && card !== null && !quote.pricesIncludeVat
+            ? withoutVat(price, card.vat.sale.rate)
+            : price;
         const description =
           given.description ?? (card === null ? "" : card.name);
         if (description === "")
@@ -774,6 +798,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         db.prepare(
           "UPDATE workorder_work_order SET origin_type = ?, origin_id = ? WHERE id = ?"
         ).run(QUOTE_RECORD, accepted.id, order.id);
+        if (!accepted.pricesIncludeVat) amounts.setPricedNet(order.id);
         const labour: (typeof accepted.lines)[number][] = [];
         for (const line of accepted.lines) {
           // The engine's quote lines are each an option's, in its price.
@@ -782,15 +807,16 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             line.item?.type === PRODUCT
               ? product.products.get(line.item.id as never)
               : null;
-          const units = line.quantity / ONE;
-          if (card?.kind === "service" && Number.isInteger(units)) {
-            // A Hizmet brings its parts (ux/oto-servis.md 1.11): once per unit quoted.
-            for (let unit = 0; unit < units; unit += 1)
-              call("workorder.line.addService", {
-                workOrder: order.id,
-                service: card.id,
-                price: line.unitPrice,
-              });
+          if (card?.kind === "service") {
+            // A Hizmet is a line by the words, the price and the quantity quoted, and brings its
+            // parts (ux/oto-servis.md 1.11).
+            call("workorder.line.addService", {
+              workOrder: order.id,
+              service: card.id,
+              description: line.description,
+              price: line.unitPrice,
+              quantity: line.quantity,
+            });
             continue;
           }
           if (line.unitCode === HOURS) {
@@ -799,7 +825,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           }
           call("workorder.line.add", {
             workOrder: order.id,
-            ...(card === null || card === undefined || card.kind === "service"
+            ...(card === null || card === undefined
               ? {}
               : { product: card.id }),
             description: line.description,
@@ -808,11 +834,8 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           });
         }
         if (labour.length > 0) {
-          // The quoted labours are the job's one amount, their words are what
+          // The labours quoted in words are the job's one amount, their words are what
           // is to be done.
-          const current = workOrders
-            .listLines({ workOrderId: order.id as never })
-            .find((line) => line.kind === "labour");
           const { workDone } = workOrders.getWorkOrder({
             id: order.id as never,
           }) as { workDone: string };
@@ -821,7 +844,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             unitPrice: labour.reduce(
               (sum, line) =>
                 sum + Math.round((line.unitPrice * line.quantity) / ONE),
-              current?.unitPrice ?? 0
+              0
             ),
             workDone: [workDone, ...labour.map((line) => line.description)]
               .filter(Boolean)

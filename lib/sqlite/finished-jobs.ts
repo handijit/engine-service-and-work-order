@@ -1,6 +1,7 @@
 import { createStore } from "@handijitcom/data/sqlite";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
 
+import { lineBase, orderAmounts } from "./order-amount";
 import { SERVICE_TABLE } from "./schema";
 import type { ServiceWorld } from "./world";
 
@@ -57,23 +58,40 @@ const FINISH_COST_SQL =
  */
 const finishLinesSql = (columns: string, where: string): string =>
   `SELECT ${columns} FROM service_job_finish f
-     JOIN (SELECT id, work_order_id, id AS line_id, kind, employee_id, item_id, quantity,
-         unit_price, discount_rate, NULL AS net FROM workorder_line WHERE deleted_at IS NULL) l
+     JOIN (SELECT id, work_order_id, id AS line_id, kind, employee_id, item_id, quantity, unit_code,
+         unit_price, discount_rate, vat_rate, NULL AS net FROM workorder_line WHERE deleted_at IS NULL) l
        ON l.work_order_id = f.work_order_id
      JOIN workorder_work_order w ON w.id = f.work_order_id
     WHERE f.deleted_at IS NULL AND f.kept_lines = 0 AND w.deleted_at IS NULL AND ${where}
    UNION ALL
    SELECT ${columns} FROM service_job_finish f
-     JOIN (SELECT id, finish_id, line_id, kind, employee_id, item_id, quantity,
-         0 AS unit_price, 0 AS discount_rate, net FROM service_job_finish_line
+     JOIN (SELECT id, finish_id, line_id, kind, employee_id, item_id, quantity, unit_code,
+         0 AS unit_price, 0 AS discount_rate, 0 AS vat_rate, net FROM service_job_finish_line
          WHERE deleted_at IS NULL) l
        ON l.finish_id = COALESCE(f.takes_back_id, f.id)
      JOIN workorder_work_order w ON w.id = f.work_order_id
     WHERE f.deleted_at IS NULL AND f.kept_lines = 1 AND w.deleted_at IS NULL AND ${where}`;
 
-/** A finish line's amount without the VAT (`finishLinesSql`). */
-const FINISH_LINE_NET_SQL =
-  "COALESCE(l.net, service_line_net(l.quantity, l.unit_price, l.discount_rate, w.currency))";
+/**
+ * A finish line's amount without its VAT (`finishLinesSql`): the prim's base. As its paper's row
+ * says it (`lineBase`); a job an earlier version priced net keeps the amount that version paid by.
+ */
+const FINISH_LINE_NET_SQL = `COALESCE(l.net, CASE (SELECT v.is_priced_net FROM service_work_order_vat v
+    WHERE v.work_order_id = f.work_order_id AND v.deleted_at IS NULL)
+  WHEN 1 THEN service_line_net(l.quantity, l.unit_price, l.discount_rate, w.currency)
+  WHEN 0 THEN service_line_base(l.quantity, l.unit_price, l.discount_rate, l.vat_rate, 0)
+  ELSE service_line_base(l.quantity, l.unit_price, l.discount_rate, l.vat_rate, 1) END)`;
+
+/**
+ * What was done on the job `alias`, in words: its services by name, then what is written. For the
+ * lists and the papers that have no table of its lines.
+ */
+const doneWorkSql = (alias: string): string =>
+  `(SELECT TRIM(COALESCE(group_concat(s.description, ', '), '')
+      || CASE WHEN COUNT(*) > 0 AND ${alias}.work_done <> '' THEN ', ' ELSE '' END
+      || ${alias}.work_done)
+     FROM (SELECT description FROM workorder_line WHERE work_order_id = ${alias}.id
+       AND kind = 'service' AND deleted_at IS NULL ORDER BY sort_order, id) s)`;
 
 type FinishedJobs = {
   /**
@@ -151,8 +169,11 @@ const finishedJobs = (world: ServiceWorld): FinishedJobs => {
           (key === "cost" && row.cost === null) || row[key] === facts[key]
     );
 
+  const amounts = orderAmounts(world);
   /** Takes a finish of an earlier day back on `day`, with its lines as they were. */
   const takeBack = (row: FinishRow, day: string): void => {
+    const isPricedNet = amounts.isPricedNet(row.work_order_id);
+    const isVatIncluded = amounts.isVatIncluded(row.work_order_id);
     for (const line of workOrders.listLines({ workOrderId: row.work_order_id }))
       lines.insert({
         finish_id: row.id,
@@ -161,7 +182,8 @@ const finishedJobs = (world: ServiceWorld): FinishedJobs => {
         employee_id: line.employeeId,
         item_id: line.itemId,
         quantity: line.quantity,
-        net: line.net,
+        unit_code: line.unitCode,
+        net: isPricedNet ? line.net : lineBase(line, isVatIncluded),
       });
     finishes.update(row.id, row.version, { kept_lines: true });
     finishes.insert({
@@ -222,4 +244,10 @@ const finishedJobs = (world: ServiceWorld): FinishedJobs => {
 };
 
 export type { FinishedJobs };
-export { FINISH_COST_SQL, FINISH_LINE_NET_SQL, finishedJobs, finishLinesSql };
+export {
+  doneWorkSql,
+  FINISH_COST_SQL,
+  FINISH_LINE_NET_SQL,
+  finishedJobs,
+  finishLinesSql,
+};

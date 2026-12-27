@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 
 import { sayError, useLoad, useService } from "../kit";
+import type { Load } from "../kit";
 import { CustomerField } from "./customer-field";
 
 /** Who a payer's invoice is made out to, as the operations take it. */
@@ -20,7 +21,7 @@ const useInvoiceRecipients = (
   isAsked: boolean
 ): {
   readonly recipients: readonly Recipient[];
-  readonly isReady: boolean;
+  readonly load: Load<unknown>;
   readonly fields: ReactElement | null;
 } => {
   const { call } = useService();
@@ -38,7 +39,7 @@ const useInvoiceRecipients = (
       payer: account,
       account: chosen[account] ?? account,
     })),
-    isReady: rows.length > 0,
+    load: payers,
     fields: !isAsked ? null : (
       <>
         {rows.map((payer) => {
@@ -53,7 +54,8 @@ const useInvoiceRecipients = (
                     : `Fatura alıcısı (${payer.name} payı)`
                 }
                 value={chosen[payer.account] ?? payer.account}
-                selectedName={payer.name}
+                // Another one chosen keeps its own name.
+                selectedName={isOther ? undefined : payer.name}
                 onChange={(account) =>
                   setChosen((known) => ({
                     ...known,
@@ -89,7 +91,6 @@ const InvoiceDialog = ({
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const submit = async (): Promise<void> => {
-    if (!asked.isReady) return;
     setSaving(true);
     try {
       const made = await call<readonly { number: string | null }[]>(
@@ -117,6 +118,7 @@ const InvoiceDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[asked.load]}
       size="compact"
       testId="invoice-dialog"
     >

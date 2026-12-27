@@ -9,6 +9,7 @@ import {
 import { normalizeImei } from "@handijitcom/tr";
 import { z } from "zod";
 
+import { refuseInUse } from "../in-use";
 import { fieldOf, textOf as text } from "../values";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import { ownerSetter } from "../ownership";
@@ -198,6 +199,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
       return id;
     },
     remove: ({ id, version }) => {
+      refuseInUse(world, "object", [id]);
       asset.objects.remove(id, version);
     },
   });

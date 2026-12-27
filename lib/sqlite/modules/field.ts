@@ -12,6 +12,7 @@ import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-or
 import { z } from "zod";
 
 import { jobAddress } from "../job-address";
+import { doneWorkSql } from "../finished-jobs";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound } from "../world";
@@ -200,7 +201,8 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     if (job.device === null) return "";
     const row = db
       .prepare(
-        `SELECT completed_on, work_done, complaint FROM workorder_work_order
+        `SELECT w.completed_on AS completed_on, ${doneWorkSql("w")} AS work_done,
+            w.complaint AS complaint FROM workorder_work_order w
           WHERE object_id = ? AND id <> ? AND deleted_at IS NULL AND completed_on IS NOT NULL
           ORDER BY completed_on DESC LIMIT 1`
       )
@@ -308,7 +310,13 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             address: job.address,
             device: job.device?.label ?? "",
             serial: job.device?.serial ?? "",
-            workDone: job.workDone,
+            workDone: (
+              db
+                .prepare(
+                  `SELECT ${doneWorkSql("w")} AS done FROM workorder_work_order w WHERE w.id = ?`
+                )
+                .get(orderId) as { done: string }
+            ).done,
           },
           checks: INSTALLATION_CHECKS,
         };

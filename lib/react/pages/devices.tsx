@@ -223,6 +223,7 @@ const DeviceDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[types]}
       testId="device-dialog"
     >
       <FormGrid>

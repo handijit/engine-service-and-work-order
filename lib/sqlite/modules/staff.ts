@@ -126,10 +126,12 @@ const staffOperations = (world: ServiceWorld): ModuleOps => {
                WHERE staff_id = ?1 AND deleted_at IS NULL)
              OR EXISTS (SELECT 1 FROM commission_line
                WHERE staff_id = ?1 AND deleted_at IS NULL)
-             OR EXISTS (SELECT 1 FROM workorder_line
-               WHERE employee_id = ?1 AND deleted_at IS NULL)
-             OR EXISTS (SELECT 1 FROM service_job_finish_line
-               WHERE employee_id = ?1 AND deleted_at IS NULL)
+             OR EXISTS (SELECT 1 FROM workorder_line l
+               JOIN workorder_work_order w ON w.id = l.work_order_id AND w.deleted_at IS NULL
+               WHERE l.employee_id = ?1 AND l.deleted_at IS NULL)
+             OR EXISTS (SELECT 1 FROM service_job_finish_line l
+               JOIN service_job_finish f ON f.id = l.finish_id AND f.deleted_at IS NULL
+               WHERE l.employee_id = ?1 AND l.deleted_at IS NULL)
              OR EXISTS (SELECT 1 FROM scheduling_resource r
                JOIN scheduling_allocation a ON a.resource_id = r.id
                WHERE r.subject_id = ?1 AND r.deleted_at IS NULL) AS isUsed`

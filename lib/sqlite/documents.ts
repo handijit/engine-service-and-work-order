@@ -1,4 +1,9 @@
-import type { CommercialDocument } from "@handijitcom/domain-commercial-document";
+import type { SqlValue } from "@handijitcom/data/sqlite";
+import type {
+  CommercialDocument,
+  DocumentSortKey,
+} from "@handijitcom/domain-commercial-document";
+import { documentSearchFilter } from "@handijitcom/domain-commercial-document/sqlite";
 import { countedMovementSql } from "@handijitcom/domain-treasury";
 import type {
   RecordDefinition,
@@ -82,9 +87,17 @@ const documentRow =
     ...extra(document),
   });
 
+/** What the package orders by, by the record's column. */
+const SORT_KEYS: Readonly<Record<string, DocumentSortKey>> = {
+  number: "number",
+  date: "date",
+  party_name: "party",
+  status: "status",
+};
+
 /**
  * A document record of one domain-commercial-document type over the package's service (an
- * invoice, a purchase order): its list (search, state, account and origin filters), its row, a
+ * invoice, a purchase order): its list (search, state, account and origin filters, every order), its row, a
  * draft's header saved (`header` names the fields a record changes; a final document refuses,
  * data's `DOCUMENT_FINAL`), a draft removed and brought back.
  */
@@ -109,7 +122,7 @@ const documentRecordOps = (
 ): ModuleOps => {
   const { documents } = world.services;
   return world.bridge(definition, {
-    list: ({ search, filters, offset, limit }) => {
+    list: ({ search, filters, sort, offset, limit }) => {
       const accounts = (filters.account ?? []) as readonly string[];
       const origins = (filters["work-order"] ?? []) as readonly string[];
       const page = documents.list({
@@ -122,6 +135,10 @@ const documentRecordOps = (
         ...(origin !== undefined && typeof origins[0] === "string"
           ? { origin: { type: origin, id: origins[0] } }
           : {}),
+        sort: {
+          by: SORT_KEYS[sort.field] as DocumentSortKey,
+          direction: sort.direction,
+        },
         offset,
         limit,
       });
@@ -142,6 +159,24 @@ const documentRecordOps = (
     },
     restore: ({ id, version }) => row(documents.restoreDraft(id, version)),
   });
+};
+
+/** The package's own search as a condition on the documents `d` of a query; "" asks nothing. */
+const searchedDocuments = (
+  db: ServiceWorld["engine"]["context"]["db"],
+  search = ""
+): { readonly sql: string; readonly params: readonly SqlValue[] } => {
+  const found = documentSearchFilter(
+    {
+      all: <T>(sql: string, ...params: SqlValue[]) =>
+        db.prepare(sql).all(...params) as T[],
+    },
+    search,
+    "d"
+  );
+  return found === null
+    ? { sql: "", params: [] }
+    : { sql: `AND ${found.sql}`, params: found.params };
 };
 
 /** A document of `type`; another is refused `WRONG_STATUS` with `reason`. */
@@ -193,6 +228,7 @@ export {
   ensureSeries,
   REFUNDED_SQL,
   requiredDocument,
+  searchedDocuments,
   INVOICE_DAYS_SQL,
   STANDS_SQL,
 };

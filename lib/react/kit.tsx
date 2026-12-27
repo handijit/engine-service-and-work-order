@@ -65,6 +65,8 @@ type Service = {
   readonly has: (module: ServiceModuleId) => boolean;
   /** Shows a document as it prints (Yazdır, PDF kaydet, Kapat: app-kit's `DocumentPreview`). */
   readonly print: (item: OutputItem) => Promise<void>;
+  /** As `printAll`; whether every document opened (one that could not is said already). */
+  readonly open: (items: readonly OutputItem[]) => Promise<boolean>;
   /** Shows several documents one after the other (a receipt, then its label). */
   readonly printAll: (
     items: readonly OutputItem[],
@@ -127,11 +129,14 @@ const ServiceProvider = ({
   );
   const value = useMemo((): Service => {
     const term = termOf(profile.terms);
-    const show = async (items: readonly OutputItem[]): Promise<void> => {
+    const open = async (items: readonly OutputItem[]): Promise<boolean> => {
+      let isOpen = true;
       for (const item of items) {
         const document = await render(item);
-        if (document !== null) enqueue(document, item);
+        if (document === null) isOpen = false;
+        else enqueue(document, item);
       }
+      return isOpen;
     };
     return {
       bridge,
@@ -141,8 +146,13 @@ const ServiceProvider = ({
       lower: (key) => term(key).toLocaleLowerCase("tr-TR"),
       profile,
       has: (module) => hasModule(profile, module),
-      print: (item) => show([item]),
-      printAll: (items) => show(items),
+      open,
+      print: async (item) => {
+        await open([item]);
+      },
+      printAll: async (items) => {
+        await open(items);
+      },
       show: (document) => enqueue(document, null),
       excel: async (item) => {
         try {
@@ -182,23 +192,6 @@ const useService = (): Service => {
   if (value === null)
     throw new Error("useService: no ServiceProvider above this screen");
   return value;
-};
-
-/** Writes a setting over the version it has (read first). */
-const saveSetting = async (
-  call: Service["call"],
-  key: string,
-  value: unknown
-): Promise<void> => {
-  const settings = await call<
-    Record<string, { value: unknown; version: number | null }>
-  >("core.settings.get", { keys: [key] });
-  const version = settings[key]?.version;
-  await call("core.settings.save", {
-    key,
-    value,
-    ...(version == null ? {} : { version }),
-  });
 };
 
 /** Reads one setting's value (null when it has none). */
@@ -510,7 +503,6 @@ export {
   WholeNumberInput,
   readSetting,
   Reference,
-  saveSetting,
   saveCell,
   sayError,
   sentenceOf,

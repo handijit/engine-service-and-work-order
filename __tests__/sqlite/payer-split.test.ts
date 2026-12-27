@@ -11,6 +11,7 @@ const line = (id: string, net: number, vatRate: number): SplitLine => ({
   discountRate: 0,
   vatRate,
   net,
+  coverageIncluded: true,
 });
 const net = (plan: { lines: readonly unknown[] }) =>
   (plan.lines as { kind: string; amount?: number; line?: SplitLine }[]).reduce(
@@ -77,5 +78,27 @@ describe("the payer split", () => {
         line("z", 0, 2000),
       ])
     ).toEqual([]);
+  });
+
+  // A job of a published version may have rows its coverage leaves out.
+  it("gives the customer the rows the coverage does not take", () => {
+    const own = { ...line("own", 20_000, 2000), coverageIncluded: false };
+    const lines = [line("a", 60_000, 2000), own, line("b", 40_000, 1000)];
+    const split = (type: string, capAmount: number | null = null) =>
+      splitPayers(
+        { type: type as "fleet", capAmount, deductible: null },
+        lines
+      );
+    for (const type of ["warranty", "contract"])
+      expect(split(type)).toEqual([
+        { payer: "customer", lines: [{ kind: "line", line: own }] },
+      ]);
+    expect(split("free_revisit")).toEqual([]);
+    expect(split("paid").map(net)).toEqual([120_000]);
+    expect(split("fleet").map((plan) => [plan.payer, net(plan)])).toEqual([
+      ["payer", 100_000],
+      ["customer", 20_000],
+    ]);
+    expect(split("fleet", 30_000).map(net)).toEqual([30_000, 90_000]);
   });
 });

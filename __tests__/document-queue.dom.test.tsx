@@ -20,7 +20,8 @@ vi.mock("@handijitcom/app-kit/program-react", () => ({
   useDocumentActions: () => actions,
 }));
 // app-kit's window is its own to test: here only what this package hands it.
-vi.mock("@handijitcom/app-kit/react", () => ({
+vi.mock("@handijitcom/app-kit/react", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   DocumentPreview: (props: {
     document: { html: string };
     notice?: ReactNode;
@@ -105,13 +106,10 @@ describe("a slip in the preview", () => {
     expect(kept()).toEqual([]);
   });
 
-  it.each([
-    ["Yazdır", "print"],
-    ["PDF kaydet", "pdf"],
-  ])("is kept once out: %s", async (name, by) => {
+  it.each(["Yazdır", "PDF kaydet"])("is kept once out: %s", async (name) => {
     await show();
     press(name);
-    await waitFor(() => expect(kept()).toEqual([{ items: [ITEM], by }]));
+    await waitFor(() => expect(kept()).toEqual([{ items: [ITEM] }]));
   });
 
   it("of a corrected job gives way to a new one, kept only when printed", async () => {
@@ -133,7 +131,7 @@ describe("a slip in the preview", () => {
     press("Yazdır");
     await waitFor(() =>
       expect(kept()).toEqual([
-        { items: [{ ...ITEM, params: { slip: "new" } }], by: "print" },
+        { items: [{ ...ITEM, params: { slip: "new" } }] },
       ])
     );
   });
@@ -162,7 +160,6 @@ describe("a slip in the preview", () => {
     expect(kept()).toEqual(
       Array.from({ length: 2 }, () => ({
         items: [{ ...ITEM, params: { slip: OLD } }],
-        by: "print",
       }))
     );
   });

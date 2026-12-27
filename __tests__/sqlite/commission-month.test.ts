@@ -11,7 +11,16 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { deliver, save, setLabour, SLOW, valueOf } from "../support/world";
+import { step } from "../support/parts";
+import {
+  deliver,
+  reportRows,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+  writer,
+} from "../support/world";
 
 vi.mock("electron", () => ({}));
 
@@ -29,7 +38,7 @@ let world: TestWorld;
 /** Called within the write of every event it is armed for. */
 let during: (() => void) | null;
 
-/** A job with a prim of 100,00 done in November, looked at in December. */
+/** A job of 1.200,00 with its VAT in it, a prim of 100,00, done in November, looked at in December. */
 beforeEach(() => {
   clock = NOVEMBER;
   during = null;
@@ -49,7 +58,7 @@ beforeEach(() => {
     rate: 1000,
   });
   const { id } = open();
-  setLabour(world, id, { unitPrice: 10_000_000, employee: usta });
+  setLabour(world, id, { unitPrice: 12_000_000, employee: usta });
   deliver(world, id);
   clock = DECEMBER;
 });
@@ -188,6 +197,93 @@ describe("a month's prim looked at", () => {
       expect(month()).toMatchObject(PRIM);
       await copied;
       expect(contentOf(path)).toEqual(before);
+    },
+    SLOW
+  );
+});
+
+describe("what a percent is taken of", () => {
+  it(
+    "is each row without its own VAT after its discount, as the proforma's row says, also once taken back",
+    () => {
+      clock = DECEMBER;
+      const { id: usta } = save(world, "staff.employee", { name: "Ali Usta" });
+      const { id: workOrder } = open();
+      const services = (
+        [
+          ["Fren bakımı", 12_000_000, 2000],
+          ["Rot ayarı", 11_000_000, 1000],
+          ["Balans", 7_115_713, 2000],
+          ["Boya", 24_000_000, 2000],
+        ] as const
+      ).map(([name, price, vatRate]) =>
+        valueOf<string>(
+          world.call("catalog.service.save", { name, price, vatRate })
+        )
+      );
+      save(world, "commission.rule", {
+        name: "Boya primi",
+        method: "percent",
+        rate: 500,
+        services: [services[3]],
+      });
+      save(world, "commission.rule", {
+        name: "Rot primi",
+        method: "per_job",
+        amount: 5_000,
+        services: [services[1]],
+      });
+      setLabour(world, workOrder, { unitPrice: 0, employee: usta });
+      for (const service of services)
+        valueOf(
+          world.call("workorder.line.addService", { workOrder, service })
+        );
+      // Only an earlier version's row has a discount: 10 % off 1.200,00.
+      const file = writer(world);
+      file
+        .prepare(
+          "UPDATE workorder_line SET discount_rate = 1000 WHERE description = 'Fren bakımı'"
+        )
+        .run();
+      file.close();
+      const [record] = valueOf<string[]>(
+        world.call("billing.proforma.fromWorkOrder", { workOrder })
+      );
+      const { html } = valueOf<{ html: string }>(
+        world.call("outputs.render", { output: "proforma", record })
+      );
+      const printed = [
+        ...html.matchAll(
+          /<tr><td>\d+<\/td>.*?<td class="num">([^<]*)<\/td><\/tr>/g
+        ),
+      ].map((row) => Number((row[1] as string).replace(/\D/g, "")));
+      // 1.080 / 1,20, 1.100 / 1,10, 711,57 / 1,20 and 2.400 / 1,20.
+      expect(printed).toEqual([90_000, 100_000, 59_297, 200_000]);
+      deliver(world, workOrder);
+      const paid = (month: string) =>
+        valueOf<{
+          entries: {
+            name: string;
+            baseAmount: number;
+            payableAmount: number;
+          }[];
+        }>(world.call("commission.month", { month })).entries.find(
+          ({ name }) => name === "Ali Usta"
+        );
+      // Ten per cent of two rows, five of the paint, and 50,00 for the job with the alignment.
+      expect(paid("2026-12")).toMatchObject({
+        payableAmount: 9_000 + 5_930 + 10_000 + 5_000,
+      });
+      const told = (day: string) =>
+        reportRows(world, "R24", { period: { from: day, to: day } })
+          .filter((row) => row.name === "Ali Usta")
+          .map((row) => row.labour_net);
+      const sum = printed.reduce((total, amount) => total + amount, 0);
+      expect(told("2026-12-14")).toEqual([sum]);
+      clock = Date.parse("2026-12-16T09:00:00.000Z");
+      step(world, workOrder, "reopen", "Eksik");
+      expect(told("2026-12-14")).toEqual([sum]);
+      expect(told("2026-12-16")).toEqual([-sum]);
     },
     SLOW
   );

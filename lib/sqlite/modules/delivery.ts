@@ -104,20 +104,23 @@ const deliveryOperations = (
       run: ({ workOrder }) => {
         const order = requiredOrder(workOrder);
         const debt = debts().orderDebt(order);
-        const due = (isVatIncluded: boolean): number =>
-          Math.max(
-            0,
-            debts().customerAmount(order, isVatIncluded) -
-              debt.amount +
-              debt.open
-          );
+        const amountOf = (isVatIncluded: boolean) => {
+          const amount = amounts.of(order.id, isVatIncluded);
+          const own = debts().customerAmount(order, isVatIncluded);
+          return {
+            ...amount,
+            due: Math.max(0, own - debt.amount + debt.open),
+            // What another pays of it (an insurer, a fleet).
+            others: Math.max(0, amount.gross - own),
+          };
+        };
         return {
           version: order.version,
           // The job as it comes to with the VAT in its prices and on top of them, and what the
           // customer still owes of it in each.
           isVatIncluded: amounts.isVatIncluded(order.id),
-          vatIncluded: { ...amounts.of(order.id, true), due: due(true) },
-          vatOnTop: { ...amounts.of(order.id, false), due: due(false) },
+          vatIncluded: amountOf(true),
+          vatOnTop: amountOf(false),
           dueOn: debt.dueOn,
           isWaitingForParts: order.status === "awaiting_parts",
           kept: keptOf(order.id).map((item) => item.label),

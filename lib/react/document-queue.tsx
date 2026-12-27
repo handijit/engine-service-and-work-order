@@ -1,13 +1,6 @@
 import { useDocumentActions } from "@handijitcom/app-kit/program-react";
-import { DocumentPreview } from "@handijitcom/app-kit/react";
-import {
-  Alert,
-  Button,
-  formatDate,
-  Select,
-  UISize,
-  UIVariant,
-} from "@handijitcom/ui";
+import { DocumentPreview, WriteButton } from "@handijitcom/app-kit/react";
+import { Alert, formatDate, Select, UISize, UIVariant } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
@@ -57,7 +50,7 @@ const SlipNotice = ({
   readonly given: Slips;
   /** The slip in sight. */
   readonly shown: string;
-  readonly onShow: (slip: string) => void;
+  readonly onShow: (slip: string) => Promise<void>;
 }): ReactElement | null => {
   const isGiven = slips.some((each) => each.slip === shown);
   const options = [
@@ -81,14 +74,15 @@ const SlipNotice = ({
         <Alert
           tone="info"
           action={
-            <Button
+            <WriteButton
               type="button"
+              isWrite={false}
               variant={UIVariant.SECONDARY}
               size={UISize.SMALL}
               onClick={() => onShow(NEW_SLIP)}
             >
               Güncel bilgilerle yeni fiş kes
-            </Button>
+            </WriteButton>
           }
         >
           Kayıt bu fişten sonra değişti. Yeni fiş bugünün tarihiyle çıkar; bu
@@ -101,7 +95,7 @@ const SlipNotice = ({
           options={options}
           value={shown}
           onChange={(slip) => {
-            if (slip !== null) onShow(slip);
+            if (slip !== null) void onShow(slip);
           }}
         />
       ) : null}
@@ -148,10 +142,10 @@ const QueuedPreview = ({
       isCurrent = false;
     };
   }, [call, item, round]);
-  const keep = async (by: "print" | "pdf"): Promise<void> => {
+  const keep = async (): Promise<void> => {
     if (asked === null) return;
     // A company file that takes no writes keeps nothing: the paper is out all the same.
-    await call("outputs.keep", { items: [asked], by }).catch(() => undefined);
+    await call("outputs.keep", { items: [asked] }).catch(() => undefined);
     // The new slip is the job's own from here on; an older one stays the one in sight.
     if (asked.params?.slip === NEW_SLIP) setShown((now) => ({ ...now, item }));
     setRound((value) => value + 1);
@@ -181,18 +175,18 @@ const QueuedPreview = ({
           <SlipNotice
             given={given}
             shown={typeof slip === "string" ? slip : given.current}
-            onShow={(next) => void show(next)}
+            onShow={show}
           />
         )
       }
       onPrint={async (request) => {
         const answer = await onPrint(request);
-        if (answer.printed) await keep("print");
+        if (answer.printed) await keep();
         return answer;
       }}
       onSavePdf={async (request) => {
         const answer = await onSavePdf(request);
-        if (answer.fileName !== null) await keep("pdf");
+        if (answer.fileName !== null) await keep();
         return answer;
       }}
       loadPreview={loadPreview}

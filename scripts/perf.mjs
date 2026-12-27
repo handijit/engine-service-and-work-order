@@ -4,19 +4,36 @@
 // coverage, workflow history and the invoices of the finished ones) are written straight into the
 // domain tables in one transaction. Each target operation is timed (one warm-up, then the median
 // of five) against its limit. It always exits 0: a miss is printed, not failed.
+// Then every report as a flat list, and the day end's screens over two years of payments: of a till
+// whose day was never closed and of one closed every evening.
+// PERF_KEEP=<file> keeps the file once its papers are in and measures nothing: `perf-again.mjs`
+// measures over it.
 // PERF_TRY_INDEXES=1 measures again after the candidate indexes below are created on this file.
+import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { initialValues } from "@handijitcom/report";
 
 import { createTestWorld } from "../build/testing.mjs";
+import {
+  closeDay,
+  firstDayEnd,
+  listTargets,
+  measure as timed,
+  orderTargets,
+  reportTargets,
+  tillTargets,
+} from "./perf-tools.mjs";
 
-const ORDERS = 100_000;
-const LINES = 1_000_000;
+/** `PERF_PART=100`: a hundredth of the volume, to try the script itself. */
+const PART = Number(process.env.PERF_PART ?? 1);
+const KEEP = process.env.PERF_KEEP;
+const measure = KEEP === undefined ? timed : () => undefined;
+const ORDERS = 100_000 / PART;
+const LINES = 1_000_000 / PART;
 const PARTIES = 1_500;
 const DAYS = 730;
-const RUNS = 5;
 const NOW = Date.parse("2026-12-13T09:00:00.000Z");
 const DAY = 86_400_000;
 
@@ -163,6 +180,15 @@ const types = [
 ].map(([code, name]) => save("workorder.type", { code, name }));
 /** A job's one labour amount (`Price4`). */
 const LABOURS = [5_000_000, 6_000_000, 12_500_000, 1_500_000];
+/** Who works on the jobs, and the prim they get of the labour. */
+const staff = ["Ali Usta", "Veli Usta", "Hasan Usta", "Murat Usta"].map(
+  (name) => save("staff.employee", { name }).id
+);
+save("commission.rule", {
+  name: "İşçilik primi",
+  method: "percent",
+  rate: 1000,
+});
 const plates = new Set();
 const parties = [];
 for (let n = 0; n < PARTIES; n++) {
@@ -241,6 +267,7 @@ const lineInsert = insert("workorder_line", [
   "discount_rate",
   "vat_rate",
   "unit_cost",
+  "employee_id",
   "coverage_included",
   "approval_status",
   "note",
@@ -479,6 +506,7 @@ for (let n = 0; n < ORDERS; n++) {
       0,
       2000,
       line[3],
+      sort === 0 ? pick(staff) : null,
       1,
       "not_required",
       "",
@@ -730,16 +758,6 @@ console.log(
 );
 
 // --- The measurement -----------------------------------------------------------------------------
-const median = (fn) => {
-  fn();
-  const times = [];
-  for (let run = 0; run < RUNS; run++) {
-    const begin = performance.now();
-    fn();
-    times.push(performance.now() - begin);
-  }
-  return times.sort((a, b) => a - b)[Math.floor(RUNS / 2)];
-};
 const reportPage = (code) => {
   const id = `service.${code.toLowerCase()}`;
   const opened = valueOf("dashboard.report.get", { id });
@@ -751,6 +769,26 @@ const reportPage = (code) => {
     const page = valueOf("dashboard.report.page", { id, request });
     if (page.rows.length === 0) throw new Error(`${code}: no rows`);
   };
+};
+/** Ayın primi as its screen opens; every person of the month is there. */
+const primOf = (month) => () => {
+  const { entries } = valueOf("commission.month", { month });
+  if (entries.length !== staff.length) throw new Error(`${month}: no prim`);
+  return entries;
+};
+/** The last twelve months approved, as a year of use leaves them. */
+const approveYear = () => {
+  const [year, number] = dayOf(NOW).split("-").map(Number);
+  for (let back = 12; back >= 1; back--) {
+    const month = dayOf(Date.UTC(year, number - 1 - back, 1)).slice(0, 7);
+    valueOf("commission.period.approve", {
+      month,
+      expected: primOf(month)().map(({ staffId, payableAmount }) => ({
+        staffId,
+        amount: payableAmount,
+      })),
+    });
+  }
 };
 const sample = parties[Math.floor(PARTIES / 3)];
 /** A search's hits hold one of `kind`, or the measurement is void. */
@@ -810,44 +848,323 @@ const targets = [
       valueOf("workorder.timeline", { id: sampleOrder.id });
     },
   ],
+  ["prim: open month, no month approved", 300, primOf("2026-12")],
+  ["prim: whole month, no month approved", 300, primOf("2026-10")],
   ["report R01 first page", 1000, reportPage("R01")],
   ["report R02 first page", 1000, reportPage("R02")],
   ["report R16 first page", 1000, reportPage("R16")],
+  ["report R24 first page", 1000, reportPage("R24")],
   ["report R33 first page", 1000, reportPage("R33")],
 ];
-const measure = (title) => {
-  console.log(`\n${title}`);
+/** The same screen after a year of approvals. */
+const primTargets = [
+  ["prim: open month, 12 approved", 300, primOf("2026-12")],
+  ["prim: approved month, 12 approved", 300, primOf("2026-11")],
+  ["prim: whole open month, 12 approved", 300, primOf("2025-11")],
+];
+measure("S28 timings (median of 5 after one warm-up)", targets);
+if (KEEP === undefined) {
+  const approving = performance.now();
+  approveYear();
   console.log(
-    `${"Operation".padEnd(44)} ${"Median ms".padStart(10)} ${"Target".padStart(7)}  Result`
+    `\nTwelve months approved in ${((performance.now() - approving) / 1000).toFixed(1)} s`
   );
-  const misses = [];
-  for (const [name, limit, fn] of targets) {
-    let ms;
-    try {
-      ms = median(fn);
-    } catch (error) {
-      console.log(
-        `${name.padEnd(44)} ${"error".padStart(10)} ${String(limit).padStart(7)}  FAIL (${error.message})`
-      );
-      misses.push(name);
-      continue;
-    }
-    const pass = ms <= limit;
-    if (!pass) misses.push(name);
-    console.log(
-      `${name.padEnd(44)} ${ms.toFixed(1).padStart(10)} ${String(limit).padStart(7)}  ${pass ? "pass" : "FAIL"}`
-    );
-  }
-  console.log(
-    misses.length === 0 ? "Every target met." : `MISSED: ${misses.join("; ")}`
-  );
+}
+measure("Prim after a year of approvals", primTargets);
+// --- The till over the years ---------------------------------------------------------------------
+const today = dayOf(NOW);
+const asked = { today, day: "2026-11-10", name: "Yılmaz" };
+if (KEEP === undefined)
+  measure("Every report, a flat list", reportTargets(world, asked));
+
+/** Works on the file itself, the world closed over it opened anew after. */
+const inFile = (work) => {
+  const file = new DatabaseSync(join(world.directory, "data", "service.db"));
+  file.exec("PRAGMA foreign_keys = OFF; BEGIN");
+  work(file);
+  file.exec("COMMIT");
+  file.close();
+  world.restart();
 };
-measure("S28 timings (median of 5 after one warm-up)");
+/** A copy of a row the engine wrote, with what differs. */
+const copier = (file, table, sample) => {
+  const columns = Object.keys(sample);
+  const statement = file.prepare(
+    `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`
+  );
+  return (more) =>
+    statement.run(...columns.map((column) => ({ ...sample, ...more })[column]));
+};
+// A given quote and an issued purchase order through the engine; the rest are copies of theirs.
+const PAPERS = 20_000 / PART;
+const paperSamples = () => {
+  const { id: quote } = valueOf("sales.quote.create", {
+    account: sample.account,
+    subject: "Fren bakımı",
+  });
+  const lineOf = { quantity: 10_000, unitPrice: 5_000_000 };
+  valueOf("sales.quote.line.save", {
+    id: quote,
+    version: valueOf("sales.quote.get", { id: quote }).version,
+    option: "s1",
+    kind: "part",
+    description: "Fren balatası",
+    ...lineOf,
+  });
+  valueOf("sales.quote.give", {
+    id: quote,
+    version: valueOf("sales.quote.get", { id: quote }).version,
+  });
+  const supplier = save("party.account", {
+    name: "Yedek Parça A",
+    kind: "corporate",
+  }).id;
+  const products = Array.from(
+    { length: 100 },
+    (_, n) =>
+      save("catalog.product", {
+        code: `P${n}`,
+        name: `Fren balatası ${n}`,
+        kind: "stock",
+        unit: "adet",
+        sale_price: 6_000_000,
+        purchase_price: 4_000_000,
+        vat_rate: 2000,
+      }).id
+  );
+  const [purchase] = valueOf("parts.purchaseOrder.draft", {
+    items: [{ supplier, product: products[0], ...lineOf }],
+  });
+  valueOf("parts.purchaseOrder.issue", {
+    id: purchase,
+    version: valueOf("parts.purchase-order:get", purchase).version,
+  });
+  const [{ id: line }] = valueOf("parts.purchaseOrder.lines", {
+    id: purchase,
+  }).lines;
+  valueOf("parts.receive", {
+    order: purchase,
+    lines: [{ line, quantity: 4_000 }],
+  });
+  const [{ id: receipt }] = valueOf("parts.purchaseOrder.lines", {
+    id: purchase,
+  }).receipts;
+  return [quote, purchase, receipt];
+};
+const papers = paperSamples();
+const variants = world.read(
+  "SELECT v.id AS id FROM product_variant v JOIN product_product p ON p.id = v.product_id WHERE p.code GLOB 'P[0-9]*' ORDER BY p.code"
+);
+/** Each order's line, for the receipt that brings it. */
+const orderLines = [];
+inFile((file) => {
+  for (const paper of papers) {
+    const rowsOf = (table, column) =>
+      file
+        .prepare(
+          `SELECT * FROM commercialdocument_${table} WHERE ${column} = ?`
+        )
+        .all(paper);
+    const [document] = rowsOf("document", "id");
+    const copy = copier(file, "commercialdocument_document", document);
+    const under = ["line", "tax", "event"].flatMap((table) =>
+      rowsOf(table, "document_id").map((each) =>
+        copier(file, `commercialdocument_${table}`, each)
+      )
+    );
+    for (let n = 0; n < PAPERS; n++) {
+      const at = start + Math.floor((n * DAYS * DAY) / PAPERS);
+      const party = parties[n % PARTIES];
+      const id = uuid(at);
+      const number = `${document.number}-${n}`;
+      const times = { created_at: iso(at), updated_at: iso(at) };
+      copy({
+        ...times,
+        id,
+        number,
+        date: dayOf(at),
+        account_id: party.account,
+        party_name: party.name,
+        search: `${fold(number)} ${fold(party.name)}`,
+      });
+      for (const each of under) {
+        const own = uuid(at);
+        // An order's part, one after another; its receipt names the order's line.
+        const isOrder = document.type === "purchase_order";
+        if (isOrder) orderLines[n] ??= own;
+        each({
+          ...times,
+          id: own,
+          document_id: id,
+          ...(document.direction === "purchase"
+            ? { item_id: variants[n % variants.length].id }
+            : {}),
+          ...(document.type === "purchase_dispatch"
+            ? { source_line_id: orderLines[n] }
+            : {}),
+        });
+      }
+    }
+  }
+});
+// A yearly plan of every vehicle, called each two months: the last call still to make.
+const plans = parties.map(
+  ({ object }) =>
+    save("asset.plan", {
+      object,
+      name: "Yıllık bakım",
+      interval_unit: "month",
+      interval_every: 12,
+      start_on: dayOf(start),
+      reminder_days: 15,
+    }).id
+);
+const CALLS = 12;
+inFile((file) => {
+  const call = file.prepare(
+    `INSERT INTO service_recall (id, created_at, updated_at, source_type, source_id, account_id,
+       object_id, reason_code, due_on, status) VALUES (?, ?, ?, 'asset.plan_rule', ?, ?, ?, 'maintenance', ?, ?)`
+  );
+  parties.forEach(({ account, object }, n) => {
+    for (let back = CALLS; back > 0; back--) {
+      const at = NOW - (back - 1) * 60 * DAY - (n % 60) * DAY;
+      call.run(
+        uuid(at),
+        iso(at),
+        iso(at),
+        plans[n],
+        account,
+        object,
+        dayOf(at),
+        back === 1 ? "listed" : "converted"
+      );
+    }
+  });
+});
+console.log(
+  `\nThe papers: ${PAPERS} quotes, ${PAPERS} purchase orders, each received in part, and ${PARTIES * CALLS} calls`
+);
+if (KEEP !== undefined) {
+  const file = new DatabaseSync(join(world.directory, "data", "service.db"));
+  file.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  file.close();
+  copyFileSync(join(world.directory, "data", "service.db"), KEEP);
+  world.close();
+  console.log(`Kept: ${KEEP}`);
+  process.exit(0);
+}
+measure("Orders and calls", orderTargets(world, asked));
+measure("The document lists", listTargets(world, asked));
+
+// One payment of each kind through the engine; the rest are copies of theirs.
+for (const method of ["cash", "card", "wire_transfer"])
+  valueOf("billing.payment.collect", {
+    account: sample.account,
+    amount: 100_000,
+    method,
+  });
+const PAYMENTS = 100_000 / PART;
+let opened;
+inFile((file) => {
+  const samples = file
+    .prepare("SELECT * FROM treasury_movement WHERE deleted_at IS NULL")
+    .all();
+  const copies = samples.map((each) => copier(file, "treasury_movement", each));
+  for (let n = 0; n < PAYMENTS; n++) {
+    const at = start + Math.floor((n * DAYS * DAY) / PAYMENTS);
+    const party = parties[n % PARTIES];
+    copies[n % 10 < 7 ? 0 : (n % 2) + 1]({
+      id: uuid(at),
+      created_at: iso(at),
+      updated_at: iso(at),
+      number: null,
+      date: dayOf(at),
+      value_date: null,
+      party_account_id: party.account,
+      party_name: party.name,
+      party_movement_id: null,
+      group_id: null,
+      session_id: null,
+      source_type: null,
+      source_id: null,
+      printed_series: null,
+      printed_no: null,
+      search: fold(party.name),
+    });
+  }
+  file.exec(`UPDATE treasury_balance SET
+    balance = (SELECT SUM(amount) FROM treasury_movement m WHERE m.account_id = treasury_balance.account_id),
+    balance_base = (SELECT SUM(amount_base) FROM treasury_movement m WHERE m.account_id = treasury_balance.account_id)`);
+});
+console.log(`\nThe till: ${PAYMENTS} payments over ${DAYS} days`);
+firstDayEnd(world);
+measure("Never opened a day before", tillTargets(world, asked));
+
+// The day opened long ago and never closed: all the years are in it.
+inFile((file) => {
+  opened = file
+    .prepare("SELECT * FROM treasury_session WHERE status = 'open'")
+    .get();
+  file
+    .prepare(
+      `UPDATE treasury_session SET opening_count = 0, opening_date = ?, opened_at = ? WHERE id = ?`
+    )
+    .run(dayOf(start), iso(start), opened.id);
+  file
+    .prepare("UPDATE treasury_movement SET session_id = ? WHERE account_id = ?")
+    .run(opened.id, opened.account_id);
+});
+measure("One day open for two years", tillTargets(world, asked));
+closeDay(world, "day end: the first close, two years in it");
+
+// Closed every evening.
+inFile((file) => {
+  const close = copier(
+    file,
+    "treasury_session",
+    file.prepare("SELECT * FROM treasury_session").get()
+  );
+  const move = file.prepare(
+    "UPDATE treasury_movement SET session_id = ? WHERE account_id = ? AND date = ?"
+  );
+  file.exec("UPDATE treasury_movement SET session_id = NULL");
+  file.exec("DELETE FROM treasury_session");
+  for (let back = DAYS; back >= 0; back--) {
+    const at = NOW - back * DAY;
+    const id = uuid(at);
+    const isOpen = back === 0;
+    close({
+      id,
+      created_at: iso(at),
+      updated_at: iso(at),
+      opened_at: iso(at),
+      opening_date: dayOf(at),
+      opening_count: 0,
+      ...(isOpen
+        ? {
+            status: "open",
+            closed_at: null,
+            closing_date: null,
+            expected: null,
+            counted: null,
+            difference: null,
+          }
+        : { closed_at: iso(at + DAY / 3), closing_date: dayOf(at) }),
+    });
+    move.run(id, opened.account_id, dayOf(at));
+  }
+});
+measure("Closed every evening", tillTargets(world, asked));
+closeDay(world, "day end: the close of one day");
+
 if (process.env.PERF_TRY_INDEXES === "1" && TRY_INDEXES.length > 0) {
   const tuning = new DatabaseSync(join(world.directory, "data", "service.db"));
   for (const sql of TRY_INDEXES) tuning.exec(sql);
   tuning.close();
   world.restart();
-  measure(`With the candidate indexes:\n  ${TRY_INDEXES.join("\n  ")}`);
+  measure(
+    `With the candidate indexes:\n  ${TRY_INDEXES.join("\n  ")}`,
+    targets
+  );
 }
 world.close();

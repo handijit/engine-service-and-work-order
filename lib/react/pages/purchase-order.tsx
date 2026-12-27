@@ -88,8 +88,7 @@ const PurchaseOrderPage = ({
           {
             id: "print",
             label: "Siparişi yazdır",
-            onSelect: () =>
-              void print({ output: "purchase-order", record: id }),
+            onSelect: () => print({ output: "purchase-order", record: id }),
           },
         ]}
         activeTabId={tab}

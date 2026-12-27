@@ -45,15 +45,21 @@ with program-docs `ORTAK.md`; this README says what the package has.
   what is paid is collected, the rest goes on credit with its day (`dueOn`), its invoice is
   issued when asked, and it is handed over and closed; one whose kept goods stay closes with the
   last of them handed back. A field job waits for its day ("Açık") and ends the same way ("İşi
-  bitir"). "Parça bekliyor" is a mark on the job (`workorder.partsWaiting.set`). Its table holds
-  parts alone, each typed in its cells; under it one labour amount, one staff member and what was
-  done (`workorder.labour.save`). A picked service adds its price to the labour, its words to
-  what was done and its parts to the table (`workorder.line.addService`). Prices are kept as they
+  bitir"). "Parça bekliyor" is a mark on the job (`workorder.partsWaiting.set`). Parçalar
+  holds its parts, Hizmetler its services, each typed in its cells; under them one labour amount
+  for work of no list, one staff member and what was done (`workorder.labour.save`). A picked
+  service is a row by its own name and price, its card's words join what was done and its parts are
+  rows of Parçalar (`workorder.line.addService`); the staff member and the prim are the services'
+  and the labour's together. Prices are kept as they
   are typed; whether the VAT is in them or comes on top is asked once, in Teslim et
   (`vatIncluded`), and the job, its debt and its invoice come to the same kuruş
   (`service_work_order_amount`).
-- **An earlier version's file** is not read: it is set aside as it is, the program opens an empty
-  one and says where the old one lies (`core.earlierFile`).
+- **An earlier version's file** is brought to today's tables, whichever published version wrote it,
+  in one transaction and only after the copy taken before it is read back whole; a failure leaves the
+  file as it was and says so. Balances, tills, stock, the months' reports and prims, invoices and
+  debts stay to the kuruş; what has no place on a screen any more is in the job's note. A file left
+  beside the open one comes back by itself while nobody has written in the open one; else the user is
+  asked with what each has (`core.earlierFile`, `core.earlierFile.open`).
 - **The tyre hotel** (`safekeeping`, lastik oteli): Takım kabul (a set into a bin, its label
   printed), Lastik deposu (the sets kept, the ones going out today, the racks' occupancy, the
   season's invitations, the uncollected), a set's page with its hand-back by its scanned label,
@@ -151,7 +157,7 @@ with program-docs `ORTAK.md`; this README says what the package has.
 | Entry                                        | Runs in          | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | -------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@handijitcom/engine-service-and-work-order` | every process    | Module catalog (`SERVICE_MODULES`, `assertModuleSet`), records (`ACCOUNT`, `WORK_ORDER`, `INVOICE`, …), outputs (`SERVICE_OUTPUTS`), operation names and channel rules, permissions, terms, texts, refusals (`serviceError`)                                                                                                                                                                                                                                                                                |
-| `…/sqlite`                                   | the data process | `serveServiceDataProcess` (a program's data entry), `createServiceDataHost` (with the `documentStylesheet` and the sector's `sample` script), `workshopSampleScript` (a sector's sample from its lists; `SERVICE_SAMPLE_SCRIPT` is the engine's own), `SERVICE_SCHEMA_SQL`, `SERVICE_MIGRATION_CHAIN`                                                                                                                                                                                                       |
+| `…/sqlite`                                   | the data process | `serveServiceDataProcess` (a program's data entry), `createServiceDataHost` (with the `documentStylesheet` and the sector's `sample` script), `workshopSampleScript` (a sector's sample from its lists; `SERVICE_SAMPLE_SCRIPT` is the engine's own), `SERVICE_MIGRATION_CHAIN`                                                                                                                                                                                                                             |
 | `…/react`                                    | the renderer     | `ServiceProgram({ bridge, profile, name, glyph, help })`: the first start, then app-kit's `ProgramFrame` with the profile's menu and the screens on app-kit's templates (Bugün `HomePage`; the intake `Wizard`; work orders, workshop, customers and objects, parts, invoices as `ListPage`; a work order, a customer, an object, an invoice as `RecordPage` with its `NextStepBar`; the cash close `Wizard`; `ReportsList`; `SettingsPage` with `BackupSettings`); `useService` for a program's own screen |
 | `…/main`                                     | Electron main    | `serviceProgramOptions({ modules, settings, setup })`: the engine's part of app-kit's `startProgram` (the page's channels and those that write, the modules' jobs the sector's settings want, the attachments in the backup, the `extension` of printing, attachments and files, the sector's install); `createServiceExtensionHandlers`, `SERVICE_CONTRACT`, `MAIN_WRITE_CHANNELS`                                                                                                                         |
 | `…/preload`                                  | Electron preload | `exposeServiceProgramBridge()`: app-kit's `exposeProgramBridge` with the engine's main-side channels (`SERVICE_BRIDGE_EXTRA`)                                                                                                                                                                                                                                                                                                                                                                               |

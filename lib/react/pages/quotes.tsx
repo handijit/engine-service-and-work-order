@@ -11,12 +11,14 @@ import {
   useLanding,
   useNavigation,
   WriteFormDialog,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
 import {
   OPEN_QUOTE_STATES,
   QUOTE_OPTION_LIMIT,
   QUOTE_STATES,
 } from "@handijitcom/engine-service-and-work-order";
+import type { RecordAction } from "@handijitcom/app-kit/react";
 import type { QuoteState } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
@@ -38,7 +40,7 @@ import {
   toast,
   UIVariant,
 } from "@handijitcom/ui";
-import type { MenuItem } from "@handijitcom/ui";
+import type {} from "@handijitcom/ui";
 import {
   dateCell,
   moneyCell,
@@ -46,7 +48,7 @@ import {
   textCell,
 } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   fieldError,
@@ -96,6 +98,8 @@ type Quote = {
   readonly date: string;
   readonly validUntil: string | null;
   readonly subject: string;
+  /** An earlier version's quote: its prices are without the VAT, which comes on top. */
+  readonly isVatOnTop: boolean;
   readonly state: QuoteState;
   readonly decisionReason: string | null;
   readonly customer: { readonly id: string; readonly name: string };
@@ -416,6 +420,11 @@ const QuoteLineDialog = ({
   const { call, term } = useService();
   const [kind, setKind] = useState<"labour" | "part">(line?.kind ?? "labour");
   const [cards, setCards] = useState<readonly Card[]>([]);
+  // What the last card filled in: the next one's words and price take its place, typed ones stay.
+  const filled = useRef({
+    description: line?.product == null ? "" : line.description,
+    price: line?.product == null ? "" : priceText(line.unitPrice),
+  });
   const [product, setProduct] = useState<string | null>(
     line?.product?.id ?? null
   );
@@ -441,12 +450,32 @@ const QuoteLineDialog = ({
     );
   };
   useEffect(() => search(""), [kind]); // eslint-disable-line react-hooks/exhaustive-deps -- per kind
+  /** A card's words and price into the fields; without them, what the last one wrote goes. */
+  const fill = (card: Card | undefined): void => {
+    const last = filled.current;
+    // The server prices a card on a quote without the VAT; a given price is typed over it.
+    const isServerPriced = quote.isVatOnTop;
+    const next = {
+      description: card?.name ?? "",
+      price:
+        card === undefined || card.sale_price === null || isServerPriced
+          ? ""
+          : priceText(card.sale_price),
+    };
+    filled.current = next;
+    if (card !== undefined || description === last.description)
+      setDescription(next.description);
+    if (
+      next.price !== "" ||
+      price === last.price ||
+      (card !== undefined && isServerPriced)
+    )
+      setPrice(next.price);
+  };
   const pick = (picked: string | null): void => {
     setProduct(picked);
     const card = cards.find((each) => each.id === picked);
-    if (card === undefined) return;
-    setDescription(card.name);
-    if (card.sale_price !== null) setPrice(priceText(card.sale_price));
+    if (card !== undefined || picked === null) fill(card);
   };
   const submit = async (): Promise<void> => {
     const qty = parseQuantity(quantity);
@@ -529,13 +558,14 @@ const QuoteLineDialog = ({
                   id={props.id}
                   label="Tür"
                   options={[
-                    { value: "labour", label: "İşçilik" },
+                    { value: "labour", label: "Hizmet ya da işçilik" },
                     { value: "part", label: "Parça" },
                   ]}
                   value={kind}
                   onChange={(value) => {
                     setKind(value === "part" ? "part" : "labour");
                     setProduct(null);
+                    fill(undefined);
                   }}
                 />
               )}
@@ -550,11 +580,25 @@ const QuoteLineDialog = ({
                 <Combobox<string>
                   id={props.id}
                   label={fromList}
-                  options={cards.map((each) => ({
-                    value: each.id,
-                    label: each.name,
-                    description: each.code,
-                  }))}
+                  options={[
+                    // The line's own card, while the list found has not got it.
+                    ...(line?.product == null ||
+                    line.product.id !== product ||
+                    cards.some((each) => each.id === product)
+                      ? []
+                      : [
+                          {
+                            value: line.product.id,
+                            label: line.description,
+                            description: line.product.code,
+                          },
+                        ]),
+                    ...cards.map((each) => ({
+                      value: each.id,
+                      label: each.name,
+                      description: each.code,
+                    })),
+                  ]}
                   value={product}
                   onChange={pick}
                   onSearch={search}
@@ -601,6 +645,9 @@ const QuoteLineDialog = ({
             <Field
               label="Fiyat (TL)"
               isRequired
+              {...(quote.isVatOnTop && product !== null && price === ""
+                ? { hint: "Boş kalırsa listedeki fiyat KDV'siz yazılır." }
+                : {})}
               error={fieldError(error, "unitPrice")}
             >
               {(props) => (
@@ -628,7 +675,7 @@ const QuoteLineDialog = ({
         <ConfirmDialog
           isOpen={isAskingRemove}
           onClose={() => setAskingRemove(false)}
-          onConfirm={() => void remove()}
+          onConfirm={remove}
           title="Kalem silinsin mi?"
           description={`${line?.description ?? ""} tekliften çıkarılır.`}
           confirmLabel="Kalemi sil"
@@ -796,6 +843,7 @@ const DecideDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       isDirty={chip !== null}
+      reads={[reasons]}
       error={
         error === null
           ? null
@@ -884,10 +932,10 @@ const AcceptDialog = ({
   );
   const devices = useLoad(
     () =>
-      call<Page<Device>>("asset.object:list", {
-        filters: { owner: [quote.customer.id] },
-        limit: 200,
-      }).catch(() => ({ rows: [] as Device[], total: 0 })),
+      call<Page<Device>>("workorder.view.objects", {
+        owner: quote.customer.id,
+        limit: 1000,
+      }),
     [quote.customer.id]
   );
   const discussed = quote.options.find((each) => each.discussed);
@@ -937,6 +985,7 @@ const AcceptDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       isDirty={deposit !== null}
+      reads={[types, devices]}
       error={
         error === null
           ? null
@@ -1216,7 +1265,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
       : isDraft
         ? {
             label: "Teklifi yazdır",
-            onClick: () => void give(),
+            onClick: () => give(),
             isLoading: isBusy,
           }
         : isOpen
@@ -1225,7 +1274,7 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
               onClick: () => setDialog({ kind: "accept" }),
             }
           : undefined;
-  const actions: MenuItem[] =
+  const actions: RecordAction[] =
     quote === null || !isLatest
       ? []
       : isDraft
@@ -1258,13 +1307,13 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
                     {
                       id: "considering",
                       label: "Düşünüyor",
-                      onSelect: () => void considering(),
+                      onSelect: () => considering(),
                     },
                   ]),
               {
                 id: "revise",
                 label: "Yeni sürüm",
-                onSelect: () => void revise(),
+                onSelect: () => revise(),
               },
               {
                 id: "rejected",
@@ -1279,12 +1328,12 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
               },
             ]
           : [];
-  const secondaryActions: MenuItem[] = isGiven
+  const secondaryActions: RecordAction[] = isGiven
     ? [
         {
           id: "print",
           label: "Yazdır",
-          onSelect: () => void print({ output: "quote", record: id }),
+          onSelect: () => print({ output: "quote", record: id }),
         },
       ]
     : [];
@@ -1334,13 +1383,13 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
           !option.discussed &&
           quote !== null &&
           quote.options.length > 1 ? (
-            <Button
+            <WriteButton
               type="button"
               variant={UIVariant.SECONDARY}
-              onClick={() => void discussed(option)}
+              onClick={() => discussed(option)}
             >
               Konuşuldu
-            </Button>
+            </WriteButton>
           ) : null}
           {isDraft && quote !== null && quote.options.length > 1 ? (
             <>
@@ -1365,6 +1414,18 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
       totals={
         <TotalsList
           items={[
+            ...(quote?.isVatOnTop === true
+              ? [
+                  {
+                    term: "Ara toplam",
+                    description: formatMoney(option.totals.subtotal),
+                  },
+                  {
+                    term: "KDV",
+                    description: formatMoney(option.totals.vatTotal),
+                  },
+                ]
+              : []),
             {
               term: "Toplam",
               description: formatMoney(option.totals.grandTotal),
@@ -1408,7 +1469,12 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
           {
             key: "kind",
             label: "Tür",
-            render: (row) => (row.kind === "labour" ? "İşçilik" : "Parça"),
+            render: (row) =>
+              row.kind === "part"
+                ? "Parça"
+                : row.product === null
+                  ? "İşçilik"
+                  : "Hizmet",
           },
           {
             key: "quantity",
@@ -1733,8 +1799,9 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
       <ConfirmDialog
         isOpen={dialog?.kind === "removeOption"}
         onClose={() => setDialog(null)}
-        onConfirm={() => {
-          if (dialog?.kind === "removeOption") void removeOption(dialog.option);
+        onConfirm={async () => {
+          if (dialog?.kind === "removeOption")
+            await removeOption(dialog.option);
         }}
         title="Seçenek silinsin mi?"
         description={

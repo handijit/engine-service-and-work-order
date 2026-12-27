@@ -16,8 +16,11 @@ import { shownCode } from "../object-card";
 import { operation } from "../operation";
 import type { OperationSpec } from "../operation";
 import { SERVICE_TABLE } from "../schema";
+import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
+/** Where a reminder still to be answered stands. */
+const OPEN: readonly string[] = ["listed", "invited", "booked"];
 /** The kind of a vehicle's maintenance plan (domain-asset's plan rule `kind`). */
 const MAINTENANCE_KIND = "periyodik_bakim";
 /** The plan's name on a card. */
@@ -29,12 +32,20 @@ const PLAN_KIND_OPTIONS = [
 /** A plan rule of domain-asset, as a recall row's source (the recall module's). */
 const PLAN_SOURCE = "asset.plan_rule";
 
+/** A work order line an earlier version deferred, as a recall row's source. */
+const LINE_SOURCE = "workorder.line";
+
 /** The default interval when the sector gives none (ux/oto-servis.md 1.8: 12 ay / 10.000 km). */
 const DEFAULT_INTERVAL = { months: 12, km: 10_000 } as const;
 
 type RecallRaw = {
   id: string;
   version: number;
+  source_type: string;
+  source_id: string;
+  account_id: string;
+  object_id: string | null;
+  due_on: string;
   status: string;
   invited_at: string | null;
   postponed_until: string | null;
@@ -42,8 +53,13 @@ type RecallRaw = {
 
 /** A row of Bakımı gelenler. */
 type MaintenanceDue = {
-  readonly plan: string;
-  readonly object: string;
+  /** The vehicle's plan; null for a deferred work. */
+  readonly plan: string | null;
+  /** A deferred work's reminder; null for a plan. */
+  readonly recall: { readonly id: string; readonly version: number } | null;
+  /** What is due: the maintenance, or the work an earlier version deferred to this day. */
+  readonly work: string;
+  readonly object: string | null;
   readonly plate: string;
   readonly vehicle: string;
   readonly account: string;
@@ -67,6 +83,20 @@ type MaintenanceDue = {
 const id = z.string().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
+/** What a call or a booking is about: a vehicle's plan, or a deferred work's reminder. */
+const subject = z.union([z.object({ plan: id }), z.object({ recall: id })]);
+
+/** A deferred work in words; its line stays, though off its job. */
+const deferredWork = (world: ServiceWorld, line: string): string =>
+  world.texts.recallDeferred.replace(
+    "{line}",
+    (
+      world.engine.context.db
+        .prepare("SELECT description FROM workorder_line WHERE id = ?")
+        .get(line) as { description: string }
+    ).description
+  );
+
 /** A plan's daily kilometres from its estimate's usage. */
 const dailyOf = (delta: number | null, days: number | null): number | null =>
   delta === null || days === null || days <= 0
@@ -83,7 +113,8 @@ const oilOf = (description: string): string =>
  * changed on the vehicle's card), due by the calendar or by the kilometres the visits' readings
  * estimate, whichever comes first; listed within `maintenance.dueWithinDays` days or overdue.
  * "Aradım" logs the call and "Ertele" hides it until a day (both on its `service_recall` row);
- * "Randevu ver" books it. A periodic maintenance work order delivered or closed completes the
+ * "Randevu ver" books it. A work an earlier version deferred is among them from its day on, until
+ * its vehicle's next job or "Listeden kaldır". A periodic maintenance work order delivered or closed completes the
  * plan, so the vehicle leaves the list. The maintenance card prints the next maintenance.
  */
 const maintenanceOperations = (
@@ -186,20 +217,99 @@ const maintenanceOperations = (
     return due;
   };
 
+  /** The row a call or a booking is written on. */
+  const rowFor = (given: z.output<typeof subject>): RecallRaw => {
+    if ("plan" in given)
+      return rowOf(given.plan, dueOf(given.plan), true) as RecallRaw;
+    const row = rows.get(given.recall);
+    if (row?.source_type !== LINE_SOURCE)
+      return notFound(world, "recall", "recallNotFound");
+    if (!OPEN.includes(row.status))
+      throw serviceError("WRONG_STATUS", world.texts.recallWrongStatus, {
+        details: { reason: "recallWrongStatus" },
+      });
+    return row;
+  };
+
+  /** Whom a row is for and how to reach them. */
+  const customerOf = (account: string) => {
+    const recipient = (
+      world.registry.recipient.of as
+        ((account: string) => { phone?: unknown }) | null
+    )?.(account);
+    return {
+      account,
+      customer: (
+        world.services.party.accounts.get(account as never) as { name: string }
+      ).name,
+      phone: readablePhone(
+        typeof recipient?.phone === "string" ? recipient.phone : null
+      ),
+    };
+  };
+  const vehicleOf = (objectId: string) => {
+    const object = db
+      .prepare(
+        `SELECT o.code AS code,
+            TRIM(COALESCE(v.make, '') || ' ' || COALESCE(v.model, '')) AS vehicle
+           FROM asset_object o LEFT JOIN vehicle_profile v
+             ON v.object_id = o.id AND v.deleted_at IS NULL
+          WHERE o.id = ?`
+      )
+      .get(objectId) as { code: string; vehicle: string };
+    return {
+      object: objectId,
+      plate: shownCode(world, objectId, object.code),
+      vehicle: object.vehicle,
+    };
+  };
+
+  /** The works an earlier version deferred, whose day has come. */
+  const deferred = (today: string): MaintenanceDue[] =>
+    rows
+      .list({
+        where: `deleted_at IS NULL AND source_type = ? AND due_on <= ?
+          AND status IN (${OPEN.map((status) => `'${status}'`).join(", ")})
+          AND account_id IN (SELECT id FROM party_account WHERE deleted_at IS NULL)`,
+        params: [LINE_SOURCE, today],
+      })
+      .map((row) => ({
+        plan: null,
+        recall: { id: row.id, version: row.version },
+        work: deferredWork(world, row.source_id),
+        ...(row.object_id === null
+          ? { object: null, plate: "", vehicle: "" }
+          : vehicleOf(row.object_id)),
+        ...customerOf(row.account_id),
+        dueOn: row.due_on,
+        nextOn: null,
+        nextKm: null,
+        forecastOn: null,
+        currentKm: null,
+        dailyKm: null,
+        lastDoneOn: null,
+        isOverdue: row.due_on < today,
+        calledAt: row.invited_at,
+        isBooked: row.status === "booked",
+      }));
+
   const list = (search: string): MaintenanceDue[] => {
     const today = world.today();
     const until = addDays(today, reminderDays());
-    const plans = db
-      .prepare(
-        `SELECT r.id AS id FROM asset_plan_rule r
-           JOIN asset_object o ON o.id = r.object_id AND o.deleted_at IS NULL
-          WHERE r.deleted_at IS NULL AND r.active = 1
-            AND (r.kind = ? OR (r.kind = '' AND r.name = ?))`
-      )
-      .all(MAINTENANCE_KIND, MAINTENANCE_NAME) as { id: string }[];
+    // Every plan reminded by then, among them each one due by then; read in one question.
+    const plans = asset.plans
+      .due({
+        on: today,
+        withinDays: reminderDays(),
+        kinds: [MAINTENANCE_KIND, ""],
+      })
+      .filter(
+        ({ kind, name }) =>
+          kind === MAINTENANCE_KIND || name === MAINTENANCE_NAME
+      );
     return plans
-      .flatMap(({ id: plan }) => {
-        const view = asset.plans.get(plan as never, { today }) as PlanView;
+      .flatMap((view): MaintenanceDue[] => {
+        const plan = view.id;
         const dueOn = view.state.dueOn;
         if (dueOn === null || dueOn > until) return [];
         const owner = asset.ownership.current(view.objectId).owner;
@@ -209,33 +319,13 @@ const maintenanceOperations = (
           if ((recall.postponed_until ?? "") > today) return [];
           if (recall.status === "converted") return [];
         }
-        const object = db
-          .prepare(
-            `SELECT o.code AS code,
-                TRIM(COALESCE(v.make, '') || ' ' || COALESCE(v.model, '')) AS vehicle
-               FROM asset_object o LEFT JOIN vehicle_profile v
-                 ON v.object_id = o.id AND v.deleted_at IS NULL
-              WHERE o.id = ?`
-          )
-          .get(view.objectId) as { code: string; vehicle: string };
-        const account = world.services.party.accounts.get(owner.party.id) as {
-          name: string;
-        };
-        const recipient = (
-          world.registry.recipient.of as
-            ((account: string) => { phone?: unknown }) | null
-        )?.(owner.party.id);
         return [
           {
             plan,
-            object: view.objectId,
-            plate: shownCode(world, view.objectId, object.code),
-            vehicle: object.vehicle,
-            account: owner.party.id,
-            customer: account.name,
-            phone: readablePhone(
-              typeof recipient?.phone === "string" ? recipient.phone : null
-            ),
+            recall: null,
+            work: MAINTENANCE_NAME,
+            ...vehicleOf(view.objectId),
+            ...customerOf(owner.party.id),
             dueOn,
             nextOn: view.state.nextOn,
             nextKm: view.state.nextMeter,
@@ -246,9 +336,10 @@ const maintenanceOperations = (
             isOverdue: dueOn < today,
             calledAt: recall?.invited_at ?? null,
             isBooked: recall?.status === "booked",
-          } satisfies MaintenanceDue,
+          },
         ];
       })
+      .concat(deferred(today))
       .filter((row) => findsText([row.plate, row.customer, row.phone], search))
       .sort(
         (a, b) =>
@@ -396,10 +487,10 @@ const maintenanceOperations = (
       },
     }),
     "maintenance.called": operation({
-      input: z.object({ plan: id }),
+      input: subject,
       undo: "Arandı",
-      run: ({ plan }) => {
-        const row = rowOf(plan, dueOf(plan), true) as RecallRaw;
+      run: (given) => {
+        const row = rowFor(given);
         const at = world.moment();
         rows.update(row.id, row.version, {
           status: row.status === "booked" ? "booked" : "invited",
@@ -432,10 +523,10 @@ const maintenanceOperations = (
       },
     }),
     "maintenance.booked": operation({
-      input: z.object({ plan: id, appointment: id.optional() }),
+      input: subject.and(z.object({ appointment: id.optional() })),
       undo: "Randevu verildi",
-      run: ({ plan, appointment }) => {
-        const row = rowOf(plan, dueOf(plan), true) as RecallRaw;
+      run: ({ appointment, ...given }) => {
+        const row = rowFor(given);
         rows.update(row.id, row.version, {
           status: "booked",
           ...(appointment === undefined ? {} : { appointment_id: appointment }),
@@ -546,4 +637,10 @@ const maintenanceOperations = (
 };
 
 export type { MaintenanceDue };
-export { MAINTENANCE_KIND, maintenanceOperations, PLAN_KIND_OPTIONS };
+export {
+  deferredWork,
+  LINE_SOURCE,
+  MAINTENANCE_KIND,
+  maintenanceOperations,
+  PLAN_KIND_OPTIONS,
+};

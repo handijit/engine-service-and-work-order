@@ -1,4 +1,7 @@
-import type { JsonValue } from "@handijitcom/data";
+import { join } from "node:path";
+
+import { toServiceFailure } from "@handijitcom/data";
+import type { DataReply, DataRequest, JsonValue } from "@handijitcom/data";
 import type { DataHost } from "@handijitcom/data/node";
 import {
   createEngineDataHost,
@@ -9,13 +12,23 @@ import {
   assertModuleSet,
   assertSectorTerms,
   SERVICE_SETTINGS,
+  serviceError,
   serviceTexts,
   termOf,
 } from "@handijitcom/engine-service-and-work-order";
-import type { ServiceTexts } from "@handijitcom/engine-service-and-work-order";
+import type {
+  ServiceRefusalCode,
+  ServiceTexts,
+} from "@handijitcom/engine-service-and-work-order";
 
-import { SERVICE_MIGRATION_CHAIN } from "./chain";
-import { earlierFiles, setEarlierFileAside } from "./earlier-file";
+import { SERVICE_MIGRATION_CHAIN, SERVICE_MODULE } from "./chain";
+import { withCheckedBackup } from "./checked-backup";
+import {
+  earlierFile,
+  openEarlier,
+  readFile,
+  settleFiles,
+} from "./earlier-file";
 import { assetOperations } from "./modules/asset";
 import { attachmentsOperations } from "./modules/attachments";
 import { billingOperations } from "./modules/billing";
@@ -155,6 +168,28 @@ const BUILT_MODULES: Readonly<Record<string, ModuleOperations>> = {
   warrantySupport: warrantySupportOperations,
 };
 
+/** Read by the host itself: the file it opens changes. */
+const OPEN_EARLIER = "core.earlierFile.open";
+
+const serviceFailure = (code: ServiceRefusalCode, message: string) =>
+  toServiceFailure(serviceError(code, message));
+
+/** A fault without words for the user: an error of the code or of SQLite. */
+const isUnexplained = (code: string | undefined): boolean =>
+  code === undefined || code.startsWith("ERR_");
+
+/** Whether a file's tables are an earlier version's (the chain has more steps than it took). */
+const isOlder = (path: string, modules: readonly EngineModule[]): boolean => {
+  const version = readFile(
+    path,
+    (db) =>
+      (db.prepare("PRAGMA user_version").get() as { user_version: number })
+        .user_version
+  );
+  const steps = modules.reduce((count, each) => count + each.steps.length, 1);
+  return version !== null && version > 0 && version < steps;
+};
+
 /**
  * The engine's data process (`serveDataProcess(process.parentPort, host)`): engine-kit's data
  * host over the engine's migration chain (section 3.3) and the sector's modules, with every
@@ -181,10 +216,23 @@ const createServiceDataHost = ({
     ...SERVICE_MIGRATION_CHAIN,
     ...(sector.modules ?? []),
   ]);
-  let dataDirectory = "";
+  let folders: Extract<DataRequest, { type: "init" }> | null = null;
+  const dataDirectory = (): string => folders?.dataDirectory ?? "";
+  const clock = now ?? Date.now;
   const host = createEngineDataHost({
     engine: { name: "service", prefix: "service_" },
-    modules: SERVICE_MIGRATION_CHAIN,
+    modules: SERVICE_MIGRATION_CHAIN.map((module) =>
+      module === SERVICE_MODULE
+        ? withCheckedBackup(
+            module,
+            () => ({
+              database: join(dataDirectory(), databaseFile),
+              backups: folders?.backupDirectory ?? "",
+            }),
+            sentences.migrationBackup
+          )
+        : module
+    ),
     records: [],
     isModuleOn,
     databaseFile,
@@ -212,7 +260,7 @@ const createServiceDataHost = ({
         coreOperations(world, {
           settings: { ...SERVICE_SETTINGS, ...sector.settings },
           terms: sector.terms ?? {},
-          earlierFiles: () => earlierFiles(dataDirectory, databaseFile),
+          earlierFile: () => earlierFile(dataDirectory(), databaseFile),
         }),
         ...Object.values(BUILT_MODULES).map((operations) => operations(world))
       );
@@ -251,14 +299,68 @@ const createServiceDataHost = ({
         : { operations: sector.operations }),
     },
   });
+  /** Opens the file; one whose tables could not be brought to this version stays as it was. */
+  const init = (
+    requestId: number,
+    request: Extract<DataRequest, { type: "init" }>
+  ): DataReply => {
+    folders = request;
+    const reply = host.answer(requestId, request);
+    if (reply.ok || !isUnexplained(reply.error.code)) return reply;
+    if (
+      !isOlder(join(request.dataDirectory, databaseFile), [
+        ...SERVICE_MIGRATION_CHAIN,
+        ...(sector.modules ?? []),
+      ])
+    )
+      return reply;
+    return {
+      id: requestId,
+      ok: false,
+      error: {
+        ...serviceFailure("BLOCKED", sentences.migrationFailed),
+        details: { reason: "migrationFailed", cause: reply.error.message },
+      },
+    };
+  };
+  /** Puts the earlier file in the open one's place; one that does not open goes back to its own. */
+  const openOther = (requestId: number, input: unknown): DataReply => {
+    const opened = folders as NonNullable<typeof folders>;
+    const found = earlierFile(dataDirectory(), databaseFile);
+    if (
+      found === null ||
+      (input as { file?: unknown } | undefined)?.file !== found.file
+    )
+      return {
+        id: requestId,
+        ok: false,
+        error: serviceFailure("NOT_FOUND", sentences.earlierFileGone),
+      };
+    host.close();
+    const back = openEarlier(
+      dataDirectory(),
+      databaseFile,
+      found.file,
+      clock()
+    );
+    const reply = init(requestId, opened);
+    if (reply.ok) return { id: requestId, ok: true, result: true };
+    host.close();
+    openEarlier(dataDirectory(), databaseFile, back as string, clock());
+    init(requestId, opened);
+    return reply;
+  };
   return {
     ...host,
+    channels: () => [...host.channels(), OPEN_EARLIER],
     answer: (requestId, request) => {
       if (request.type === "init") {
-        ({ dataDirectory } = request);
-        setEarlierFileAside(dataDirectory, databaseFile, (now ?? Date.now)());
+        settleFiles(request.dataDirectory, databaseFile, clock());
+        return init(requestId, request);
       }
-      return host.answer(requestId, request);
+      return request.type === "op" && request.channel === OPEN_EARLIER
+        ? openOther(requestId, request.input)
+        : host.answer(requestId, request);
     },
   };
 };

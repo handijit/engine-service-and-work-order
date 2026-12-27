@@ -5,7 +5,7 @@
  * builds its profile with `defineServiceProgram`, the screens read it. There are no feature
  * switches (7.0): the profile decides at build time what the program has.
  */
-import { FIELD_STATUS_LABELS } from "./records/workorder";
+import { FIELD_STATUS_LABELS, READY_LABEL } from "./records/workorder";
 
 /** A work item of the sidebar (Bugün first, Raporlar last; Ayarlar and Yardım are the frame's). */
 type ServiceMenuId =
@@ -382,6 +382,7 @@ const workOrderStatusOf = tone({
   in_progress: { label: "Onarımda", tone: "info" },
   awaiting_parts: { label: "Parça bekliyor", tone: "warning" },
   at_external_service: { label: "Dış serviste", tone: "warning" },
+  completed: { label: READY_LABEL, tone: "success" },
   delivered: { label: "Teslim edildi", tone: "success" },
   closed: { label: "Teslim edildi", tone: "success" },
   cancelled: { label: "İptal", tone: "neutral" },

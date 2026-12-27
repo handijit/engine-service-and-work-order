@@ -7,6 +7,88 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [16.0.0] - 2026-12-27
+
+A picked service is a row of its own, the day end is one screen, and a file of any published version opens in this one.
+
+### Added
+
+- "Hizmetler": the services of a job in a table under Parçalar (name, quantity, price, amount), on the page, on the work
+  order, the delivery slip, the proforma and the invoice. Parçalar, Hizmetler and İşçilik have subtotals on all of them.
+- The records of every published version (1.x to 15.x) are brought to today's tables. The copy taken before is read back
+  first (`backupNotWhole`); every step is in one transaction, a failure leaves the file as it was (`migrationFailed`).
+  Old labour lines are rows of Hizmetler with their own name, quantity, price and staff member. Balances, tills, stock,
+  months, prims, documents and debts are the same to the kuruş.
+- A file left beside the open one (`.eski-surum-`) comes back by itself while nobody has written in the open one; else
+  Bugün and Ayarlar > Yedekleme say what each has and the user chooses, both ways (`core.earlierFile.open`).
+- "Belgeler" stays open until the paper is there; a proforma that could not be drawn is drawn again, not made twice.
+- "İş notu" on the job's Bilgiler, only while there is one: what an earlier version kept that has no place now. It is on
+  no paper of the customer's.
+- A prim rule may be kept to services again ("Hizmetler"). An earlier version's hourly and stage share rules pay that
+  version's jobs alone.
+- A work an earlier version deferred is reminded from its day on, in Bakımı gelenler (`maintenance.due`: `recall`, `work`,
+  `plan` null) and in Hatırlatmalar: called, booked, and gone with the vehicle's job or "Listeden kaldır". Nothing is
+  deferred anew.
+- `createTestWorld({ file })`: a world over a copy of a file.
+
+### Changed
+
+- **Breaking:** `workorder.line.addService` adds a line of kind `service` and answers its id as `line`; it no longer adds
+  to the labour. `workorder.line.list` tells `isCustomerPaid`. `core.earlierFile` answers the file and what both files
+  have, not a path. A package's excess is a line of its own.
+- **Breaking:** "Gün sonu" is one screen (`CashCloseScreen` in place of `CashCloseWizard`).
+- A part card's price has its VAT in it, as a service's has: a 1.x file's prices are raised by each card's own rate as it
+  is opened, once (1.000 is 1.200). Its old jobs and quotes keep their amounts and take a card at its price without the
+  VAT. `workorder.line.list` tells `isPricedNet`.
+- A percent prim is taken of the services and the labour without their VAT, each row by its own rate after its discount,
+  as the proforma's row says it; "Usta performansı" adds up the same. An approved month stays as it was.
+- A button that does its work by the press alone says it is at work until the answer and takes no second press
+  (app-kit 8.25.2, ui 4.26.1): the next steps, the menus, the statement's Yazdır and Excel, a row that opens a paper, and
+  the row buttons "Aradım", "Randevu ver", "Geri al",
+  "Konuşuldu", "Kapsamdan çıkar", "Bildirildi olarak işaretle".
+- Peers: `@handijitcom/ui` 4.26.1, `app-kit` 8.27.1, `domain-commission` 1.6.2, `domain-commercial-document` 2.27.0,
+  `domain-employee` 1.8.1, `domain-party` 1.25.1, `domain-treasury` 3.18.3, `report` 1.8.3, `engine-kit` 2.28.1,
+  `data` 2.20.0, `electron` 2.8.1.
+
+### Fixed
+
+- A paper is printed once what is typed on the page is saved: a labour amount left by the press on the button was missing
+  from the work order and the proforma.
+- The month's prim is shown without being written and undone, its jobs named in one question, and a list reads a
+  vehicle's plate alone, not its whole card: a month of 3,900 jobs opens in under 300 ms.
+- The invoices open at once however many there are: what is unpaid of each read the lines of every invoice. "Ödenmemiş"
+  starts from the open debts, the quotes are paged and counted in SQL (more than 5,000 were not all shown), and "Kapora ve
+  kalan tahsilat" adds the deposits and the invoices up once.
+- Bakımı gelenler reads the plans that are due alone, not every vehicle's: with 1,500 vehicles it opened in over a second.
+- "Kârlılık" of an earlier version's jobs: their cost is told once as the file opens, not at every reading.
+- The invoice and purchase order lists follow the column they are asked to be ordered by.
+- Nothing is saved with what was read for the choice before it. A call saved by Enter after its phone is changed is the
+  new caller's, whose name, address and object replace the last one's unless typed by hand; a prim, salary or advance
+  paid, a quote's line, a job's fault code, a contract's objects, a month's charges and an invoice's recipients follow
+  what is chosen now. A form waits for what it reads and says it when it could not be read, with "Yeniden dene".
+- "Kabul edildi" offers the customer's own devices: its list was refused at every opening and stood empty, so the job of
+  an accepted quote opened without its device. A guard holds every channel, name, filter and limit the screens send
+  against the real ones.
+- A contract covers only its own customer's objects (`contractObjectOwner`), also when its customer is changed.
+- A contract whose vehicle or device an earlier version had deleted opens again and names it; its page was refused.
+- "Geri al" of an import leaves the customers, vehicles, devices and parts used meanwhile and says why (`recordInUse`): it
+  deleted them, and the list and page of quotes, a purchase order and a contract naming one were refused. Files where that
+  happened open them again, by the name they had; the call list leaves a deleted customer out.
+- "Geri al" of an import takes back a customer whose only movement is the "Önceki borcu" the import wrote; it was left as
+  one with movements.
+- A customer or supplier with movements on the account is refused in the engine's own words, which name "Müşteriyi sil";
+  domain-party's sent to a passive card, which no screen has.
+- What only a deleted job, quote, order or invoice draft named no longer holds a customer, part or staff card.
+- What came with a goods receipt taken back is not counted as received, and an order taken back is not on its way.
+- A job of two staff members moved on the calendar keeps the other one; moved in the month, which has no columns, it
+  keeps both.
+- Ayarlar: a section that could not be read is not drawn empty over what is stored, and a value changed elsewhere since is
+  not written over. Saha dönüşü keeps what was typed for the jobs that were refused.
+
+### Removed
+
+- An earlier version's file is no longer set aside for an empty one.
+
 ## [15.1.6] - 2026-12-26
 
 A day already told never changes: what is taken back later is written on the day it is taken back. A guard over every

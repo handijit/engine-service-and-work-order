@@ -134,7 +134,8 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
                WHERE p.owner_type = '${WORK_ORDER_TYPE}' AND p.owner_id = w.id
                  AND p.deleted_at IS NULL LIMIT 1),
               (SELECT e.name FROM workorder_line l JOIN employee_staff e ON e.id = l.employee_id
-                WHERE l.work_order_id = w.id AND l.kind = 'labour' AND l.deleted_at IS NULL
+                WHERE l.work_order_id = w.id AND l.kind IN ('labour', 'service') AND l.deleted_at IS NULL
+                ORDER BY l.kind, l.sort_order, l.id
                 LIMIT 1), '') AS staff,
             w.opened_on AS openedOn, w.planned_start AS plannedStart,
             COALESCE(tt.gross, 0) AS total,

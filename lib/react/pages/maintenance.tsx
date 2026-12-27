@@ -1,4 +1,8 @@
-import { ListPage, WriteFormDialog } from "@handijitcom/app-kit/react";
+import {
+  ListPage,
+  WriteFormDialog,
+  WriteButton,
+} from "@handijitcom/app-kit/react";
 import {
   Button,
   DataTable,
@@ -35,8 +39,12 @@ import { ServiceRecordDialog } from "../record-dialog";
 
 /** A row of Bakımı gelenler (`maintenance.due`). */
 type DueRow = {
-  readonly plan: string;
-  readonly object: string;
+  /** The vehicle's plan; null for a work an earlier version deferred to this day. */
+  readonly plan: string | null;
+  /** That work's reminder; null for a plan. */
+  readonly recall: { readonly id: string; readonly version: number } | null;
+  readonly work: string;
+  readonly object: string | null;
   readonly plate: string;
   readonly vehicle: string;
   readonly account: string;
@@ -76,6 +84,10 @@ type Card = {
   readonly heightMm: number;
 };
 
+/** What the row's call or booking is written on. */
+const subjectOf = (row: DueRow) =>
+  row.recall === null ? { plan: row.plan } : { recall: row.recall.id };
+
 /** Kilometres as people write them: "94.250 km". */
 const kmText = (km: number | null): string =>
   km === null ? "–" : `${km.toLocaleString("tr-TR")} km`;
@@ -88,13 +100,15 @@ const weekLater = (): string => {
 };
 
 /** Bakım kartı yazdır: the vehicle's maintenance card in the document preview. */
-const usePrintCard = (): ((object: string) => Promise<void>) => {
+const usePrintCard = (): ((object: string) => Promise<boolean>) => {
   const { call, show } = useService();
   return async (object) => {
     try {
       show(await call<Card>("maintenance.card.render", { object }));
+      return true;
     } catch (cause) {
       toast.error(sayError(cause));
+      return false;
     }
   };
 };
@@ -126,7 +140,8 @@ const useIsMaintenanceType = (typeId: string | null): boolean => {
  * Bakımı gelenler (ux/oto-servis.md 1.8): the vehicles whose maintenance falls within 30 days
  * by its day or by the kilometres the visits' readings estimate, or is overdue; the customer's
  * phone on the row; "Randevu ver", "Aradım" (logged) and "Ertele". A vehicle leaves the list when
- * its periodic maintenance job is delivered.
+ * its periodic maintenance job is delivered. A work an earlier version deferred is among them from
+ * its day on: called and booked the same way, it goes with "Listeden kaldır" or the vehicle's job.
  */
 const MaintenancePage = (): ReactElement => {
   const { call } = useService();
@@ -165,14 +180,24 @@ const MaintenancePage = (): ReactElement => {
   const savePhone = usePhoneSave(due.reload);
   const called = async (row: DueRow): Promise<void> => {
     try {
-      await call("maintenance.called", { plan: row.plan });
+      await call("maintenance.called", subjectOf(row));
       toast.success(`${row.customer} arandı olarak kaydedildi.`);
     } catch (cause) {
       toast.error(sayError(cause));
     }
     setRound((value) => value + 1);
   };
+  const dismiss = async ({ work, recall }: DueRow): Promise<void> => {
+    try {
+      await call("recall.recall:save", { ...recall, status: "dismissed" });
+      toast.success(`${work} listeden kaldırıldı.`);
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    setRound((value) => value + 1);
+  };
   const rows = due.data?.rows ?? [];
+  const hasDeferred = rows.some((row) => row.recall !== null);
   return (
     <>
       <ListPage
@@ -198,20 +223,36 @@ const MaintenancePage = (): ReactElement => {
         <DataTable<DueRow>
           label="Bakımı gelenler"
           rows={rows}
-          getRowKey={(row) => row.plan}
-          onRowActivate={(row) => open("object", row.object)?.()}
+          getRowKey={(row) => row.recall?.id ?? (row.plan as string)}
+          onRowActivate={(row) =>
+            (row.object === null
+              ? open("customer", row.account)
+              : open("object", row.object))?.()
+          }
           columns={[
             {
               key: "plate",
               label: "Araç",
               isAlwaysVisible: true,
-              render: (row) => (
-                <span className="hd-service-vehicle">
-                  <strong>{row.plate}</strong>
-                  {row.vehicle === "" ? null : <span>{row.vehicle}</span>}
-                </span>
-              ),
+              render: (row) =>
+                row.object === null ? (
+                  "–"
+                ) : (
+                  <span className="hd-service-vehicle">
+                    <strong>{row.plate}</strong>
+                    {row.vehicle === "" ? null : <span>{row.vehicle}</span>}
+                  </span>
+                ),
             },
+            ...(hasDeferred
+              ? [
+                  {
+                    key: "work",
+                    label: "İş",
+                    render: (row: DueRow) => row.work,
+                  },
+                ]
+              : []),
             {
               key: "customer",
               label: "Müşteri",
@@ -235,7 +276,7 @@ const MaintenancePage = (): ReactElement => {
               label: "Mesaj",
               isPrintHidden: true,
               render: (row) =>
-                row.phone === null ? (
+                row.phone === null || row.recall !== null ? (
                   "–"
                 ) : (
                   <MessageButton onClick={() => setWriting(row)} />
@@ -288,22 +329,33 @@ const MaintenancePage = (): ReactElement => {
                   >
                     Randevu ver
                   </Button>
-                  <Button
+                  <WriteButton
                     type="button"
                     variant={UIVariant.SECONDARY}
                     size={UISize.SMALL}
-                    onClick={() => void called(row)}
+                    onClick={() => called(row)}
                   >
                     Aradım
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={UIVariant.SECONDARY}
-                    size={UISize.SMALL}
-                    onClick={() => setPostponing(row)}
-                  >
-                    Ertele
-                  </Button>
+                  </WriteButton>
+                  {row.recall === null ? (
+                    <Button
+                      type="button"
+                      variant={UIVariant.SECONDARY}
+                      size={UISize.SMALL}
+                      onClick={() => setPostponing(row)}
+                    >
+                      Ertele
+                    </Button>
+                  ) : (
+                    <WriteButton
+                      type="button"
+                      variant={UIVariant.SECONDARY}
+                      size={UISize.SMALL}
+                      onClick={() => dismiss(row)}
+                    >
+                      Listeden kaldır
+                    </WriteButton>
+                  )}
                 </div>
               ),
             },
@@ -350,16 +402,16 @@ const MaintenancePage = (): ReactElement => {
             ...(usta === null ? {} : { resources: [usta] }),
             account: booking.account,
             object: booking.object,
-            title: "Periyodik bakım",
+            title: booking.work,
           }}
-          title={`Randevu ver · ${booking.plate}`}
+          title={`Randevu ver · ${booking.plate || booking.customer}`}
           submitLabel="Randevu ver"
           onClose={() => setBooking(null)}
           onSaved={(saved) => {
             const row = booking;
             setBooking(null);
             void call("maintenance.booked", {
-              plan: row.plan,
+              ...subjectOf(row),
               appointment: saved.id,
             }).then(
               () => setRound((value) => value + 1),
@@ -500,7 +552,7 @@ const VehicleMaintenance = ({
           </Button>
         </FormGridItem>
       </FormGrid>
-      {isEditing && data !== null ? (
+      {isEditing && data !== null && !interval.isLoading ? (
         <IntervalDialog
           object={object}
           interval={data}

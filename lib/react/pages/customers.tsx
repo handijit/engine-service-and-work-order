@@ -9,8 +9,13 @@ import {
   useAccountStatus,
   useLanding,
   useNavigation,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
-import type { StatementRange, StatementRow } from "@handijitcom/app-kit/react";
+import type {
+  ListMoreAction,
+  StatementRange,
+  StatementRow,
+} from "@handijitcom/app-kit/react";
 import {
   inSentence,
   intakeOf,
@@ -35,7 +40,7 @@ import {
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
-import type { DataTableColumn, MenuItem } from "@handijitcom/ui";
+import type { DataTableColumn } from "@handijitcom/ui";
 import { dateCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
@@ -105,7 +110,7 @@ type Recall = {
   readonly customer: string;
   readonly plate: string;
   readonly object_name: string;
-  /** Why it is on the list: `maintenance` or `season`. */
+  /** Why it is on the list: `maintenance`, `season` or an earlier version's `deferred` work. */
   readonly reason: string;
   readonly title: string;
   readonly due_on: string | null;
@@ -354,27 +359,42 @@ const CustomersPage = ({
       toast.error(sayError(error));
     }
   };
-  const moreActions: MenuItem[] =
+  const dismiss = async (row: Recall): Promise<void> => {
+    try {
+      await call("recall.recall:save", {
+        id: row.id,
+        version: row.version,
+        status: "dismissed",
+      });
+      toast.success(`${row.title} listeden kaldırıldı.`);
+      setRound((value) => value + 1);
+    } catch (error) {
+      toast.error(sayError(error));
+    }
+  };
+  const moreActions: ListMoreAction[] =
     tab === "recalls"
       ? [
           {
             id: "call-list",
             label: "Arama listesini yazdır",
             onSelect: () =>
-              void print({ output: "call-list", record: "all", params: {} }),
+              print({ output: "call-list", record: "all", params: {} }),
           },
           {
             id: "scan",
             label: "Listeyi yenile",
             onSelect: () =>
-              void call<{ added: number }>("recall.scan", {}).then(
+              call<{ added: number }>("recall.scan", {}).then(
                 (done) => {
                   toast.success(
                     `${String(done.added)} yeni ${lower("recall")} listelendi.`
                   );
                   setRound((value) => value + 1);
                 },
-                (error: unknown) => toast.error(sayError(error))
+                (error: unknown) => {
+                  toast.error(sayError(error));
+                }
               ),
           },
         ]
@@ -786,17 +806,31 @@ const CustomersPage = ({
                 srLabel: "İşlemler",
                 isPrintHidden: true,
                 render: (row) =>
-                  row.status === "listed" ? (
-                    <Button
-                      type="button"
-                      variant={UIVariant.SECONDARY}
-                      size={UISize.SMALL}
-                      onClick={() => void markInvited(row)}
-                    >
-                      Aradım
-                    </Button>
-                  ) : (
+                  row.status !== "listed" && row.reason !== "deferred" ? (
                     "–"
+                  ) : (
+                    <div className="hd-service-actions hd-service-nowrap">
+                      {row.status === "listed" ? (
+                        <WriteButton
+                          type="button"
+                          variant={UIVariant.SECONDARY}
+                          size={UISize.SMALL}
+                          onClick={() => markInvited(row)}
+                        >
+                          Aradım
+                        </WriteButton>
+                      ) : null}
+                      {row.reason === "deferred" ? (
+                        <WriteButton
+                          type="button"
+                          variant={UIVariant.SECONDARY}
+                          size={UISize.SMALL}
+                          onClick={() => dismiss(row)}
+                        >
+                          Listeden kaldır
+                        </WriteButton>
+                      ) : null}
+                    </div>
                   ),
               },
             ]}
@@ -983,7 +1017,7 @@ const CustomerPage = ({
             ? () =>
                 navigation.navigate({ view: "invoice", id: line.documentId })
             : line.document === "collection"
-              ? () => void print({ output: "receipt", record: line.documentId })
+              ? () => print({ output: "receipt", record: line.documentId })
               : line.document === "contract"
                 ? () =>
                     navigation.navigate({
@@ -1035,7 +1069,7 @@ const CustomerPage = ({
             id: "period",
             label: "Bu ayın servis dökümünü yazdır",
             onSelect: () =>
-              void print({
+              print({
                 output: "period-report",
                 record: id,
                 params: monthOf(),
@@ -1045,7 +1079,7 @@ const CustomerPage = ({
             id: "period-excel",
             label: "Bu ayın servis dökümünü Excel'e aktar",
             onSelect: () =>
-              void excel({
+              excel({
                 output: "period-report",
                 record: id,
                 params: monthOf(),
@@ -1218,14 +1252,14 @@ const CustomerPage = ({
                 range={range}
                 onRangeChange={setRange}
                 onPrint={(chosen) =>
-                  void print({
+                  print({
                     output: "account-statement",
                     record: id,
                     params: { from: chosen.from, to: chosen.to },
                   })
                 }
                 onExport={(chosen) =>
-                  void excel({
+                  excel({
                     output: "account-statement",
                     record: id,
                     params: { from: chosen.from, to: chosen.to },
@@ -1447,7 +1481,9 @@ const ObjectPage = ({
                 {
                   id: "maintenance-card",
                   label: "Bakım kartı yazdır",
-                  onSelect: () => void printCard(object.id),
+                  onSelect: async () => {
+                    await printCard(object.id);
+                  },
                 },
               ]
             : []),
@@ -1671,7 +1707,7 @@ const ObjectPage = ({
                                   row.status === "out"
                                 ? setReleasing(row)
                                 : // A set handed back: its delivery slip again.
-                                  void print({
+                                  print({
                                     output: "safekeeping-receipt",
                                     record: row.id,
                                     layout: "A5:release",

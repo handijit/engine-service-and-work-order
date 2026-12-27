@@ -1,14 +1,18 @@
-import { Button, Modal, UIVariant } from "@handijitcom/ui";
+import { WriteButton } from "@handijitcom/app-kit/react";
+import { Modal, UIVariant } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 
-/** A printed document of a record: its name, and its preview. */
+/** A printed document of a record: its name, and what opens its preview and says whether it did. */
 type Paper = {
   readonly id: string;
   readonly label: string;
-  readonly open: () => void;
+  readonly open: () => Promise<boolean>;
 };
 
-/** Diğer işlemler › Belgeler: the job's papers as it stands, each opened to be printed. */
+/**
+ * Diğer işlemler › Belgeler: the job's papers as it stands, each opened to be printed. The window
+ * stays until the paper is there; one that could not be opened leaves it for another try.
+ */
 const PapersDialog = ({
   isOpen,
   papers,
@@ -28,17 +32,17 @@ const PapersDialog = ({
   >
     <div className="hd-service-actions">
       {papers.map(({ id, label, open }) => (
-        <Button
+        <WriteButton
           key={id}
           type="button"
+          isWrite={false}
           variant={UIVariant.SECONDARY}
-          onClick={() => {
-            onClose();
-            open();
+          onClick={async () => {
+            if (await open()) onClose();
           }}
         >
           {label}
-        </Button>
+        </WriteButton>
       ))}
     </div>
   </Modal>

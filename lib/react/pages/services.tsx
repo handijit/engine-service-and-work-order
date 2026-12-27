@@ -37,7 +37,7 @@ import {
   WholeNumberInput,
 } from "../kit";
 import { useSearch } from "../use-search";
-import type { Page } from "../kit";
+import type { Load, Page } from "../kit";
 import { rateOf, rateText, VAT_PROBLEM, VatField } from "./vat-field";
 import type { ServiceRoute } from "../routes";
 
@@ -84,19 +84,25 @@ const pieces = (qty4: number): string =>
   (qty4 / 10_000).toLocaleString("tr-TR");
 
 /** The work types a service is one of, by code. */
-const useWorkTypeOptions = (): { value: string; label: string }[] => {
+const useWorkTypeOptions = (): {
+  readonly options: { value: string; label: string }[];
+  readonly load: Load<unknown>;
+} => {
   const { call } = useService();
   const load = useLoad(
     () =>
       call<Page<{ code: string; name: string }>>("workorder.type:list", {
         limit: 200,
-      }).catch(() => null),
+      }),
     []
   );
-  return (load.data?.rows ?? []).map((row) => ({
-    value: row.code,
-    label: row.name,
-  }));
+  return {
+    options: (load.data?.rows ?? []).map((row) => ({
+      value: row.code,
+      label: row.name,
+    })),
+    load,
+  };
 };
 
 /** What a service's cell writes: its own value, the rest of the card as it is. */
@@ -150,7 +156,7 @@ const ServicesPage = (): ReactElement => {
     [search, round]
   );
   const rows = list.data?.rows ?? [];
-  const types = useWorkTypeOptions();
+  const { options: types } = useWorkTypeOptions();
   const save = useServiceSave(list.reload);
   return (
     <>
@@ -170,7 +176,7 @@ const ServicesPage = (): ReactElement => {
         onClearFilter={() => setSearch("")}
         empty={{
           title: "Henüz hizmet yok.",
-          description: `Sık yaptığınız işleri fiyatı, süresi ve parçalarıyla ekleyin; ${lower("workOrder.dat")} listeden seçilir; ücreti işçiliğe, parçaları tabloya eklenir.`,
+          description: `Sık yaptığınız işleri fiyatı, süresi ve parçalarıyla ekleyin; ${lower("workOrder.dat")} listeden seçilir; kendi satırıyla Hizmetler’e, parçaları Parçalar’a eklenir.`,
           action: { label: "Yeni hizmet", onClick: () => setAdding(true) },
         }}
         testId="services"
@@ -464,7 +470,7 @@ const ServiceDialog = ({
   const [workType, setWorkType] = useState<string | null>(
     service?.workType ?? null
   );
-  const types = useWorkTypeOptions();
+  const { options: types, load: typesRead } = useWorkTypeOptions();
   const [price, setPrice] = useState<number | null>(
     service === undefined ? null : toKurus(service.price)
   );
@@ -584,6 +590,7 @@ const ServiceDialog = ({
       isSubmitting={isSaving}
       isDirty={name !== (service?.name ?? "") || price !== null}
       error={error}
+      reads={[typesRead]}
       size="standard"
       testId="service-dialog"
     >
@@ -658,7 +665,7 @@ const ServiceDialog = ({
             error={errors.parts}
             hint={
               isPackage
-                ? "Fiyat bu miktarları kapsar. Fazlası kullanılırsa parçanın fiyatıyla İşçilik tutarına eklenir."
+                ? "Fiyat bu miktarları kapsar. Fazlası kullanılırsa parçanın fiyatıyla Hizmetler’e ayrı satır olarak eklenir."
                 : `Hizmet seçilince bu parçalar ${lower("workOrder.dat")} eklenir.`
             }
           >

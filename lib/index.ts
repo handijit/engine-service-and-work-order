@@ -144,6 +144,7 @@ export {
   WORK_ORDER,
   WORK_ORDER_FLOW_OPTIONS,
   FIELD_STATUS_LABELS,
+  READY_LABEL,
   WORK_ORDER_STATUS_OPTIONS,
   WORK_ORDER_TYPE_RECORD,
   workOrderTransitions,
@@ -226,6 +227,7 @@ export {
   SERVICE_PROFILE_MODULES,
   workOrderStatus,
 } from "./shared/program";
+export { withoutVat } from "./shared/price";
 export type { StaffEntryKind } from "./shared/personnel";
 export {
   optionLabel,

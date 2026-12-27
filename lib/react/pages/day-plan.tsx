@@ -244,7 +244,8 @@ const DayPlanPage = ({
       [job.workOrder.id]: { ...entryOf(job), ...patch },
     }));
   const save = async (): Promise<void> => {
-    if (isSaving) return;
+    // The day before is never written while the chosen one is being read.
+    if (isSaving || load.isLoading) return;
     if (toReturn.length === 0) {
       toast.info("Bu günde dönüşü yazılacak iş yok.");
       return;
@@ -274,7 +275,15 @@ const DayPlanPage = ({
           )?.workOrder.code;
           toast.error(`${code ?? ""}: ${result.message}`);
         }
-      setEntries({});
+      // What was typed for a job not written yet stays: one refused, one the search hides.
+      const written = new Set(
+        results.filter(({ ok }) => ok).map(({ workOrder }) => workOrder)
+      );
+      setEntries((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([id]) => !written.has(id))
+        )
+      );
       setRound((value) => value + 1);
     } catch (cause) {
       toast.error(sayError(cause));
@@ -299,7 +308,7 @@ const DayPlanPage = ({
               }
             : {
                 label: "Saha dönüşünü kaydet",
-                onClick: () => void save(),
+                onClick: () => save(),
               }
         }
         tabs={{

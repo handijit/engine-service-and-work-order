@@ -6,6 +6,7 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import type { EarlierFile } from "../earlier-file";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { SERVICE_TABLE } from "../schema";
@@ -24,8 +25,8 @@ type CoreOptions = {
   readonly settings: Readonly<Record<string, JsonValue>>;
   /** The sector's words over the engine's. */
   readonly terms: Readonly<Record<string, string>>;
-  /** The files of an earlier layout set aside in the data folder (`earlier-file.ts`). */
-  readonly earlierFiles: () => readonly string[];
+  /** The file beside the open one that has records too (`earlier-file.ts`). */
+  readonly earlierFile: () => EarlierFile | null;
 };
 
 const KEY = z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,99}$/);
@@ -87,7 +88,7 @@ const coreOperations = (
     }),
     "core.earlierFile": operation({
       input: z.object({}).optional(),
-      run: () => options.earlierFiles()[0] ?? null,
+      run: () => options.earlierFile(),
     }),
     "core.terms.get": operation({
       input: z.object({}).optional(),

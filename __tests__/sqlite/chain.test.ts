@@ -55,6 +55,7 @@ describe("the migration chain", () => {
     expect(tables).toEqual([
       "service_brand",
       "service_brand_claim",
+      "service_complaint",
       "service_external_job",
       "service_fault_code",
       "service_invoice_payer",
@@ -73,11 +74,11 @@ describe("the migration chain", () => {
       "service_schema",
       "service_sequence",
       "service_setting",
+      "service_stage_work",
       "service_stock_correction_note",
       "service_work_order_amount",
       "service_work_order_fault",
       "service_work_order_field",
-      "service_work_order_service",
       "service_work_order_vat",
     ]);
     // A second run finds every module up to date and changes nothing.

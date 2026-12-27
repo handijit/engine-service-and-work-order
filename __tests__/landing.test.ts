@@ -59,3 +59,64 @@ it("the search above finds one", () => {
   };`)
   ).toEqual([]);
 });
+
+/** What a press runs: a button's, a menu's, a row's, a link's or a statement's own handler. */
+const PRESSED =
+  /\bon(?:Click|Select|RowActivate|Open|Print|Export)(?:=\{|:\s)/g;
+/** A handler declared on its own, for a button further down. */
+const DECLARED = /const \w+ = \([^)]*\): void =>\s(?=\s*(?:\{\s*)?void )/g;
+
+/** The code from `start` to where its value ends. */
+const valueAt = (source: string, start: number): string => {
+  let depth = 0;
+  for (let at = start; at < source.length; at += 1) {
+    const sign = source[at] as string;
+    if ("([{".includes(sign)) depth += 1;
+    else if (")]}".includes(sign)) depth -= 1;
+    if (depth < 0 || (depth === 0 && ",;".includes(sign)))
+      return source.slice(start, at);
+  }
+  return source.slice(start);
+};
+
+/**
+ * The presses that drop the promise of their work: what was pressed says it is at work, and takes
+ * no second press, only of a promise it is given. A notice's action goes with the notice, and an
+ * icon button has no such state.
+ */
+const dropped = (source: string): string[] =>
+  [...source.matchAll(PRESSED), ...source.matchAll(DECLARED)].flatMap(
+    ({ 0: name, index }) => {
+      const value = valueAt(source, index + name.length);
+      const before = source.slice(0, index);
+      if (
+        !/\bvoid \w/.test(value) ||
+        /toast\.\w+\([^;]*$/.test(before) ||
+        /<IconButton\b(?:(?!<\/|Button\b)[^])*$/.test(before)
+      )
+        return [];
+      return [`${name}${value}`.replace(/\s+/g, " ")];
+    }
+  );
+
+it("what works by the press alone is given its promise", () => {
+  const found = readdirSync(ROOT, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".tsx"))
+    .flatMap((file) =>
+      dropped(readFileSync(join(ROOT, file), "utf8")).map(
+        (line) => `${file}: ${line}`
+      )
+    );
+  expect(found).toEqual([]);
+});
+
+it.each([
+  "<Button onClick={() => void save()}>",
+  "{ label: 'Ver', onClick: () => void give() }",
+  "<DataTable onRowActivate={(row) => { onClose(); void print(row); }} />",
+  "{ onOpen: isPaid ? () => void print(id) : undefined }",
+  "<StatementTable onExport={(chosen) =>\n void excel(chosen)} />",
+  "const give = (): void =>\n  void save();",
+])("finds the promise dropped in %s", (source) => {
+  expect(dropped(source)).toHaveLength(1);
+});

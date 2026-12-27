@@ -17,15 +17,23 @@ import {
 } from "@handijitcom/ui";
 import type { IntakeField } from "@handijitcom/engine-service-and-work-order";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { sayError, todayIso, useService, WholeNumberInput } from "../kit";
+import {
+  sayError,
+  todayIso,
+  useLoad,
+  useService,
+  WholeNumberInput,
+} from "../kit";
 import { useInvoiceRecipients } from "./invoice-recipients";
 
 /** What a job comes to in one of its two ways (`workorder.delivery`), in kuruş. */
 type JobAmount = {
   readonly net: number;
   readonly vat: number;
+  /** What another payer pays of the job. */
+  readonly others: number;
   readonly gross: number;
   /** What the customer still owes of it. */
   readonly due: number;
@@ -156,13 +164,18 @@ const DeliveryDialog = ({
       isSubmitting={isSaving}
       isDirty={typed !== null || handedTo !== "" || label !== ""}
       error={error}
+      reads={[invoiced.load]}
       size="compact"
       testId="delivery-dialog"
     >
       <FormGrid>
         {free !== null ? (
           <FormGridItem span={12}>
-            <Alert tone="info">{`${free} iş: müşteriden ücret alınmaz.`}</Alert>
+            <Alert tone="info">
+              {due > 0
+                ? `${free} iş: müşteri yalnız kapsam dışı satırları öder.`
+                : `${free} iş: müşteriden ücret alınmaz.`}
+            </Alert>
           </FormGridItem>
         ) : (
           <>
@@ -191,10 +204,24 @@ const DeliveryDialog = ({
                           term: "Toplam",
                           description: formatMoney(amount.gross),
                         },
-                        {
-                          term: "Önceden ödenen",
-                          description: formatMoney(amount.gross - due),
-                        },
+                        ...(amount.others === 0
+                          ? []
+                          : [
+                              {
+                                term: "Diğer ödeyenin payı",
+                                description: formatMoney(amount.others),
+                              },
+                            ]),
+                        ...(amount.gross - amount.others - due === 0
+                          ? []
+                          : [
+                              {
+                                term: "Önceden ödenen",
+                                description: formatMoney(
+                                  amount.gross - amount.others - due
+                                ),
+                              },
+                            ]),
                       ]),
                   {
                     term: "Ödenecek",
@@ -365,37 +392,31 @@ const PlanDialog = ({
   readonly onPlanned: () => void;
 }): ReactElement => {
   const { call, term } = useService();
-  const [technicians, setTechnicians] = useState<readonly Free[] | null>(null);
-  const [technician, setTechnician] = useState<string | null>(null);
-  const [startsAt, setStartsAt] = useState("");
-  const [hours, setHours] = useState("1");
+  const [picked, setPicked] = useState<string | null>(null);
+  const [typedStart, setTypedStart] = useState<string | null>(null);
+  const [typedHours, setTypedHours] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const usta = term("resource");
   // ux/oto-servis.md 1.11: the hours of the services its labour lines came from, offered.
-  useEffect(() => {
-    void call<number | null>("workorder.serviceHours", { workOrder }).then(
-      (found) => {
-        if (found !== null && found > 0) setHours(String(found));
-      },
-      () => undefined
+  const planned = useLoad(
+    () => call<number | null>("workorder.serviceHours", { workOrder }),
+    [workOrder]
+  );
+  const free = useLoad(
+    () =>
+      call<{ technicians: Free[] }>("planning.suggestResource", { workOrder }),
+    [workOrder]
+  );
+  const technicians = free.data?.technicians ?? [];
+  // The first usta to come free, from then, until something else is chosen.
+  const technician = picked ?? technicians[0]?.resource.id ?? null;
+  const startsAt =
+    typedStart ??
+    onTheHour(
+      technicians.find((row) => row.resource.id === technician)?.freeAt ?? ""
     );
-  }, [call, workOrder]);
-  useEffect(() => {
-    void call<{ technicians: Free[] }>("planning.suggestResource", {
-      workOrder,
-    }).then(
-      (found) => {
-        setTechnicians(found.technicians);
-        setTechnician(found.technicians[0]?.resource.id ?? null);
-        setStartsAt(onTheHour(found.technicians[0]?.freeAt ?? ""));
-      },
-      (cause: unknown) => {
-        setTechnicians([]);
-        setError(sayError(cause));
-      }
-    );
-  }, [call, workOrder]);
+  const hours = typedHours ?? String(Math.max(1, planned.data ?? 1));
   const submit = async (): Promise<void> => {
     const wholeHours = Number(hours.trim());
     if (technician === null) {
@@ -433,12 +454,9 @@ const PlanDialog = ({
       submitLabel="Planla"
       onSubmit={submit}
       isSubmitting={isSaving}
-      isSubmitDisabled={technicians === null || technicians.length === 0}
-      submitDisabledReason={
-        technicians === null
-          ? "Boş zamanlar okunuyor."
-          : `Planlanacak ${usta.toLocaleLowerCase("tr-TR")} yok; Personel sayfasından ekleyin.`
-      }
+      reads={[planned, free]}
+      isSubmitDisabled={technicians.length === 0}
+      submitDisabledReason={`Planlanacak ${usta.toLocaleLowerCase("tr-TR")} yok; Personel sayfasından ekleyin.`}
       error={error}
       size="standard"
       testId="plan-dialog"
@@ -451,17 +469,14 @@ const PlanDialog = ({
                 id={props.id}
                 label={usta}
                 placeholder="Seçilmedi"
-                options={(technicians ?? []).map((row) => ({
+                options={technicians.map((row) => ({
                   value: row.resource.id,
                   label: `${row.resource.name} · ${wallText(row.freeAt)} boş`,
                 }))}
                 value={technician}
                 onChange={(value) => {
-                  setTechnician(value);
-                  const free = technicians?.find(
-                    (row) => row.resource.id === value
-                  );
-                  if (free !== undefined) setStartsAt(onTheHour(free.freeAt));
+                  setPicked(value);
+                  setTypedStart(null);
                 }}
               />
             )}
@@ -475,7 +490,9 @@ const PlanDialog = ({
                 type="datetime-local"
                 step={3600}
                 value={startsAt}
-                onChange={(event) => setStartsAt(onTheHour(event.target.value))}
+                onChange={(event) =>
+                  setTypedStart(onTheHour(event.target.value))
+                }
               />
             )}
           </Field>
@@ -483,7 +500,11 @@ const PlanDialog = ({
         <FormGridItem span={6}>
           <Field label="Süre (saat)" hint="Tam saat: 1, 2, 3…">
             {(props) => (
-              <WholeNumberInput {...props} value={hours} onChange={setHours} />
+              <WholeNumberInput
+                {...props}
+                value={hours}
+                onChange={setTypedHours}
+              />
             )}
           </Field>
         </FormGridItem>
@@ -507,6 +528,8 @@ const SummaryDialog = ({
     readonly version: number;
     readonly complaint: string | null;
     readonly finding: string | null;
+    /** What an earlier version left on the job; a field only where there is one. */
+    readonly note: string | null;
   };
   /** The program's own intake fields (a phone's screen lock) and their values. */
   readonly fields?: readonly IntakeField[];
@@ -517,6 +540,7 @@ const SummaryDialog = ({
   const { call } = useService();
   const [complaint, setComplaint] = useState(order.complaint ?? "");
   const [finding, setFinding] = useState(order.finding ?? "");
+  const [note, setNote] = useState(order.note ?? "");
   const [extra, setExtra] = useState<Readonly<Record<string, string>>>(values);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -531,6 +555,9 @@ const SummaryDialog = ({
         version: order.version,
         complaint: complaint.trim() === "" ? null : complaint.trim(),
         finding: finding.trim() === "" ? null : finding.trim(),
+        ...(order.note === null
+          ? {}
+          : { note: note.trim() === "" ? null : note.trim() }),
       });
       if (isExtraDirty)
         await call("workorder.fields.save", {
@@ -571,6 +598,7 @@ const SummaryDialog = ({
       isDirty={
         complaint !== (order.complaint ?? "") ||
         finding !== (order.finding ?? "") ||
+        note !== (order.note ?? "") ||
         isExtraDirty
       }
       error={error}
@@ -599,6 +627,7 @@ const SummaryDialog = ({
           </FormGridItem>
         ))}
         {area("Tespit", finding, setFinding)}
+        {order.note === null ? null : area("İş notu", note, setNote)}
       </FormGrid>
     </WriteFormDialog>
   );

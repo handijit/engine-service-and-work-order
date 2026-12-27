@@ -268,6 +268,7 @@ const MergeDialog = ({
       isSubmitDisabled={other === null}
       submitDisabledReason="Birleştirilecek müşteriyi seçin."
       error={error}
+      reads={[found]}
       size="standard"
       testId="merge-dialog"
     >

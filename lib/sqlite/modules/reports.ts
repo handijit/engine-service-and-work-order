@@ -54,8 +54,10 @@ import {
   FINISH_LINE_NET_SQL,
   finishLinesSql,
 } from "../finished-jobs";
+import { lineBase } from "../order-amount";
 import { operation } from "../operation";
 import { PLAN_KIND_OPTIONS } from "./maintenance";
+import { shownCode } from "../object-card";
 import type { OperationSpec } from "../operation";
 import { CORRECTION_KIND } from "../stock-kinds";
 import { notFound } from "../world";
@@ -141,8 +143,12 @@ const ACCRUAL_AGING_OPTIONS = [
   { value: "d90plus", label: "90 günden fazla" },
 ] as const;
 
+/** Why a customer was called; a deferred work is an earlier version's reminder. */
+const REPORTED_REASONS = [
+  ...RECALL_REASON_OPTIONS,
+  { value: "deferred", label: "Ertelenen iş" },
+];
 const DONE = `('completed', 'delivered', 'closed', 'cancelled')`;
-/** A line that counts in a work order's totals. */
 
 // --- Filters every report shares (section 6.5: tarih, usta, iş türü, hesap) ---------------------
 const period = (
@@ -370,6 +376,14 @@ const ORDER_COLUMNS = `w.code AS code, COALESCE(a.name, '') AS account,
   COALESCE(a.search, '') AS account_search, COALESCE(service_object_code(o.id, o.code), '') AS object, t.name AS type_name,
   w.type_id AS type_id`;
 /**
+ * The same for a report over all the jobs there are: an object's shown code is looked up once a
+ * reading (`forgetNames`), not once a job.
+ */
+const NAMED_COLUMNS = ORDER_COLUMNS.replace(
+  "service_object_code(",
+  "service_object_name("
+);
+/**
  * The ended jobs, each on the day it ended (`service_job_finish`): a job opened again on a later day
  * goes back out on that day, so a day already told never changes.
  */
@@ -425,12 +439,15 @@ const report = (
 });
 
 const serviceReports = ({
+  forgetNames,
   settlePlans,
   today,
   treadMin,
 }: {
   /** The company's day now: what still waits or is owed is told as it stands today. */
   readonly today: () => string;
+  /** Starts a reading's own list of the objects' shown codes (`service_object_name`) afresh. */
+  readonly forgetNames: () => void;
   /** Works out the plans' days an undo took away, before a report's own SQL reads them. */
   readonly settlePlans: () => void;
   /** The tread a tyre set is worn at (`safekeeping.treadMin`, `Qty4` mm). */
@@ -778,7 +795,7 @@ const serviceReports = ({
       description: `Hatırlatma listesine girenlerden davet edilen, randevu alan ve ${WORK_ORDER_DAT} dönüşenler.`,
       keywords: "hatırlatma davet randevu bakım",
       source: `SELECT r.id AS id, r.due_on AS due_on, strftime('%Y-%m', r.due_on) AS month,
-          r.reason_code AS reason, ${labelSql("r.reason_code", RECALL_REASON_OPTIONS)} AS reason_label,
+          r.reason_code AS reason, ${labelSql("r.reason_code", REPORTED_REASONS)} AS reason_label,
           r.status AS status, ${labelSql("r.status", RECALL_STATUS_OPTIONS)} AS status_label,
           a.name AS account, a.search AS account_search, COALESCE(service_object_code(o.id, o.code), '') AS object,
           COALESCE(w.code, '') AS work_order, 1 AS listed,
@@ -838,7 +855,7 @@ const serviceReports = ({
       columns: [
         ...ORDER_VIEW,
         day("completed_on", "Tamamlanma"),
-        money("labour_net", "İşçilik"),
+        money("labour_net", "Hizmet ve işçilik"),
         money("part_net", "Parça"),
         money("net", "Matrah"),
         money("cost", "Maliyet"),
@@ -1010,7 +1027,7 @@ const serviceReports = ({
     },
     report("planning", "R24", {
       title: `${RESOURCE_TERM} performansı`,
-      description: `Dönemde her ${RESOURCE_LOWER} için tamamlanan işler, işçilik saati ve matrahı, geri dönüşler.${REOPENED_NOTE} ${RESOURCE_TERM} primi Personel'dedir.`,
+      description: `Dönemde her ${RESOURCE_LOWER} için tamamlanan işler, işçilik saati, hizmet ve işçiliğin KDV'siz tutarı, geri dönüşler.${REOPENED_NOTE} ${RESOURCE_TERM} primi Personel'dedir.`,
       keywords: "usta teknisyen performans işçilik",
       source: (values) => {
         const [from, to] = daysOf(values);
@@ -1018,8 +1035,9 @@ const serviceReports = ({
         return {
           sql: `WITH part AS (${finishLinesSql(
             `f.id AS finish_id, f.step AS step, f.return_job AS return_job, w.currency AS currency,
-              l.employee_id AS employee_id, l.quantity AS quantity, ${FINISH_LINE_NET_SQL} AS net`,
-            `l.kind = 'labour' AND l.employee_id IS NOT NULL AND f.day BETWEEN ? AND ?
+              l.employee_id AS employee_id,
+              CASE l.unit_code WHEN 'HUR' THEN l.quantity ELSE 0 END AS quantity, ${FINISH_LINE_NET_SQL} AS net`,
+            `l.kind IN ('labour', 'service') AND l.employee_id IS NOT NULL AND f.day BETWEEN ? AND ?
               AND (? IS NULL OR f.type_id = ?)`
           )}),
             job AS (SELECT employee_id, currency, step, return_job, SUM(quantity) AS hours,
@@ -1054,7 +1072,7 @@ const serviceReports = ({
           total: "sum",
           sort: true,
         },
-        money("labour_net", "İşçilik matrahı"),
+        money("labour_net", "Hizmet ve işçilik (KDV'siz)"),
         integer("returns", "Geri dönüş", "sum"),
       ],
       filters: [
@@ -1154,42 +1172,38 @@ const serviceReports = ({
         "İşlerde alınan kapora, borca uygulanmayan kısmı, kesilen fatura ve işin ödenmemiş kısmı.",
       keywords: "kapora avans alacak",
       source: (values) => {
+        forgetNames();
         const resource = resourceOf(values);
         return {
-          sql: `WITH dep AS (SELECT m.source_id AS wo, SUM(m.amount) AS taken,
-                SUM(COALESCE(oi.open_amount, 0)) AS unapplied
+          // The deposits and the invoices are added up once, by the job; the rest is the job's own.
+          sql: `WITH dep AS MATERIALIZED (SELECT m.source_id AS wo, SUM(m.amount) AS taken,
+                SUM(oi.open_amount) AS unapplied
               FROM treasury_movement m
               LEFT JOIN party_open_item oi ON oi.movement_id = m.party_movement_id
-              WHERE m.deleted_at IS NULL AND m.kind = 'down_payment' AND m.reversed_by IS NULL
+              WHERE m.source_type = '${WORK_ORDER_TYPE}' AND m.deleted_at IS NULL
+                AND m.kind = 'down_payment' AND m.reversed_by IS NULL AND m.reversal_of IS NULL
                 AND NOT ${REFUNDED_SQL}
-                AND m.reversal_of IS NULL AND m.source_type = ?
               GROUP BY m.source_id),
-            inv AS (SELECT d.origin_id AS wo, SUM(d.payable_amount) AS invoiced
+            inv AS MATERIALIZED (SELECT d.origin_id AS wo, SUM(d.payable_amount) AS invoiced
               FROM commercialdocument_document d
-              WHERE ${STANDS_SQL} AND d.type = 'sales_invoice'
-                AND d.origin_type = ?
-              GROUP BY d.origin_id),
-            debt AS (SELECT m.source_id AS wo, SUM(COALESCE(oi.open_amount, 0)) AS open
-              FROM party_movement m LEFT JOIN party_open_item oi ON oi.movement_id = m.id
-              WHERE m.source_type = ? AND m.side = 'debit' AND m.reversal_of IS NULL
-                AND m.reversed_by IS NULL
-              GROUP BY m.source_id)
-            SELECT w.id AS id, ${ORDER_COLUMNS}, w.opened_on AS opened_on, tot.gross AS gross,
+              WHERE d.origin_type = '${WORK_ORDER_TYPE}' AND d.origin_id IS NOT NULL
+                AND d.type = 'sales_invoice' AND ${STANDS_SQL}
+              GROUP BY d.origin_id)
+            SELECT w.id AS id, ${NAMED_COLUMNS}, w.opened_on AS opened_on, tot.gross AS gross,
               COALESCE(dep.taken, 0) AS deposit, COALESCE(dep.unapplied, 0) AS unapplied,
-              COALESCE(inv.invoiced, 0) AS invoiced, COALESCE(debt.open, 0) AS remaining,
+              COALESCE(inv.invoiced, 0) AS invoiced,
+              COALESCE((SELECT SUM(oi.open_amount) FROM party_movement m
+                JOIN party_open_item oi ON oi.movement_id = m.id
+                WHERE m.source_type = '${WORK_ORDER_TYPE}' AND m.source_id = w.id
+                  AND m.side = 'debit' AND m.reversal_of IS NULL AND m.reversed_by IS NULL
+              ), 0) AS remaining,
               w.currency AS currency, 1 AS count
             FROM workorder_work_order w ${ORDER_JOINS}
             JOIN service_work_order_amount tot ON tot.work_order_id = w.id
             LEFT JOIN dep ON dep.wo = w.id LEFT JOIN inv ON inv.wo = w.id
-            LEFT JOIN debt ON debt.wo = w.id
             WHERE w.deleted_at IS NULL AND w.status <> 'cancelled'
               AND (dep.wo IS NOT NULL OR inv.wo IS NOT NULL) AND ${resource.sql}`,
-          params: [
-            WORK_ORDER_TYPE,
-            WORK_ORDER_TYPE,
-            WORK_ORDER_TYPE,
-            ...resource.params,
-          ],
+          params: [...resource.params],
         };
       },
       rowKey: "id",
@@ -1558,6 +1572,9 @@ const serviceReports = ({
   ];
 };
 
+/** How many prices' bases are kept (`service_line_base`). */
+const BASES_KEPT = 10_000;
+
 /** What a page needs of a definition: everything but its SQL (the source stays here). */
 const viewOf = (
   definition: ReturnType<typeof serviceReports>[number]
@@ -1587,7 +1604,8 @@ const request = z
  * (report's keyset `runReport`), and the printout (report's A4 layout through `outputs`, the
  * `report` output) and the Excel or CSV file (`outputs:excel`) of the whole reading. The SQL
  * helpers `service_day` (an instant's day in the company's zone) and `service_line_net` (a
- * line's amount after discount, domain-work-order's `lineNet`) and `service_order_cost` (its
+ * line's amount after discount, domain-work-order's `lineNet`), `service_line_base` (the same without
+ * its VAT, `lineBase`) and `service_order_cost` (its
  * profitability's cost) are registered on the file.
  */
 const reportOperations = (
@@ -1600,6 +1618,7 @@ const reportOperations = (
       options: { deterministic: boolean },
       fn: (...args: never[]) => unknown
     ) => void;
+    exec: (sql: string) => void;
   };
   db.function(
     "service_day",
@@ -1618,6 +1637,51 @@ const reportOperations = (
       currency: string
     ) => lineNet({ quantity, unitPrice, discountRate } as never, currency)
   );
+  // A shop's prices repeat: each is calculated once, however many lines a period has of it.
+  const bases = new Map<string, number>();
+  db.function(
+    "service_line_base",
+    { deterministic: true },
+    (
+      quantity: number,
+      unitPrice: number,
+      discountRate: number,
+      vatRate: number,
+      isVatIncluded: number
+    ) => {
+      const key = [
+        quantity,
+        unitPrice,
+        discountRate,
+        vatRate,
+        isVatIncluded,
+      ].join();
+      const known = bases.get(key);
+      if (known !== undefined) return known;
+      const base = lineBase(
+        { quantity, unitPrice, discountRate, vatRate } as never,
+        isVatIncluded === 1
+      );
+      if (bases.size >= BASES_KEPT) bases.clear();
+      bases.set(key, base);
+      return base;
+    }
+  );
+  // `service_object_code`, asked once an object while one report is read: its source clears the
+  // list first, so a code changed since the last reading is always seen.
+  const names = new Map<string, string | null>();
+  db.function(
+    "service_object_name",
+    { deterministic: false },
+    (objectId: string | null, code: string | null) => {
+      if (objectId === null || code === null) return code;
+      const known = names.get(objectId);
+      if (known !== undefined) return known;
+      const shown = shownCode(world, objectId, code);
+      names.set(objectId, shown);
+      return shown;
+    }
+  );
   // A work order's cost as domain-work-order's profitability counts it (the parts at their
   // issues' cost, the other lines at their own); null when a foreign order has stock costs.
   db.function(
@@ -1630,11 +1694,19 @@ const reportOperations = (
         })[0] as { cost: number | null }
       ).cost
   );
+  // The finishes an earlier version's file came with have no cost of their own: told once as the
+  // file opens, as every later one is at its end. A foreign job's may stay without one.
+  db.exec(`UPDATE service_job_finish AS f SET cost = f.step * service_order_cost(f.work_order_id)
+    WHERE f.cost IS NULL AND f.deleted_at IS NULL AND EXISTS (SELECT 1 FROM workorder_work_order w
+      WHERE w.id = f.work_order_id AND w.deleted_at IS NULL AND w.currency = 'TRY')`);
   const definitions: readonly (ReportDefinition & {
     readonly module: string;
     readonly tyresOnly?: true;
   })[] = [
     ...serviceReports({
+      forgetNames: () => {
+        names.clear();
+      },
       settlePlans: () => {
         world.services.asset.plans.settle();
       },

@@ -10,6 +10,7 @@ import { isLicensePlate } from "@handijitcom/tr";
 import { z } from "zod";
 
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
+import { refuseInUse } from "../in-use";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { ownerSetter } from "../ownership";
@@ -112,6 +113,8 @@ const vehicleOperations = (world: ServiceWorld): ModuleOps => {
       return id;
     },
     remove: ({ id, version }) => {
+      const vehicle = vehicles.get(id);
+      if (vehicle !== null) refuseInUse(world, "object", [vehicle.objectId]);
       vehicles.remove(id, version);
     },
   });

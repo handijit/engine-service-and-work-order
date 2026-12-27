@@ -28,6 +28,12 @@ const WORK_ORDER_STATUS_OPTIONS: readonly {
 ]);
 
 /**
+ * The word of a state only an earlier version's job stands in: its work was ended before it was
+ * handed over. Teslim et hands it over, nothing brings a job there any more.
+ */
+const READY_LABEL = "Hazır";
+
+/**
  * The words of a field job's states (`flow` "field"): it is open until "İşi bitir" ends it, there
  * is no handing over.
  */
@@ -188,6 +194,8 @@ const WORK_ORDER = defineRecord({
     },
     complaint_category: { kind: "text", label: "Şikâyet kategorisi" },
     finding: { kind: "text", label: "Tespit", multiline: true },
+    // Never on the customer's papers.
+    note: { kind: "text", label: "İş notu", multiline: true },
     work_done: { kind: "text", label: "Yapılan işler", multiline: true },
     planned_start: { kind: "wall-time", label: "Plan başlangıcı" },
     planned_end: { kind: "wall-time", label: "Plan bitişi" },
@@ -259,6 +267,7 @@ const WORK_ORDER = defineRecord({
 export type { WorkOrderTransitionButton };
 export {
   FIELD_STATUS_LABELS,
+  READY_LABEL,
   COVERAGE_TYPE_OPTIONS,
   LINE_KIND_OPTIONS,
   WORK_ORDER,

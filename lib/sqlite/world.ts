@@ -620,6 +620,13 @@ const createServiceWorld = (
     // A contract's fee posts its accrual lines on the ledger (domain-billing-schedule's kinds).
     kinds: BILLING_SCHEDULE_MOVEMENT_KINDS,
     cash: treasury.cashBridge,
+    // The package's own sentences send to a passive card, which no screen here has.
+    texts: {
+      errors: {
+        contactHasMovements: texts.accountHasMovements,
+        accountHasMovements: texts.accountHasMovements,
+      },
+    },
     isContactInUse: (contactId) => safekeeping().contactInUse(contactId),
     onContactMerge: (from, to) => moveCard("party.contact", from, to),
     onAccountMerge: (from, to) => moveCard("party.account", from, to),

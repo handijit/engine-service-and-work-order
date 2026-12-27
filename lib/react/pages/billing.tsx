@@ -1,24 +1,24 @@
-import { parsePrice } from "@handijitcom/app-kit";
 import {
   ContentCard,
   ListPage,
   RecordPage,
+  useLanding,
   useNavigation,
-  Wizard,
 } from "@handijitcom/app-kit/react";
+import { asKurus } from "@handijitcom/decimal";
 import { formatCashDifference } from "@handijitcom/domain-treasury";
+import type { SessionSummary } from "@handijitcom/domain-treasury";
+import { CashCloseWizard } from "@handijitcom/domain-treasury/react";
+import type { CashClosePort } from "@handijitcom/domain-treasury/react";
 import { invoiceStatus } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
   ConfirmDialog,
   DataTable,
-  Field,
   FormGrid,
   FormGridItem,
   formatDate,
-  formatDateTime,
   formatMoney,
-  Input,
   Modal,
   ReadOnlyValue,
   StatusBadge,
@@ -75,22 +75,6 @@ type Collection = {
   /** `collection` or `down_payment`. */
   readonly kind: string;
   readonly isCancelled: number;
-};
-
-type Session = {
-  readonly session: {
-    readonly id: string;
-    readonly openedAt: string;
-    readonly openingCount: number;
-  };
-  readonly account: { readonly name: string };
-  readonly expected: number;
-  readonly totalIn: number;
-  readonly totalOut: number;
-  /** What deleted records took out of the money the day began with. */
-  readonly removedBefore?: number;
-  /** In and out per movement kind: `expense` is the staff's money (Personel). */
-  readonly byKind?: readonly { kind: string; in: number; out: number }[];
 };
 
 /** A movement of the till or the bank (`billing.movements`). */
@@ -376,7 +360,7 @@ const BillingPage = ({
             rows={collections.rows}
             getRowKey={(row) => row.id}
             onRowActivate={(row) =>
-              void print({ output: "receipt", record: row.id })
+              print({ output: "receipt", record: row.id })
             }
             columns={[
               {
@@ -531,7 +515,7 @@ const ClosedDaysDialog = ({
 }: {
   readonly onClose: () => void;
 }): ReactElement => {
-  const { call, print } = useService();
+  const { call, open } = useService();
   const load = useLoad(
     () => call<readonly ClosedDay[]>("billing.cashSession.closed", {}),
     []
@@ -552,9 +536,8 @@ const ClosedDaysDialog = ({
         error={load.error}
         emptyMessage="Kapanmış gün yok."
         getRowKey={(row) => row.id}
-        onRowActivate={(row) => {
-          onClose();
-          void print({ output: "cash-close", record: row.id });
+        onRowActivate={async (row) => {
+          if (await open([{ output: "cash-close", record: row.id }])) onClose();
         }}
         columns={[
           {
@@ -682,7 +665,7 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
           {
             id: "print",
             label: "Yazdır",
-            onSelect: () => void print({ output: "invoice", record: id }),
+            onSelect: () => print({ output: "invoice", record: id }),
           },
           ...eInvoice.actions.filter((action) => action.id !== "e-invoice"),
           ...(invoice?.work_order === null || invoice?.work_order === undefined
@@ -827,174 +810,78 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
 };
 
 /**
- * Gün sonu (Wizard, a route of its own; it ends on the list tab it was opened
- * from): the till's day (opening, cash in and out, expected), the count
- * and the difference with its reason, then the close and its report saved as a PDF. A till that
- * is not open is opened first with today's count.
+ * Gün sonu (domain-treasury's one screen, a route of its own; it ends on the list tab it was
+ * opened from): the till's day, the count beside what it should hold, and a reason only for a
+ * difference. A till that is not open is opened first with the amount on record; the closed
+ * day's report opens in the preview, ready to print, as a delivery's slip does.
  */
-const CashCloseWizard = ({
+const CashCloseScreen = ({
   from,
 }: {
   readonly from?: string;
 }): ReactElement => {
-  const navigation = useNavigation<ServiceRoute>();
-  const onDone = (): void =>
-    navigation.replace({
-      view: "billing",
-      ...(from === undefined ? {} : { tab: from }),
-    });
+  const land = useLanding<ServiceRoute>();
   const { call, print } = useService();
-  const [counted, setCounted] = useState("");
-  const [note, setNote] = useState("");
-  // A till not opened today is opened with the amount on record, so the count can start.
-  const load = useLoad(async () => {
-    const current = await call<Session | null>(
-      "billing.cashSession.current",
-      {}
-    );
-    if (current !== null) return current;
-    await call("billing.cashSession.open", {});
-    return call<Session | null>("billing.cashSession.current", {});
-  }, []);
-  const session = load.data;
-  const countedKurus = ((): number | null => {
-    const price = parsePrice(counted);
-    return price === null ? null : Math.round(price / 100);
-  })();
-  const difference =
-    session === null || countedKurus === null
-      ? null
-      : countedKurus - session.expected;
-  return (
-    <Wizard
-      title="Gün sonu"
-      finishLabel="Kasayı kapat"
-      isLoading={load.isLoading && load.data === null}
-      error={load.error}
-      onRetry={load.reload}
-      isDirty={counted !== ""}
-      onCancel={onDone}
-      onFinish={async () => {
-        if (session === null || countedKurus === null)
-          throw new Error("Sayılan tutarı yazın.");
-        if (difference !== null && difference !== 0 && note.trim() === "")
-          throw new Error("Farkın nedenini yazın.");
-        try {
-          await call("billing.cashSession.close", {
-            session: session.session.id,
-            counted: countedKurus,
-            ...(note.trim() === "" ? {} : { note: note.trim() }),
-          });
-        } catch (error) {
-          throw new Error(sayError(error), { cause: error });
+  const [port] = useState<CashClosePort>(() => {
+    const current = () =>
+      call<SessionSummary | null>("billing.cashSession.current", {});
+    const opened = async (): Promise<SessionSummary> => {
+      await call("billing.cashSession.open", {});
+      return (await current()) as SessionSummary;
+    };
+    return {
+      read: async () => {
+        const summary = (await current()) ?? (await opened());
+        return {
+          tills: [
+            {
+              accountId: summary.account.id,
+              summary,
+              // The staff's money out of the till (Personel's payments and the business's staff
+              // costs), part of what went out.
+              lines: [
+                {
+                  label: "Personele ödenen ve masraflar",
+                  amount: asKurus(
+                    summary.byKind
+                      .filter((row) => row.kind === "expense")
+                      .reduce((sum, row) => sum + row.out - row.in, 0)
+                  ),
+                },
+              ],
+            },
+          ],
+        };
+      },
+      open: opened,
+      close: async (counts) => {
+        for (const { sessionId, counted, expected, note } of counts) {
+          try {
+            await call("billing.cashSession.close", {
+              session: sessionId,
+              counted,
+              expected,
+              note,
+            });
+          } catch (error) {
+            throw new Error(sayError(error), { cause: error });
+          }
+          void print({ output: "cash-close", record: sessionId });
         }
-        toast.success("Kasa kapandı.");
-        onDone();
-        // The day's report opens in the preview, ready to print, as a delivery's slip does.
-        void print({ output: "cash-close", record: session.session.id });
-      }}
-      testId="cash-close"
-      steps={[
-        {
-          id: "count",
-          label: "Sayım",
-          validate: () =>
-            countedKurus === null
-              ? "Kasadaki parayı sayıp tutarı yazın (ör. 1.250,00)."
-              : null,
-          render: () =>
-            session === null ? null : (
-              <FormGrid>
-                <FormGridItem span={6}>
-                  <TotalsList
-                    items={[
-                      { term: "Kasa", description: session.account.name },
-                      {
-                        term: "Açılış",
-                        description: `${formatMoney(session.session.openingCount)} · ${formatDateTime(session.session.openedAt)}`,
-                      },
-                      {
-                        term: "Giren",
-                        description: formatMoney(session.totalIn),
-                      },
-                      {
-                        term: "Çıkan",
-                        description: formatMoney(session.totalOut),
-                      },
-                      ...(session.removedBefore === undefined
-                        ? []
-                        : [
-                            {
-                              term: "Sonradan silinen kayıtlar",
-                              description: formatMoney(-session.removedBefore),
-                            },
-                          ]),
-                      // The staff's money out of the till (Personel's payments and the
-                      // business's staff costs), part of what went out.
-                      {
-                        term: "Personele ödenen ve masraflar",
-                        description: formatMoney(
-                          (session.byKind ?? [])
-                            .filter((row) => row.kind === "expense")
-                            .reduce((sum, row) => sum + row.out - row.in, 0)
-                        ),
-                      },
-                      {
-                        term: "Kasada olması gereken",
-                        description: formatMoney(session.expected),
-                      },
-                    ]}
-                  />
-                </FormGridItem>
-                <FormGridItem span={6}>
-                  <Field label="Sayılan tutar (TL)" isRequired>
-                    {(props) => (
-                      <Input
-                        {...props}
-                        autoFocus
-                        inputMode="decimal"
-                        value={counted}
-                        onChange={(event) => setCounted(event.target.value)}
-                      />
-                    )}
-                  </Field>
-                </FormGridItem>
-              </FormGrid>
-            ),
-        },
-        {
-          id: "difference",
-          label: "Fark ve kapanış",
-          render: () => (
-            <FormGrid>
-              <FormGridItem span={6}>
-                <ReadOnlyValue
-                  label="Fark"
-                  value={
-                    difference === null ? "–" : formatCashDifference(difference)
-                  }
-                />
-              </FormGridItem>
-              <FormGridItem span={12}>
-                <Field
-                  label="Fark nedeni"
-                  isRequired={difference !== null && difference !== 0}
-                >
-                  {(props) => (
-                    <Input
-                      {...props}
-                      value={note}
-                      onChange={(event) => setNote(event.target.value)}
-                    />
-                  )}
-                </Field>
-              </FormGridItem>
-            </FormGrid>
-          ),
-        },
-      ]}
+      },
+    };
+  });
+  return (
+    <CashCloseWizard
+      port={port}
+      onDone={() =>
+        land(
+          { view: "billing", ...(from === undefined ? {} : { tab: from }) },
+          "replace"
+        )
+      }
     />
   );
 };
 
-export { BillingPage, CashCloseWizard, InvoicePage };
+export { BillingPage, CashCloseScreen, InvoicePage };

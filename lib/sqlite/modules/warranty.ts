@@ -12,6 +12,7 @@ import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-or
 import { z } from "zod";
 
 import { WARRANTY_ENDS_SQL } from "../object-warranty";
+import { doneWorkSql } from "../finished-jobs";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { orderAmounts } from "../order-amount";
@@ -119,7 +120,7 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const claim = (orderId: string): void => {
     const brand = brandOfOrder(orderId);
     if (brand === null) return;
-    const amount = orderAmounts(world).of(orderId).net;
+    const amount = orderAmounts(world).coveredNet(orderId);
     const month = world.today().slice(0, 7);
     const [stored] = claims.list({
       where: "work_order_id = ?",
@@ -159,7 +160,7 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     const order = db
       .prepare(
         `SELECT w.code AS code, w.completed_on AS completed_on, w.complaint AS complaint,
-            w.work_done AS work_done, w.customer_account_id AS account, c.name AS customer,
+            ${doneWorkSql("w")} AS work_done, w.customer_account_id AS account, c.name AS customer,
             coalesce(o.name, '') AS device, coalesce(o.code, '') AS serial
           FROM workorder_work_order w
           JOIN party_account a ON a.id = w.customer_account_id

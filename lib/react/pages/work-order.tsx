@@ -34,7 +34,8 @@ import {
   toast,
   UIVariant,
 } from "@handijitcom/ui";
-import type { DataTableColumn, MenuItem, NextStep } from "@handijitcom/ui";
+import type { RecordAction, RecordNextStep } from "@handijitcom/app-kit/react";
+import type { DataTableColumn } from "@handijitcom/ui";
 import type { ComponentProps, ReactElement } from "react";
 import { useMemo, useState } from "react";
 
@@ -49,7 +50,7 @@ import {
 } from "../kit";
 import { MessageDialog, momentValues, objectValues } from "../messages";
 import type { MessageAsk } from "../messages";
-import type { Page } from "../kit";
+import type { OutputItem, Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { useIsMaintenanceType, usePrintCard } from "./maintenance";
 import { CollectFor } from "./account";
@@ -79,6 +80,7 @@ type Order = {
   readonly type: string;
   readonly complaint: string | null;
   readonly finding: string | null;
+  readonly note: string | null;
   readonly work_done: string | null;
   readonly coverage_type: string;
   readonly opened_on: string;
@@ -179,7 +181,7 @@ const meterText = (meter: Head["meter"]): string =>
 
 /**
  * A work order (RecordPage): its two stages, the one step that ends it (Teslim et, "İşi bitir" at
- * the customer's), every other step in Diğer işlemler, and its two tabs: İş, its parts, its labour
+ * the customer's), every other step in Diğer işlemler, and its two tabs: İş, its parts, its services, its labour
  * and its total, and Bilgiler, everything told of it (the vehicle, the photos, the invoices, its
  * past).
  */
@@ -190,8 +192,8 @@ const WorkOrderPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, bridge, term, lower, profile, print, printAll, has } =
-    useService();
+  const service = useService();
+  const { call, bridge, term, lower, profile, has } = service;
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(
@@ -227,7 +229,7 @@ const WorkOrderPage = ({
         call<Page<Invoice>>("billing.invoice:list", {
           filters: { "work-order": [id] },
           limit: 20,
-        }).catch(() => ({ rows: [] as Invoice[], total: 0 })),
+        }),
         call<{ name: string; flow: string }>(
           "workorder.type:get",
           order.type
@@ -285,8 +287,9 @@ const WorkOrderPage = ({
   const work = useJobWork(id, round, () => setPageRound((value) => value + 1));
   const data = load.data;
   const order = data?.order ?? null;
-  const { parts } = work;
-  const hasWork = parts.length > 0 || work.labour !== undefined;
+  const { parts, services } = work;
+  const hasWork =
+    parts.length > 0 || services.length > 0 || work.labour !== undefined;
   const isField = data?.type.flow === "field";
   // Who pays is not the customer: a warranty, a contract, a free return.
   const free = FREE.includes(order?.coverage_type ?? "")
@@ -295,6 +298,8 @@ const WorkOrderPage = ({
     : null;
   const isFree = free !== null;
   const isOver = order !== null && OVER.includes(order.status);
+  // An earlier version's job whose work ended: handed over as it is, changed once opened again.
+  const isReady = order?.status === "completed";
   const issued = (data?.invoices ?? []).filter(isIssued);
   // What a cancelled job would leave standing (`rejected` is no longer valid by itself).
   const standing = issued.filter(({ status }) => status !== "rejected");
@@ -331,18 +336,49 @@ const WorkOrderPage = ({
     reload();
   };
 
+  /**
+   * Whether everything typed on the page is saved: a field left by the press on a button is still
+   * on its way. What was refused is said and nothing is opened.
+   */
+  const isSaved = async (): Promise<boolean> => {
+    const problem = await work.settled();
+    if (problem !== null) toast.error(problem);
+    return problem === null;
+  };
+  /** Every paper opened from the page: of the job as it is saved. */
+  const openPaper = async (item: OutputItem): Promise<boolean> =>
+    (await isSaved()) && service.open([item]);
+  const print = async (item: OutputItem): Promise<void> => {
+    await openPaper(item);
+  };
+  /** A window that says what the job comes to, or writes of it: once it is saved. */
+  const openSaved = async (
+    kind: "collect" | "invoice" | "message"
+  ): Promise<void> => {
+    if (await isSaved()) setDialog({ kind });
+  };
+
   /** Proforma hazırla (ux/oto-servis.md 1.2): made of the lines now, printed, listed on its tab. */
-  const proforma = async (): Promise<void> => {
-    if (order === null) return;
+  const [undrawn, setUndrawn] = useState<readonly string[] | null>(null);
+  const proforma = async (): Promise<boolean> => {
+    if (order === null || !(await isSaved())) return false;
+    let isOpen = false;
     try {
-      const made = await call<string[]>("billing.proforma.fromWorkOrder", {
-        workOrder: order.id,
-      });
-      await printAll(made.map((record) => ({ output: "proforma", record })));
+      // Made but not drawn: the next press draws the same one, not a second proforma.
+      const made =
+        undrawn ??
+        (await call<string[]>("billing.proforma.fromWorkOrder", {
+          workOrder: order.id,
+        }));
+      isOpen = await service.open(
+        made.map((record) => ({ output: "proforma", record }))
+      );
+      setUndrawn(isOpen ? null : made);
     } catch (error) {
       toast.error(sayError(error));
     }
     setRound((value) => value + 1);
+    return isOpen;
   };
 
   /** Parça bekliyor: the mark on the job, put and taken by the same button. */
@@ -361,11 +397,12 @@ const WorkOrderPage = ({
   const openDelivery = async (): Promise<void> => {
     setBusy(true);
     try {
-      await work.settled();
-      const delivery = await call<Delivery>("workorder.delivery", {
-        workOrder: id,
-      });
-      setDialog({ kind: "delivery", delivery });
+      if (await isSaved()) {
+        const delivery = await call<Delivery>("workorder.delivery", {
+          workOrder: id,
+        });
+        setDialog({ kind: "delivery", delivery });
+      }
     } catch (cause) {
       toast.error(sayError(cause));
     }
@@ -375,9 +412,12 @@ const WorkOrderPage = ({
   const isMaintenance = useIsMaintenanceType(order?.type ?? null);
   const printCard = usePrintCard();
 
-  const nextStep = ((): NextStep | undefined => {
+  const nextStep = ((): RecordNextStep | undefined => {
     if (order === null) return undefined;
-    const step = (label: string, onClick: () => void): NextStep => ({
+    const step = (
+      label: string,
+      onClick: RecordNextStep["onClick"]
+    ): RecordNextStep => ({
       label,
       onClick,
       isLoading: isBusy,
@@ -385,6 +425,7 @@ const WorkOrderPage = ({
     switch (order.status) {
       case "open":
       case "in_progress":
+      case "completed":
         return step(
           isField ? "İşi bitir" : "Teslim et",
           () => void openDelivery()
@@ -400,7 +441,7 @@ const WorkOrderPage = ({
       case "closed":
         // Of what this job left unpaid; another debt of the customer's is in Diğer işlemler.
         return (work.data?.due ?? 0) > 0
-          ? step("Tahsil et", () => setDialog({ kind: "collect" }))
+          ? step("Tahsil et", () => void openSaved("collect"))
           : undefined;
       default:
         return undefined;
@@ -476,7 +517,7 @@ const WorkOrderPage = ({
           {
             id: output,
             label,
-            open: () => void print({ output, record: order.id }),
+            open: () => openPaper({ output, record: order.id }),
           },
         ];
   const isCancelled = order?.status === "cancelled";
@@ -498,7 +539,7 @@ const WorkOrderPage = ({
                   id: "intake-label",
                   label: "Kabul etiketi",
                   open: () =>
-                    void print({
+                    openPaper({
                       output: "label",
                       record: order.id,
                       params: { kind: "workOrder" },
@@ -518,7 +559,7 @@ const WorkOrderPage = ({
                 {
                   id: "proforma",
                   label: "Proforma hazırla",
-                  open: () => void proforma(),
+                  open: () => proforma(),
                 },
               ]
             : []),
@@ -536,7 +577,7 @@ const WorkOrderPage = ({
                 {
                   id: "maintenance-card",
                   label: "Bakım kartı",
-                  open: () => void printCard(maintained.id),
+                  open: () => printCard(maintained.id),
                 },
               ]),
           ...paper(
@@ -546,7 +587,7 @@ const WorkOrderPage = ({
           ),
         ];
 
-  const actions: MenuItem[] =
+  const actions: RecordAction[] =
     order === null
       ? []
       : [
@@ -567,7 +608,7 @@ const WorkOrderPage = ({
                 {
                   id: "invoice",
                   label: "Fatura kes",
-                  onSelect: () => setDialog({ kind: "invoice" }),
+                  onSelect: () => openSaved("invoice"),
                 },
               ]
             : []),
@@ -578,7 +619,7 @@ const WorkOrderPage = ({
                 {
                   id: "collect",
                   label: "Tahsil et",
-                  onSelect: () => setDialog({ kind: "collect" }),
+                  onSelect: () => openSaved("collect"),
                 },
               ]
             : []),
@@ -594,8 +635,7 @@ const WorkOrderPage = ({
           {
             id: "print",
             label: `${term("workOrder")} yazdır`,
-            onSelect: () =>
-              void print({ output: "work-order", record: order.id }),
+            onSelect: () => print({ output: "work-order", record: order.id }),
           },
           ...(papers.length === 0
             ? []
@@ -612,17 +652,20 @@ const WorkOrderPage = ({
                 {
                   id: "message",
                   label: "Müşteriye mesaj yaz",
-                  onSelect: () => setDialog({ kind: "message" }),
+                  onSelect: () => openSaved("message"),
                 },
               ]),
           // Garantili (the warranty module's): while the job is still open.
-          ...(has("warranty") && !isOver && order.status !== "cancelled"
+          ...(has("warranty") &&
+          !isOver &&
+          !isReady &&
+          order.status !== "cancelled"
             ? [
                 order.coverage_type === "warranty"
                   ? {
                       id: "paid",
                       label: "Ücretliye çevir",
-                      onSelect: () => void toPaid(),
+                      onSelect: () => toPaid(),
                     }
                   : {
                       id: "warranty",
@@ -631,7 +674,7 @@ const WorkOrderPage = ({
                     },
               ]
             : []),
-          ...(isOver
+          ...(isOver || isReady
             ? [
                 {
                   id: "reopen",
@@ -641,7 +684,7 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          ...(isOver || order.status === "cancelled"
+          ...(isOver || isReady || order.status === "cancelled"
             ? []
             : [
                 {
@@ -668,7 +711,9 @@ const WorkOrderPage = ({
   const isPastOpen =
     (head?.past?.deliveredOn ?? null) !== null && isOver && issued.length === 0;
   const isLocked =
-    order !== null && !isPastOpen && (isOver || order.status === "cancelled");
+    order !== null &&
+    !isPastOpen &&
+    (isOver || isReady || order.status === "cancelled");
 
   const measurementForms = useMeasurementFormCount(order?.id ?? null);
 
@@ -782,7 +827,7 @@ const WorkOrderPage = ({
           {
             id: "lines",
             label: "İş",
-            count: parts.length,
+            count: parts.length + services.length,
             frame: "cards",
             content:
               order === null || work.data === null ? null : (
@@ -794,9 +839,15 @@ const WorkOrderPage = ({
                   isLocked={isLocked}
                   isWaiting={order.status === "awaiting_parts"}
                   // A device that is out at another service waits for its return.
-                  {...(isOver || order.status === "at_external_service"
+                  {...(isOver ||
+                  isReady ||
+                  order.status === "at_external_service"
                     ? {}
-                    : { onWaiting: (waiting) => void setWaiting(waiting) })}
+                    : {
+                        onWaiting: async (waiting: boolean) => {
+                          await setWaiting(waiting);
+                        },
+                      })}
                 />
               ),
           },
@@ -891,6 +942,11 @@ const WorkOrderPage = ({
                             value={order.finding ?? "Yazılmadı."}
                           />
                         </FormGridItem>
+                        {order.note === null ? null : (
+                          <FormGridItem span={12}>
+                            <ReadOnlyValue label="İş notu" value={order.note} />
+                          </FormGridItem>
+                        )}
                         {/* The fault code library on the job (the `faults` module). */}
                         {has("faults") ? (
                           <WorkOrderFault
@@ -941,7 +997,7 @@ const WorkOrderPage = ({
                               getRowKey={(row) => row.id}
                               // A proforma has no page: its row shows it as it prints.
                               onRowActivate={(row) =>
-                                void print({
+                                print({
                                   output: "proforma",
                                   record: row.id,
                                 })
@@ -1093,7 +1149,10 @@ const WorkOrderPage = ({
           <PapersDialog
             isOpen={dialog?.kind === "papers"}
             papers={papers}
-            onClose={() => setDialog(null)}
+            onClose={() => {
+              setUndrawn(null);
+              setDialog(null);
+            }}
           />
           {dialog?.kind === "summary" ? (
             <SummaryDialog
@@ -1149,13 +1208,13 @@ const WorkOrderPage = ({
             dialog.transition === "reopen" &&
             issued.length > 0
               ? {
-                  description: `Bu ${lower("workOrder")} için kesilmiş fatura var. Parçaları ya da işçiliği değiştirirseniz faturayı iptal edip yeniden kesin.`,
+                  description: `Bu ${lower("workOrder")} için kesilmiş fatura var. Parçaları, hizmetleri ya da işçiliği değiştirirseniz faturayı iptal edip yeniden kesin.`,
                 }
               : {})}
             onClose={() => setDialog(null)}
-            onSubmit={(reason) => {
+            onSubmit={async (reason) => {
               if (dialog?.kind === "reason")
-                void transit(dialog.transition, reason);
+                await transit(dialog.transition, reason);
             }}
           />
         </>

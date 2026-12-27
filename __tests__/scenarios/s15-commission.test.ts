@@ -342,7 +342,6 @@ describe("S15: a prim period from the work orders", () => {
         const of = (name: string) => staff.find((row) => row.name === name);
         expect(of("Usta A")).toMatchObject({
           jobs: 4,
-          hours: 40_000,
           // 2.000 + 38.000 + 1.500 + the return's 1.000.
           labour_net: 4_250_000,
           returns: 1,

@@ -3,6 +3,7 @@ import {
   ListPage,
   RulesPanel,
   useNavigation,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
 import {
   intakeOf,
@@ -22,7 +23,8 @@ import {
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
-import type { DataTableColumn, MenuItem } from "@handijitcom/ui";
+import type { ListMoreAction } from "@handijitcom/app-kit/react";
+import type { DataTableColumn } from "@handijitcom/ui";
 import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
@@ -286,14 +288,14 @@ const StoragePage = ({
           ? season.rows.length
           : uncollectedRows.length;
 
-  const moreActions: MenuItem[] =
+  const moreActions: ListMoreAction[] =
     tab === "season"
       ? [
           {
             id: "call-list",
             label: "Arama listesini yazdır",
             onSelect: () =>
-              void print({
+              print({
                 output: "call-list",
                 record: "all",
                 params: { reason: ["season"], status: ["listed", "invited"] },
@@ -303,7 +305,7 @@ const StoragePage = ({
             id: "scan",
             label: "Listeyi yenile",
             onSelect: () =>
-              void call<{ added: number }>("recall.scan", {}).then(
+              call<{ added: number }>("recall.scan", {}).then(
                 (done) => {
                   toast.success(
                     done.added === 0
@@ -312,7 +314,9 @@ const StoragePage = ({
                   );
                   reload();
                 },
-                (cause: unknown) => toast.error(sayError(cause))
+                (cause: unknown) => {
+                  toast.error(sayError(cause));
+                }
               ),
           },
         ]
@@ -523,24 +527,24 @@ const StoragePage = ({
                       Davet metni
                     </Button>
                     {row.status === "listed" ? (
-                      <Button
+                      <WriteButton
                         type="button"
                         variant={UIVariant.SECONDARY}
                         size={UISize.SMALL}
-                        onClick={() => void called(row)}
+                        onClick={() => called(row)}
                       >
                         Aradım
-                      </Button>
+                      </WriteButton>
                     ) : null}
                     {row.status === "booked" ? null : (
-                      <Button
+                      <WriteButton
                         type="button"
                         variant={UIVariant.SECONDARY}
                         size={UISize.SMALL}
-                        onClick={() => void book(row)}
+                        onClick={() => book(row)}
                       >
                         Randevu ver
-                      </Button>
+                      </WriteButton>
                     )}
                   </div>
                 ),

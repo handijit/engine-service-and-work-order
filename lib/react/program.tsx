@@ -44,7 +44,7 @@ import {
 } from "react-bootstrap-icons";
 
 import { ServiceProvider } from "./kit";
-import { BillingPage, CashCloseWizard, InvoicePage } from "./pages/billing";
+import { BillingPage, CashCloseScreen, InvoicePage } from "./pages/billing";
 import { CallPage, CallsPage } from "./pages/calls";
 import { ContractPage } from "./pages/contracts";
 import { DayPlanPage } from "./pages/day-plan";
@@ -243,7 +243,7 @@ const screenOf = (
     case "billing":
       if (route.tab === "cash")
         return (
-          <CashCloseWizard
+          <CashCloseScreen
             {...(route.from === undefined ? {} : { from: route.from })}
           />
         );
@@ -515,20 +515,28 @@ const serviceHelp = (
     {
       id: "next-step",
       title: `${term("workOrder")} doldurmak ve bitirmek`,
-      summary: `Parçaları ve işçiliği yazın; iş bitince ${end}.`,
+      summary: `Parçaları, hizmetleri ve işçiliği yazın; iş bitince ${end}.`,
       body: (
         <p>
           Parça ekle her basışta tabloya boş bir satır ekler; parça seçilip
           satırdan çıkılınca kendiliğinden kaydedilir. Tablodaki değeri
-          değiştirmek için üstüne basın. İşçilik tutarı, işi yapan ve yapılan
-          işler tablonun altındadır; Hizmet listesinden seçilen hizmetin ücreti
-          işçiliğe, parçaları tabloya eklenir. Parça beklerken Parça
+          değiştirmek için üstüne basın. Listeden seçilen hizmet, Hizmetler
+          tablosunda kendi adı ve fiyatıyla ayrı satır olur; parçaları Parçalar
+          tablosuna eklenir. Listede olmayan işin ücreti İşçilik tutarına
+          yazılır; işi yapan ve yapılan işler de oradadır. Parça beklerken Parça
           bekliyor&apos;a basın. İş bitince {end} düğmesine basın: tahsilat ve
           fatura aynı penceredir; parçalar stoktan düşer. Fotoğraf, fatura ve
           geçmiş Bilgiler sekmesindedir.
         </p>
       ),
-      keywords: ["parça ekle", "işçilik", "fatura", "tahsil", "teslim"],
+      keywords: [
+        "parça ekle",
+        "hizmet",
+        "işçilik",
+        "fatura",
+        "tahsil",
+        "teslim",
+      ],
       screens: ["work-orders"],
       route: { view: "work-orders" },
     },
@@ -555,8 +563,9 @@ const serviceHelp = (
       summary: "Kasa ve faturalar > Gün sonu.",
       body: (
         <p>
-          Kasadaki parayı sayıp tutarı yazın; fark varsa nedenini yazın. Kapanış
-          tutanağı PDF olarak kaydedilir.
+          Kasadaki parayı sayıp tutarı yazın; olması gereken tutarla farkı
+          yanında görünür. Yalnız fark varsa nedeni sorulur. Kasayı kapat&apos;a
+          basınca kapanış tutanağı yazdırılmaya hazır açılır.
         </p>
       ),
       keywords: ["kasa", "kapanış", "sayım"],

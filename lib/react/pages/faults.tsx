@@ -17,7 +17,7 @@ import { useState } from "react";
 import { sayError, useCellSave, useLoad, useService } from "../kit";
 import { PanelAdd } from "../panels";
 import { useSearch } from "../use-search";
-import type { Page } from "../kit";
+import type { Load, Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 
 /** A fault code of no one brand, as its cell's list names it. */
@@ -289,6 +289,7 @@ const WorkOrderFault = ({
         <FaultCodeDialog
           workOrder={workOrder}
           current={fault}
+          read={load}
           onClose={() => setChoosing(false)}
           onSaved={() => {
             setChoosing(false);
@@ -304,19 +305,26 @@ const WorkOrderFault = ({
 const FaultCodeDialog = ({
   workOrder,
   current,
+  read,
   onClose,
   onSaved,
 }: {
   readonly workOrder: string;
   readonly current: Fault | null;
+  /** The read `current` comes of. */
+  readonly read: Load<unknown>;
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
   const { call } = useService();
-  const [chosen, setChosen] = useState<string | null>(current?.id ?? null);
-  const [found, setFound] = useState<readonly Fault[]>(
-    current === null ? [] : [current]
-  );
+  // The job's own code until another is chosen or it is cleared.
+  const [pick, setPick] = useState<{ readonly id: string | null }>();
+  const chosen = pick === undefined ? (current?.id ?? null) : pick.id;
+  const [results, setResults] = useState<readonly Fault[]>([]);
+  const found =
+    current === null || results.some((fault) => fault.id === current.id)
+      ? results
+      : [current, ...results];
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const asking = useSearch<readonly Fault[]>();
@@ -326,7 +334,7 @@ const FaultCodeDialog = ({
         search: text,
         limit: 50,
       }),
-      (rows) => setFound(rows ?? [])
+      (rows) => setResults(rows ?? [])
     );
   };
   const picked = found.find((fault) => fault.id === chosen) ?? null;
@@ -352,6 +360,7 @@ const FaultCodeDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[read]}
       testId="fault-code-dialog"
     >
       <FormGrid>
@@ -374,7 +383,7 @@ const FaultCodeDialog = ({
                     .join(", "),
                 }))}
                 value={chosen}
-                onChange={setChosen}
+                onChange={(id) => setPick({ id })}
                 onSearch={search}
                 isLoading={asking.isLoading}
                 labels={{

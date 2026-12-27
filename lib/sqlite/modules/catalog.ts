@@ -12,6 +12,7 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { refuseInUse } from "../in-use";
 import { fieldOf, textOf as text } from "../values";
 import type {
   RecordServiceRow,
@@ -326,6 +327,10 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         throw serviceError("CONFLICT", world.texts.staleVersion, {
           details: { reason: "versionConflict" },
         });
+      refuseInUse(world, "part", [
+        id,
+        ...(product.products.get(id)?.variants ?? []).map((each) => each.id),
+      ]);
       const [refused] = product.products.remove([id]).skipped;
       if (refused !== undefined)
         throw serviceError("CONFLICT", refused.reason, {

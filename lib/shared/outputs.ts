@@ -287,13 +287,13 @@ const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
 <div class="hd-section">02 · {{terms.object | upper}}</div>
 ${OBJECT_BOXES}
 {{/if}}
-<div class="hd-section">03 · ŞİKÂYET VE YAPILAN İŞLER</div>
+<div class="hd-section">{{#if object}}03{{else}}02{{/if}} · ŞİKÂYET VE YAPILAN İŞLER</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Tespit</div><div class="hd-field__value hd-text">{{workOrder.finding | default:"–"}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işler</div><div class="hd-field__value hd-text">{{workOrder.workDone | default:"–"}}</div></div>
 </div>
-<div class="hd-section">04 · KALEMLER</div>
+<div class="hd-section">{{#if object}}04{{else}}03{{/if}} · KALEMLER</div>
 <table class="hd-table">
 <thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Fiyat</th><th class="num">Tutar</th></tr></thead>
 <tbody>
@@ -403,8 +403,11 @@ ${SIGNATURE_BOXES}
 
 /**
  * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the customer with the address, the complaint and
- * the finding and the work done (each only when written), the parts changed with their support days, the totals in a block of their
- * own (not read as the parts' sum), who took the object and the signature boxes.
+ * the finding and the work done (each only when written; `repair` is a slip's from before the
+ * services had lines), the services and the parts changed with their support days and what each
+ * comes to, the totals in a block of their own (the parts, the services, the labour and their sum;
+ * a kept slip without `amounts` is printed as it was given), who took the object and the signature
+ * boxes.
  */
 const DELIVERY_RECEIPT_TEMPLATES = onPapers(
   "service.delivery-receipt",
@@ -422,12 +425,21 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-boxes"><div class="hd-field hd-field--4"><div class="hd-field__value hd-text">{{workOrder.workDone}}</div></div>{{#if repair}}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Kalite</div><div class="hd-field__value">{{repair.className}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Destek (gün)</div><div class="hd-field__value">{{repair.supportDays | default:"–"}}</div></div>{{/if}}</div>{{/if}}
+{{#if hasServices}}<div class="hd-section">HİZMETLER</div>
+<table class="hd-table">
+<thead><tr><th>Hizmet</th><th class="num">Miktar</th>{{#if showServiceQuality}}<th>Kalite</th>{{/if}}{{#if showServiceSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
+<tbody>
+{{#each services as service}}
+<tr><td>{{service.description}}</td><td class="num">{{service.quantity | quantity:2}}</td>{{#if showServiceQuality}}<td>{{service.className | default:"–"}}</td>{{/if}}{{#if showServiceSupport}}<td class="num">{{service.supportDays | default:"–"}}</td>{{/if}}{{#if amounts}}<td class="num">{{service.net | money}}</td>{{/if}}</tr>
+{{/each}}
+</tbody>
+</table>{{/if}}
 <div class="hd-section">DEĞİŞEN PARÇALAR</div>
 <table class="hd-table">
-<thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}{{#if showSupport}}<th class="num">Destek (gün)</th>{{/if}}</tr></thead>
+<thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}{{#if showSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
 <tbody>
 {{#each parts as part}}
-<tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{part.className | default:"–"}}</td>{{/if}}{{#if showSupport}}<td class="num">{{part.supportDays | default:"–"}}</td>{{/if}}</tr>
+<tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{part.className | default:"–"}}</td>{{/if}}{{#if showSupport}}<td class="num">{{part.supportDays | default:"–"}}</td>{{/if}}{{#if amounts}}<td class="num">{{part.net | money}}</td>{{/if}}</tr>
 {{else}}
 <tr><td colspan="3" class="hd-muted">Değişen parça yok.</td></tr>
 {{/each}}
@@ -436,6 +448,9 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-total-block">
 <div class="hd-section">TUTAR</div>
 <table class="hd-totals">
+{{#if amounts}}{{#if amounts.parts}}<tr><td>Parçalar</td><td class="num">{{amounts.parts | money}}</td></tr>{{/if}}
+{{#if amounts.services}}<tr><td>Hizmetler</td><td class="num">{{amounts.services | money}}</td></tr>{{/if}}
+{{#if amounts.labour}}<tr><td>İşçilik</td><td class="num">{{amounts.labour | money}}</td></tr>{{/if}}{{/if}}
 ${JOB_TOTAL}
 </table>
 <div class="hd-boxes">
@@ -483,7 +498,7 @@ ${customerBoxes(ADDRESS_BOX)}
 <div class="hd-field hd-field--4"><div class="hd-field__label">Tespit</div><div class="hd-field__value hd-text">{{workOrder.finding | default:"–"}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işler</div><div class="hd-field__value hd-text">{{workOrder.workDone | default:"–"}}</div></div>
 </div>
-<div class="hd-section">PARÇA VE İŞÇİLİK</div>
+<div class="hd-section">PARÇA, HİZMET VE İŞÇİLİK</div>
 <table class="hd-table">
 <thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Tutar</th></tr></thead>
 <tbody>
@@ -660,7 +675,7 @@ const PROFORMA_TEMPLATE: TemplateDefinition = Object.freeze({
 <div class="hd-section">02 · {{terms.object | upper}}</div>
 ${OBJECT_BOXES}
 {{/if}}
-<div class="hd-section">03 · KALEMLER</div>
+<div class="hd-section">{{#if object}}03{{else}}02{{/if}} · KALEMLER</div>
 <table class="hd-table">
 <thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Fiyat</th><th class="num">Tutar</th></tr></thead>
 <tbody>

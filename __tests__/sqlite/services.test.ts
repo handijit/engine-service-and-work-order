@@ -221,7 +221,7 @@ describe("Hizmetler", () => {
   );
 
   it(
-    "adds a picked service's price to the labour, its work to what was done and its parts as lines",
+    "adds a picked service as a line of its own, its words to what was done and its parts as lines",
     () => {
       const { type, account } = orderSetup(world);
       const oil = partCard(world, "YAG");
@@ -279,12 +279,27 @@ describe("Hizmetler", () => {
         status: "in_progress",
         work_done: "Kontrol\nYağ ve filtre değişimi",
       });
-      const [labour, first, second] = lines(order.id) as [Line, Line, Line];
+      const [labour, picked, first, second] = lines(order.id) as [
+        Line,
+        Line,
+        Line,
+        Line,
+      ];
+      // The labour typed for work of no list stays as it was; the service has its own name and price,
+      // and the job's one staff member.
       expect(labour).toMatchObject({
         kind: "labour",
         quantity: 10_000,
-        unitPrice: 13_000_000,
+        unitPrice: 1_000_000,
         productId: null,
+        employeeId: usta.id,
+      });
+      expect(picked).toMatchObject({
+        kind: "service",
+        description: "Periyodik bakım",
+        quantity: 10_000,
+        unitPrice: 12_000_000,
+        productId: service,
         employeeId: usta.id,
       });
       const priceOf = (productId: string): number =>
@@ -324,6 +339,7 @@ describe("Hizmetler", () => {
         lines(order.id).map((line) => [line.kind, line.unitPrice])
       ).toEqual([
         ["labour", 9_000_000],
+        ["service", 12_000_000],
         ["part", first.unitPrice],
       ]);
       expect(
@@ -333,7 +349,7 @@ describe("Hizmetler", () => {
         description: "Yağ ve filtre değişimi",
         parts: [{ product: oil.id }, { product: filter.id }],
       });
-      // Picked with another price: the user's wins, on top of what is there.
+      // Picked again with another price: the user's wins, on a line of its own.
       valueOf(
         world.call("workorder.line.addService", {
           workOrder: order.id,
@@ -341,14 +357,34 @@ describe("Hizmetler", () => {
           price: 5_000_000,
         })
       );
-      expect(lines(order.id)[0]?.unitPrice).toBe(14_000_000);
+      const services = lines(order.id).filter(({ kind }) => kind === "service");
+      expect(services.map((line) => line.unitPrice)).toEqual([
+        12_000_000, 5_000_000,
+      ]);
       expect(
         valueOf<number | null>(
           world.call("workorder.serviceHours", { workOrder: order.id })
         )
       ).toBe(6);
-      // Without its labour the job has no service's hours.
+      // The staff member chosen for the job is each service's; without one, no one's.
       setLabour(world, order.id, { unitPrice: 0, employee: null });
+      expect(
+        lines(order.id)
+          .filter(({ kind }) => kind !== "part")
+          .map((line) => [line.kind, line.employeeId])
+      ).toEqual([
+        ["service", null],
+        ["service", null],
+      ]);
+      // A service taken off leaves its parts; without a service the job has no hours of one.
+      const partsBefore = lines(order.id).filter(({ kind }) => kind === "part");
+      for (const { id } of services) {
+        const { version } = lines(order.id).find(
+          (line) => line.id === id
+        ) as Line;
+        valueOf(world.call("workorder.line.remove", { id, version }));
+      }
+      expect(lines(order.id)).toEqual(partsBefore);
       expect(
         valueOf<number | null>(
           world.call("workorder.serviceHours", { workOrder: order.id })
@@ -359,7 +395,7 @@ describe("Hizmetler", () => {
   );
 
   it(
-    "skips a part gone since and names it; a service without parts or description adds its labour alone",
+    "skips a part gone since and names it; a service without a description leaves what was done as it is",
     () => {
       const { type, account } = orderSetup(world);
       const kept = partCard(world, "KEP");
@@ -398,12 +434,13 @@ describe("Hizmetler", () => {
       expect(added.parts).toHaveLength(1);
       expect(added.skipped).toEqual([gone.name]);
       expect(lines(order.id)[0]).toMatchObject({
-        kind: "labour",
+        kind: "service",
+        description: "Ön düzen",
         unitPrice: 6_000_000,
       });
       expect(
         rowOf(world.call("workorder.work-order:get", order.id)).work_done
-      ).toBe("Ön düzen");
+      ).toBeNull();
       // No service of its hours: İşi planla keeps its own.
       expect(
         valueOf<number | null>(

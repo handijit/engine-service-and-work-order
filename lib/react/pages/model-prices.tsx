@@ -133,9 +133,11 @@ const ModelPriceDialog = ({
   const { call } = useService();
   const [model, setModel] = useState(price?.model ?? "");
   const [name, setName] = useState(price?.name ?? "");
-  const [qualityClass, setQualityClass] = useState<string | null>(
-    price?.qualityClass ?? classes[0]?.code ?? null
-  );
+  const [picked, setPicked] = useState<{ readonly code: string | null }>();
+  const qualityClass =
+    picked === undefined
+      ? (price?.qualityClass ?? classes[0]?.code ?? null)
+      : picked.code;
   const [amount, setAmount] = useState<number | null>(
     price === undefined ? null : toKurus(price.price)
   );
@@ -259,7 +261,7 @@ const ModelPriceDialog = ({
                   label: each.label,
                 }))}
                 value={qualityClass}
-                onChange={(value) => setQualityClass(value)}
+                onChange={(code) => setPicked({ code })}
               />
             )}
           </Field>

@@ -1,17 +1,18 @@
-import { createStore } from "@handijitcom/data/sqlite";
 import type { WorkOrderLine } from "@handijitcom/domain-work-order";
 
-import { SERVICE_TABLE } from "./schema";
 import type { ServiceWorld } from "./world";
 
 /** One of something (`Qty4`). */
 const ONE = 10_000;
 
+/** Where a line stands on a job's papers: the parts, the services, then the labour. */
+const placeOf = ({ kind }: { readonly kind: string }): number =>
+  ["part", "service", "labour"].indexOf(kind);
+
 /** What a job's labour is set to; what is left out stays as it is. */
 type LabourChange = {
   readonly unitPrice?: number | undefined;
   readonly employee?: string | null | undefined;
-  readonly partClass?: string | null | undefined;
 };
 
 type Labour = {
@@ -19,25 +20,17 @@ type Labour = {
   readonly of: (orderId: string) => WorkOrderLine | undefined;
   /** Sets the job's labour; without an amount and a staff member it has none. */
   readonly set: (orderId: string, change: LabourChange) => string | null;
-  /** Adds (or takes back, never below nothing) an amount. */
-  readonly add: (orderId: string, amount: number) => void;
-  /** Keeps a service picked on the job: its hours plan it; they go with its labour. */
-  readonly pick: (orderId: string, service: string) => void;
+  /** The job's one staff member; null when an earlier version's has several, each on their rows. */
+  readonly employeeOf: (orderId: string) => string | null;
 };
 
 /**
- * A job's one labour (engine document section 5.2): its amount as it is typed and its staff
- * member, kept as the work order's single labour line. What a service costs, what a package's part goes
- * over by and what an outside repair is charged at are all in this one amount.
+ * A job's one labour (engine document section 5.2): the amount typed for work of no list and the
+ * job's one staff member, kept as the work order's single labour line. The staff member is the
+ * services' too: the prim counts them together, so each service line carries the same one.
  */
 const labourOf = (world: ServiceWorld): Labour => {
   const { workOrders } = world.services;
-  const picked = createStore<{
-    id: string;
-    version: number;
-    work_order_id: string;
-    service_id: string;
-  }>(world.engine.context.data, SERVICE_TABLE.service_work_order_service);
 
   const of: Labour["of"] = (orderId) =>
     workOrders
@@ -50,16 +43,22 @@ const labourOf = (world: ServiceWorld): Labour => {
       change.employee === undefined
         ? (line?.employeeId ?? null)
         : change.employee;
+    if (change.employee !== undefined)
+      for (const service of workOrders
+        .listLines({ workOrderId: orderId })
+        .filter(
+          (each) => each.kind === "service" && each.employeeId !== employeeId
+        ))
+        workOrders.updateLine({
+          id: service.id,
+          version: service.version,
+          employeeId,
+        } as never);
     if (unitPrice === 0 && employeeId === null) {
       if (line !== undefined) {
         workOrders.removeLine({ id: line.id, version: line.version });
         world.registry.settle.order?.(orderId);
       }
-      for (const row of picked.list({
-        where: "work_order_id = ?",
-        params: [orderId],
-      }))
-        picked.remove(row.id, row.version);
       return null;
     }
     const fields = {
@@ -67,9 +66,6 @@ const labourOf = (world: ServiceWorld): Labour => {
       // The company's rate as the labour is first written; it stays the line's own.
       vatRate: line?.vatRate ?? world.vatRate(),
       employeeId,
-      ...(change.partClass === undefined
-        ? {}
-        : { partClass: change.partClass }),
     };
     return line === undefined
       ? workOrders.addLine({
@@ -89,16 +85,17 @@ const labourOf = (world: ServiceWorld): Labour => {
   return {
     of,
     set,
-    add: (orderId, amount) => {
-      set(orderId, {
-        unitPrice: Math.max(0, (of(orderId)?.unitPrice ?? 0) + amount),
-      });
-    },
-    pick: (orderId, service) => {
-      picked.insert({ work_order_id: orderId, service_id: service });
+    employeeOf: (orderId) => {
+      const [first, ...others] = new Set(
+        workOrders
+          .listLines({ workOrderId: orderId })
+          .filter((line) => line.kind !== "part" && line.employeeId !== null)
+          .map((line) => line.employeeId)
+      );
+      return others.length === 0 ? (first ?? null) : null;
     },
   };
 };
 
 export type { Labour, LabourChange };
-export { labourOf };
+export { labourOf, placeOf };

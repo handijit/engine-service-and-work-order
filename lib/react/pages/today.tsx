@@ -8,6 +8,7 @@ import { useSeen } from "@handijitcom/app-kit/program-react";
 import { safekeepingStatus } from "@handijitcom/engine-service-and-work-order";
 import { formatDate } from "@handijitcom/ui";
 import type { ReactElement } from "react";
+import { useState } from "react";
 
 import { homeOf, homeTiles, loadHome } from "../home-tiles";
 import { todayIso, useLoad, useService } from "../kit";
@@ -22,6 +23,7 @@ import {
   workOrderStatus,
 } from "../views";
 import type { WorkOrderRow } from "../views";
+import { bothText, OpenEarlierDialog, useEarlierFile } from "./earlier-records";
 import { setText } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
 
@@ -37,43 +39,43 @@ const TodayPage = (): ReactElement => {
   const checklistSeen = useSeen("service.home.checklist");
   const tipSeen = useSeen("service.home.tip");
   const earlierSeen = useSeen("service.home.earlier-file");
+  const earlier = useEarlierFile();
+  const [isAsking, setAsking] = useState(false);
   const home = homeOf(profile);
   const isStorage = home.nextUp === "storage";
   const load = useLoad(async () => {
-    const [data, open, company, backups, staff, sets, earlier] =
-      await Promise.all([
-        loadHome(call, profile),
-        isStorage
-          ? Promise.resolve({ rows: [] as WorkOrderRow[], total: 0 })
-          : listWorkOrders(call, {
-              statuses: OPEN_STATES,
-              limit: 100,
-            }),
-        call<{ name?: string; phone?: string | null } | null>(
-          "shell.company.get",
-          {}
-        ).catch(() => null),
-        program.backups.list().catch(() => []),
-        has("personnel")
-          ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
-              (summary) => summary.counts.active,
-              () => 0
-            )
-          : call<Page<unknown>>("staff.employee:list", { limit: 1 }).then(
-              (page) => page.total,
-              () => 0
-            ),
-        isStorage
-          ? call<Page<unknown>>("safekeeping.view.list", {
-              statuses: ["received", "stored", "out", "released"],
-              limit: 1,
-            }).then(
-              (page) => page.total,
-              () => 0
-            )
-          : Promise.resolve(0),
-        call<string | null>("core.earlierFile", {}).catch(() => null),
-      ]);
+    const [data, open, company, backups, staff, sets] = await Promise.all([
+      loadHome(call, profile),
+      isStorage
+        ? Promise.resolve({ rows: [] as WorkOrderRow[], total: 0 })
+        : listWorkOrders(call, {
+            statuses: OPEN_STATES,
+            limit: 100,
+          }),
+      call<{ name?: string; phone?: string | null } | null>(
+        "shell.company.get",
+        {}
+      ).catch(() => null),
+      program.backups.list().catch(() => []),
+      has("personnel")
+        ? call<{ counts: { active: number } }>("personnel.summary", {}).then(
+            (summary) => summary.counts.active,
+            () => 0
+          )
+        : call<Page<unknown>>("staff.employee:list", { limit: 1 }).then(
+            (page) => page.total,
+            () => 0
+          ),
+      isStorage
+        ? call<Page<unknown>>("safekeeping.view.list", {
+            statuses: ["received", "stored", "out", "released"],
+            limit: 1,
+          }).then(
+            (page) => page.total,
+            () => 0
+          )
+        : Promise.resolve(0),
+    ]);
     return {
       data,
       waiting: [...open.rows].sort(
@@ -86,7 +88,6 @@ const TodayPage = (): ReactElement => {
       hasBackup: backups.length > 0,
       hasStaff: staff > 0,
       hasSets: sets > 0,
-      earlier,
     };
   }, []);
   const counts = load.data?.data.counts ?? {};
@@ -279,15 +280,25 @@ const TodayPage = (): ReactElement => {
             ),
           }
         : {})}
-      {...((load.data?.earlier ?? null) !== null && earlierSeen.isSeen === false
+      {...(earlier !== null && earlierSeen.isSeen === false
         ? {
-            // Said before any other tip: where the records of the earlier version are.
+            // Said before any other tip: records the user has in the file beside this one.
             tip: (
               <ContextualTip
-                title="Program yeni sürümde temiz bir dosyayla açıldı"
+                title="Önceki sürümün kayıtları duruyor"
+                action={{
+                  label: "Önceki kayıtlara geç",
+                  onClick: () => setAsking(true),
+                }}
                 onDismiss={() => void earlierSeen.markSeen()}
               >
-                {`Önceki sürümün kayıtları yeni sürüme taşınmaz; dosyası silinmedi, şurada duruyor: ${load.data?.earlier as string}`}
+                {`${bothText(earlier, lower("workOrder"))} Sonra da geçebilirsiniz: Ayarlar > Yedekleme.`}
+                {isAsking ? (
+                  <OpenEarlierDialog
+                    found={earlier}
+                    onClose={() => setAsking(false)}
+                  />
+                ) : null}
               </ContextualTip>
             ),
           }

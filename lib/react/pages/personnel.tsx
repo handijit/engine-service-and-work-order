@@ -602,29 +602,28 @@ const PaymentDialog = ({
   const { call } = useService();
   const [staff, setStaff] = useState(fixed ?? "");
   const [kind, setKind] = useState<string>("advance");
-  const [amount, setAmount] = useState("");
+  const [typed, setTyped] = useState<string | null>(null);
   const [date, setDate] = useState(todayIso());
   const [method, setMethod] = useState<string>("cash");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
-  const [left, setLeft] = useState<number | null>(null);
   // A salary payment suggests what is left at the end of the payment's month.
-  const suggest = (person: string, chosen: string, day: string): void => {
-    if (person === "" || chosen !== "salary_payment") return;
-    void call<Person>("personnel.person", {
-      staff: person,
-      month: day.slice(0, 7),
-    }).then(
-      (answer) => {
-        setLeft(answer.figures.remaining);
-        if (answer.figures.remaining > 0)
-          setAmount(
-            formatMoney(answer.figures.remaining).replace(/\s*TL$/u, "")
-          );
-      },
-      () => setLeft(null)
-    );
-  };
+  const isSalary = kind === "salary_payment";
+  const month = date.slice(0, 7);
+  const owed = useLoad(
+    () =>
+      staff === "" || !isSalary || month === ""
+        ? Promise.resolve(null)
+        : call<Person>("personnel.person", { staff, month }).then(
+            ({ figures }) => figures.remaining
+          ),
+    [staff, isSalary, month]
+  );
+  // Never the one of the person, the kind or the month before it.
+  const left = owed.isLoading ? null : owed.data;
+  const amount =
+    typed ??
+    (left !== null && left > 0 ? formatMoney(left).replace(/\s*TL$/u, "") : "");
   const submit = async (): Promise<void> => {
     const kurus = kurusOf(amount);
     if (staff === "") {
@@ -662,19 +661,14 @@ const PaymentDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[owed]}
       size="compact"
       testId="staff-payment"
     >
       <FormGrid>
         {fixed === undefined ? (
           <FormGridItem span={12}>
-            <StaffField
-              value={staff}
-              onChange={(chosen) => {
-                setStaff(chosen);
-                suggest(chosen, kind, date);
-              }}
-            />
+            <StaffField value={staff} onChange={setStaff} />
           </FormGridItem>
         ) : null}
         <FormGridItem span={12}>
@@ -682,17 +676,14 @@ const PaymentDialog = ({
             label="Tür"
             options={STAFF_PAYMENT_KIND_OPTIONS}
             value={kind}
-            onChange={(chosen) => {
-              setKind(chosen);
-              suggest(staff, chosen, date);
-            }}
+            onChange={setKind}
           />
         </FormGridItem>
         <FormGridItem span={6}>
           <AmountField
             value={amount}
-            onChange={setAmount}
-            {...(kind === "salary_payment" && left !== null
+            onChange={setTyped}
+            {...(left !== null
               ? {
                   hint:
                     left < 0
@@ -703,15 +694,7 @@ const PaymentDialog = ({
           />
         </FormGridItem>
         <FormGridItem span={6}>
-          <DayField
-            label="Gün"
-            isRequired
-            value={date}
-            onChange={(day) => {
-              setDate(day);
-              suggest(staff, kind, day);
-            }}
-          />
+          <DayField label="Gün" isRequired value={date} onChange={setDate} />
         </FormGridItem>
         <FormGridItem span={12}>
           <Chips
@@ -1467,7 +1450,7 @@ const PersonPage = ({
                     },
                     {
                       key: "base",
-                      label: "İşçilik matrahı",
+                      label: "Prim matrahı",
                       isMoney: true,
                       readOnly: "computed",
                       render: (row) => formatMoney(row.baseAmount),
@@ -1647,7 +1630,7 @@ const PersonPage = ({
             id: "print",
             label: "Hesap dökümü yazdır",
             onSelect: () =>
-              void print({
+              print({
                 output: "staff-statement",
                 record: id,
                 ...(month === null ? {} : { params: { month } }),
@@ -1902,24 +1885,25 @@ const CommissionMonthPage = (): ReactElement => {
           </span>
           <span className="hd-service-actions">
             {!isApproved || entries.length === 0 ? null : (
-              <Button
+              <WriteButton
+                isWrite={false}
                 type="button"
                 variant={UIVariant.SECONDARY}
                 onClick={() =>
-                  void print({
+                  print({
                     output: "commission-statement",
                     record: period.id,
                   })
                 }
               >
                 Prim dökümünü yazdır
-              </Button>
+              </WriteButton>
             )}
             {isApproved ? null : (
               <WriteButton
                 type="button"
                 disabled={entries.length === 0 || isSaving || load.isLoading}
-                onClick={() => void approve()}
+                onClick={() => approve()}
               >
                 Primi onayla
               </WriteButton>
@@ -1983,7 +1967,7 @@ const CommissionMonthPage = (): ReactElement => {
               },
               {
                 key: "base",
-                label: "İşçilik matrahı",
+                label: "Prim matrahı",
                 isMoney: true,
                 readOnly: "computed",
                 render: (row) => formatMoney(row.baseAmount),

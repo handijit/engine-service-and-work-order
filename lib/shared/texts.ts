@@ -7,6 +7,12 @@ const SERVICE_TEXTS = Object.freeze({
   saved: "kaydedildi",
   removed: "silindi",
   restored: "geri getirildi",
+  migrationFailed:
+    "Kayıtlarınız bu sürüme taşınamadı. Dosyanız olduğu gibi duruyor, hiçbir kayıt değişmedi. Programı kapatıp yeniden açın; sürerse Han Dijit'i arayın.",
+  migrationBackup:
+    "Kayıtlarınızın sağlam bir yedeği alınamadığı için dosyanız bu sürüme taşınmadı; hiçbir kayıt değişmedi. Diskte yer açıp programı yeniden açın.",
+  earlierFileGone:
+    "Önceki dosya yerinde değil ya da değişti. Sayfayı yenileyip yeniden deneyin.",
   versionRequired: "Kaydı değiştirmek için okunduğu sürümü de gönderin.",
   staleVersion:
     "Kayıt siz açtıktan sonra değişmiş; yeniden açıp değişikliğinizi tekrar yapın.",
@@ -156,6 +162,7 @@ const SERVICE_TEXTS = Object.freeze({
     "Satırın durumu elle yalnız Listede ile Vazgeçildi arasında değişir; davet ve randevu kendi adımlarıyla işlenir.",
   recallWrongStatus: "Bu satır bu adım için uygun durumda değil.",
   recallMaintenance: "{plan} ({object})",
+  recallDeferred: "Ertelenen iş: {line}",
   workOrderEnded:
     "Kapanmış ya da iptal edilmiş {lower:workOrder.dat} {lower:custody} alınamaz. {term:custody} {lower:workOrder} olmadan ya da yeni bir {lower:workOrder} açarak alınır.",
   staffCommissionEntry:
@@ -166,6 +173,8 @@ const SERVICE_TEXTS = Object.freeze({
     "Yeni bitiş günü sözleşmenin bugünkü bitişinden sonra olmalı.",
   contractVisitWorkType:
     "Bu {term:object} türünün bakım ziyareti için iş türü yok; {term:workOrder.plural} > İş türleri'nden ekleyin.",
+  contractObjectOwner:
+    "Bu {term:object} sözleşmenin müşterisine ait değil; kapsama yalnız kendi kayıtları girer.",
   contractVisitComplaint: "Sözleşmeli bakım ziyareti ({code})",
   contractVisitCancelled: "{term:workOrder} iptal edildi.",
   contractVisitDropped: "Sözleşme ziyareti iptal edildi.",
@@ -180,6 +189,10 @@ const SERVICE_TEXTS = Object.freeze({
   pastJob: "Geçmiş tarihli iş girildi.",
   workOrderPastDay:
     "{code} önceki bir günde alındı ve o günün raporunda sayılıyor; silinmez. Yapılmayacaksa iptal edin.",
+  recordInUse:
+    "Bu kayıt bir iş emrinde, teklifte, sözleşmede ya da başka bir kayıtta kullanılıyor; silinmedi.",
+  accountHasMovements:
+    "Hesabında hareket olan müşteri ya da tedarikçi tek başına silinmez. Hareketleriyle birlikte silmek için sayfasındaki “Müşteriyi sil”i seçin.",
   staffInUse:
     "{name} için maaş, prim, ödeme ya da iş kaydı var; silinirse geçmiş ayların raporu değişir. Kartını silmeyin, “Ayrıldı” yapın.",
   resourceInUse:
@@ -200,6 +213,8 @@ const SERVICE_TEXTS = Object.freeze({
     "Ölçüm girmek için iş emrine önce {term:object.acc} ekleyin.",
   measurementFields: "Bir ölçüm formu en çok yedi alan alır.",
   packageIncluded: "(pakete dahil)",
+  /** What a job uses of a part beyond its package, a line among the services. */
+  packageOver: "Paket aşımı: {part}",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };

@@ -677,6 +677,54 @@ describe("S08: the contract, its visits and its accrual", () => {
           })
         )
       ).toMatchObject({ code: "NOT_FOUND", reason: "objectNotFound" });
+      // Another customer's object is never covered, neither added nor left behind by a change of
+      // the customer.
+      const stranger = save(world, "party.account", {
+        name: "Burak Demir",
+        kind: "individual",
+      }).id;
+      const theirs = save(world, "vehicle.profile", {
+        plate: "34 BD 001",
+        owner: stranger,
+      }).object as string;
+      const foreign = { code: "INVALID", reason: "contractObjectOwner" };
+      expect(
+        refusalOf(
+          world.call("contract.scope.add", {
+            contract: id,
+            object: theirs,
+            frequency: "yearly",
+          })
+        )
+      ).toMatchObject(foreign);
+      expect(
+        refusalOf(
+          world.call("contract.save", {
+            account: customer.id,
+            kind: "corporate",
+            startsOn: "2026-12-01",
+            endsOn: "2027-11-30",
+            amount: 240_000,
+            paymentTerms: "semiannual",
+            objects: [theirs],
+          })
+        )
+      ).toMatchObject(foreign);
+      expect(
+        refusalOf(
+          world.call("contract.save", {
+            id,
+            version: detail(id).version,
+            account: stranger,
+            kind: "corporate",
+            startsOn: "2026-12-01",
+            endsOn: "2027-11-30",
+            amount: 240_000,
+            paymentTerms: "semiannual",
+          })
+        )
+      ).toMatchObject(foreign);
+      expect(detail(id).scope).toHaveLength(2);
 
       // Its visit work type gone from the list: the visit is planned without a work order.
       const kontrol = world

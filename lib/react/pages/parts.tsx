@@ -6,6 +6,7 @@ import {
   useLanding,
   useNavigation,
   WriteFormDialog,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
 import {
   DEFAULT_PARTS_TABS,
@@ -27,7 +28,7 @@ import {
 } from "@handijitcom/ui";
 import { moneyCell, selectCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   Reference,
@@ -38,7 +39,7 @@ import {
   useRows,
   useService,
 } from "../kit";
-import type { Page } from "../kit";
+import type { Load, Page } from "../kit";
 import { classLabel, useQualityClasses } from "../quality";
 import { ServiceRecordDialog } from "../record-dialog";
 import { correctionText, stockCell, useStockCount } from "../stock-count";
@@ -505,7 +506,7 @@ const PartsPage = ({
             ? {
                 title: "Henüz montaj paketi yok.",
                 description:
-                  "Montajı fiyatına dahil parçaları ve miktarlarıyla tanımlayın; işte Hizmet listesinden seçilir, fazlası İşçilik tutarına eklenir.",
+                  "Montajı fiyatına dahil parçaları ve miktarlarıyla tanımlayın; işte Hizmet listesinden seçilir, fazlası Hizmetler’e ayrı satır olarak eklenir.",
                 action: {
                   label: "Paket ekle",
                   onClick: () => setDialog({ kind: "package" }),
@@ -821,6 +822,7 @@ const PartsPage = ({
       {dialog?.kind === "order" ? (
         <OrderDialog
           groups={toOrder.data ?? []}
+          read={toOrder}
           onClose={() => setDialog(null)}
           onOrdered={() => {
             // The goods to receive next; a program without that tab follows its orders.
@@ -846,24 +848,31 @@ const PartsPage = ({
  */
 const OrderDialog = ({
   groups,
+  read,
   onClose,
   onOrdered,
 }: {
   readonly groups: ToOrder;
+  /** The read `groups` comes of. */
+  readonly read: Load<unknown>;
   readonly onClose: () => void;
   readonly onOrdered: () => void;
 }): ReactElement => {
   const { call } = useService();
   const open = useOpen();
-  const suppliers = useSuppliers();
-  const [chosen, setChosen] = useState<Readonly<Record<string, string | null>>>(
-    () =>
-      Object.fromEntries(
-        groups.flatMap((group) =>
-          group.lines.map((line) => [line.line, group.supplier])
-        )
-      )
+  const { options: suppliers, load: suppliersRead } = useSuppliers();
+  // Picked here; a line nobody touched goes to its card's supplier.
+  const [picked, setPicked] = useState<Readonly<Record<string, string | null>>>(
+    {}
   );
+  const chosen: Readonly<Record<string, string | null>> = {
+    ...Object.fromEntries(
+      groups.flatMap((group) =>
+        group.lines.map((line) => [line.line, group.supplier])
+      )
+    ),
+    ...picked,
+  };
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const lines = groups.flatMap((group) => group.lines);
@@ -909,6 +918,7 @@ const OrderDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
+      reads={[read, suppliersRead]}
       size="standard"
       testId="order-dialog"
     >
@@ -935,7 +945,7 @@ const OrderDialog = ({
                   options={[...suppliers]}
                   value={chosen[line.line] ?? null}
                   onChange={(value) =>
-                    setChosen({ ...chosen, [line.line]: value })
+                    setPicked({ ...picked, [line.line]: value })
                   }
                 />
               )}
@@ -959,36 +969,23 @@ const ReceiveDialog = ({
 }): ReactElement => {
   const { call, print, excel } = useService();
   const open = useOpen();
-  const [lines, setLines] = useState<OrderLines["lines"] | null>(null);
-  const [quantities, setQuantities] = useState<
-    Readonly<Record<string, string>>
-  >({});
+  const read = useLoad(
+    () => call<OrderLines>("parts.purchaseOrder.lines", { id: order.id }),
+    [order.id]
+  );
+  const lines = read.data?.lines ?? [];
+  // What came, as typed; a line nobody touched came whole.
+  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
+  const quantityOf = (line: OrderLines["lines"][number]): string =>
+    typed[line.id] ??
+    formatQuantity(Math.max(0, line.quantity - line.received) as never, 2);
   const [serials, setSerials] = useState<Readonly<Record<string, string>>>({});
   const [document, setDocument] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
-  useEffect(() => {
-    void call<OrderLines>("parts.purchaseOrder.lines", { id: order.id }).then(
-      (found) => {
-        setLines(found.lines);
-        setQuantities(
-          Object.fromEntries(
-            found.lines.map((line) => [
-              line.id,
-              formatQuantity(
-                Math.max(0, line.quantity - line.received) as never,
-                2
-              ),
-            ])
-          )
-        );
-      },
-      (cause: unknown) => setError(sayError(cause))
-    );
-  }, [call, order.id]);
   const submit = async (): Promise<void> => {
-    const items = (lines ?? []).flatMap((line) => {
-      const quantity = parseQuantity(quantities[line.id] ?? "");
+    const items = lines.flatMap((line) => {
+      const quantity = parseQuantity(quantityOf(line));
       if (quantity === null || quantity <= 0) return [];
       const extra = (serials[line.id] ?? "").trim();
       return [
@@ -1031,14 +1028,13 @@ const ReceiveDialog = ({
       submitLabel="Teslim al"
       onSubmit={submit}
       isSubmitting={isSaving}
-      isSubmitDisabled={lines === null}
-      submitDisabledReason="Sipariş kalemleri okunuyor."
+      reads={[read]}
       error={error}
       size="standard"
       testId="receive-dialog"
     >
       <FormGrid>
-        {(lines ?? []).map((line) => (
+        {lines.map((line) => (
           <FormGridItem span={12} key={line.id}>
             <Field
               label={
@@ -1055,10 +1051,10 @@ const ReceiveDialog = ({
                 <Input
                   {...props}
                   inputMode="decimal"
-                  value={quantities[line.id] ?? ""}
+                  value={quantityOf(line)}
                   onChange={(event) =>
-                    setQuantities({
-                      ...quantities,
+                    setTyped({
+                      ...typed,
                       [line.id]: event.target.value,
                     })
                   }
@@ -1085,24 +1081,26 @@ const ReceiveDialog = ({
           </FormGridItem>
         ))}
         <FormGridItem span={12}>
-          <Button
+          <WriteButton
+            isWrite={false}
             type="button"
             variant={UIVariant.SECONDARY}
             onClick={() =>
-              void print({ output: "purchase-order", record: order.id })
+              print({ output: "purchase-order", record: order.id })
             }
           >
             Siparişi yazdır
-          </Button>{" "}
-          <Button
+          </WriteButton>{" "}
+          <WriteButton
+            isWrite={false}
             type="button"
             variant={UIVariant.SECONDARY}
             onClick={() =>
-              void excel({ output: "purchase-order", record: order.id })
+              excel({ output: "purchase-order", record: order.id })
             }
           >
             Excel'e aktar
-          </Button>
+          </WriteButton>
         </FormGridItem>
         <FormGridItem span={12}>
           <Field label="Tedarikçinin irsaliye ya da fatura no">

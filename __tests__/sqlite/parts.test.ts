@@ -59,6 +59,56 @@ const issuedOrder = (items: object[]) => {
   };
 };
 
+describe("parts: the purchase order list's order", () => {
+  it(
+    "orders by every column it offers, both ways",
+    () => {
+      const card = partCard(world, "P1");
+      const suppliers = ["Şen Yedek", "Ali Oto", "Çınar Parça"].map(
+        (name) => save(world, "party.account", { name, kind: "corporate" }).id
+      );
+      const orders = valueOf<string[]>(
+        world.call("parts.purchaseOrder.draft", {
+          items: suppliers.map((id) => ({
+            supplier: id,
+            product: card.id,
+            quantity: 10_000,
+          })),
+        })
+      ).map((id) => rowOf(world.call("parts.purchase-order:get", id)));
+      const named = (name: string): Row =>
+        orders.find((row) => row.party_name === name) as Row;
+      const issued = named("Çınar Parça");
+      valueOf(
+        world.call("parts.purchaseOrder.issue", {
+          id: issued.id,
+          version: issued.version,
+        })
+      );
+      const moved = named("Ali Oto");
+      rowOf(
+        world.call("parts.purchase-order:save", {
+          id: moved.id,
+          version: moved.version,
+          date: "2020-01-01",
+        })
+      );
+      const first = (field: string, direction: "asc" | "desc"): unknown =>
+        world.call<{ rows: Row[] }>("parts.purchase-order:list", {
+          sort: { field, direction },
+        }).rows[0]?.party_name;
+      expect(first("party_name", "asc")).toBe("Ali Oto");
+      expect(first("party_name", "desc")).toBe("Şen Yedek");
+      expect(first("date", "asc")).toBe("Ali Oto");
+      expect(first("date", "desc")).not.toBe("Ali Oto");
+      expect(first("status", "desc")).toBe("Çınar Parça");
+      expect(first("status", "asc")).not.toBe("Çınar Parça");
+      expect(first("number", "asc")).toBe("Çınar Parça");
+    },
+    SLOW
+  );
+});
+
 describe("parts: waits, purchase orders and goods receipts", () => {
   it(
     "opens a wait by hand for a line that holds its stock, and opens none by itself",

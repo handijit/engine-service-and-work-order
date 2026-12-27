@@ -1,24 +1,34 @@
 import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { instantToZonedTime } from "@handijitcom/date";
 import {
+  pickRule,
   statementDocumentData,
   statementTemplate,
 } from "@handijitcom/domain-commission";
 import type {
+  Line,
   RefundFact,
   ReturnFact,
   Rule,
+  Statement,
   WorkFact,
 } from "@handijitcom/domain-commission";
 import { createCommissionService } from "@handijitcom/domain-commission/sqlite";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import {
+  COMMISSION_METHOD_OPTIONS,
   COMMISSION_RULE,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import {
+  earlierJobSql,
+  JOBS_OF,
+  RULE_JOBS,
+  UNPAID_NOTES,
+} from "../earlier-jobs";
 import { FINISH_LINE_NET_SQL, finishLinesSql } from "../finished-jobs";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
@@ -70,9 +80,6 @@ const monthDays = (month: string): { startsOn: string; endsOn: string } => {
   };
 };
 
-/** Thrown to undo a preview's writes. */
-const UNDONE = new Error("The preview's writes are undone.");
-
 /** A work order line's source type, as a fact names it. */
 const LINE_TYPE = "workorder.line";
 /** A reopening's, as what takes a prim back names it. */
@@ -103,15 +110,28 @@ const COMMISSION_DAY_SQL = `CASE WHEN EXISTS (
         WHERE c.period_id = p.id AND c.job_id = f.work_order_id AND c.deleted_at IS NULL))
   THEN service_day(f.created_at) ELSE f.day END`;
 
+/**
+ * The finishes a period (`?1` to `?2`) can hold, by the day index: those of its days, and the jobs
+ * entered after their day, whose prim's day may be another (`COMMISSION_DAY_SQL`).
+ */
+const NEAR_SQL = `f.id IN (
+    SELECT n.id FROM service_job_finish n WHERE n.deleted_at IS NULL AND n.day BETWEEN ?1 AND ?2
+    UNION SELECT n.id FROM service_past_job j JOIN service_job_finish n
+      ON n.work_order_id = j.work_order_id AND n.deleted_at IS NULL WHERE j.deleted_at IS NULL)`;
+
 /** A labour line of a finished job, as the period's facts read it. */
 type LabourRow = {
   line: string;
   job: string;
-  employee_id: string;
+  employee_id: string | null;
   net: number;
+  quantity: number;
+  service: string | null;
   day: string;
   type_id: string;
   return_job: number;
+  work_order_id: string;
+  is_earlier: number;
 };
 
 /** A finish the period takes back: the reopening, its day, and what it paid for. */
@@ -123,15 +143,35 @@ type ReturnRow = {
   repeat_of_id: string;
   opened_on: string;
   return_confirmed_at: string;
+  earlier_ended_on: string;
 };
 
-/** A rule's scope key: the work order's type. */
+/** A rule's scope keys: the work order's type and the service's card. */
 const REPAIR_TYPE = "repairType";
+const SERVICE = "service";
+
+/** The methods a new rule has; the others pay the jobs of the earlier versions alone. */
+const METHODS: readonly string[] = COMMISSION_METHOD_OPTIONS.map(
+  ({ value }) => value
+);
+
+/**
+ * A line that can pay someone: one with a staff member; on an earlier version's job also one
+ * without, for the staff of its stages, but no surcharge nor outside repair.
+ */
+const PAYS_SQL = `(l.employee_id IS NOT NULL OR ${earlierJobSql("f.work_order_id")}
+    AND EXISTS (SELECT 1 FROM service_stage_work g
+      WHERE g.work_order_id = f.work_order_id AND g.deleted_at IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM workorder_line u WHERE u.id = l.line_id AND (${Object.values(
+      UNPAID_NOTES
+    )
+      .map((note) => `u.note LIKE '${note}%'`)
+      .join(" OR ")})))`;
 
 /**
  * The commission module (`commission`, section 5.2): domain-commission's rules as a record
  * (`commission.rule`) and its rule periods computed from the work orders. A period's facts are the
- * labour amounts, as written on the job, of the work orders completed in it, each for its one staff member,
+ * services and the labour, as written on the job, of the work orders completed in it, all for its one staff member,
  * on its completion day, scoped by the work order's type; a return job's own labour is neither a base nor a job, and a return job confirmed
  * in the period takes back what its earlier job paid within the rule's window from that job's
  * delivery (its completion when it was never delivered). The approval locks the period
@@ -158,6 +198,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
     amount: rule.amount,
     return_window_days: rule.returnWindowDays,
     repair_types: rule.scope[REPAIR_TYPE] ?? [],
+    services: rule.scope[SERVICE] ?? [],
     employee: rule.staffId,
     active: rule.isActive,
   });
@@ -184,19 +225,34 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       const value = fieldOf(values, previous);
       const rate = value("rate") as number | null;
       const window = value("return_window_days") as number | null;
-      const types = (value("repair_types") as string[] | null) ?? [];
+      const list = (field: string): string[] =>
+        (value(field) as string[] | null) ?? [];
+      const method = value("method") as Rule["method"];
+      const isToday = METHODS.includes(method);
       const employee = textOf(value("employee"));
       return commission.rules.save({
         ...(previous === null
           ? {}
           : { id: previous.id, version: stored as number }),
         name: textOf(value("name")),
-        method: value("method") as Rule["method"],
+        method,
         ratePpm: rate === null ? null : rate * 100,
-        stageShares: [],
+        // An earlier version's rule keeps its shares: they are not written any more.
+        stageShares:
+          isToday || previous === null
+            ? []
+            : (commission.rules.get(previous.id) as Rule).stageShares,
         amount: value("amount") as number | null,
         returnWindowDays: window,
-        scope: types.length === 0 ? {} : { [REPAIR_TYPE]: types },
+        scope: Object.fromEntries(
+          (
+            [
+              [REPAIR_TYPE, list("repair_types")],
+              [SERVICE, list("services")],
+              [RULE_JOBS, isToday ? Object.values(JOBS_OF) : [JOBS_OF.earlier]],
+            ] as const
+          ).filter(([, values]) => values.length > 0)
+        ),
         staffId: employee === "" ? null : employee,
         isActive: value("active") !== false,
       }).id;
@@ -205,6 +261,11 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       commission.rules.remove(ruleId, stored);
     },
   });
+
+  const stageWorkers = db.prepare(
+    `SELECT stage, employee_id AS staffId FROM service_stage_work
+      WHERE work_order_id = ? AND deleted_at IS NULL ORDER BY stage, created_at, id`
+  );
 
   /**
    * The facts of a period's days: its jobs' labour, its confirmed return jobs and the jobs of an
@@ -219,28 +280,53 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       .prepare(
         finishLinesSql(
           `${JOB_LINE_SQL} AS line, ${JOB_SQL} AS job, l.employee_id AS employee_id,
-           ${FINISH_LINE_NET_SQL} AS net, ${COMMISSION_DAY_SQL} AS day, f.type_id AS type_id,
-           f.return_job AS return_job, f.work_order_id AS work_order_id`,
-          `f.step = 1 AND l.kind = 'labour' AND l.employee_id IS NOT NULL
-           AND ${COMMISSION_DAY_SQL} BETWEEN ?1 AND ?2
+           ${FINISH_LINE_NET_SQL} AS net, l.quantity AS quantity,
+           (SELECT v.product_id FROM product_variant v WHERE v.id = l.item_id) AS service,
+           ${COMMISSION_DAY_SQL} AS day, f.type_id AS type_id,
+           f.return_job AS return_job, f.work_order_id AS work_order_id,
+           ${earlierJobSql("f.work_order_id")} AS is_earlier`,
+          `f.step = 1 AND l.kind IN ('labour', 'service') AND ${PAYS_SQL}
+           AND ${NEAR_SQL} AND ${COMMISSION_DAY_SQL} BETWEEN ?1 AND ?2
            AND NOT EXISTS (SELECT 1 FROM service_job_finish b WHERE b.takes_back_id = f.id
              AND b.deleted_at IS NULL AND b.day BETWEEN ?1 AND ?2)`
         ) + " ORDER BY day, work_order_id, line"
       )
       .all(startsOn, endsOn) as LabourRow[];
-    const facts = labour.map((line): WorkFact => ({
-      staffId: line.employee_id,
-      date: line.day,
-      sourceType: LINE_TYPE,
-      sourceId: line.line,
-      jobType: WORK_ORDER_TYPE,
-      jobId: line.job,
-      amount: line.net,
-      minutes: 0,
-      returnJob: line.return_job === 1,
-      attributes: { [REPAIR_TYPE]: line.type_id },
-      stage: null,
-    }));
+    const rules = commission.rules.list({ active: true });
+    const facts = labour.flatMap((line): WorkFact[] => {
+      const isEarlier = line.is_earlier === 1;
+      const fact: WorkFact = {
+        staffId: line.employee_id ?? "",
+        date: line.day,
+        sourceType: LINE_TYPE,
+        sourceId: line.line,
+        jobType: WORK_ORDER_TYPE,
+        jobId: line.job,
+        amount: line.net,
+        // On an earlier version's job a labour's quantity was its hours (`Qty4`).
+        minutes: isEarlier ? Math.round((line.quantity * 60) / 10_000) : 0,
+        returnJob: line.return_job === 1,
+        attributes: {
+          [REPAIR_TYPE]: line.type_id,
+          ...(line.service === null ? {} : { [SERVICE]: line.service }),
+          [RULE_JOBS]: isEarlier ? JOBS_OF.earlier : JOBS_OF.now,
+        },
+      };
+      // A stage share rule pays the staff of the job's stages, one fact a stage and staff member.
+      if (isEarlier && pickRule(rules, fact)?.method === "stage_share") {
+        const workers = stageWorkers.all(line.work_order_id) as {
+          stage: string;
+          staffId: string;
+        }[];
+        if (workers.length > 0)
+          return workers.map(({ stage, staffId }) => ({
+            ...fact,
+            staffId,
+            stage,
+          }));
+      }
+      return line.employee_id === null ? [] : [{ ...fact, stage: null }];
+    });
     const taken = db
       .prepare(
         `SELECT b.id AS id, b.day AS day, ${JOB_SQL} AS job, ${JOB_LINE_SQL} AS line
@@ -248,7 +334,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
            JOIN service_job_finish_line l ON l.finish_id = f.id AND l.deleted_at IS NULL
            JOIN workorder_work_order w ON w.id = b.work_order_id
           WHERE b.deleted_at IS NULL AND b.step = -1 AND w.deleted_at IS NULL
-            AND l.kind = 'labour' AND l.employee_id IS NOT NULL AND b.day BETWEEN ?1 AND ?2
+            AND l.kind IN ('labour', 'service') AND ${PAYS_SQL} AND b.day BETWEEN ?1 AND ?2
             AND ${COMMISSION_DAY_SQL} NOT BETWEEN ?1 AND ?2
           ORDER BY b.day, b.id, l.line_id`
       )
@@ -281,8 +367,9 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       db
         .prepare(
           `SELECT w.id AS id, w.repeat_of_id AS repeat_of_id, w.opened_on AS opened_on,
-             w.return_confirmed_at AS return_confirmed_at
-           FROM workorder_work_order w
+             w.return_confirmed_at AS return_confirmed_at,
+             COALESCE(e.completed_on, e.opened_on) AS earlier_ended_on
+           FROM workorder_work_order w JOIN workorder_work_order e ON e.id = w.repeat_of_id
            WHERE w.deleted_at IS NULL AND w.return_job = 1
            ORDER BY w.return_confirmed_at, w.id`
         )
@@ -299,15 +386,19 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
               WHERE subject_id = ? AND transition_key = 'deliver' AND deleted_at IS NULL
               ORDER BY seq DESC LIMIT 1`
           )
-          .get(row.repeat_of_id) as { occurred_at: string };
+          .get(row.repeat_of_id) as { occurred_at: string } | undefined;
         return {
           jobType: WORK_ORDER_TYPE,
-          jobId: (lastJob.get(row.repeat_of_id) as { job: string }).job,
+          // An earlier version linked a job that had not ended too.
+          jobId:
+            (lastJob.get(row.repeat_of_id) as { job: string } | undefined)
+              ?.job ?? row.repeat_of_id,
           returnType: WORK_ORDER_TYPE,
           returnId: row.id,
           previousDeliveredOn:
-            // A job ends only by its handing over.
-            dayOf(delivered.occurred_at),
+            delivered === undefined
+              ? row.earlier_ended_on
+              : dayOf(delivered.occurred_at),
           returnOpenedOn: row.opened_on,
           date: dayOf(row.return_confirmed_at),
         };
@@ -316,54 +407,69 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
   };
 
   /**
-   * A statement line's source in words: its work order's code and object ("IE000041 · 34 ABC
-   * 123") and, for a labour line, its description.
+   * The statement lines' sources in words: a line's work order by its code and object
+   * ("IE000041 · 34 ABC 123") and, for a labour line, its description. A month has thousands of
+   * lines: what they name is read in one question, each by its key.
    */
-  const sourcesOf = () => {
-    const orders = db.prepare(
-      `SELECT w.code AS code, service_object_code(o.id, o.code) AS object FROM workorder_work_order w
-       LEFT JOIN asset_object o ON o.id = w.object_id WHERE w.id = ?`
+  const jobsNamed = db.prepare(
+    `SELECT asked.value AS id, w.id AS workOrder, w.code AS code,
+        service_object_code(o.id, o.code) AS object
+       FROM json_each(?) asked
+       LEFT JOIN service_job_finish f ON f.id = asked.value
+       CROSS JOIN workorder_work_order w ON w.id = COALESCE(f.work_order_id, asked.value)
+       LEFT JOIN asset_object o ON o.id = w.object_id`
+  );
+  const linesNamed = db.prepare(
+    `SELECT l.id AS id, l.work_order_id AS workOrder, l.description AS description
+       FROM json_each(?) asked CROSS JOIN workorder_line l ON l.id = asked.value`
+  );
+  type Sourced = Pick<Line, "jobId" | "sourceType" | "sourceId">;
+  const namedBy = <T extends { id: string }>(
+    query: typeof jobsNamed,
+    ids: readonly (string | null)[]
+  ): ReadonlyMap<string, T> =>
+    new Map(
+      (
+        query.all(
+          JSON.stringify([...new Set(ids.filter((each) => each !== null))])
+        ) as T[]
+      ).map((row) => [row.id, row])
     );
-    const lines = db.prepare(
-      "SELECT work_order_id AS workOrder, description FROM workorder_line WHERE id = ?"
-    );
-    const finishes = db.prepare(
-      "SELECT work_order_id AS workOrder FROM service_job_finish WHERE id = ?"
-    );
-    /** The job a prim names: the job itself, or the end it was paid by (`JOB_SQL`). */
-    const orderOf = (jobId: string): string =>
-      (finishes.get(jobId) as { workOrder: string } | undefined)?.workOrder ??
-      jobId;
-    return (line: {
-      jobId: string | null;
-      sourceType: string | null;
-      sourceId: string | null;
-    }): {
+  const sourcesOf = (asked: readonly Sourced[]) => {
+    const labourOf = (line: Sourced): string | null =>
+      line.sourceType === LINE_TYPE && line.sourceId !== null
+        ? (line.sourceId.split(":").at(-1) as string)
+        : null;
+    const labours = namedBy<{
+      id: string;
+      workOrder: string;
+      description: string;
+    }>(linesNamed, asked.map(labourOf));
+    const jobOf = (line: Sourced): string | null =>
+      line.jobId ?? labours.get(labourOf(line) ?? "")?.workOrder ?? null;
+    const jobs = namedBy<{
+      id: string;
+      workOrder: string;
+      code: string;
+      object: string | null;
+    }>(jobsNamed, asked.map(jobOf));
+    return (
+      line: Sourced
+    ): {
       reference: string | null;
       workOrderId: string | null;
       note: string;
     } => {
-      const labour =
-        line.sourceType === LINE_TYPE && line.sourceId !== null
-          ? (lines.get(line.sourceId.split(":").at(-1) as string) as
-              { workOrder: string; description: string } | undefined)
-          : undefined;
-      const orderId =
-        line.jobId === null ? (labour?.workOrder ?? null) : orderOf(line.jobId);
-      const order =
-        orderId === null
-          ? undefined
-          : (orders.get(orderId) as
-              { code: string; object: string | null } | undefined);
+      const job = jobs.get(jobOf(line) ?? "");
       return {
         reference:
-          order === undefined
+          job === undefined
             ? null
-            : [order.code, order.object]
+            : [job.code, job.object]
                 .filter((part): part is string => part !== null)
                 .join(" · "),
-        workOrderId: order === undefined ? null : orderId,
-        note: labour?.description ?? "",
+        workOrderId: job?.workOrder ?? null,
+        note: labours.get(labourOf(line) ?? "")?.description ?? "",
       };
     };
   };
@@ -375,13 +481,9 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
    * Each person's prim of a period with the work orders it comes from: per work order its code
    * and object, the base and what it pays (a deduction or a carry is its own line).
    */
-  const basisOf = (periodId: string, staffId?: string) => {
-    const statement = commission.statement.get(
-      periodId,
-      ...(staffId === undefined ? [] : [staffId])
-    );
-    const sources = sourcesOf();
-    return statement.entries.map((entry) => {
+  const basisOf = (entries: Statement["entries"]) => {
+    const sources = sourcesOf(entries.flatMap((entry) => entry.lines));
+    return entries.map((entry) => {
       const byOrder = new Map<
         string,
         {
@@ -392,8 +494,8 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
         }
       >();
       for (const line of entry.lines) {
-        const named = sources(line);
         const key = line.jobId ?? line.id;
+        const named = sources(line);
         const known = byOrder.get(key);
         byOrder.set(key, {
           reference: named.reference ?? line.note,
@@ -419,10 +521,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
 
   /** The period of a month's whole days, or null. */
   const monthPeriod = ({ startsOn, endsOn }: ReturnType<typeof monthDays>) =>
-    commission.periods
-      .list()
-      .find((each) => each.startsOn === startsOn && each.endsOn === endsOn) ??
-    null;
+    commission.periods.list({ planId: null, startsOn, endsOn })[0] ?? null;
 
   /** Opens the month's period unless it has one and computes it from its work orders. */
   const computeMonth = (month: string) => {
@@ -438,23 +537,6 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       period.version,
       factsOf(period.startsOn, period.endsOn)
     ).period;
-  };
-
-  /**
-   * What a write would answer, with nothing written: it runs in a transaction that is always
-   * undone, so that the month shown is exactly the one its approval writes.
-   */
-  const preview = <T>(work: () => T): T => {
-    const answers: T[] = [];
-    try {
-      world.transaction(() => {
-        answers.push(work());
-        throw UNDONE;
-      });
-    } catch (error) {
-      if (error !== UNDONE) throw error;
-    }
-    return answers[0] as T;
   };
 
   /**
@@ -486,15 +568,17 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
         .list()
         .slice(0, 12)
         .flatMap((period) =>
-          basisOf(period.id, staffId).map((entry) => ({
-            periodId: period.id,
-            label: period.label,
-            startsOn: period.startsOn,
-            endsOn: period.endsOn,
-            status: period.status,
-            payableAmount: entry.payableAmount,
-            workOrders: entry.workOrders,
-          }))
+          basisOf(commission.statement.get(period.id, staffId).entries).map(
+            (entry) => ({
+              periodId: period.id,
+              label: period.label,
+              startsOn: period.startsOn,
+              endsOn: period.endsOn,
+              status: period.status,
+              payableAmount: entry.payableAmount,
+              workOrders: entry.workOrders,
+            })
+          )
         );
     world.registry.outputs.set("commission-statement", {
       code: "commission-statement",
@@ -512,7 +596,9 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
           printedOn: world.today(),
         });
         // The package names a line's source by its id: the statement names its work order.
-        const sources = sourcesOf();
+        const sources = sourcesOf(
+          statement.entries.flatMap((entry) => entry.lines)
+        );
         return {
           ...data,
           entries: data.entries.map((entry, index) => ({
@@ -611,21 +697,24 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       run: (input) => {
         const days = monthDays(input.month);
         const period = monthPeriod(days);
-        const read = (id: string, totalAmount: number) => ({
-          totalAmount,
-          entries: basisOf(id),
-        });
+        // Shown as its approval would write it, with nothing written.
+        const shown =
+          period !== null && ["approved", "paid"].includes(period.status)
+            ? {
+                totalAmount: period.totalAmount,
+                entries: commission.statement.get(period.id).entries,
+              }
+            : commission.periods.preview(
+                period === null ? days : { id: period.id },
+                factsOf(days.startsOn, days.endsOn)
+              );
         return {
           month: input.month,
           ...days,
           label: periodLabel(days.startsOn, days.endsOn),
           period,
-          ...(period !== null && ["approved", "paid"].includes(period.status)
-            ? read(period.id, period.totalAmount)
-            : preview(() => {
-                const computed = computeMonth(input.month);
-                return read(computed.id, computed.totalAmount);
-              })),
+          totalAmount: shown.totalAmount,
+          entries: basisOf(shown.entries),
         };
       },
     }),
