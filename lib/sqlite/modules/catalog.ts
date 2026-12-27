@@ -323,14 +323,12 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
     get: getProduct,
     save: saveProduct,
     remove: ({ id, version }) => {
-      if (getProduct(id)?.version !== version)
+      const card = product.products.get(id);
+      if (card?.version !== version)
         throw serviceError("CONFLICT", world.texts.staleVersion, {
           details: { reason: "versionConflict" },
         });
-      refuseInUse(world, "part", [
-        id,
-        ...(product.products.get(id)?.variants ?? []).map((each) => each.id),
-      ]);
+      refuseInUse(world, "part", [id, ...card.variants.map((each) => each.id)]);
       const [refused] = product.products.remove([id]).skipped;
       if (refused !== undefined)
         throw serviceError("CONFLICT", refused.reason, {

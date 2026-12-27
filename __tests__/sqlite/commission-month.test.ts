@@ -287,4 +287,32 @@ describe("what a percent is taken of", () => {
     },
     SLOW
   );
+
+  it(
+    "sums more prices than are remembered, each without its VAT",
+    () => {
+      const file = writer(world);
+      const columns = file
+        .prepare("SELECT name FROM pragma_table_info('workorder_line')")
+        .all()
+        .map(({ name }) => String(name))
+        .filter((name) => name !== "id" && name !== "unit_price");
+      // The job's one labour again, at 12,00, 24,00, 36,00 and so on.
+      file.exec(
+        `WITH RECURSIVE nth (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM nth WHERE n < 10001)
+         INSERT INTO workorder_line (id, unit_price, ${columns.join(", ")})
+         SELECT 'b0000000-0000-7000-8000-' || printf('%012d', n), n * 120000, ${columns.join(", ")}
+           FROM nth JOIN workorder_line`
+      );
+      file.close();
+      const rows = reportRows(world, "R24", {
+        period: { from: "2026-11-10", to: "2026-11-10" },
+      });
+      // 1.000,00 and 10,00 times 1 to 10.001.
+      expect(rows.map((row) => row.labour_net)).toEqual([
+        100_000 + (1_000 * 10_001 * 10_002) / 2,
+      ]);
+    },
+    SLOW
+  );
 });

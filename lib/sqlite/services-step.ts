@@ -381,7 +381,7 @@ const lineWords = (line: UncountedLine): string => {
   const day = dayText(line.until as string);
   return `Ertelendi (${day}${
     line.outcome === "moved"
-      ? `, ${line.code ?? "başka bir iş"} ile yapıldı`
+      ? `, ${line.code as string} ile yapıldı`
       : line.outcome === "abandoned"
         ? ", vazgeçildi"
         : ""

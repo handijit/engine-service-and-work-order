@@ -265,6 +265,14 @@ describe("deleting a customer or a vehicle", () => {
           world.call("records.removal.read", { type: "account", id: "none" })
         )
       ).toMatchObject({ code: "NOT_FOUND", reason: "accountNotFound" });
+      expect(
+        refusalOf(
+          world.call("vehicle.profile:remove", {
+            id: "b0000000-0000-7000-8000-000000000001",
+            version: 1,
+          })
+        ).code
+      ).toBe("NOT_FOUND");
     },
     SLOW
   );

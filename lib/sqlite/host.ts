@@ -216,8 +216,12 @@ const createServiceDataHost = ({
     ...SERVICE_MIGRATION_CHAIN,
     ...(sector.modules ?? []),
   ]);
-  let folders: Extract<DataRequest, { type: "init" }> | null = null;
-  const dataDirectory = (): string => folders?.dataDirectory ?? "";
+  let folders: Extract<DataRequest, { type: "init" }> = {
+    type: "init",
+    dataDirectory: "",
+    backupDirectory: "",
+  };
+  const dataDirectory = (): string => folders.dataDirectory;
   const clock = now ?? Date.now;
   const host = createEngineDataHost({
     engine: { name: "service", prefix: "service_" },
@@ -227,7 +231,7 @@ const createServiceDataHost = ({
             module,
             () => ({
               database: join(dataDirectory(), databaseFile),
-              backups: folders?.backupDirectory ?? "",
+              backups: folders.backupDirectory,
             }),
             sentences.migrationBackup
           )
@@ -325,7 +329,7 @@ const createServiceDataHost = ({
   };
   /** Puts the earlier file in the open one's place; one that does not open goes back to its own. */
   const openOther = (requestId: number, input: unknown): DataReply => {
-    const opened = folders as NonNullable<typeof folders>;
+    const opened = folders;
     const found = earlierFile(dataDirectory(), databaseFile);
     if (
       found === null ||

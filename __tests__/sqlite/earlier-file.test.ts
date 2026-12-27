@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   truncateSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +20,7 @@ import { HOST_MODULES } from "@handijitcom/engine-service-and-work-order/testing
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { withCheckedBackup } from "../../lib/sqlite/checked-backup";
+import { earlierFile } from "../../lib/sqlite/earlier-file";
 import { EARLIER_NOW, writeEarlier } from "../support/earlier";
 import { SLOW } from "../support/world";
 
@@ -188,7 +190,10 @@ describe("the update of an earlier version's file", () => {
       }
     };
     const copy = join(backups, "surum-7-8-oncesi-1.db");
-    // No copy, one that is no database, one that lacks a record.
+    // No folder, no copy, one that is no database, one that lacks a record.
+    rmSync(backups, { recursive: true });
+    expect(run).toThrow("Yedek bütün değil.");
+    mkdirSync(backups);
     expect(run).toThrow("Yedek bütün değil.");
     writeFileSync(copy, "not a database");
     expect(run).toThrow("Yedek bütün değil.");
@@ -201,8 +206,9 @@ describe("the update of an earlier version's file", () => {
         "SELECT COUNT(*) AS n FROM sqlite_schema WHERE name = 'moved'"
       )
     ).toEqual({ n: 0 });
-    rmSync(copy);
-    create(copy, 3);
+    // The last copy is the one of this opening: an older one that is short says nothing of it.
+    utimesSync(copy, 1, 1);
+    create(join(backups, "surum-7-8-oncesi-2.db"), 3);
     run();
     expect(read("service.db", "SELECT COUNT(*) AS n FROM moved")).toEqual({
       n: 0,
@@ -304,6 +310,66 @@ describe("a file that was set aside beside a clean one", () => {
     },
     SLOW
   );
+
+  it(
+    "brings the writes that stand beside it, and one named by hand is asked about",
+    () => {
+      // Copied as a program in use left it: its last customer is in the file beside it.
+      const program = start(ASIDE_AT);
+      program.call("party.account:save", {
+        name: "Son Müşteri",
+        kind: "individual",
+      });
+      const customersIn = (name: string): number =>
+        read<{ n: number }>(
+          name,
+          "SELECT COUNT(*) AS n FROM party_account WHERE kind IS NOT NULL"
+        ).n;
+      for (const part of ["", "-wal"])
+        copyFileSync(at(`service.db${part}`), at(`${ASIDE}${part}`));
+      program.close();
+      rmSync(at("service.db"));
+      start().close();
+      expect(customersIn("service.db")).toBe(1);
+      expect(asides()).toEqual([]);
+
+      // The name says no moment: nobody can tell that the clean file was made beside it.
+      const byHand = "service.db.eski-surum-elle";
+      copyFileSync(at("service.db"), at(byHand));
+      rmSync(at("service.db"));
+      writeFileSync(at("service.db.secilen-dosya"), "yok");
+      const clean = createServiceDataHost({
+        modules: HOST_MODULES,
+        now: () => ASIDE_AT,
+      });
+      mkdirSync(join(folder, "clean"));
+      clean.answer(1, {
+        type: "init",
+        dataDirectory: join(folder, "clean"),
+        backupDirectory: join(folder, "backups"),
+      });
+      clean.close();
+      copyFileSync(join(folder, "clean", "service.db"), at("service.db"));
+      const asked = start();
+      expect(customersIn("service.db")).toBe(0);
+      // A change of places that names a file no longer there is forgotten.
+      expect(existsSync(at("service.db.secilen-dosya"))).toBe(false);
+      expect(asked.call<{ file: string }>("core.earlierFile").file).toBe(
+        byHand
+      );
+      expect(asked.host.channels()).toContain("core.earlierFile.open");
+      asked.close();
+    },
+    SLOW
+  );
+
+  it("is left alone while either of the two does not read", () => {
+    writeFileSync(at(ASIDE), "not a database");
+    writeFileSync(at("service.db"), "not a database");
+    expect(earlierFile(join(folder, "data"), "service.db")).toBeNull();
+    writeEarlier("14.5.2", at(ASIDE));
+    expect(earlierFile(join(folder, "data"), "service.db")).toBeNull();
+  });
 
   it(
     "that does not open goes back beside the one in use",

@@ -113,8 +113,8 @@ const vehicleOperations = (world: ServiceWorld): ModuleOps => {
       return id;
     },
     remove: ({ id, version }) => {
-      const vehicle = vehicles.get(id);
-      if (vehicle !== null) refuseInUse(world, "object", [vehicle.objectId]);
+      // The engine has found the row by now.
+      refuseInUse(world, "object", [(vehicles.get(id) as Vehicle).objectId]);
       vehicles.remove(id, version);
     },
   });

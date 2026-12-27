@@ -28,6 +28,7 @@ const EARLIER_VERSIONS = [
   "15.1.1",
   "15.1.4",
   "15.1.5",
+  "15.1.6",
 ] as const;
 
 type Row = Readonly<Record<string, unknown>>;

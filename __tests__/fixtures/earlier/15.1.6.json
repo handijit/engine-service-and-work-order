@@ -1,0 +1,292 @@
+{
+  "jobs": {
+    "m0904": "01a2b95b-1b54-7223-ba1e-f13b8f2601b7",
+    "m0911": "01a2b95b-1b6d-750d-bdf4-b61285d4ecbb",
+    "m0917": "01a2b95b-1b87-71b8-8cca-fa3378b7461e",
+    "m0926": "01a2b95b-1b9b-740c-ba4d-fa09798ac7a5",
+    "m1004": "01a2b95b-1bb8-777b-bf6e-c0baeed96854",
+    "m1011": "01a2b95b-1bc4-70d8-8653-245e3bf08aef",
+    "m1017": "01a2b95b-1bd0-7314-ae52-dc84bf4d9208",
+    "m1026": "01a2b95b-1bde-7674-a5b4-aa1168f8c14f",
+    "m1104": "01a2b95b-1bea-7659-a757-acb86b6376a8",
+    "m1111": "01a2b95b-1bf1-75d8-8a5e-c0857b8d9231",
+    "m1117": "01a2b95b-1c00-7703-b00d-6f9f532b6b4d",
+    "m1126": "01a2b95b-1c0c-7285-99b4-122f3749cd5f",
+    "m1203": "01a2b95b-1c16-77f2-b5be-951d41436785",
+    "m1208": "01a2b95b-1c21-766e-8bb2-ea9653fadb67",
+    "m1215": "01a2b95b-1c2d-72cf-8d32-d8267743e83e",
+    "open": "01a2b95b-1c37-72dc-8583-f619fc9d27cf",
+    "many": "01a2b95b-1c3c-767a-8abe-04848f8fb95f",
+    "waiting": "01a2b95b-1c43-7376-b08a-c2f4454e2dbc",
+    "external": "01a2b95b-1c46-74f2-97a8-fcb2179d5900",
+    "externalBack": "01a2b95b-1c4a-7461-80ad-fcb45ef02771",
+    "cancelled": "01a2b95b-1c4d-768e-b33e-18ab857fd823",
+    "package": "01a2b95b-1c52-7616-b3bc-b2c83592590c",
+    "warranty": "01a2b95b-1c58-72a1-9601-97457fdb7d58",
+    "returned": "01a2b95b-1c6a-708f-b44d-378285ec846f"
+  },
+  "facts": {
+    "balances": {
+      "Ayşe Kaya bb71d4": 419223,
+      "Mehmet Öz c7a4b5": 771557,
+      "Zeynep Ak b799e1": 1006857,
+      "Filo A.Ş. d602b6": 712535
+    },
+    "till": [
+      {
+        "a": "01a2b95b-1b13-74d6-b57d-29b786209165",
+        "currency": "TRY",
+        "n": 99404,
+        "k": 5
+      },
+      {
+        "a": "01a2b95b-1b96-70b2-ad60-bb805b1b6cba",
+        "currency": "TRY",
+        "n": 49412,
+        "k": 4
+      }
+    ],
+    "stock": [
+      {
+        "v": "01a2b95b-1b3c-7281-b4d3-42cdc99252da",
+        "w": "01a2b95b-1b10-71bf-934a-280073fe40d4",
+        "q": 300000,
+        "value": 351852
+      },
+      {
+        "v": "01a2b95b-1b3f-74f5-9d70-a9c19a7431a8",
+        "w": "01a2b95b-1b10-71bf-934a-280073fe40d4",
+        "q": 425000,
+        "value": 70833
+      },
+      {
+        "v": "01a2b95b-1b40-7619-aa87-a867af087495",
+        "w": "01a2b95b-1b10-71bf-934a-280073fe40d4",
+        "q": 280000,
+        "value": 140707
+      }
+    ],
+    "stockMoves": {
+      "n": 30,
+      "q": 1005000
+    },
+    "revenue": [
+      {
+        "m": "2026-09",
+        "n": 4,
+        "net": 494132,
+        "vat": 98328,
+        "gross": 592460,
+        "part": 146854,
+        "labour": 347278
+      },
+      {
+        "m": "2026-10",
+        "n": 4,
+        "net": 486809,
+        "vat": 96362,
+        "gross": 583171,
+        "part": 132307,
+        "labour": 354502
+      },
+      {
+        "m": "2026-11",
+        "n": 4,
+        "net": 514220,
+        "vat": 102344,
+        "gross": 616564,
+        "part": 136239,
+        "labour": 377981
+      },
+      {
+        "m": "2026-12",
+        "n": 8,
+        "net": 363623,
+        "vat": 72725,
+        "gross": 436348,
+        "part": 55845,
+        "labour": 307778
+      }
+    ],
+    "jobTotals": {
+      "IE000001": [47324, 9466, 56790],
+      "IE000002": [119925, 23485, 143410],
+      "IE000003": [211380, 42276, 253656],
+      "IE000004": [115503, 23101, 138604],
+      "IE000005": [38777, 7255, 46032],
+      "IE000006": [112893, 22578, 135471],
+      "IE000007": [214547, 42910, 257457],
+      "IE000008": [120592, 23619, 144211],
+      "IE000009": [45269, 9054, 54323],
+      "IE000010": [116059, 23212, 139271],
+      "IE000011": [239444, 47389, 286833],
+      "IE000012": [113448, 22689, 136137],
+      "IE000013": [56584, 11317, 67901],
+      "IE000014": [121258, 23752, 145010],
+      "IE000015": [212492, 42498, 254990],
+      "IE000016": [80762, 16152, 96914],
+      "IE000017": [216087, 42308, 258395],
+      "IE000018": [3030, 303, 3333],
+      "IE000019": [12500, 2500, 15000],
+      "IE000020": [0, 0, 0],
+      "IE000021": [8333, 1667, 10000],
+      "IE000022": [187605, 37521, 225126],
+      "IE000023": [94547, 18910, 113457],
+      "IE000024": [0, 0, 0],
+      "IE000025": [72728, 13939, 86667]
+    },
+    "primPeriods": [
+      {
+        "label": "Eylül 2026",
+        "status": "approved",
+        "amount": 38513
+      },
+      {
+        "label": "Ekim 2026",
+        "status": "approved",
+        "amount": 40246
+      }
+    ],
+    "primMonths": {
+      "2026-08": {
+        "people": []
+      },
+      "2026-09": {
+        "people": [
+          ["Ali Usta", 101566, 10157, 0, 10157],
+          ["Cem Usta", 233555, 23356, 0, 23356],
+          ["Veli Usta", 68011, 5000, 0, 5000]
+        ]
+      },
+      "2026-10": {
+        "people": [
+          ["Ali Usta", 234000, 23400, 0, 23400],
+          ["Cem Usta", 68456, 6846, 0, 6846],
+          ["Veli Usta", 102455, 10000, 0, 10000]
+        ]
+      },
+      "2026-11": {
+        "people": [
+          ["Ali Usta", 68900, 6890, 0, 6890],
+          ["Cem Usta", 103344, 10334, 0, 10334],
+          ["Veli Usta", 234444, 5000, 0, 5000]
+        ]
+      },
+      "2026-12": {
+        "people": [
+          ["Cem Usta", 234889, 23489, -23489, 0],
+          ["Veli Usta", 134444, 10000, 0, 10000]
+        ]
+      }
+    },
+    "invoices": [
+      {
+        "type": "quote",
+        "status": "final",
+        "n": 2,
+        "vat": 27878,
+        "pay": 173334
+      },
+      {
+        "type": "sales_invoice",
+        "status": "final",
+        "n": 5,
+        "vat": 108377,
+        "pay": 650245
+      }
+    ],
+    "debtors": [
+      ["Ayşe Kaya", 419223],
+      ["Filo A.Ş.", 712535],
+      ["Mehmet Öz", 771557],
+      ["Zeynep Ak", 1006857]
+    ],
+    "staff": [
+      {
+        "kind": "commission",
+        "n": 6,
+        "a": 78759
+      }
+    ]
+  },
+  "rows": {
+    "workflow_transition": 111,
+    "party_contact": 7,
+    "party_account": 4,
+    "party_movement": 130,
+    "party_allocation": 13,
+    "party_balance": 4,
+    "party_open_item": 23,
+    "party_schema": 1,
+    "attachment_schema": 1,
+    "product_unit": 17,
+    "product_axis": 4,
+    "product_axis_value": 14,
+    "product_variant": 6,
+    "product_search_row": 6,
+    "product_component": 3,
+    "product_product": 6,
+    "product_schema": 1,
+    "stock_warehouse": 5,
+    "stock_reason": 29,
+    "stock_movement": 30,
+    "stock_reservation": 34,
+    "stock_balance": 3,
+    "stock_summary": 3,
+    "stock_item_total": 3,
+    "stock_daily": 26,
+    "stock_item_cost": 3,
+    "stock_schema": 1,
+    "commercialdocument_document": 7,
+    "commercialdocument_line": 17,
+    "treasury_account": 2,
+    "treasury_session": 1,
+    "treasury_movement": 9,
+    "treasury_balance": 2,
+    "treasury_schema": 1,
+    "asset_type": 1,
+    "asset_type_revision": 1,
+    "asset_object": 4,
+    "asset_search_row": 4,
+    "asset_ownership": 4,
+    "asset_schema": 1,
+    "vehicle_profile": 4,
+    "scheduling_schema": 1,
+    "employee_staff": 3,
+    "employee_ledger_entry": 6,
+    "employee_schema": 1,
+    "workorder_type": 2,
+    "workorder_work_order": 25,
+    "workorder_coverage": 25,
+    "workorder_line": 57,
+    "commission_rule": 2,
+    "commission_period": 2,
+    "commission_line": 8,
+    "commission_schema": 1,
+    "service_external_job": 2,
+    "service_package": 1,
+    "service_package_use": 5
+  },
+  "papers": [
+    {
+      "output": "delivery-receipt",
+      "record": "01a2b95b-1c16-77f2-b5be-951d41436785",
+      "text": "Teslim fişi İş emri no IE000013 Kabul tarihi 03.12.2026 Müşteri Ayşe Kaya Telefon 0532 111 22 10 Fiş tarihi 17.12.2026 Plaka 34 DNM 100 Kilometre – Marka ve model Fiat Egea ŞİKÂYET VE TESPİT Şikâyet Ses geliyor YAPILAN İŞLER Söküm takma DEĞİŞEN PARÇALAR Parça Miktar Balata 1 TUTAR Toplam 679,01 TL Teslim tarihi 17.12.2026 10:00 Teslim alan – Önceki borcunuz 1.200,98 TL borçlu Bu belge 679,01 TL Ödenen 123,57 TL Toplam borcunuz 1.756,42 TL borçlu Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz Teslim eden Teslim alan"
+    },
+    {
+      "output": "intake-receipt",
+      "record": "01a2b95b-1c16-77f2-b5be-951d41436785",
+      "text": "Kabul fişi İş emri no IE000013 Kabul tarihi 03.12.2026 Müşteri Ayşe Kaya Telefon 0532 111 22 10 Fiş tarihi 17.12.2026 Plaka 34 DNM 100 Kilometre – Marka ve model Fiat Egea ŞİKÂYET VE KABUL İş türü Deneme onarımı Şikâyet kategorisi – Şikâyet Ses geliyor Cihaz yukarıda yazılı durumda servise teslim edildi. İçinde bırakılan eşyadan servis sorumlu değildir. Teslim eden Teslim alan"
+    },
+    {
+      "output": "delivery-receipt",
+      "record": "01a2b95b-1c00-7703-b00d-6f9f532b6b4d",
+      "text": "Teslim fişi İş emri no IE000011 Kabul tarihi 17.11.2026 Müşteri Zeynep Ak Telefon 0532 111 22 12 Fiş tarihi 17.12.2026 Plaka 34 DNM 102 Kilometre – Marka ve model Fiat Egea ŞİKÂYET VE TESPİT Şikâyet Ses geliyor YAPILAN İŞLER Söküm takma DEĞİŞEN PARÇALAR Parça Miktar Yağ (lt) (pakete dahil) 3 Filtre 1,5 TUTAR Toplam 2.394,44 TL KDV 473,89 TL Genel toplam 2.868,33 TL Teslim tarihi 17.11.2026 11:20 Teslim alan – Önceki borcunuz 4.864,15 TL borçlu Bu belge 2.868,33 TL Ödenen 123,55 TL Toplam borcunuz 7.608,93 TL borçlu Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz Teslim eden Teslim alan"
+    },
+    {
+      "output": "intake-receipt",
+      "record": "01a2b95b-1c00-7703-b00d-6f9f532b6b4d",
+      "text": "Kabul fişi İş emri no IE000011 Kabul tarihi 17.11.2026 Müşteri Zeynep Ak Telefon 0532 111 22 12 Fiş tarihi 17.12.2026 Plaka 34 DNM 102 Kilometre – Marka ve model Fiat Egea ŞİKÂYET VE KABUL İş türü Deneme onarımı Şikâyet kategorisi – Şikâyet Ses geliyor Cihaz yukarıda yazılı durumda servise teslim edildi. İçinde bırakılan eşyadan servis sorumlu değildir. Teslim eden Teslim alan"
+    }
+  ]
+}
