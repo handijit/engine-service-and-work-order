@@ -18,7 +18,7 @@ type StaffEntryKind =
 const STAFF_ENTRY_LABELS: Readonly<Record<StaffEntryKind, string>> =
   Object.freeze({
     salary: "Maaş",
-    commission: "Usta primi",
+    commission: "Prim",
     own_expense: "Kendi cebinden masraf",
     business_expense: "İşletme masrafı",
     advance: "Avans / ara ödeme",

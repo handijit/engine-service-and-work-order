@@ -653,11 +653,13 @@ const serviceHelp = (
             summary: "Personel > ⋯ > Ayın primini hesapla: ay, prim, onay.",
             body: (
               <p>
-                Prim, ayda biten işlerin ustası seçilmiş işçilik tutarından,
-                Personel&apos;in Kurallar sekmesindeki prim kuralıyla
-                hesaplanır. Ayı seçin, kişi başına primi ve dayandığı işleri
-                görün, onaylayın: prim kişinin hesabına alacak olarak geçer ve
-                ay kilitlenir. Ödeme Personel&apos;den Ödeme yap ile yapılır.
+                Prim, ayda biten işlerin{" "}
+                {term("resource").toLocaleLowerCase("tr-TR")} seçilmiş işçilik
+                tutarından, Personel&apos;in Kurallar sekmesindeki prim
+                kuralıyla hesaplanır. Ayı seçin, kişi başına primi ve dayandığı
+                işleri görün, onaylayın: prim kişinin hesabına alacak olarak
+                geçer ve ay kilitlenir. Ödeme Personel&apos;den Ödeme yap ile
+                yapılır.
               </p>
             ),
             keywords: [

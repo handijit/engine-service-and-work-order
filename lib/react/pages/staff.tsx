@@ -82,7 +82,7 @@ const StaffPage = (): ReactElement => {
         onClearFilter={() => setSearch("")}
         empty={{
           title: "Henüz personel yok.",
-          description: `${term("resource.plural")} takvimde ve işçiliğin ustası olarak seçilir.`,
+          description: `${term("resource.plural")} takvimde ve işçilikte seçilir.`,
           action: add,
         }}
         testId="staff"

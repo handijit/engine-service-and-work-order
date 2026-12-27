@@ -1935,7 +1935,7 @@ const CommissionMonthPage = (): ReactElement => {
             label="Kişi başına prim"
             rows={entries}
             getRowKey={(row) => row.staffId}
-            emptyMessage="Bu ay prim doğuran iş yok: biten iş, ustası seçilmiş işçilik ve Personel > Kurallar'da bir prim kuralı gerekir."
+            emptyMessage={`Bu ay prim doğuran iş yok: biten iş, ${term("resource").toLocaleLowerCase("tr-TR")} seçilmiş işçilik ve Personel > Kurallar'da bir prim kuralı gerekir.`}
             columns={[
               {
                 key: "name",

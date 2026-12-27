@@ -13,6 +13,8 @@ All notable changes to this package are documented here. The format follows
 
 - Bakımı gelenler: a long make and model goes on to the next line under its plate, which stays on one line; it pushed the
   row's ⋯ out of the table in a window 1280 wide.
+- Ayın primini hesapla, Personel and the help named the person who does the work "usta" in every program; they take the
+  program's own word, "teknisyen" for one. The prim's row in a person's account is named "Prim". A guard reads every text.
 
 ## [16.0.2] - 2026-12-28
 

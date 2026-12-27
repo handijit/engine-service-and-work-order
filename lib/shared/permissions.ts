@@ -139,7 +139,7 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   },
   {
     key: "service.planning.write",
-    label: "Randevu, atama ve usta değiştirme",
+    label: "Randevu, atama ve atanan kişiyi değiştirme",
     group: "Planlama",
   },
   {
