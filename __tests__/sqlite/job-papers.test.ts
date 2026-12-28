@@ -66,11 +66,10 @@ const textOf = (output: string, record: string, more: object = {}): string =>
     .replace(/&nbsp;|\s+/g, " ");
 
 const NAMES = ["Ön balata takımı", "Fren bakımı", "Rot ayarı", "İşçilik"];
-/** The rows as they are priced, and as a paper writes them that takes the VAT out of each. */
+/** What each row comes to, as it is priced. */
 const PRICED = ["250,00", "1.200,00", "300,00", "450,00"];
-const NET = ["208,33", "1.000,00", "250,00", "375,00"];
 /** Each row stands with its own amount, before the next row's name; the total under them. */
-const says = (text: string, total: string, amounts = PRICED): void => {
+const says = (text: string, total: string): void => {
   NAMES.forEach((name, index) => {
     const row = text.slice(text.indexOf(name));
     const end = Math.min(
@@ -80,7 +79,7 @@ const says = (text: string, total: string, amounts = PRICED): void => {
       120
     );
     expect(text).toContain(name);
-    expect(row.slice(0, end)).toContain(`${amounts[index] as string} TL`);
+    expect(row.slice(0, end)).toContain(`${PRICED[index] as string} TL`);
   });
   expect(text).toContain(total);
 };
@@ -103,18 +102,13 @@ describe("a job's papers", () => {
       );
       says(
         textOf("proforma", proforma as string),
-        "Ara toplam 1.833,33 TL KDV 366,67 TL Genel toplam (KDV dahil) 2.200,00",
-        NET
+        "Ara toplam (KDV hariç) 1.833,33 TL KDV 366,67 TL Genel toplam (KDV dahil) 2.200,00"
       );
       // The intake's slip and the technician's form have no amounts at all.
       expect(textOf("intake-receipt", job)).not.toContain("2.200,00");
       expect(textOf("field-form", job)).not.toContain("2.200,00");
       const { invoices } = deliver(world, job, { invoice: true });
-      says(
-        textOf("invoice", invoices[0] as string),
-        "Genel toplam 2.200,00",
-        NET
-      );
+      says(textOf("invoice", invoices[0] as string), "Genel toplam 2.200,00");
       for (const layout of ["A4", "A5", "receipt-80"]) {
         const slip = textOf("delivery-receipt", job, { layout });
         says(slip, "Toplam 2.200,00");
@@ -205,7 +199,12 @@ describe("a job's papers", () => {
         valueOf<string[]>(
           world.call("billing.proforma.fromWorkOrder", { workOrder: job })
         )[0] as string;
-      expect(sections("work-order", bare)).toEqual(["01", "02", "03"]);
+      // Nothing was complained of: no empty section, and the numbers go on without it.
+      expect(sections("work-order", bare)).toEqual(["01", "02"]);
+      expect(sections("work-order", whole)).toEqual(["01", "02", "03"]);
+      valueOf(
+        world.call("workorder.change", { workOrder: whole, complaint: "Ses" })
+      );
       expect(sections("work-order", whole)).toEqual(["01", "02", "03", "04"]);
       expect(sections("proforma", proforma(bare))).toEqual(["01", "02"]);
       expect(sections("proforma", proforma(whole))).toEqual(["01", "02", "03"]);

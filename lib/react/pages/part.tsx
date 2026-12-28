@@ -23,7 +23,6 @@ import {
   Input,
   Pagination,
   ReadOnlyValue,
-  Select,
   toast,
   UISize,
   UIVariant,
@@ -43,7 +42,6 @@ import {
   useService,
   WholeNumberInput,
 } from "../kit";
-import { useSuppliers } from "./contracts";
 import type { Page } from "../kit";
 import {
   classLabel,
@@ -161,6 +159,8 @@ const PART_FIELDS = [
   "purchase_price",
   "sale_price",
   "min_stock",
+  "shelf",
+  "supplier",
   "barcode",
   "oem_code",
   "equivalent_code",
@@ -169,6 +169,8 @@ const PART_FIELDS = [
 ] as const;
 
 /** A part's quality class and its own support days (`profile.qualityClasses`). */
+/** Asked under "Diğer bilgiler". */
+const MORE_PART_FIELDS = ["supplier", "vat_rate", "exemption"] as const;
 const QUALITY_FIELDS = ["quality_class", "support_days"] as const;
 
 /** The movements a page of Hareketler shows. */
@@ -202,7 +204,7 @@ const PartPage = ({
   const [round, setRound] = useState(0);
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<
-    "enter" | "part-label" | "shelf-label" | "settings" | "edit" | null
+    "enter" | "part-label" | "shelf-label" | "edit" | null
   >(null);
   const load = useLoad(async () => {
     const [part, movements] = await Promise.all([
@@ -243,11 +245,6 @@ const PartPage = ({
             id: "shelf-label",
             label: "Raf etiketi yazdır",
             onSelect: () => setDialog("shelf-label"),
-          },
-          {
-            id: "settings",
-            label: "Stok ayarları",
-            onSelect: () => setDialog("settings"),
           },
         ]
       : []),
@@ -450,13 +447,6 @@ const PartPage = ({
               onShelfSaved={() => setRound((value) => value + 1)}
             />
           ) : null}
-          {dialog === "settings" ? (
-            <PartSettingsDialog
-              part={part}
-              onClose={() => setDialog(null)}
-              onSaved={reload}
-            />
-          ) : null}
           {dialog === "edit" ? (
             <EditPartDialog part={part} onClose={close} onSaved={reload} />
           ) : null}
@@ -498,7 +488,7 @@ const EditPartDialog = ({
           ? [...PART_FIELDS, ...QUALITY_FIELDS]
           : PART_FIELDS
       }
-      more={["vat_rate", "exemption"]}
+      more={MORE_PART_FIELDS}
       hints={{ vat_rate: vatHint }}
       row={row}
       title={part.name}
@@ -967,105 +957,4 @@ const ShelfLabelDialog = ({
   );
 };
 
-/** Stok ayarları (FormDialog 480): the shelf, the critical level and the supplier. */
-const PartSettingsDialog = ({
-  part,
-  onClose,
-  onSaved,
-}: {
-  readonly part: PartView;
-  readonly onClose: () => void;
-  readonly onSaved: () => void;
-}): ReactElement => {
-  const { call } = useService();
-  const [shelf, setShelf] = useState(part.shelf?.code ?? "");
-  const [critical, setCritical] = useState(
-    part.critical === null ? "" : formatQuantity(part.critical as never, 2)
-  );
-  const [supplier, setSupplier] = useState<string | null>(
-    part.supplier?.id ?? null
-  );
-  const { options: suppliers, load: suppliersRead } = useSuppliers();
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setSaving] = useState(false);
-  const submit = async (): Promise<void> => {
-    const level = critical.trim() === "" ? null : parseQuantity(critical);
-    if (critical.trim() !== "" && (level === null || level < 0)) {
-      setError("En az stoğu sayı olarak yazın.");
-      return;
-    }
-    setSaving(true);
-    try {
-      await call("parts.part.settings", {
-        product: part.id,
-        shelf: shelf.trim() === "" ? null : shelf.trim(),
-        critical: level,
-        supplier,
-      });
-      toast.success("Kaydedildi.");
-      onSaved();
-    } catch (cause) {
-      setError(sayError(cause));
-      setSaving(false);
-    }
-  };
-  return (
-    <WriteFormDialog
-      isOpen
-      onClose={onClose}
-      title={`Stok ayarları · ${part.name}`}
-      submitLabel="Kaydet"
-      onSubmit={submit}
-      isSubmitting={isSaving}
-      error={error}
-      reads={[suppliersRead]}
-      size="compact"
-      testId="part-settings-dialog"
-    >
-      <FormGrid>
-        <FormGridItem span={12}>
-          <Field label="Raf yeri">
-            {(props) => (
-              <Input
-                {...props}
-                value={shelf}
-                onChange={(event) => setShelf(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={12}>
-          <Field
-            label={`En az stok (${part.unit})`}
-            hint="Stok bunun altına inince parça amber görünür."
-          >
-            {(props) => (
-              <Input
-                {...props}
-                inputMode="decimal"
-                value={critical}
-                onChange={(event) => setCritical(event.target.value)}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={12}>
-          <Field label="Tedarikçi">
-            {(props) => (
-              <Select<string>
-                id={props.id}
-                label="Tedarikçi"
-                placeholder="Tedarikçi seçin"
-                options={[...suppliers]}
-                value={supplier}
-                onChange={setSupplier}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-      </FormGrid>
-    </WriteFormDialog>
-  );
-};
-
-export { PartPage };
+export { MORE_PART_FIELDS, PartPage };

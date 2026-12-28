@@ -223,14 +223,18 @@ describe("staff and planning: people, resources, the day plan and the board", ()
       );
 
       const target = order();
+      // Who does it may be chosen later.
+      const nobodys = save(world, "planning.appointment", {
+        starts_at: "2026-11-16T15:00",
+        ends_at: "2026-11-16T16:00",
+      });
+      expect(nobodys.resources).toEqual([]);
       expect(
-        refusalOf(
-          world.call("planning.appointment:save", {
-            starts_at: "2026-11-16T15:00",
-            ends_at: "2026-11-16T16:00",
-          })
-        ).code
-      ).toBe("INVALID");
+        world.call("planning.appointment:remove", {
+          id: nobodys.id,
+          version: nobodys.version,
+        })
+      ).toMatchObject({ ok: true });
       const car = save(world, "vehicle.profile", {
         plate: "35 KLM 35",
         owner: account.id,

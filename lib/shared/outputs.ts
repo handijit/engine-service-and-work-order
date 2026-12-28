@@ -330,6 +330,7 @@ ${JOB_TOTAL}
 ${JOB_MONEY}
 </table>
 </div>
+{{> payment}}
 {{> footer}}`,
 });
 
@@ -490,6 +491,7 @@ ${JOB_MONEY}
 ${ACCOUNT_LINE}
 ${SIGNATURE_BOXES}
 </div>
+{{> payment}}
 {{> footer}}`
 );
 
@@ -670,6 +672,7 @@ const ACCOUNT_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
 <tr><td>Ödenen toplamı</td><td class="num">{{totals.credit | money}}</td></tr>
 <tr><td>Toplam borcunuz</td><td class="num">{{closing}}</td></tr>
 </table>
+{{> payment}}
 {{> footer}}`,
 });
 
@@ -714,6 +717,7 @@ ${OBJECT_BOXES}
 <tr><td>Genel toplam (KDV dahil)</td><td class="num">{{totals.grandTotal | money}}</td></tr>
 </table>
 <p class="hd-note">Bu belge fatura değildir. {{facts.validUntil | day}} tarihine kadar geçerlidir.</p>
+{{> payment}}
 {{> footer}}`,
 });
 

@@ -492,7 +492,7 @@ describe("a job's papers and its customer", () => {
       await waitFor(() => expect(printed).toHaveLength(2));
       expect(printed[1]?.output).toBe("proforma");
       expect(printed[1]?.text).toMatch(
-        /Parça BALATA .*Fren bakımı .*Rot ayarı .*İşçilik .*750,00 TL .*\(KDV dahil\) 3\.000,00 TL/
+        /Parça BALATA .*Fren bakımı .*Rot ayarı .*İşçilik .*900,00 TL .*\(KDV dahil\) 3\.000,00 TL/
       );
     },
     SLOW
@@ -632,7 +632,7 @@ describe("a job's one screen", () => {
       expect(
         screen.getByTestId("job-discount").getAttribute("aria-invalid")
       ).toBe("true");
-      screen.getByText("Geçerli bir sayı yazın.");
+      screen.getByText("İndirim eksi olamaz.");
       expect(bar()).toMatch(/Toplam900,00/);
       await press("Teslim et");
       expect(document.querySelector("dialog[open]")).toBeNull();

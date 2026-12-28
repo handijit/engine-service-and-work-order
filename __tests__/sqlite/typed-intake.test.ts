@@ -1,3 +1,4 @@
+import { SERVICE_MODULE_CODES } from "@handijitcom/engine-service-and-work-order";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -160,6 +161,13 @@ describe("a vehicle or a device typed at the counter", () => {
   it(
     "takes devices without a number apart, and says what the owner owes",
     () => {
+      // A device program's: a vehicle is never taken in without its plate.
+      world.close();
+      world = createTestWorld({
+        now: () => Date.parse("2026-11-12T09:00:00.000Z"),
+        modules: SERVICE_MODULE_CODES.filter((code) => code !== "vehicle"),
+      });
+      type = save(world, "workorder.type", { code: "B", name: "Bakım" }).id;
       const kind = save(world, "asset.type", {
         code: "tv",
         name: "Televizyon",

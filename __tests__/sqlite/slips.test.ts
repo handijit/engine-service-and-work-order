@@ -109,15 +109,21 @@ describe("the intake and the delivery slip", () => {
         expect(ofDevice).toContain("Marka ve model Vaillant EcoTEC Pro 24");
       }
 
-      const car = take(
-        vehicle("34 ABC 123", { make: "Renault", model: "Clio" })
-      );
+      const plate = vehicle("34 ABC 123", { make: "Renault", model: "Clio" });
+      const unread = take(plate);
+      const car = take(plate, { meter: 48_250 });
       for (const paper of PAPERS) {
         const ofCar = slip("intake-receipt", car, paper);
         expect(ofCar).toContain("Marka ve model Renault Clio");
         expect(ofCar).not.toContain("Cins");
         // The reading stands beside the plate.
-        expect(ofCar).toMatch(/Plaka 34 ABC 123 Kilometre .* Marka ve model/);
+        expect(ofCar).toMatch(
+          /Plaka 34 ABC 123 Kilometre 48\.250 km Marka ve model/
+        );
+        // One not read is no empty box.
+        expect(slip("intake-receipt", unread, paper)).not.toContain(
+          "Kilometre"
+        );
       }
     },
     SLOW

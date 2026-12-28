@@ -105,6 +105,10 @@ describe("cancelling a job and bringing it back", () => {
         fields: ["money"],
       });
       expect(orderOf(order.id).status).toBe("in_progress");
+      // The answer of the other question is none.
+      expect(
+        refusalOf(step(order.id, "cancel", { money: "here" })).reason
+      ).toBe("moneyAnswer");
       valueOf(step(order.id, "cancel", { money: "refunded" }));
       expect(orderOf(order.id).status).toBe("cancelled");
       expect([tillOf("cash"), tillOf("bank")]).toEqual([0, 0]);
@@ -127,6 +131,9 @@ describe("cancelling a job and bringing it back", () => {
       expect(refusalOf(step(order.id, "restore"))).toMatchObject({
         reason: "moneyAnswer",
       });
+      expect(
+        refusalOf(step(order.id, "restore", { money: "refunded" })).reason
+      ).toBe("moneyAnswer");
       valueOf(step(order.id, "restore", { money: "here" }));
       expect(orderOf(order.id).status).toBe("in_progress");
       expect([tillOf("cash"), tillOf("bank")]).toEqual([60_000, 40_000]);

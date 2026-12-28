@@ -102,7 +102,8 @@ const WORK_ORDER_TYPE_RECORD = defineRecord({
   channel: "workorder.type",
   terms: { one: "workOrderType", many: "workOrderType.plural" },
   fields: {
-    code: { kind: "code", label: "Kod", required: true, search: true },
+    // Made of the name when none is given; the sector's settings name a type by it.
+    code: { kind: "code", label: "Kod", search: true },
     name: { kind: "text", label: "Ad", required: true, search: true },
     flow: {
       kind: "choice",

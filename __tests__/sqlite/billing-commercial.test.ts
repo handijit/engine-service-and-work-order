@@ -223,6 +223,7 @@ describe("billing: deposits, the till's session and the day end", () => {
           counted: 59_000,
           difference: -1_000,
           removed: 0,
+          isLast: 1,
         },
       ]);
       // Cash taken while the till is closed opens its session at what it holds: the next count

@@ -121,7 +121,9 @@ const jobChangeOperations = (world: ServiceWorld): ModuleOps => {
               meter.set(
                 before,
                 target,
-                reading === undefined ? (own?.value ?? null) : reading,
+                reading === undefined
+                  ? (own as { value: number }).value
+                  : reading,
                 accept.includes("meter")
               );
           }

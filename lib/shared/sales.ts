@@ -84,6 +84,7 @@ const QUOTE_TEMPLATE: TemplateDefinition = Object.freeze({
 </table>
 {{/each}}
 <p class="hd-note">Bu belge tekliftir, fatura değildir; {{quote.validUntil | day}} tarihine kadar geçerlidir.</p>
+{{> payment}}
 {{> footer}}`,
 });
 

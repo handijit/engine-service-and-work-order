@@ -126,6 +126,8 @@ describe("an appointment", () => {
           search
         ).toEqual([id]);
       expect(listed({ today: true })).toEqual([]);
+      const now = book({ startsAt: "2026-11-12T15:00", title: "Bugünkü" });
+      expect(listed({ today: true }).map((row) => row.id)).toEqual([now]);
       // Nobody was chosen: they stand in a column of their own on the calendar.
       const day = board("2026-11-13");
       expect(day.items.map((item) => item.resourceId)).toEqual([

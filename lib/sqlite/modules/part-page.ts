@@ -89,32 +89,10 @@ const partPageOperations = (
       });
     return head;
   };
-  const { policyOf, savePolicy } = partPolicy(world.services, mainWarehouse);
-  /** A shelf of the main warehouse by its code, made when it is new. */
-  const shelfNamed = (code: string): string => {
-    const warehouseId = mainWarehouse();
-    const found = stock.locations
-      .list(warehouseId as never)
-      .find((location) => location.code === code);
-    return (
-      found?.id ??
-      stock.locations.save({
-        id: null,
-        warehouseId: warehouseId as never,
-        code,
-      })
-    );
-  };
-  const shelfOf = (variantId: string) => {
-    const locationId = policyOf(variantId)?.defaultLocationId ?? null;
-    return locationId === null
-      ? null
-      : {
-          id: locationId,
-          // A shelf a policy names is never removed (domain-stock clears the policy first).
-          code: (stock.locations.get(locationId) as { code: string }).code,
-        };
-  };
+  const { policyOf, savePolicy, shelfNamed, shelfOf } = partPolicy(
+    world.services,
+    mainWarehouse
+  );
   /** What is ordered from suppliers and not yet received (issued purchase orders). */
   const onOrderOf = (variantId: string): number =>
     (
@@ -348,8 +326,8 @@ const partPageOperations = (
         };
       },
     }),
-    // Stok ayarları: the shelf (made when new), the critical level and the supplier of the part
-    // in the main warehouse (domain-stock's item policy).
+    // The shelf (made when new), the least stock and the supplier of the part in the main
+    // warehouse (domain-stock's item policy).
     "parts.part.settings": operation({
       input: z.object({
         product: id,

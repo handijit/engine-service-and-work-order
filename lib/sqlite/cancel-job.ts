@@ -24,7 +24,9 @@ type CancelJob = {
   readonly cancel: (
     order: WorkOrder,
     money: (typeof CANCEL_MONEY)[number] | undefined,
-    move: () => void
+    move: () => void,
+    /** What was asked and answered yes: a till that holds less than is given back. */
+    accept: readonly string[]
   ) => void;
   /** Brings a cancelled job back to where it was, on its own days; its invoices stay cancelled. */
   readonly restore: (
@@ -63,7 +65,7 @@ const cancelJob = (
     (cancelledAt.get(WORK_ORDER_TYPE, order.id) as { at: string }).at;
 
   return {
-    cancel: (order, answer, move) => {
+    cancel: (order, answer, move, accept) => {
       const { received } = jobs.of(order);
       if (received > 0 && answer === undefined)
         ask(world.texts.cancelMoney, received);
@@ -71,7 +73,7 @@ const cancelJob = (
       world.registry.invoices.cancel?.(order.id);
       past.cancelling(order.id, move);
       if (answer === "refunded" && received > 0)
-        jobs.refund(order, received, credits);
+        jobs.refund(order, received, credits, accept);
     },
     refunded: (order) =>
       order.status === "cancelled" ? jobs.refunded(order, since(order)) : 0,
@@ -98,7 +100,7 @@ const cancelJob = (
             (row) => row.transition === step
           ) as (typeof history)[number];
         world.again(taken.occurredAt, past.bookedOn(order.id), () => {
-          flow.step(order.id, step, taken.reason ?? undefined);
+          flow.step(order.id, step, taken.reason);
         });
       }
       if (answer === "here" && refunded > 0)

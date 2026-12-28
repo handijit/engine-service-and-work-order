@@ -331,8 +331,8 @@ const storageOperations = (
         const appointments = (
           db
             .prepare(
-              `SELECT COUNT(*) AS count FROM scheduling_appointment
-                WHERE deleted_at IS NULL AND ${TODAYS_APPOINTMENTS_SQL}`
+              `SELECT COUNT(*) AS count FROM scheduling_appointment v
+                WHERE v.deleted_at IS NULL AND ${TODAYS_APPOINTMENTS_SQL}`
             )
             .get(today) as { count: number }
         ).count;

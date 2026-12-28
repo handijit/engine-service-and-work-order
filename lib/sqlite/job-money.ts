@@ -54,7 +54,9 @@ type JobMoneys = {
   readonly refund: (
     order: WorkOrder,
     amount: number,
-    credits: readonly JobCredit[]
+    credits: readonly JobCredit[],
+    /** What was asked and answered yes: a till that holds less goes below zero. */
+    accept: readonly string[]
   ) => void;
   /** What was given back of a job's money since a moment (its cancel) and stands. */
   readonly refunded: (order: WorkOrder, since: string) => number;
@@ -262,7 +264,8 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
     amount: number,
     note: string = kind === "refund"
       ? world.texts.refundNote
-      : world.texts.refundTakenNote
+      : world.texts.refundTakenNote,
+    accept: readonly string[] = []
   ) => {
     // A credit no till took is given back out of the default one.
     const accountId = (place.account ??
@@ -282,6 +285,7 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
       sourceType: WORK_ORDER_TYPE,
       sourceId: order.id,
       description: note.replace("{code}", order.code),
+      accept: accept as never,
     });
   };
 
@@ -314,14 +318,21 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
   return {
     of,
     credits,
-    refund: (order, amount, rows) => {
+    refund: (order, amount, rows, accept) => {
       const places = placesOf(rows, refunds(order));
       let left = amount;
       for (const place of places) {
         const part = Math.min(left, place.amount);
         if (part === 0) break;
         left -= part;
-        const { partyMovementId } = write(order, "refund", place, part);
+        const { partyMovementId } = write(
+          order,
+          "refund",
+          place,
+          part,
+          world.texts.refundNote,
+          accept
+        );
         close(
           { partyMovementId: partyMovementId as string },
           part,
@@ -343,7 +354,11 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
       });
       return () => {
         for (const { order, refund, rest } of taken) {
-          if (rest > 0) write(order, "refund", refund, rest);
+          // Given back already: the till is not asked about it again.
+          if (rest > 0)
+            write(order, "refund", refund, rest, world.texts.refundNote, [
+              "insufficient_balance",
+            ]);
           debts().settleOwn(order);
         }
       };

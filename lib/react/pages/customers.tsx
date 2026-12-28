@@ -151,10 +151,7 @@ type Debtor = {
   readonly overdueDays: number;
 };
 
-/**
- * Fatura bilgileri (ORTAK §13): what an invoice's e-document needs of the customer, edited in
- * its own dialog (a form of at most seven fields, TASARIM §4).
- */
+/** What an invoice and its e-document need of the customer (ORTAK §13). */
 const INVOICE_FIELDS = [
   "tax_number",
   "tax_office",
@@ -163,8 +160,8 @@ const INVOICE_FIELDS = [
   "city",
   "e_invoice",
 ] as const;
-/** A new customer: "Önceki borcu" too, the account's devir (ORTAK §17), and what an invoice asks. */
-const NEW_ACCOUNT_FIELDS = [
+/** A customer's form: "Önceki borcu" too, the account's devir (ORTAK §17), and what an invoice asks. */
+const ACCOUNT_FIELDS = [
   "name",
   "phone",
   "opening_balance",
@@ -909,7 +906,7 @@ const CustomersPage = ({
       {isAdding ? (
         <ServiceRecordDialog
           record="account"
-          fields={NEW_ACCOUNT_FIELDS}
+          fields={ACCOUNT_FIELDS}
           more={MORE_ACCOUNT_FIELDS}
           title="Yeni müşteri"
           initial={{ kind: "individual" }}
@@ -969,7 +966,7 @@ const CustomerPage = ({
   const land = useLanding<ServiceRoute>();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [dialog, setDialog] = useState<
-    "edit" | "invoice" | "collect" | "object" | "merge" | "remove" | null
+    "edit" | "collect" | "object" | "merge" | "remove" | null
   >(null);
   const [round, setRound] = useState(0);
   const mergeBack = useMergeBack(id, round, () =>
@@ -1099,11 +1096,6 @@ const CustomerPage = ({
             ? [{ id: "intake", label: start.label, onSelect: start.onClick }]
             : []),
           { id: "edit", label: "Düzenle", onSelect: () => setDialog("edit") },
-          {
-            id: "invoice",
-            label: "Fatura bilgileri",
-            onSelect: () => setDialog("invoice"),
-          },
           {
             id: "period",
             label: "Bu ayın servis dökümünü yazdır",
@@ -1311,7 +1303,8 @@ const CustomerPage = ({
       {dialog === "edit" && account !== null ? (
         <ServiceRecordDialog
           record="account"
-          fields={NEW_ACCOUNT_FIELDS}
+          fields={ACCOUNT_FIELDS}
+          more={MORE_ACCOUNT_FIELDS}
           row={account}
           title="Müşteriyi düzenle"
           onClose={() => setDialog(null)}
@@ -1331,16 +1324,6 @@ const CustomerPage = ({
       ) : null}
       {dialog === "remove" ? (
         <RemovalDialog type="account" id={id} onClose={() => setDialog(null)} />
-      ) : null}
-      {dialog === "invoice" && account !== null ? (
-        <ServiceRecordDialog
-          record="account"
-          fields={INVOICE_FIELDS}
-          row={account}
-          title="Fatura bilgileri"
-          onClose={() => setDialog(null)}
-          onSaved={reload}
-        />
       ) : null}
       {dialog === "object" ? (
         <DeviceDialog

@@ -102,7 +102,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
     `SELECT ${costMissing("p")} AS missing FROM product_product p WHERE p.id = ?`
   );
   // The parts' own warehouse; without stock (`parts` off) a card has no level to keep.
-  const { policyOf, savePolicy } = partPolicy(
+  const { policyOf, savePolicy, shelfNamed, shelfOf } = partPolicy(
     world.services,
     () => world.registry.stock.defaultWarehouse?.() as string
   );
@@ -136,9 +136,13 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       oem_code: card.codes.find((each) => each.kind === "oem")?.code ?? null,
       equivalent_code:
         card.codes.find((each) => each.kind === "equivalent")?.code ?? null,
-      min_stock: keepsLevel(card)
-        ? (policyOf(variantOf(card))?.minQty ?? null)
-        : null,
+      ...(keepsLevel(card)
+        ? {
+            min_stock: policyOf(variantOf(card))?.minQty ?? null,
+            shelf: shelfOf(variantOf(card))?.code ?? null,
+            supplier: policyOf(variantOf(card))?.supplierId ?? null,
+          }
+        : { min_stock: null, shelf: null, supplier: null }),
       cost_missing:
         (isCostMissing.get(card.id) as { missing: number }).missing === 1,
     };
@@ -298,11 +302,23 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
     previous: RecordServiceRow | null
   ): string => {
     const id = saveCard(change, previous);
-    const least = (fieldOf(change.values, previous)("min_stock") ?? null) as
-      number | null;
+    const value = fieldOf(change.values, previous);
     const card = product.products.get(id) as ProductDetail;
-    if (keepsLevel(card) && least !== (previous?.min_stock ?? null))
-      savePolicy(variantOf(card), { minQty: least });
+    const isOther = (field: string): boolean =>
+      (value(field) ?? null) !== (previous?.[field] ?? null);
+    if (
+      keepsLevel(card) &&
+      ["min_stock", "shelf", "supplier"].some((field) => isOther(field))
+    ) {
+      const shelf = ((value("shelf") ?? "") as string).trim();
+      savePolicy(variantOf(card), {
+        minQty: (value("min_stock") ?? null) as number | null,
+        supplierId: (value("supplier") ?? null) as string | null,
+        ...(isOther("shelf")
+          ? { defaultLocationId: shelf === "" ? null : shelfNamed(shelf) }
+          : {}),
+      });
+    }
     return id;
   };
   const productOps = world.bridge(PRODUCT, {

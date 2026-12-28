@@ -1,3 +1,4 @@
+import { SERVICE_MODULE_CODES } from "@handijitcom/engine-service-and-work-order";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -29,7 +30,11 @@ const NOW = "2026-11-12T17:30:00.000Z";
 let world: TestWorld;
 let field: string;
 beforeEach(() => {
-  world = createTestWorld({ now: () => Date.parse(NOW) });
+  // A device program's: a vehicle is never taken in without its plate.
+  world = createTestWorld({
+    now: () => Date.parse(NOW),
+    modules: SERVICE_MODULE_CODES.filter((code) => code !== "vehicle"),
+  });
   field = save(world, "workorder.type", {
     code: "SAHA",
     name: "Saha onarımı",

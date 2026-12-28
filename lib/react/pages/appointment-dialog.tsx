@@ -164,6 +164,12 @@ const AppointmentDialog = ({
   const [subject, setSubject] = useState(start.title ?? "");
   const [note, setNote] = useState(start.note ?? "");
   const [error, setError] = useState<unknown>(null);
+  /** What is still to be written, said at its own field. */
+  const [missing, setMissing] = useState<{
+    readonly whose?: string;
+    readonly start?: string;
+    readonly minutes?: string;
+  }>({});
   const [isSaving, setSaving] = useState(false);
   const free = useLoad(
     () => call<Free>("planning.suggestResource", { durationMin: 60 }),
@@ -199,18 +205,19 @@ const AppointmentDialog = ({
   };
   const submit = async (): Promise<void> => {
     const length = Number(minutes);
-    if (whose === null && subject.trim() === "") {
-      setError(new Error("Kimin geleceğini yazın."));
-      return;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(startsAt)) {
-      setError(new Error("Günü ve saati yazın."));
-      return;
-    }
-    if (!Number.isInteger(length) || length < 5 || length > 1440) {
-      setError(new Error("Süreyi dakika olarak yazın; en az 5, en çok 1.440."));
-      return;
-    }
+    const problems = {
+      ...(whose === null && subject.trim() === ""
+        ? { whose: "Kimin geleceğini yazın." }
+        : {}),
+      ...(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(startsAt)
+        ? {}
+        : { start: "Günü ve saati yazın." }),
+      ...(Number.isInteger(length) && length >= 5 && length <= 1440
+        ? {}
+        : { minutes: "En az 5, en çok 1.440 dakika yazın." }),
+    };
+    setMissing(problems);
+    if (Object.keys(problems).length > 0) return;
     setSaving(true);
     setError(null);
     try {
@@ -261,7 +268,7 @@ const AppointmentDialog = ({
     >
       <FormGrid>
         <FormGridItem span={12}>
-          <Field label={label}>
+          <Field label={label} error={missing.whose}>
             {(props) => (
               <Combobox<string>
                 {...props}
@@ -338,7 +345,7 @@ const AppointmentDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="Gün ve saat" isRequired>
+          <Field label="Gün ve saat" isRequired error={missing.start}>
             {(props) => (
               <Input
                 {...props}
@@ -352,7 +359,7 @@ const AppointmentDialog = ({
           </Field>
         </FormGridItem>
         <FormGridItem span={6}>
-          <Field label="Süre">
+          <Field label="Süre" error={missing.minutes}>
             {(props) => (
               <WholeNumberInput
                 {...props}

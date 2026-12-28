@@ -8,7 +8,7 @@ import { SERVICE_RECORDS } from "@handijitcom/engine-service-and-work-order";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import ts from "typescript";
 import { expect, test, vi } from "vitest";
-import type { z } from "zod";
+import { z } from "zod";
 
 import type * as operations from "../lib/sqlite/operation";
 import { SLOW } from "./support/world";
@@ -185,6 +185,10 @@ const written = (values: ReadonlyMap<string, unknown>) =>
 const SOME = "0193a3c4-7e21-7a3b-9c4d-00000000a001";
 /** Answered by the program's shell, before the engine opens a file. */
 const SHELL = new Set(["core.earlierFile.open"]);
+/** What engine-kit answers (`settingsOps`): its inputs are its own, so they are written here. */
+const KIT = new Map<string, z.ZodType>([
+  ["core.settings.get", z.object({ keys: z.array(z.string()) })],
+]);
 
 test(
   "every list the screens read takes the filters and the limit they send",
@@ -233,12 +237,18 @@ test(
 test(
   "every operation the screens call knows the names and the values they send",
   () => {
-    createTestWorld().close();
+    const world = createTestWorld();
+    expect(
+      world.call("core.settings.get", { keys: ["shell.started"] })
+    ).toMatchObject({
+      ok: true,
+    });
+    world.close();
     const calls = asked().filter(
       ({ channel }) => !channel.includes(":") && !SHELL.has(channel)
     );
     const wrong = calls.flatMap(({ at, channel, fields }) => {
-      const schema = inputs.get(channel);
+      const schema = inputs.get(channel) ?? KIT.get(channel);
       if (schema === undefined) return [`${at} ${channel}`];
       const names = namesOf(schema);
       const values = written(fields);

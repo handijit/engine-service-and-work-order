@@ -228,8 +228,13 @@ describe("e-invoice: the series, the file and the recorded e-document", () => {
       world.call("billing.statement", { account: account.id })
     );
     expect(
-      statement.rows.find((row) => row.document === "invoice")?.label
-    ).toBe(`Fatura ${String(invoice.number)} · e-Belge GIB2026000000042`);
+      statement.rows.find((row) => row.document === "workOrder")?.label
+    ).toMatch(
+      new RegExp(
+        `^İş emri \\S+ · Fatura ${String(invoice.number)} · e-Belge GIB2026000000042$`,
+        "u"
+      )
+    );
     expect(
       refusalOf(
         world.call("billing.invoice.eDocument", {

@@ -37,7 +37,15 @@ vi.mock("@handijitcom/license/react", () => ({
 const PROFILE = defineServiceProgram({
   sector: "test",
   terms: {},
-  menu: ["today", "workshop", "customers"],
+  menu: ["today", "workshop", "customers", "staff", "reports"],
+  intake: {
+    title: "Kabul",
+    codeLabel: "Plaka",
+    codePlaceholder: "34 ABC 123",
+    isVehicle: true,
+    finishLabel: "Bitir",
+    receives: "work-order",
+  },
   customerTabs: ["customers", "objects"],
   modules: [],
 });
@@ -157,6 +165,8 @@ describe("the appointments of the workshop", () => {
       const dialog = await openNew();
       await book(dialog);
       await within(dialog).findByText("Kimin geleceğini yazın.");
+      // Said at its own field, not as a failure of the program.
+      expect(within(dialog).queryByText(/İşlem yapılamadı/u)).toBeNull();
       await choose(dialog, "34ABC", /34 ABC 123/u);
       await book(dialog);
       const row = await screen.findByRole("row", { name: /34 ABC 123/u });
@@ -202,7 +212,9 @@ describe("the appointments of the workshop", () => {
       await press(within(changed).getByRole("button", { name: /işlem/iu }));
       await press(await screen.findByRole("menuitem", { name: "Sil" }));
       await press(
-        within(await screen.findByRole("alertdialog")).getByRole("button", {
+        within(
+          await screen.findByRole("dialog", { name: "Randevu silinsin mi?" })
+        ).getByRole("button", {
           name: "Sil",
         })
       );

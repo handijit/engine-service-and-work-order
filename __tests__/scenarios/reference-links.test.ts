@@ -163,8 +163,8 @@ describe("the crumbs and the balance (7.2)", () => {
     ).toHaveLength(1);
     const customers = screen("pages/customers.tsx");
     expect(customers).not.toMatch(/"Bakiye"|`Bakiye /u);
-    // The list's Borç, Borçlular' Borç (twice: overdue in its badge) and the card's Borç.
-    expect(customers.match(/formatBalance\(/gu)).toHaveLength(4);
+    // The list's Borç and Borçlular' Borç (twice: overdue in its badge); the card's is on top.
+    expect(customers.match(/formatBalance\(/gu)).toHaveLength(3);
     // 7.3: no amount is shown signed, and a column that may hold words is no money column.
     const personnel = screen("pages/personnel.tsx");
     expect(personnel).toMatch(/Math\.abs\(row\.signed\)/u);

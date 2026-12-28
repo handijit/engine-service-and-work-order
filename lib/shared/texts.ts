@@ -44,7 +44,6 @@ const SERVICE_TEXTS = Object.freeze({
     "{date} günü {last} {unit} yazılmış. Yazdığınız {value} {unit}. Doğru mu?",
   meterCorrected: "İşten düzeltildi",
   lineDescription: "Kalemin açıklamasını yazın.",
-  linePrice: "Parçanın fiyatını yazın.",
   linePriceOf: "“{line}” için fiyat yazın; ücretsizse 0 yazın.",
   invoiceNotCompleted:
     "Fatura yalnız tamamlanan {lower:workOrder.abl} hazırlanır.",

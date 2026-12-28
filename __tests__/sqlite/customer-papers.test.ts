@@ -4,7 +4,14 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { describe, expect, it } from "vitest";
 
 import { orderSetup } from "../support/parts";
-import { deliver, save, setLabour, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+} from "../support/world";
 
 type Printed = { readonly output: string; readonly record: string };
 
@@ -19,6 +26,7 @@ const textOf = (
       output,
       record,
       ...(layout === undefined ? {} : { layout }),
+      ...(output === "day-list" ? { params: { day: DAY } } : {}),
     })
   )
     .html.replace(/<style[\s\S]*?<\/style>/g, " ")
@@ -41,6 +49,9 @@ const NOT_OF_A_JOB = [
   "staff-statement",
 ];
 
+/** What an output of the firm's own is asked with. */
+const DAY = "2026-12-14";
+
 /** The papers of each table's records in the sample. */
 const PAPERS: Readonly<Record<string, readonly string[]>> = {
   "workorder_work_order WHERE status <> 'cancelled'": [
@@ -55,7 +66,7 @@ const PAPERS: Readonly<Record<string, readonly string[]>> = {
   "commercialdocument_document WHERE type = 'sales_invoice'": ["invoice"],
   "commercialdocument_document WHERE type = 'proforma'": ["proforma"],
   "commercialdocument_document WHERE type = 'quote'": ["quote"],
-  "treasury_movement WHERE account_id IS NOT NULL AND type = 'collection'": [
+  "treasury_movement WHERE kind = 'collection' AND deleted_at IS NULL": [
     "receipt",
   ],
   safekeeping_item: ["safekeeping-receipt"],
@@ -99,14 +110,72 @@ describe("a customer's papers", () => {
             workOrder: order?.id,
           })
         );
+        // What the sample has none of: a quote, a device sent out, kept goods handed back.
+        const [customer] = world.read<{ id: string }>(
+          "SELECT id FROM party_account WHERE deleted_at IS NULL"
+        );
+        const quote = valueOf<{ id: string }>(
+          world.call("sales.quote.create", {
+            account: customer?.id,
+            subject: "Bakım",
+          })
+        ).id;
+        valueOf(
+          world.call("sales.quote.line.save", {
+            id: quote,
+            version: valueOf<{ version: number }>(
+              world.call("sales.quote.get", { id: quote })
+            ).version,
+            option: "s1",
+            kind: "labour",
+            quantity: 10_000,
+            description: "Bakım",
+            unitPrice: 1_000_000,
+          })
+        );
+        valueOf(
+          world.call("sales.quote.give", {
+            id: quote,
+            version: valueOf<{ version: number }>(
+              world.call("sales.quote.get", { id: quote })
+            ).version,
+          })
+        );
+        valueOf(
+          world.call("workorder.external.send", {
+            workOrder: order?.id,
+            destination: "Usta",
+          })
+        );
+        const [stored] = world.read<{ id: string }>(
+          "SELECT id FROM safekeeping_item WHERE deleted_at IS NULL"
+        );
+        valueOf(
+          world.call("safekeeping.release", {
+            item: stored?.id,
+            override: "Etiketi yok",
+          })
+        );
+        const released = new Set(
+          world
+            .read<{ id: string }>(
+              "SELECT DISTINCT item_id AS id FROM safekeeping_custody WHERE kind = 'release'"
+            )
+            .map(({ id }) => id)
+        );
         const read: string[] = [];
         for (const [table, outputs] of Object.entries(PAPERS)) {
           const rows = world
             .read<{ id: string }>(`SELECT id FROM ${table}`)
-            .slice(0, 6);
+            // The first few, and one handed back among the kept goods.
+            .filter(({ id }, index) => index < 6 || released.has(id))
+            .slice(0, 12);
           for (const output of outputs)
             for (const { id } of rows)
               for (const layout of layoutsOf(output)) {
+                // What was not handed back yet has no slip of it.
+                if (layout.endsWith(":release") && !released.has(id)) continue;
+                read.push(layout);
                 const text = textOf(world, { output, record: id }, layout);
                 read.push(output);
                 expect(text, `${output} ${layout}`).not.toMatch(
@@ -115,7 +184,13 @@ describe("a customer's papers", () => {
               }
         }
         expect([...new Set(read)].sort()).toEqual(
-          Object.values(PAPERS).flat().sort()
+          [
+            ...new Set(
+              Object.values(PAPERS)
+                .flat()
+                .flatMap((output) => [output, ...layoutsOf(output)])
+            ),
+          ].sort()
         );
         // The statement is where it is said.
         const [owing] = world.read<{ id: string }>(
@@ -170,6 +245,75 @@ const namedJob = (world: TestWorld) => {
   });
   return { order, object, staff: staff.id };
 };
+
+describe("the firm's bank accounts", () => {
+  it(
+    "are on what the customer pays by and on nothing else, none printed before changed",
+    () => {
+      const world = createTestWorld({
+        now: () => Date.parse(`${DAY}T09:00:00.000Z`),
+      });
+      try {
+        valueOf(
+          world.call("shell.company.ensure", {
+            id: "00000000-0000-7000-8000-000000000001",
+            name: "Usta Oto Servis",
+          })
+        );
+        const { order } = namedJob(world);
+        const { account } = rowOf(
+          world.call("workorder.work-order:get", order)
+        ) as unknown as { account: string };
+        const [proforma] = valueOf<string[]>(
+          world.call("billing.proforma.fromWorkOrder", { workOrder: order })
+        );
+        const { receipt } = deliver(world, order, {
+          payment: { amount: 10_000, method: "cash" },
+        });
+        const bare = { output: "delivery-receipt", record: order };
+        expect(textOf(world, bare)).not.toContain("ÖDEME İÇİN");
+        valueOf(world.call("outputs.keep", { items: [bare] }));
+        valueOf(
+          world.call("core.settings.save", {
+            key: "company.bank_accounts",
+            value: [
+              {
+                bank: "Ziraat Bankası",
+                iban: "TR33 0006 1005 1978 6457 8413 26",
+                holder: "Usta Oto",
+                isShown: true,
+              },
+            ],
+          })
+        );
+        for (const [output, record] of [
+          ["work-order", order],
+          ["proforma", proforma as string],
+          ["account-statement", account],
+        ] as const) {
+          const text = textOf(world, { output, record });
+          expect(text, output).toContain("ÖDEME İÇİN");
+          expect(text.replace(/\s/g, ""), output).toContain(
+            "TR330006100519786457841326"
+          );
+        }
+        for (const [output, record] of [
+          ["receipt", receipt as string],
+          ["intake-receipt", order],
+          ["service-report", order],
+          // Given before the account was written down.
+          ["delivery-receipt", order],
+        ] as const)
+          expect(textOf(world, { output, record }), output).not.toContain(
+            "ÖDEME İÇİN"
+          );
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+});
 
 describe("a labour's name", () => {
   it(

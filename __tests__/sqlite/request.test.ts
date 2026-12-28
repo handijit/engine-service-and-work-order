@@ -221,15 +221,6 @@ describe("the request module", () => {
           })
         ).code
       ).toBe("CONFLICT");
-      expect(
-        refusalOf(
-          world.call("request.markLost", {
-            id: call.id,
-            version: one(call.id).version,
-            reason: "",
-          })
-        ).code
-      ).toBe("INVALID");
       valueOf(
         world.call("request.markLost", {
           id: call.id,

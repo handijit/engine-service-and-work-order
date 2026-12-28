@@ -521,6 +521,7 @@ describe("Bakımı gelenler: the edges", () => {
         if (workDone !== "")
           setLabour(world, order.id, { unitPrice: 1_000_000, workDone });
         deliver(world, order.id);
+        return order.id;
       };
       job([]);
       valueOf(world.call("maintenance.plans.ensure", {}));
@@ -539,12 +540,26 @@ describe("Bakımı gelenler: the edges", () => {
       // The job's completion moved the plan on: nothing due.
       expect(due()).toEqual([]);
       // A job of no lines: nothing printed as done.
-      job([]);
+      const last = job([]);
       expect(
         valueOf<{ html: string }>(
           world.call("maintenance.card.render", { object: car })
         ).html
       ).not.toContain("Yapılan");
+      // Cancelled, only its own completion is taken back.
+      const standing = (): number =>
+        world.read(
+          `SELECT id FROM asset_plan_completion WHERE target_id IS NULL AND voided_by IS NULL`
+        ).length;
+      const before = standing();
+      valueOf(
+        world.call("workorder.transition", {
+          id: last,
+          version: rowOf(world.call("workorder.work-order:get", last)).version,
+          transition: "cancel",
+        })
+      );
+      expect(standing()).toBe(before - 1);
     },
     SLOW
   );

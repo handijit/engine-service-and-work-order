@@ -30,9 +30,9 @@ import { jobAddress } from "../job-address";
 import { shownCode } from "../object-card";
 import { PERSON } from "./staff";
 
-/** The appointments of a day, the cancelled ones left out (takes the day). */
+/** One of a day's appointments (the row `v`), the cancelled ones left out (takes the day). */
 const TODAYS_APPOINTMENTS_SQL =
-  "status <> 'cancelled' AND substr(starts_at, 1, 10) = ?";
+  "v.status <> 'cancelled' AND substr(v.starts_at, 1, 10) = ?";
 
 const id = z.string().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -689,7 +689,6 @@ const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         id: id.optional(),
         search: z.string().default(""),
         today: z.boolean().default(false),
-        offset: z.number().int().min(0).default(0),
         limit: z.number().int().min(1).default(100),
       }),
       run: ({ id: appointmentId, today, ...asked }) => {

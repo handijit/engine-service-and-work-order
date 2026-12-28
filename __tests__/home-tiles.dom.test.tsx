@@ -93,6 +93,8 @@ beforeEach(() => {
           name: "Ayşe Yılmaz",
           description: "Kombi çalışmıyor",
           triage: { urgency },
+          // The same caller each time.
+          accept: ["same_customer"],
         })
       ).id
   );

@@ -43,19 +43,14 @@ const WorkTypesSection = (): ReactElement => {
           emptyMessage="Henüz iş türü yok."
           columns={[
             {
-              key: "code",
-              label: "Kod",
-              render: (row) => row.code,
-              edit: textCell({
-                value: (row) => row.code,
-                onSave: (row, code) => save(row, { code }),
-              }),
-            },
-            {
               key: "name",
               label: "Ad",
               isAlwaysVisible: true,
               render: (row) => row.name,
+              edit: textCell({
+                value: (row) => row.name,
+                onSave: (row, name) => save(row, { name }),
+              }),
             },
           ]}
         />
@@ -63,7 +58,7 @@ const WorkTypesSection = (): ReactElement => {
       {dialog === null ? null : (
         <ServiceRecordDialog
           record="work_order_type"
-          fields={["code", "name", "default_duration_min"]}
+          fields={["name"]}
           {...(dialog.row === undefined ? {} : { row: dialog.row })}
           initial={{
             flow: defaults.data?.flow ?? "workshop",

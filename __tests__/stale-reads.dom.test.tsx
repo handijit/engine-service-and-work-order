@@ -225,6 +225,11 @@ describe("Yeni çağrı", () => {
       type(NAME, "Burak'ın eşi");
       type(/^Telefon/u, A);
       await enter();
+      // Another name on Ayşe's phone is asked about, not taken for somebody else.
+      await click(
+        await screen.findByRole("button", { name: "Evet, aynı kişi" })
+      );
+      await rest();
       expect(calls()).toEqual([
         { account_id: ayse, caller_name: "Burak'ın eşi" },
       ]);

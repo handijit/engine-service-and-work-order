@@ -195,7 +195,7 @@ describe("billing: the proforma (ux/oto-servis.md 1.2)", () => {
   );
 
   it(
-    "comes to the job's total and its debt to the kuruş, its printed lines to its subtotal",
+    "comes to the job's total and its debt to the kuruş, and so do its printed lines",
     () => {
       const { order } = openOrder();
       // Prices with their VAT in them that no kuruş divides evenly.
@@ -231,13 +231,13 @@ describe("billing: the proforma (ux/oto-servis.md 1.2)", () => {
           Number((found[1] as string).replace(/\D/g, ""))
         );
       const [subtotal, vat, gross] = kurus(
-        /<tr><td>(?:Ara toplam|KDV|Genel toplam[^<]*)<\/td><td class="num">([^<]*)</g
+        /<tr><td>(?:Ara toplam[^<]*|KDV|Genel toplam[^<]*)<\/td><td class="num">([^<]*)</g
       ) as [number, number, number];
       const lines = kurus(
         /<tr><td>\d+<\/td>.*?<td class="num">([^<]*)<\/td><\/tr>/g
       );
       expect(lines).toHaveLength(4);
-      expect(lines.reduce((sum, amount) => sum + amount, 0)).toBe(subtotal);
+      expect(lines.reduce((sum, amount) => sum + amount, 0)).toBe(gross);
       expect(subtotal + vat).toBe(gross);
       expect(gross).toBe(total);
     },

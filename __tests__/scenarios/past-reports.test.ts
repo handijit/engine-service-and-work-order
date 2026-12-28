@@ -768,6 +768,7 @@ describe("what changes on a later day", () => {
             startsAt: `${DAY}T10:00`,
             durationMin: 60,
             override: "Test",
+            accept: ["past_day"],
           })
         );
         expect(load(DAY)).toEqual(loaded);

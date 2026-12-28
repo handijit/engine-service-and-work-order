@@ -195,7 +195,7 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
         amount: 100_000,
         overdue: { count: 1, amount: 100_000 },
       });
-      // The statement: the devir, the work order, the collection, the invoice of no amount.
+      // The statement: the devir, the work order with its invoice, the collection as it was paid.
       const statement = statementOf(customer.id);
       expect(
         statement.rows.map((row) => [
@@ -207,24 +207,23 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
         ])
       ).toEqual([
         ["opening", "Devir", 50_000, 0, 50_000],
-        ["workOrder", `İş emri ${String(order.code)}`, 90_000, 0, 140_000],
+        [
+          "workOrder",
+          `İş emri ${String(order.code)} · Fatura ${String(rowOf(world.call("billing.invoice:get", invoice.id)).number)}`,
+          90_000,
+          0,
+          140_000,
+        ],
         [
           "collection",
-          expect.stringMatching(/^Tahsilat /u),
+          expect.stringMatching(/^Tahsilat · Nakit · \S+$/u),
           0,
           40_000,
           100_000,
         ],
-        [
-          "invoice",
-          `Fatura ${String(rowOf(world.call("billing.invoice:get", invoice.id)).number)}`,
-          0,
-          0,
-          100_000,
-        ],
       ]);
       expect(statement.closing).toBe(100_000);
-      // A range: the balance before it is carried in; the invoice after its day's moves.
+      // A range: the balance before it is carried in.
       expect(
         statementOf(customer.id, { from: "2026-11-13", to: "2026-12-31" })
       ).toMatchObject({ opening: 100_000, rows: [], closing: 100_000 });
@@ -289,9 +288,9 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
         "Devreden",
         null,
         null,
-        "—",
+        0,
       ]);
-      expect(excel.tables[0]?.rows.at(-1)?.[4]).toBe("1.000,00 TL borçlu");
+      expect(excel.tables[0]?.rows.at(-1)?.[4]).toBe(1_000);
       expect(
         valueOf<{ fileName: string }>(
           world.call("outputs.excel", {
@@ -333,15 +332,19 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
       expect(
         rowOf(world.call("billing.invoice:get", invoice.id)).open_amount
       ).toBe(0);
-      // A second job invoiced: each invoice is its own row, in the order they were issued.
+      // A second job invoiced: each job names its own invoice.
       const second = orderOf(customer.id);
       line(second.id, 12_000);
       const [next] = deliver(world, second.id, { invoice: true }).invoices;
       expect(
         statementOf(customer.id)
-          .rows.filter((row) => row.document === "invoice")
-          .map((row) => row.documentId)
-      ).toEqual([invoice.id, next]);
+          .rows.filter((row) => row.document === "workOrder")
+          .map((row) => row.label.split(" · Fatura ")[1])
+      ).toEqual(
+        [invoice.id, next as string].map(
+          (id) => rowOf(world.call("billing.invoice:get", id)).number
+        )
+      );
     },
     SLOW
   );

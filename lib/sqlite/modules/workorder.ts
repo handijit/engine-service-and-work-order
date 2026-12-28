@@ -22,12 +22,13 @@ import {
   WORK_ORDER_TEMPLATE,
   WORK_ORDER_TYPE_RECORD,
 } from "@handijitcom/engine-service-and-work-order";
+import { slugify } from "@handijitcom/tr";
 import { z } from "zod";
 
 import { CANCEL_MONEY, cancelJob, RESTORE_MONEY } from "../cancel-job";
 import { lira } from "../debt";
 import { jobMoney } from "../job-money";
-import { operation, operationTable } from "../operation";
+import { ACCEPT, operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import {
   allOf,
@@ -143,6 +144,21 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     const type = workOrders.getType({ id: typeId });
     return type === null ? null : typeRow(type);
   };
+  /** A new type's code: its name in plain letters, numbered when the code is another type's. */
+  const freeTypeCode = (name: string): string => {
+    const taken = new Set(
+      db
+        .prepare("SELECT code FROM workorder_type WHERE deleted_at IS NULL")
+        .all()
+        .map((row) => (row as { code: string }).code.toLowerCase())
+    );
+    const base = slugify(name, { maxLength: 24 }) || "is";
+    let code = base;
+    for (let count = 2; taken.has(code); count += 1) {
+      code = `${base}-${String(count)}`;
+    }
+    return code;
+  };
   const typeOps = world.bridge(WORK_ORDER_TYPE_RECORD as never, {
     list: ({ search, filters, offset, limit }) => {
       const page = readPage<{ id: string }>(db, {
@@ -172,7 +188,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         ...(previous === null
           ? {}
           : { id: previous.id, version: stored as number }),
-        code: textOf(value("code")),
+        code: textOf(value("code")) || freeTypeCode(textOf(value("name"))),
         name: textOf(value("name")),
         workshop: value("flow") === "workshop",
         stageSet: "",
@@ -423,13 +439,11 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     description?: string | undefined;
   }): void => {
     if (fields.unitPrice !== undefined) return;
-    const message =
-      (fields.description ?? "").trim() === ""
-        ? world.texts.linePrice
-        : world.texts.linePriceOf.replace(
-            "{line}",
-            fields.description as string
-          );
+    // A line has its name before its price is asked (`requireDescription`, or its card's).
+    const message = world.texts.linePriceOf.replace(
+      "{line}",
+      fields.description as string
+    );
     throw serviceError("INVALID", message, {
       fields: [{ field: "unitPrice", message }],
       details: { reason: "required" },
@@ -680,9 +694,17 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         reason: z.string().optional(),
         /** What became of the money taken for a cancelled job, or given back of a restored one. */
         money: z.enum([...CANCEL_MONEY, ...RESTORE_MONEY]).optional(),
+        accept: ACCEPT,
       }),
       write: true,
-      run: ({ id: subjectId, version: seen, transition, reason, money }) => {
+      run: ({
+        id: subjectId,
+        version: seen,
+        transition,
+        reason,
+        money,
+        accept,
+      }) => {
         const order = requiredOrder(subjectId);
         if (transition === "restore") {
           if (order.status !== "cancelled" || order.version !== seen)
@@ -714,7 +736,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             ending.cancel(
               order,
               money === "given" || money === "here" ? undefined : money,
-              move
+              move,
+              accept
             );
           else move();
         }
@@ -750,9 +773,10 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({
         workOrder: id,
         amount: z.number().int().positive(),
+        accept: ACCEPT,
       }),
       write: true,
-      run: ({ workOrder, amount }) => {
+      run: ({ workOrder, amount, accept }) => {
         const order = requiredOrder(workOrder);
         const { toReturn } = money.of(order);
         if (amount > toReturn) {
@@ -765,7 +789,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             details: { reason: "refundTooMuch", refundable: toReturn },
           });
         }
-        money.refund(order, amount, money.credits(order));
+        money.refund(order, amount, money.credits(order), accept);
         return money.of(order);
       },
     }),
@@ -1254,7 +1278,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
               to: row.toState,
               at: row.occurredAt,
               actor: row.actorId,
-              reason: ownWords.includes(row.reason ?? "") ? null : row.reason,
+              reason: ownWords.includes(row.reason) ? null : row.reason,
             })),
         };
       },

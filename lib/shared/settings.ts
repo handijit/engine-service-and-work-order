@@ -1,5 +1,6 @@
 import type { JsonValue } from "@handijitcom/data";
 import { VAT_RATE_SETTING } from "@handijitcom/app-kit";
+import { BANK_ACCOUNTS_SETTING } from "@handijitcom/engine-kit";
 
 import { DEFAULT_PRIORITY_RULES, DEFAULT_TRIAGE } from "./request";
 import { DEFAULT_LOST_REASONS } from "./sales";
@@ -72,6 +73,8 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
 const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
   // Ayarlar › Firma › "KDV oranı": what every line takes whose card and group have no rate.
   [VAT_RATE_SETTING]: 2_000,
+  // Ayarlar › Firma › "Banka hesapları": printed on what the customer pays by.
+  [BANK_ACCOUNTS_SETTING]: [],
   "asset.planDefaults": [],
   // The 15-digit codes of these object types are IMEIs (a phone, a tablet): checked and kept bare.
   "asset.imeiTypes": [],

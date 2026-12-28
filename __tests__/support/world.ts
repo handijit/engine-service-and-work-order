@@ -28,12 +28,18 @@ const rowOf = (answer: unknown): Row => {
 
 /** A hand-written operation's value; a refusal fails the test. */
 const valueOf = <T = unknown>(answer: unknown): T => {
-  const { ok, value, message } = answer as {
+  const { ok, value, message, code, details, fields } = answer as {
     ok: boolean;
     value: T;
     message?: string;
+    code?: string;
+    details?: unknown;
+    fields?: unknown;
   };
-  expect(ok, message).toBe(true);
+  expect(
+    ok,
+    ok ? undefined : JSON.stringify({ message, code, details, fields })
+  ).toBe(true);
   return value;
 };
 

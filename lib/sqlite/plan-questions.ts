@@ -1,4 +1,3 @@
-import { isSchedulingError } from "@handijitcom/domain-scheduling";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 
 import type { ServiceWorld } from "./world";
@@ -37,13 +36,15 @@ const askBusy = <T>(
   try {
     return save(isAnswered ? world.texts.busyAccepted : undefined);
   } catch (error) {
-    if (!isSchedulingError(error) || error.code !== "CONFLICT" || isAnswered)
-      throw error;
-    throw serviceError(
-      "CONFLICT",
-      `${error.message} ${world.texts.busyAsked}`,
-      { details: { ...error.details, reason: "busy", accept: BUSY } as never }
-    );
+    // Only a busy hour names its conflicts, straight from the plan or through a record's channel.
+    const { message, details } = error as {
+      readonly message: string;
+      readonly details?: { readonly conflicts?: unknown };
+    };
+    if (details?.conflicts === undefined || isAnswered) throw error;
+    throw serviceError("CONFLICT", `${message} ${world.texts.busyAsked}`, {
+      details: { ...details, reason: "busy", accept: BUSY } as never,
+    });
   }
 };
 

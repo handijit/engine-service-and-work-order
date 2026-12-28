@@ -44,8 +44,8 @@ const UNIT_OPTIONS = Object.freeze(
  * sale and purchase prices, its VAT rate and its serial or lot tracking (a serial-tracked part's
  * work order line holds one unit and its stock serial, `parts.serial.assign`; a lot-tracked
  * part short of its lots stops the completion, `BLOCKED`). Its first barcode, OEM no and
- * equivalent no (8.1, the part page) and the least stock to keep; the shelf and the supplier are its
- * stock settings (`parts.part.settings`).
+ * equivalent no (8.1, the part page), and of its main warehouse the least stock to keep, the shelf
+ * and the supplier.
  */
 const PRODUCT = defineRecord({
   id: "product",
@@ -119,6 +119,16 @@ const PRODUCT = defineRecord({
     equivalent_code: { kind: "code", label: "Muadil no" },
     // Under it the part is on "Azalan parça"; the stock settings of its main warehouse keep it.
     min_stock: { kind: "number", label: "En az stok", scale: "qty4", min: 0 },
+    // Where it stands; a new one is made.
+    shelf: { kind: "text", label: "Raf yeri", maxLength: 40 },
+    // Whom "Sipariş ver" suggests.
+    supplier: {
+      kind: "ref",
+      label: "Tedarikçi",
+      record: "account",
+      display: "name",
+      table: "party_account",
+    },
     // The program's own: a stocked part without a purchase price, or whose stock on hand was
     // entered without one (its average cost is 0).
     cost_missing: {
@@ -168,6 +178,8 @@ const PRODUCT = defineRecord({
       "oem_code",
       "equivalent_code",
       "min_stock",
+      "shelf",
+      "supplier",
     ],
   },
   print: false,

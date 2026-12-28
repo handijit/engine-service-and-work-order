@@ -98,12 +98,12 @@ it(
         0
       )
     ).toBe(total);
-    // The account's statement has each of its invoices too.
-    const statement = valueOf<{ rows: { document: string }[] }>(
+    // The account's statement names each of its jobs' invoices too.
+    const statement = valueOf<{ rows: { label: string }[] }>(
       world.call("billing.statement", { account: other.id })
     );
     expect(
-      statement.rows.filter((row) => row.document === "invoice")
+      statement.rows.filter((row) => row.label.includes(" · Fatura "))
     ).toHaveLength(INVOICES);
     world.close();
   },

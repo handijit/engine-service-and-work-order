@@ -4,12 +4,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   deliver,
+  questionOf,
   refusalOf,
   rowOf,
   save,
   setLabour,
   SLOW,
   valueOf,
+  writer,
 } from "../support/world";
 import type { Row } from "../support/world";
 
@@ -151,6 +153,10 @@ describe("a job corrected on its own screen", () => {
       valueOf(change(second, { meter: 12 }));
       valueOf(change(second, { meter: null }));
       expect(headOf(second).meter).toBeNull();
+      expect(refusalOf(change("yok", { meter: 5 }))).toMatchObject({
+        code: "NOT_FOUND",
+        reason: "workOrderNotFound",
+      });
       // Before the first one: the one after it is named.
       expect((change(first, { meter: 70_500 }) as { ok: boolean }).ok).toBe(
         true
@@ -277,6 +283,23 @@ describe("handing a job over", () => {
         expect((job_.gross as number) - paid).toBeGreaterThanOrEqual(0);
         expect((job_.gross as number) - paid).toBeLessThanOrEqual(1);
       }
+      // With 10 % on top, the job's own share of VAT says a kuruş too little.
+      const [reduced, asked] = job(0, false);
+      valueOf(
+        world.call("workorder.line.add", {
+          workOrder: reduced,
+          kind: "service",
+          description: "Bakım",
+          quantity: 10_000,
+          unitPrice: 10_000_000,
+          vatRate: 1000,
+        })
+      );
+      deliver(world, reduced, {
+        payment: { amount: 55_005, method: "cash" },
+        letOff: true,
+      });
+      expect(balanceOf(asked.id)).toBe(0);
       // Nothing left: nothing is let off.
       const [whole] = job(50_000);
       deliver(world, whole, {
@@ -402,6 +425,35 @@ describe("the odds of a job's own screen", () => {
     SLOW
   );
 
+  it(
+    "counts the later kilometres of an earlier version again, as far as they go on from it",
+    () => {
+      const owner = customer("Mert Kaya");
+      const object = car("34 AAA 02", owner.id);
+      const [first] = [705_000, 71_200, 70_900, 71_900].map((meter, index) => {
+        now = `2026-11-${String(12 + index)}T09:00:00.000Z`;
+        return intake(object.id, { meter, accept: ["meter"] });
+      }) as [string];
+      // It wrote doubtful kilometres without asking.
+      const file = writer(world);
+      file.prepare("UPDATE asset_meter_reading SET confirmed_by = NULL").run();
+      file.close();
+      valueOf(change(first, { meter: 70_500 }));
+      expect(
+        world.read<{ value: number; counts: number }>(
+          `SELECT value, flag IS NULL OR confirmed_by IS NOT NULL AS counts FROM asset_meter_reading
+            WHERE voided_by IS NULL AND kind = 'reading' ORDER BY read_at`
+        )
+      ).toEqual([
+        { value: 70_500, counts: 1 },
+        { value: 71_200, counts: 1 },
+        { value: 70_900, counts: 0 },
+        { value: 71_900, counts: 1 },
+      ]);
+    },
+    SLOW
+  );
+
   it("leaves another customer's address behind", () => {
     const first = customer("Mert Kaya");
     const second = customer("Elif Ak");
@@ -484,6 +536,158 @@ describe("the odds of a job's own screen", () => {
         remaining: 0,
       });
       expect(balanceOf(account.id)).toBe(0);
+    },
+    SLOW
+  );
+
+  it(
+    "gives back a part of what is over, out of the last place it came into",
+    () => {
+      const account = customer("Elif Ak");
+      const { id } = save(world, "workorder.work-order", {
+        type: type.id,
+        account: account.id,
+      });
+      setLabour(world, id, { unitPrice: 5_000_000 });
+      for (const [amount, method] of [
+        [30_000, "cash"],
+        [20_000, "wire_transfer"],
+      ] as const)
+        valueOf(
+          world.call("billing.payment.collect", {
+            workOrder: id,
+            ownFirst: true,
+            amount,
+            method,
+          })
+        );
+      setLabour(world, id, { unitPrice: 1_000_000 });
+      const { toReturn } = moneyOf(id);
+      expect(toReturn).toBeGreaterThan(0);
+      valueOf(world.call("workorder.refund", { workOrder: id, amount: 5_000 }));
+      expect(
+        world.read(
+          "SELECT COUNT(*) AS n, SUM(amount) AS amount FROM treasury_movement WHERE kind = 'refund'"
+        )
+      ).toEqual([{ n: 1, amount: -5_000 }]);
+      expect(moneyOf(id).toReturn).toBe(toReturn - 5_000);
+    },
+    SLOW
+  );
+
+  it(
+    "gives back out of the till a credit no till took",
+    () => {
+      const account = customer("Elif Ak");
+      const { id } = save(world, "workorder.work-order", {
+        type: type.id,
+        account: account.id,
+      });
+      setLabour(world, id, { unitPrice: 5_000_000 });
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: account.id,
+          amount: 50_000,
+          method: "wire_transfer",
+        })
+      );
+      // As an earlier version's file has it: the credit alone.
+      const file = writer(world);
+      file
+        .prepare("UPDATE treasury_movement SET party_movement_id = NULL")
+        .run();
+      file.close();
+      expect(moneyOf(id).received).toBe(50_000);
+      const cancel = {
+        id,
+        version: rowOf(world.call("workorder.work-order:get", id)).version,
+        transition: "cancel",
+        money: "refunded",
+      };
+      // The till holds none of it: asked, and written once it is answered yes.
+      expect(questionOf(world.call("workorder.transition", cancel))).toEqual({
+        accept: "insufficient_balance",
+        message: expect.stringContaining("Yine de kaydedilsin mi?") as string,
+      });
+      expect(moneyOf(id).received).toBe(50_000);
+      valueOf(
+        world.call("workorder.transition", {
+          ...cancel,
+          accept: ["insufficient_balance"],
+        })
+      );
+      expect(
+        world.read(
+          `SELECT a.kind AS till, m.amount AS amount FROM treasury_movement m
+             JOIN treasury_account a ON a.id = m.account_id WHERE m.kind = 'refund'`
+        )
+      ).toEqual([{ till: "cash", amount: -50_000 }]);
+      expect(balanceOf(account.id)).toBe(0);
+    },
+    SLOW
+  );
+
+  it(
+    "leaves the customer's other payments with them as it moves",
+    () => {
+      const wrong = customer("Ali Can");
+      const right = customer("Veli Can");
+      const { id } = save(world, "workorder.work-order", {
+        type: type.id,
+        account: wrong.id,
+      });
+      setLabour(world, id, { unitPrice: 5_000_000 });
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: wrong.id,
+          amount: 20_000,
+          method: "cash",
+        })
+      );
+      valueOf(change(id, { account: right.id }));
+      expect([balanceOf(wrong.id), balanceOf(right.id)]).toEqual([
+        -20_000, 50_000,
+      ]);
+    },
+    SLOW
+  );
+
+  it(
+    "renews an invoice to another one, or takes it back when the whole job is let off",
+    () => {
+      const account = customer("Elif Ak");
+      const firm = save(world, "party.account", {
+        name: "Ak Tekstil",
+        kind: "corporate",
+      });
+      const jobs = [0, 1].map(() => {
+        const { id } = save(world, "workorder.work-order", {
+          type: type.id,
+          account: account.id,
+        });
+        setLabour(world, id, { unitPrice: 10_000_000 });
+        deliver(world, id, { invoice: true });
+        valueOf(
+          world.call("workorder.transition", {
+            id,
+            version: rowOf(world.call("workorder.work-order:get", id)).version,
+            transition: "reopen",
+          })
+        );
+        return id;
+      }) as [string, string];
+      setLabour(world, jobs[0], { unitPrice: 12_000_000 });
+      const [renewed] = deliver(world, jobs[0], {
+        reissue: true,
+        recipients: [{ payer: account.id, account: firm.id }],
+      }).invoices as [string];
+      expect(rowOf(world.call("billing.invoice:get", renewed))).toMatchObject({
+        payable: 120_000,
+        account: firm.id,
+      });
+      valueOf(change(jobs[1], { discount: 100_000 }));
+      expect(deliver(world, jobs[1], { reissue: true }).invoices).toEqual([]);
+      expect(balanceOf(account.id)).toBe(120_000);
     },
     SLOW
   );

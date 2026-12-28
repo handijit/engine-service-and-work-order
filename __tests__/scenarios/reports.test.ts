@@ -30,7 +30,6 @@ const BUILT = [
   "R02",
   "R04",
   "R05",
-  "R08",
   "R10",
   "R11",
   "R12",
@@ -44,8 +43,13 @@ const BUILT = [
   "R31",
   "R33",
   "R37",
-  "R39",
   "R40",
+];
+
+/** The reports listed once the file has a row for them. */
+const SHOWN_WITH_ROWS = [
+  { id: "service.r08", code: "R08" },
+  { id: "service.r39", code: "R39" },
 ];
 
 // Section 6.5: every report of the module set over the sample workshop (engine document section
@@ -55,13 +59,10 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
   it("names the object's identity by its types' one label, else the general \"Kimlik no\"", () => {
     const world = createTestWorld();
     try {
-      const r39 = () => {
-        const { id } = valueOf<Catalogue>(world.call("dashboard.report.list"))
-          .flatMap((group) => group.reports)
-          .find((each) => each.code === "R39") as { id: string };
-        return valueOf<Opened>(world.call("dashboard.report.get", { id }))
-          .definition.columns[0]?.label;
-      };
+      const r39 = () =>
+        valueOf<Opened>(
+          world.call("dashboard.report.get", { id: "service.r39" })
+        ).definition.columns[0]?.label;
       // A new program has the vehicle type alone.
       expect(r39()).toBe("Plaka");
       save(world, "asset.type", {
@@ -137,9 +138,8 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
             ?.reports.map((each) => each.code)
         ).toContain("R10");
         // The object's identity and name in the program's words, never "Plaka / kimlik".
-        const r39 = all.find((each) => each.code === "R39") as { id: string };
         const measured = valueOf<Opened>(
-          world.call("dashboard.report.get", { id: r39.id })
+          world.call("dashboard.report.get", { id: "service.r39" })
         ).definition;
         expect(JSON.stringify(measured)).not.toMatch(
           /\{object|Plaka \/ kimlik/
@@ -153,7 +153,7 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
         ).toEqual(["R26", "R40"]);
 
         const pages = new Map<string, ReportPage>();
-        for (const { id, code } of all) {
+        for (const { id, code } of [...all, ...SHOWN_WITH_ROWS]) {
           const opened = valueOf<Opened>(
             world.call("dashboard.report.get", { id })
           );

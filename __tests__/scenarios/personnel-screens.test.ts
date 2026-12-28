@@ -127,6 +127,6 @@ describe("Personel: the staff ledger's screens and contract", () => {
     const billing = source("react/pages/billing.tsx");
     expect(billing).toContain('{ id: "money", label: "Kasa ve banka" }');
     expect(billing).toContain('"billing.movements"');
-    expect(billing).toContain("Personele ödenen ve masraflar");
+    expect(billing).toContain("Personel ve giderler");
   });
 });

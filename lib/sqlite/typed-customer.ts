@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { ModuleOps } from "./operation";
 import type { ServiceWorld } from "./world";
 
-/** Another module's channel: its row or value, its refusal thrown as it was. */
+/** Another module's channel: its row, value or list, its refusal thrown as it was. */
 type Call = <T>(channel: string, input?: unknown) => T;
 
 const callOf =
@@ -15,7 +15,7 @@ const callOf =
     const answer = (
       ops[channel] as (input?: unknown) => Record<string, unknown>
     )(input);
-    if (answer.ok !== true)
+    if (answer.ok === false)
       throw serviceError(
         answer.code as ServiceRefusalCode,
         answer.message as string,
@@ -24,6 +24,8 @@ const callOf =
           details: answer.details as never,
         }
       );
+    // A list answers its page as it is.
+    if (answer.ok === undefined) return answer as T;
     return ("row" in answer ? answer.row : answer.value) as T;
   };
 

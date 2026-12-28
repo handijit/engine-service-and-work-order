@@ -863,7 +863,8 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
             { header: "Belge", width: 30 },
             { header: "Borç", kind: "money" },
             { header: "Ödenen", kind: "money" },
-            { header: "Kalan borç", width: 22 },
+            // Below zero while the customer is in credit.
+            { header: "Kalan borç", kind: "money" },
           ],
           rows: [
             [
@@ -871,14 +872,14 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
               world.texts.statementCarried,
               null,
               null,
-              balanceText(read.opening),
+              read.opening / 100,
             ],
             ...read.rows.map((row) => [
               new Date(`${row.date}T00:00:00.000Z`),
               row.label,
               row.debit / 100,
               row.credit / 100,
-              balanceText(row.balance),
+              row.balance / 100,
             ]),
           ],
         },

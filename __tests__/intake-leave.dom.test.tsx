@@ -304,7 +304,10 @@ describe("leaving an intake", () => {
           fireEvent.click(screen.getByRole("button", { name, hidden: true }))
         );
       await answer("Düzelt");
-      await screen.findByText("Kilometreyi düzeltin.");
+      await screen.findByText("Kaydedilmedi. Düzeltip yeniden deneyin.");
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByLabelText(/^Kilometre/))
+      );
       expect(count("workorder_work_order")).toBe(0);
       await press("Bitir");
       await screen.findByText(words);
@@ -325,7 +328,9 @@ describe("leaving an intake", () => {
       await show("work-order");
       await type(/^Plaka/, "34 KYP 103");
       await press("Bitir");
-      await screen.findByText(/Bu plaka kayıtlı değil/);
+      // Once at the button, once on the customer's own field.
+      await screen.findByText("Müşterinin adını ya da telefonunu yazın.");
+      await screen.findByText("Ad ya da telefon yazın.");
       expect(count("asset_object")).toBe(0);
     },
     SLOW

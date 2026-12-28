@@ -11,7 +11,13 @@ import { CANCEL_MONEY } from "../cancel-job";
 import { lira } from "../debt";
 import type { Debts } from "../debt";
 import { jobMoney } from "../job-money";
-import { operation, operationTable, EXEMPTION, RECIPIENTS } from "../operation";
+import {
+  ACCEPT,
+  EXEMPTION,
+  operation,
+  operationTable,
+  RECIPIENTS,
+} from "../operation";
 import type { ModuleOps } from "../operation";
 import { orderAmounts } from "../order-amount";
 import { orderFlow } from "../order-flow";
@@ -209,6 +215,7 @@ const deliveryOperations = (
         handedTo: z.string().trim().min(1).optional(),
         /** The labels of the kept goods handed back with it. */
         labels: z.array(z.string().min(1)).default([]),
+        accept: ACCEPT,
       }),
       write: true,
       run: ({
@@ -224,6 +231,7 @@ const deliveryOperations = (
         exemption,
         handedTo,
         labels,
+        accept,
       }) => {
         const order = requiredOrder(workOrder);
         if (order.version !== version)
@@ -283,7 +291,7 @@ const deliveryOperations = (
             });
           }
           if (overpaid === "refunded")
-            money.refund(order, toReturn, money.credits(order));
+            money.refund(order, toReturn, money.credits(order), accept);
         }
         // What is left unpaid goes on credit until its day (veresiye).
         if (dueOn !== undefined && debts().orderDebt(order).open > 0)

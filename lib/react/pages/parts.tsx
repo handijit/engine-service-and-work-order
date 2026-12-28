@@ -47,6 +47,7 @@ import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { useQualityClassesSection } from "./settings-sections";
 import { useSuppliers } from "./contracts";
+import { MORE_PART_FIELDS } from "./part";
 import type { ServiceRoute } from "../routes";
 import { ModelPriceDialog, ModelPricesTable } from "./model-prices";
 import type { ModelPrice } from "./model-prices";
@@ -131,6 +132,8 @@ const PRODUCT_FIELDS = [
   "purchase_price",
   "sale_price",
   "min_stock",
+  "shelf",
+  "supplier",
   "barcode",
   "vat_rate",
   "exemption",
@@ -796,7 +799,7 @@ const PartsPage = ({
           fields={
             hasQuality ? [...PRODUCT_FIELDS, ...QUALITY_FIELDS] : PRODUCT_FIELDS
           }
-          more={["vat_rate", "exemption"]}
+          more={MORE_PART_FIELDS}
           hints={{ vat_rate: vatHint }}
           title={`Yeni ${term("part").toLocaleLowerCase("tr-TR")}`}
           onClose={() => setDialog(null)}

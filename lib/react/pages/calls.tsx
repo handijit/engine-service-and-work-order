@@ -1,3 +1,4 @@
+import { ProgramRefusalError } from "@handijitcom/app-kit";
 import {
   ContentCard,
   ListPage,
@@ -491,7 +492,13 @@ const CallFormDialog = ({
   const warnings = triageWarnings(triageFields, triage);
   const submit = async (): Promise<void> => {
     if (past.problem !== null) {
-      setError(new Error(past.problem));
+      setError(
+        new ProgramRefusalError({
+          ok: false,
+          code: "INVALID",
+          message: past.problem,
+        })
+      );
       return;
     }
     setSaving(true);

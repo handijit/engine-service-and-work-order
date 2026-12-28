@@ -204,7 +204,7 @@ describe("a month's prim looked at", () => {
 
 describe("what a percent is taken of", () => {
   it(
-    "is each row without its own VAT after its discount, as the proforma's row says, also once taken back",
+    "is each row of the proforma without its own VAT, after its discount, also once taken back",
     () => {
       clock = DECEMBER;
       const { id: usta } = save(world, "staff.employee", { name: "Ali Usta" });
@@ -257,8 +257,7 @@ describe("what a percent is taken of", () => {
           /<tr><td>\d+<\/td>.*?<td class="num">([^<]*)<\/td><\/tr>/g
         ),
       ].map((row) => Number((row[1] as string).replace(/\D/g, "")));
-      // 1.080 / 1,20, 1.100 / 1,10, 711,57 / 1,20 and 2.400 / 1,20.
-      expect(printed).toEqual([90_000, 100_000, 59_297, 200_000]);
+      expect(printed).toEqual([108_000, 110_000, 71_157, 240_000]);
       deliver(world, workOrder);
       const paid = (month: string) =>
         valueOf<{
@@ -270,7 +269,8 @@ describe("what a percent is taken of", () => {
         }>(world.call("commission.month", { month })).entries.find(
           ({ name }) => name === "Ali Usta"
         );
-      // Ten per cent of two rows, five of the paint, and 50,00 for the job with the alignment.
+      // 1.080 / 1,20, 711,57 / 1,20 and 2.400 / 1,20: ten per cent of two rows, five of the paint,
+      // and 50,00 for the job with the alignment.
       expect(paid("2026-12")).toMatchObject({
         payableAmount: 9_000 + 5_930 + 10_000 + 5_000,
       });
@@ -278,7 +278,8 @@ describe("what a percent is taken of", () => {
         reportRows(world, "R24", { period: { from: day, to: day } })
           .filter((row) => row.name === "Ali Usta")
           .map((row) => row.labour_net);
-      const sum = printed.reduce((total, amount) => total + amount, 0);
+      // The same rows without their VAT (20 %, the alignment's 10 %).
+      const sum = 90_000 + 100_000 + 59_297 + 200_000;
       expect(told("2026-12-14")).toEqual([sum]);
       clock = Date.parse("2026-12-16T09:00:00.000Z");
       step(world, workOrder, "reopen", "Eksik");

@@ -211,6 +211,20 @@ describe("personnel: the staff ledger (tek hesap)", () => {
             method: "cash",
           })
         );
+        // Money is not written on a day to come.
+        expect(
+          refusalOf(
+            world.call("personnel.expense.record", {
+              staff: usta,
+              paidBy: "business",
+              expenseType: "meal",
+              amount: tl(1_200),
+              date: "2026-12-15",
+              method: "cash",
+            })
+          ).fields
+        ).toEqual(["date"]);
+        on("2026-12-15");
         valueOf(
           world.call("personnel.expense.record", {
             staff: usta,

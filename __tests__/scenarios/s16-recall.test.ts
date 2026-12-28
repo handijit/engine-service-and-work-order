@@ -125,6 +125,33 @@ describe("S16: the recall list", () => {
           return done.version;
         };
         again("restore", again("cancel", came.version, "invited"), "converted");
+        // Booked without an invitation, its job cancelled: it is on the list as it was.
+        const [listed] = world.call<Page>("recall.recall:list", {
+          filters: { status: ["listed"] },
+          limit: 1,
+        }).rows as [Page["rows"][number]];
+        valueOf(
+          world.call("recall.markBooked", {
+            id: listed.id,
+            version: listed.version,
+          })
+        );
+        const unasked = save(world, "workorder.work-order", {
+          type: type.id,
+          account: listed.account,
+          object: listed.object,
+        });
+        valueOf(
+          world.call("workorder.transition", {
+            id: unasked.id,
+            version: rowOf(world.call("workorder.work-order:get", unasked.id))
+              .version,
+            transition: "cancel",
+          })
+        );
+        expect(rowOf(world.call("recall.recall:get", listed.id))).toMatchObject(
+          { status: "listed" }
+        );
         // R11 opens grouped by reason: listed, invited, booked and converted.
         const funnel = reportPage(world, "R11");
         expect(funnel.rows.map((row) => row.values)).toEqual([

@@ -457,6 +457,8 @@ describe("a job entered after its day", () => {
           world.call("request.create", {
             name: "Merve Koç",
             description: "Su damlatıyor",
+            // The second call is of the same person.
+            accept: ["same_customer"],
             ...more,
           })
         );

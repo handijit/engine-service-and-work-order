@@ -33,6 +33,7 @@ describe("a call of a known customer", () => {
             phone,
             name: "Arayan",
             description: "Kombi çalışmıyor",
+            accept: ["same_customer"],
           })
         );
         return (

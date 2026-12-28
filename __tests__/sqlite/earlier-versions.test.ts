@@ -588,7 +588,7 @@ describe("a job of an earlier version", () => {
   );
 
   it(
-    "prints a proforma's rows without their VAT and the VAT below, on an old job and on a new one",
+    "prints a proforma's rows on the job's own prices and the VAT below, on an old job and on a new one",
     () => {
       const card = world.read<{ id: string }>(
         "SELECT id FROM product_product WHERE name = 'Balata'"
@@ -623,23 +623,27 @@ describe("a job of an earlier version", () => {
             /<tr><td>\d+<\/td>.*?<td class="num">([^<]*)<\/td><\/tr>/g
           ),
           sums: kurus(
-            /<tr><td>(?:Ara toplam|KDV|Genel toplam[^<]*)<\/td><td class="num">([^<]*)</g
+            /<tr><td>(?:Ara toplam[^<]*|KDV|Genel toplam[^<]*)<\/td><td class="num">([^<]*)</g
           ),
-          html,
         };
       };
-      for (const workOrder of [job("open"), made]) {
+      // On the job's own prices: the old one's are without VAT, the new one's have it in them.
+      for (const [workOrder, isVatIn] of [
+        [job("open"), false],
+        [made, true],
+      ] as const) {
         const { rows, sums } = printed(workOrder);
         const [subtotal, vat, gross] = sums as [number, number, number];
-        expect(rows.reduce((sum, amount) => sum + amount, 0)).toBe(subtotal);
+        expect(rows.reduce((sum, amount) => sum + amount, 0)).toBe(
+          isVatIn ? gross : subtotal
+        );
         expect(subtotal + vat).toBe(gross);
         expect(vat).toBeGreaterThan(0);
         expect(gross).toBe(orderOf(workOrder).total);
       }
       // The card's 281,48 TL has its 20 % in it.
-      const { rows, sums, html } = printed(made);
-      expect([rows, sums]).toEqual([[23_457], [23_457, 4_691, 28_148]]);
-      expect(html).not.toContain("281,48</td><td");
+      const { rows, sums } = printed(made);
+      expect([rows, sums]).toEqual([[28_148], [23_457, 4_691, 28_148]]);
     },
     SLOW
   );

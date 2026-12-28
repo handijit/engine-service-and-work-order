@@ -1169,16 +1169,9 @@ const SalaryDialog = ({
  * The staff card's fields Bilgiler edits (`staff.employee`). The user link is shown, not typed:
  * it is the user's id, set where the users are kept.
  */
-const CARD_FIELDS = [
-  "name",
-  "title",
-  "phone",
-  "hired_on",
-  "skills",
-  "active",
-] as const;
+const CARD_FIELDS = ["name", "title", "phone", "hired_on", "active"] as const;
 /** The usta's fields in the plan (`planning.resource`). */
-const RESOURCE_FIELDS = ["daily_capacity_min", "skills", "status"] as const;
+const RESOURCE_FIELDS = ["daily_capacity_min", "status"] as const;
 
 /** The three figures of a month: entitlement, paid and what is left (or the person's debt). */
 const FiguresCard = ({
@@ -1458,7 +1451,7 @@ const PersonPage = ({
                     },
                     {
                       key: "base",
-                      label: "Prim matrahı",
+                      label: "Primin hesaplandığı tutar",
                       isMoney: true,
                       readOnly: "computed",
                       render: (row) => formatMoney(row.baseAmount),
@@ -1510,17 +1503,10 @@ const PersonPage = ({
                 <Fact label="Ad soyad">{data.card.name}</Fact>
                 <Fact label="Telefon">{data.card.phone || "–"}</Fact>
                 <Fact label="Görev">{data.card.title || "–"}</Fact>
-                <Fact label="Uzmanlıklar">
-                  {data.card.skills.map((skill) => skill.name).join(", ") ||
-                    "–"}
-                </Fact>
                 <Fact label="İşe giriş">
                   {data.card.hiredOn === null
                     ? "–"
                     : formatDate(data.card.hiredOn)}
-                </Fact>
-                <Fact label="Kullanıcı">
-                  {data.card.user === null ? "Bağlı değil" : "Bağlı"}
                 </Fact>
               </FormGrid>
             </ContentCard>
@@ -1975,7 +1961,7 @@ const CommissionMonthPage = (): ReactElement => {
               },
               {
                 key: "base",
-                label: "Prim matrahı",
+                label: "Primin hesaplandığı tutar",
                 isMoney: true,
                 readOnly: "computed",
                 render: (row) => formatMoney(row.baseAmount),
