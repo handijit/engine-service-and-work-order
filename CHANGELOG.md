@@ -41,6 +41,12 @@ All notable changes to this package are documented here. The format follows
   was given back.
 - "Stoktan düş" is a column only while the job has a part that keeps stock.
 - A job is not handed over with a row that has no price; one that is free is priced 0.
+- A question about a slip of the hand ("Kalan 4.000,00 TL, siz 40.000,00 TL yazdınız.") has the button that corrects it as
+  its main one, in focus; pressed, it goes back to the field with its value selected.
+- "İş türü" of a new job is always the sector's plain one (`workorder.type.usual`): what the last jobs were no longer
+  counts, so an insured or a warranty job is always somebody's choice. The setting `workorder.neverUsualTypes` is gone.
+- A delivery slip without a part carries no empty table of parts.
+- An invoice and a proforma say the VAT only under their total (`@handijitcom/domain-commercial-document` 2.29).
 
 ### Fixed
 
@@ -48,6 +54,9 @@ All notable changes to this package are documented here. The format follows
 - An unpaid invoice an earlier version left on a cancelled job was shown as "Ödendi".
 - Tab after a new plate went past its owner's name to the kilometres.
 - A minus in İndirim or İşçilik took the saved amount off; the field now says it cannot be read and keeps it.
+- "-100" typed in an empty İndirim or İşçilik was refused without a word: "İndirim eksi olamaz."
+- A part line, a package's part and its excess take the unit of the part's card: pipe sold by the metre was "adet" on the
+  invoice.
 - "Araç geçmişi" told the complaint of a job as its work.
 - Several windows opened one after another once a job was handed over.
 

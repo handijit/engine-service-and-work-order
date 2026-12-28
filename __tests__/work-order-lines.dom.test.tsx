@@ -791,8 +791,21 @@ describe("a job's one screen", () => {
         settle(() =>
           fireEvent.click(screen.getByRole("button", { name, hidden: true }))
         );
+      // Pressed without reading, the button in hand is the one that puts it right.
+      await waitFor(() =>
+        expect(document.activeElement?.textContent).toBe("Tutarı düzelt")
+      );
       await answer("Tutarı düzelt");
       expect(moneyOf().received).toBe(0);
+      const typed = within(dialog).getByRole<HTMLInputElement>("textbox", {
+        name: /^Tutar/,
+        hidden: true,
+      });
+      await waitFor(() => expect(document.activeElement).toBe(typed));
+      expect([typed.selectionStart, typed.selectionEnd]).toEqual([
+        0,
+        typed.value.length,
+      ]);
       await press("Tahsil et", dialog);
       await screen.findByText(/^Kalan 1\.000,00 TL/);
       await answer("Fazlasını da aldım");
@@ -812,6 +825,23 @@ describe("a job's one screen", () => {
         expect(moneyOf()).toMatchObject({ received: 0, remaining: 100_000 })
       );
       await waitFor(() => expect(bar()).toMatch(/Kalan1\.000,00/));
+    },
+    SLOW
+  );
+
+  it(
+    "says why an amount below zero is not taken, in a field empty until then too",
+    async () => {
+      show(<WorkOrderPage id={order} />);
+      for (const [id, words] of [
+        ["job-discount", "İndirim eksi olamaz."],
+        ["labour-amount", "İşçilik eksi olamaz."],
+      ] as const) {
+        await write(await screen.findByTestId(id), "-100");
+        expect(await screen.findByText(words)).toBeDefined();
+        await write(screen.getByTestId(id), "");
+        await waitFor(() => expect(screen.queryByText(words)).toBeNull());
+      }
     },
     SLOW
   );

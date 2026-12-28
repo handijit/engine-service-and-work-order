@@ -243,6 +243,7 @@ const intakeOperations = (
           // The services done; a model price's has its quality class and its support period.
           services,
           hasServices: services.length > 0,
+          hasParts: parts.length > 0,
           showServiceQuality: services.some((line) => line.className !== null),
           showServiceSupport: services.some(
             (line) => line.supportDays !== null

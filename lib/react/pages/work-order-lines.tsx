@@ -835,13 +835,17 @@ const LabourFields = ({
   const discount = useTyped<number | null>(
     work.data?.amount.discount || null,
     (kurus) =>
-      write(() => call("workorder.change", { workOrder, discount: kurus ?? 0 }))
+      write(() =>
+        call("workorder.change", { workOrder, discount: kurus ?? 0 })
+      ),
+    "İndirim"
   );
   const amount = useTyped<number | null>(
     labour === undefined || labour.unitPrice === 0
       ? null
       : toKurus(labour.unitPrice),
-    (kurus) => save({ unitPrice: toPrice(kurus ?? 0) })
+    (kurus) => save({ unitPrice: toPrice(kurus ?? 0) }),
+    "İşçilik"
   );
   const workers = [
     ...new Set(

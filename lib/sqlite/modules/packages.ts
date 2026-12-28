@@ -6,6 +6,7 @@ import { labourOf } from "../labour";
 import { orderAmounts } from "../order-amount";
 import { SERVICE_TABLE } from "../schema";
 import type { ServiceWorld } from "../world";
+import { cardUnitCode } from "../unit-code";
 
 type UseRow = {
   id: string;
@@ -93,18 +94,18 @@ const registerPackages = (world: ServiceWorld): void => {
     }
     const part = db
       .prepare(
-        `SELECT p.name AS name, COALESCE(v.sale_price, 0) AS price
+        `SELECT p.name AS name, p.base_unit_id AS unit, COALESCE(v.sale_price, 0) AS price
            FROM product_product p JOIN product_variant v ON v.product_id = p.id
           WHERE p.id = ? ORDER BY v.sort LIMIT 1`
       )
-      .get(use.part_id) as { name: string; price: number };
+      .get(use.part_id) as { name: string; unit: string; price: number };
     const vatRate = world.vatRate();
     const added = workOrders.addLine({
       workOrderId: use.work_order_id,
       kind: "service",
       description: world.texts.packageOver.replace("{part}", part.name),
       quantity: over,
-      unitCode: "C62",
+      unitCode: cardUnitCode(world, part.unit),
       unitPrice: amounts.isPricedNet(use.work_order_id)
         ? withoutVat(part.price, vatRate)
         : part.price,

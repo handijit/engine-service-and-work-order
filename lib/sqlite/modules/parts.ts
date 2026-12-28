@@ -39,6 +39,7 @@ import { notFound } from "../world";
 import { partPageOperations } from "./part-page";
 import { stockCorrectionOperations } from "./stock-correction";
 import type { ServiceWorld } from "../world";
+import { cardUnitCode } from "../unit-code";
 
 const id = z.string().min(1);
 const version = z.number().int().min(1);
@@ -572,7 +573,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
               itemCode: card.code,
               description: line?.description ?? card.name,
               quantity,
-              unitCode: line?.unitCode ?? "C62",
+              unitCode: line?.unitCode ?? cardUnitCode(world, card.baseUnitId),
               unitPrice: item.unitPrice ?? variant.purchasePrice ?? 0,
               vatRate: card.vat.purchase.rate as never,
               tracksStock: true,

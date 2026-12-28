@@ -18,10 +18,14 @@ type Typed<Value> = {
 /** Said of a text its field could not read. */
 const UNREADABLE = "Geçerli bir sayı yazın.";
 
-/** A field that saves itself when it is left: what is typed, until the job says it. */
+/**
+ * A field that saves itself when it is left: what is typed, until the job says it. `name` is what an
+ * amount below zero is refused by ("İndirim eksi olamaz.").
+ */
 const useTyped = <Value>(
   saved: Value,
-  save: (value: Value) => Promise<string | null>
+  save: (value: Value) => Promise<string | null>,
+  name?: string
 ): Typed<Value> => {
   const [typed, setTyped] = useState<{ readonly value: Value } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,10 +48,16 @@ const useTyped = <Value>(
       setError(null);
     },
     leave: ({ currentTarget }): void => {
-      if (typed === null) return;
+      const now = typed === null ? saved : typed.value;
+      const text = currentTarget.value.trim();
       // Nothing read out of a field that is not empty: saving it would take the old value off.
-      const isEmpty = typed.value === null || typed.value === "";
-      if (isEmpty && currentTarget.value.trim() !== "") setError(UNREADABLE);
+      if ((now === null || now === "") && text !== "")
+        setError(
+          name !== undefined && /^[-−]/.test(text)
+            ? `${name} eksi olamaz.`
+            : UNREADABLE
+        );
+      else if (typed === null) setError(null);
       else void commit(typed.value);
     },
     pick: (value: Value): void => {

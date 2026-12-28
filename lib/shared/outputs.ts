@@ -445,17 +445,15 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 {{/each}}
 </tbody>
 </table>{{/if}}
-<div class="hd-section">DEĞİŞEN PARÇALAR</div>
+{{#if hasParts}}<div class="hd-section">DEĞİŞEN PARÇALAR</div>
 <table class="hd-table">
 <thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}{{#if showSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
 <tbody>
 {{#each parts as part}}
 <tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{part.className | default:"–"}}</td>{{/if}}{{#if showSupport}}<td class="num">{{part.supportDays | default:"–"}}</td>{{/if}}{{#if amounts}}<td class="num">{{part.net | money}}</td>{{/if}}</tr>
-{{else}}
-<tr><td colspan="3" class="hd-muted">Değişen parça yok.</td></tr>
 {{/each}}
 </tbody>
-</table>
+</table>{{/if}}
 <div class="hd-total-block">
 <div class="hd-section">TUTAR</div>
 <table class="hd-totals">

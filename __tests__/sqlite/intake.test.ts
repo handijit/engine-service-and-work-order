@@ -205,7 +205,8 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
           receipt: expect.any(String),
         });
         const receipt = render("delivery-receipt", { images });
-        expect(receipt).toContain("Değişen parça yok");
+        // Nothing was fitted: no empty table says so.
+        expect(receipt).not.toMatch(/değişen parça/i);
         // The work done, the total a block of its own.
         expect(receipt).toContain("Fren ayarı");
         expect(receipt).toContain("TUTAR");

@@ -16,7 +16,7 @@ import type {
 } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
-  ConfirmDialog,
+  Modal,
   DateField,
   Field,
   formatDate,
@@ -98,14 +98,32 @@ const answerOf = (error: unknown): string | undefined =>
     ? error.details.accept
     : undefined;
 
-/** What the two buttons of a question say, by the word that answers it. */
-const ANSWERS: Readonly<
-  Record<string, { readonly yes: string; readonly no: string }>
-> = {
-  meter: { yes: "Evet, doğru", no: "Düzelt" },
-  over_debt: { yes: "Fazlasını da aldım", no: "Tutarı düzelt" },
+type QuestionWords = {
+  readonly yes: string;
+  readonly no: string;
+  /** The label of the field a no goes back to, its value selected. */
+  readonly field?: string;
 };
-const YES_NO = { yes: "Evet", no: "Hayır" };
+/** What the two buttons of a question say, by the word that answers it. */
+const ANSWERS: Readonly<Record<string, QuestionWords>> = {
+  meter: { yes: "Evet, doğru", no: "Düzelt", field: "Kilometre" },
+  over_debt: {
+    yes: "Fazlasını da aldım",
+    no: "Tutarı düzelt",
+    field: "Tutar",
+  },
+};
+const YES_NO: QuestionWords = { yes: "Evet", no: "Hayır" };
+
+/** Goes back to the last field on the screen with this label: what is typed there takes its place. */
+const correct = (label: string): void => {
+  const field = [...document.querySelectorAll("label")].findLast((each) =>
+    each.textContent.startsWith(label)
+  )?.control;
+  if (!(field instanceof HTMLInputElement)) return;
+  field.focus();
+  field.select();
+};
 
 const ServiceContext = createContext<Service | null>(null);
 
@@ -130,7 +148,7 @@ const ServiceProvider = ({
   /** The question on the screen and who waits for its answer. */
   const [question, setQuestion] = useState<{
     readonly text: string;
-    readonly words: { readonly yes: string; readonly no: string };
+    readonly words: QuestionWords;
     readonly answer: (isYes: boolean) => void;
   } | null>(null);
   const enqueue = useCallback(
@@ -195,7 +213,12 @@ const ServiceProvider = ({
               });
             });
             setQuestion(null);
-            if (!isYes) return undefined;
+            if (!isYes) {
+              const { field } = ANSWERS[word] ?? YES_NO;
+              // After the question has given the focus back.
+              if (field !== undefined) setTimeout(() => correct(field), 50);
+              return undefined;
+            }
             accept.push(word);
           }
       },
@@ -226,6 +249,10 @@ const ServiceProvider = ({
       },
     };
   }, [bridge, program, profile, render, enqueue]);
+  const { words } = question ?? { words: YES_NO };
+  const answer = (isYes: boolean): void => {
+    question?.answer(isYes);
+  };
   return (
     <ServiceContext.Provider value={value}>
       {children}
@@ -239,15 +266,30 @@ const ServiceProvider = ({
           call={value.call}
         />
       )}
-      <ConfirmDialog
+      {/* It asks about a slip of the hand: the button pressed without reading puts it right. */}
+      <Modal
         isOpen={question !== null}
-        kind="warning"
+        onClose={() => answer(false)}
         title={question?.text ?? ""}
-        confirmLabel={(question?.words ?? YES_NO).yes}
-        cancelLabel={(question?.words ?? YES_NO).no}
-        onClose={() => question?.answer(false)}
-        onConfirm={() => question?.answer(true)}
         testId="question"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant={UIVariant.SECONDARY}
+              onClick={() => answer(true)}
+            >
+              {words.yes}
+            </Button>
+            <Button
+              type="button"
+              data-ui-autofocus
+              onClick={() => answer(false)}
+            >
+              {words.no}
+            </Button>
+          </>
+        }
       />
     </ServiceContext.Provider>
   );

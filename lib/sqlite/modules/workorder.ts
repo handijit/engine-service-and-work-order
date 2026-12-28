@@ -1,4 +1,4 @@
-import { addDays, instantToZonedTime } from "@handijitcom/date";
+import { instantToZonedTime } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import {
   COVERAGE_TYPES,
@@ -54,14 +54,12 @@ import type {
   WorkOrderSummary,
   WorkOrderSummaryQuery,
 } from "../world";
+import { cardUnitCode, PIECE_CODE } from "../unit-code";
 
 const id = z.string().min(1);
 const version = z.number().int().min(1);
 const kurus = z.number().int().min(0);
 const ref = z.object({ id, version });
-
-/** How far back the business's usual job is looked for. */
-const USUAL_DAYS = 90;
 
 /**
  * The transitions a user takes by their own name. The work starts at the intake, is over with
@@ -351,6 +349,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           ? withoutVat(variant.salePrice, card.vat.sale.rate)
           : variant.salePrice,
       vatRate: card.vat.sale.rate,
+      unitCode: cardUnitCode(world, card.baseUnitId),
       stocked: card.trackStock,
     };
   };
@@ -358,6 +357,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     product?: string | null | undefined;
     description?: string | undefined;
     unitPrice?: number | undefined;
+    unitCode?: string | undefined;
     warehouse?: string | null | undefined;
   } & Record<string, unknown>;
   /**
@@ -391,6 +391,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             itemId: fromCard.itemId,
             description: given.description ?? fromCard.description,
             unitPrice: given.unitPrice ?? fromCard.unitPrice ?? undefined,
+            unitCode: given.unitCode ?? fromCard.unitCode,
             // The same card again (another price): the line keeps the rate it was written with.
             ...(fromCard.itemId === line?.itemId
               ? {}
@@ -645,48 +646,23 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       // A new work type's flow (İş emirleri › İş türleri): the sector's.
       run: () => ({ flow: world.defaultFlow }),
     }),
-    // The work type an intake or a call starts with (ux/oto-servis.md 1.5): the one the business
-    // opened most in the last 90 days, the last used of equals; without any, the sector's. A
-    // periodic maintenance never comes by itself: its delivery completes the object's plan.
+    // The work type a new job starts with is the sector's plain one, whatever the last jobs were: an
+    // insured or a warranty job is always somebody's own choice. The only type there is, else none.
     "workorder.type.usual": operation({
       input: z.object({ from: z.enum(["intake", "call"]) }),
       run: ({ from }) => {
-        const never = new Set([
-          ...(world.setting("maintenance.workTypes") as readonly string[]),
-          ...(world.setting("workorder.neverUsualTypes") as readonly string[]),
-        ]);
-        const offered = (
-          db
-            .prepare(
-              `SELECT t.id, t.code, t.workshop, COUNT(w.id) AS jobs
-               FROM workorder_type t
-               LEFT JOIN workorder_work_order w ON w.type_id = t.id
-                 AND w.deleted_at IS NULL AND w.status <> 'cancelled'
-                 AND w.opened_on >= ?
-               WHERE t.deleted_at IS NULL AND t.active = 1
-               GROUP BY t.id
-               ORDER BY jobs DESC, MAX(w.opened_on) DESC, MAX(w.id) DESC, t.code_key`
-            )
-            .all(addDays(world.today(), -USUAL_DAYS)) as unknown as {
-            id: string;
-            code: string;
-            workshop: number;
-            jobs: number;
-          }[]
-        ).filter(({ code }) => !never.has(code));
-        // What comes to the counter is done in the workshop, what is called for at the customer's.
-        const usual = offered.find(
-          ({ jobs, workshop }) =>
-            jobs > 0 && (workshop === 1) === (from === "intake")
-        );
-        const first = world.setting(
+        const offered = db
+          .prepare(
+            "SELECT id, code FROM workorder_type WHERE deleted_at IS NULL AND active = 1"
+          )
+          .all() as { id: string; code: string }[];
+        const plain = world.setting(
           from === "intake" ? "intake.workType" : "request.workType"
         );
         return {
           type:
             (
-              usual ??
-              offered.find(({ code }) => code === first) ??
+              offered.find(({ code }) => code === plain) ??
               (offered.length === 1 ? offered[0] : undefined)
             )?.id ?? null,
         };
@@ -964,7 +940,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             workOrderId: workOrder,
             kind,
             quantity,
-            unitCode: input.unitCode ?? "C62",
+            unitCode: fields.unitCode ?? PIECE_CODE,
             ...(kind === "service"
               ? { employeeId: labour.employeeOf(workOrder) }
               : {}),
@@ -1017,7 +993,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             workOrderId: workOrder,
             kind: "service",
             quantity,
-            unitCode: "C62",
+            unitCode: PIECE_CODE,
             employeeId: labour.employeeOf(workOrder),
             // A model price's quality class (its support period's class).
             partClass: service.qualityClass,
@@ -1072,7 +1048,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
               workOrderId: workOrder,
               kind: "part",
               quantity: component.quantity * units,
-              unitCode: "C62",
             } as never).id;
             parts.push(partLine);
             included.push({
