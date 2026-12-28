@@ -11,11 +11,13 @@ import {
   SERVICE_OUTPUTS,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
+import type { ServiceOutputCode } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { createSlips, isCorrected } from "../slips";
+import { outputNames } from "../output-names";
 import { objectCard } from "../object-card";
 import type { ServiceWorld } from "../world";
 
@@ -102,11 +104,16 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
           null)
         : null,
   });
+  const names = outputNames(world);
   if (world.isModuleOn("outputs")) {
     for (const { slip, ...given } of world.registry.outputs.values()) {
       const provider = {
         choices:
           DOCUMENT_RULES[given.code as keyof typeof DOCUMENT_RULES] ?? {},
+        // A report names itself; every other output's name is among these.
+        ...(given.code in names
+          ? { fileName: names[given.code as ServiceOutputCode] }
+          : {}),
         ...given,
       };
       outputs.register(

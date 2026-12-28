@@ -492,7 +492,7 @@ describe("a job's papers and its customer", () => {
       await waitFor(() => expect(printed).toHaveLength(2));
       expect(printed[1]?.output).toBe("proforma");
       expect(printed[1]?.text).toMatch(
-        /Parça BALATA .*Fren bakımı .*Rot ayarı .*İşçilik .*900,00 TL .*\(KDV dahil\) 3\.000,00 TL/
+        /Parça BALATA .*Fren bakımı .*Rot ayarı .*İşçilik .*900,00 TL .*Genel toplam 3\.000,00 TL/
       );
     },
     SLOW
@@ -612,6 +612,33 @@ describe("a job's one screen", () => {
   };
 
   it(
+    "saves what is still being typed when the page is left through its question",
+    async () => {
+      show(<WorkOrderPage id={order} />);
+      await screen.findByTestId("job-bar");
+      const field = screen.getByLabelText("İşçilik");
+      await settle(() => field.focus());
+      await settle(() => fireEvent.change(field, { target: { value: "750" } }));
+      const [settings] = screen
+        .getAllByRole("link")
+        .filter((each) => /Ayarlar/.test(each.textContent ?? ""));
+      await settle(() => fireEvent.click(settings as HTMLElement));
+      await settle(() =>
+        fireEvent.click(screen.getByRole("button", { name: "Kaydet ve çık" }))
+      );
+      await waitFor(() =>
+        expect(moneyOf()).toMatchObject({ remaining: 75_000 })
+      );
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: "Kaydet ve çık" })
+        ).toBeNull()
+      );
+    },
+    SLOW
+  );
+
+  it(
     "says what was taken and what is left under the work, with the discount and the VAT",
     async () => {
       priced();
@@ -626,13 +653,13 @@ describe("a job's one screen", () => {
           ?.textContent ?? "";
       await write(screen.getByTestId("job-discount"), "100");
       await waitFor(() => expect(bar()).toMatch(/Toplam900,00.*Kalan600,00/));
-      expect(totals("İndirim")).toMatch(/100,00/);
+      expect(totals("İskonto")).toMatch(/100,00/);
       // Less than nothing is no discount: the field says so and nothing is saved.
       await write(screen.getByTestId("job-discount"), "-100");
       expect(
         screen.getByTestId("job-discount").getAttribute("aria-invalid")
       ).toBe("true");
-      screen.getByText("İndirim eksi olamaz.");
+      screen.getByText("İskonto eksi olamaz.");
       expect(bar()).toMatch(/Toplam900,00/);
       await press("Teslim et");
       expect(document.querySelector("dialog[open]")).toBeNull();
@@ -793,9 +820,9 @@ describe("a job's one screen", () => {
         );
       // Pressed without reading, the button in hand is the one that puts it right.
       await waitFor(() =>
-        expect(document.activeElement?.textContent).toBe("Tutarı düzelt")
+        expect(document.activeElement?.textContent).toBe("Düzelt")
       );
-      await answer("Tutarı düzelt");
+      await answer("Düzelt");
       expect(moneyOf().received).toBe(0);
       const typed = within(dialog).getByRole<HTMLInputElement>("textbox", {
         name: /^Tutar/,
@@ -834,7 +861,6 @@ describe("a job's one screen", () => {
     async () => {
       show(<WorkOrderPage id={order} />);
       for (const [id, words] of [
-        ["job-discount", "İndirim eksi olamaz."],
         ["labour-amount", "İşçilik eksi olamaz."],
       ] as const) {
         await write(await screen.findByTestId(id), "-100");

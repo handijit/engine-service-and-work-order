@@ -11,8 +11,10 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { createCharges } from "../charges";
 import { cardOf, followCard, followFormerCards } from "../card-copies";
 import { refuseInUse } from "../in-use";
+import { accountFigures } from "../party-figures";
 import { fieldOf, textOf } from "../values";
 import type {
   RecordServiceRow,
@@ -441,7 +443,68 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
       lastVisit: orders[0] ?? null,
     };
   };
+  const figures = accountFigures(world);
+  const charges = createCharges(world);
+  /** What "Borç yaz" asks (kuruş, ISO day). */
+  const CHARGE = {
+    amount: z.number().int().positive(),
+    date: z.iso.date(),
+    description: z.string().trim().max(200).default(""),
+  };
+  const accept = z.array(z.string()).default([]);
   const handwritten = operationTable(world, "party", {
+    // The list's customers with their figures; one customer's alone with `id`.
+    "party.accounts.view": operation({
+      input: z.object({
+        id: z.string().min(1).optional(),
+        search: z.string().max(100).optional(),
+        offset: z.number().int().min(0).default(0),
+        limit: z.number().int().min(1).max(1000).default(100),
+      }),
+      run: ({ id, search, offset, limit }) => {
+        const page = readPage<AccountRaw>(db, {
+          select: ACCOUNT_SELECT,
+          from: ACCOUNT_FROM,
+          where: allOf([
+            { sql: ACCOUNT_LIVE, params: [] },
+            searchClause("c.search", search ?? ""),
+            inClause("a.id", id === undefined ? undefined : [id]),
+          ]),
+          orderBy: "c.name_sort, a.id",
+          offset,
+          limit,
+        });
+        const figuresOf = figures(page.rows.map((row) => row.id));
+        return {
+          rows: page.rows.map((row) => ({
+            ...accountRow(row),
+            ...figuresOf(row.id),
+          })),
+          total: page.total,
+        };
+      },
+    }),
+    // A debt of the customer that comes from no job and no invoice; its id.
+    "party.charge": operation({
+      input: z.object({ account: z.string().min(1), ...CHARGE }),
+      write: true,
+      run: ({ account, ...charge }) => {
+        contactOf(account);
+        return charges.write(account, charge);
+      },
+    }),
+    // Both answer what it was: written with `change` it stands as before.
+    "party.charge.change": operation({
+      input: z.object({ charge: z.uuid(), ...CHARGE, accept }),
+      write: true,
+      run: ({ charge: id, accept: yes, ...charge }) =>
+        charges.change(id, charge, yes),
+    }),
+    "party.charge.reverse": operation({
+      input: z.object({ charge: z.uuid(), accept }),
+      write: true,
+      run: ({ charge, accept: yes }) => charges.reverse(charge, yes),
+    }),
     "party.duplicates.find": operation({
       input: z.object({
         name: z.string().optional(),

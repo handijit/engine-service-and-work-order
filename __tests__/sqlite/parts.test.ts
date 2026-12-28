@@ -395,7 +395,10 @@ describe("parts: waits, purchase orders and goods receipts", () => {
           record: draft.id,
         })
       );
-      expect(excel.fileName).toBe("siparis-2026-11-12.xlsx");
+      expect(excel.fileName).toMatchObject({
+        document: "Sipariş",
+        detail: "2026-11-12",
+      });
       expect(excel.tables[0]?.rows).toEqual([
         [1, "P2", "Parça P2", 2, "adet", 300, 20, 600],
         [2, "P2B", "Fiyatsız parça", 1, "adet", 0, 20, 0],
@@ -428,13 +431,15 @@ describe("parts: waits, purchase orders and goods receipts", () => {
         })
       );
       expect(issued.number).toBe("SAS2026000000001");
-      const excelIssued = valueOf<{ fileName: string }>(
+      const excelIssued = valueOf<{ fileName: object }>(
         world.call("outputs.excel", {
           output: "purchase-order",
           record: back.id,
         })
       );
-      expect(excelIssued.fileName).toBe("siparis-SAS2026000000001.xlsx");
+      expect(excelIssued.fileName).toMatchObject({
+        detail: "SAS2026000000001",
+      });
     },
     SLOW
   );

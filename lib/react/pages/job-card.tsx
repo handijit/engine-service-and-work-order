@@ -9,7 +9,6 @@ import {
   objectIdentity,
 } from "@handijitcom/engine-service-and-work-order";
 import {
-  Button,
   Checkbox,
   Combobox,
   Field,
@@ -28,11 +27,11 @@ import type { ReactElement, ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 
 import { sayError, useOpen, useService, WholeNumberInput } from "../kit";
+import { savedWork } from "../saved-work";
 import type { Page } from "../kit";
 import { useSearch } from "../use-search";
 import { CustomerField } from "./customer-field";
 import { DeviceDialog } from "./devices";
-import { VehicleHistoryDialog } from "./vehicle-history";
 import { useTyped } from "./use-typed";
 import type { Typed } from "./use-typed";
 import type { JobWork } from "./work-order-lines";
@@ -134,7 +133,6 @@ const JobCard = ({
   const change = (input: Readonly<Record<string, unknown>>) =>
     write(() => ask("workorder.change", { workOrder: order.id, ...input }));
   const [moving, setMoving] = useState<string | null>(null);
-  const [isHistory, setHistory] = useState(false);
   const [isNewDevice, setNewDevice] = useState(false);
   const meter = useTyped<string>(
     head.meter === null ? "" : String(head.meter.value),
@@ -168,7 +166,8 @@ const JobCard = ({
         {(props) => (
           <Textarea
             {...props}
-            rows={2}
+            rows={1}
+            isAutoSize
             value={typed.value}
             onChange={(event) => typed.change(event.target.value)}
             onBlur={typed.leave}
@@ -178,32 +177,21 @@ const JobCard = ({
     );
   return (
     <ContentCard
-      title={`${term("object")} ve iş`}
-      {...(object === null
-        ? identity.isVehicle || isLocked
-          ? {}
-          : {
-              actions: (
-                <WriteButton
-                  type="button"
-                  variant={UIVariant.SECONDARY}
-                  size={UISize.SMALL}
-                  onClick={() => setNewDevice(true)}
-                >
-                  {`Yeni ${lower("object")}`}
-                </WriteButton>
-              ),
-            }
+      // Its fields say what it is of: no heading takes the parts' room. A job without a device names
+      // the one it is for.
+      {...(object !== null || identity.isVehicle || isLocked
+        ? {}
         : {
+            title: `${term("object")} ve iş`,
             actions: (
-              <Button
+              <WriteButton
                 type="button"
                 variant={UIVariant.SECONDARY}
                 size={UISize.SMALL}
-                onClick={() => setHistory(true)}
+                onClick={() => setNewDevice(true)}
               >
-                {`${term("object")} geçmişi`}
-              </Button>
+                {`Yeni ${lower("object")}`}
+              </WriteButton>
             ),
           })}
       testId="job-card"
@@ -395,6 +383,7 @@ const JobCard = ({
           finding.isDirty ||
           note.isDirty
         }
+        save={() => savedWork(work)}
       />
       {moving === null ? null : (
         <MoveJobDialog
@@ -418,14 +407,6 @@ const JobCard = ({
             setNewDevice(false);
             void say(change({ object: id }));
           }}
-        />
-      ) : null}
-      {isHistory && object !== null ? (
-        <VehicleHistoryDialog
-          object={object.id}
-          title={`${object.code} · ${term("object")} geçmişi`}
-          current={order.id}
-          onClose={() => setHistory(false)}
         />
       ) : null}
     </ContentCard>

@@ -9,6 +9,7 @@ const DISCOUNTS_SQL = `
 CREATE TABLE service_work_order_discount (
   ${COMMON_COLUMNS_SQL},
   work_order_id TEXT NOT NULL REFERENCES workorder_work_order (id),
+  rate INTEGER,
   amount INTEGER NOT NULL,
   settled INTEGER
 );

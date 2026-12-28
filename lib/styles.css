@@ -330,12 +330,25 @@ td:last-child > .hd-service-actions {
   font-weight: 600;
 }
 
-.hd-service-job--words {
-  margin-top: var(--hd-space-3);
+/* A line high until more is written. */
+.hd-service-job--words textarea,
+.hd-service-labour__done textarea {
+  min-height: 2.5rem;
 }
 
-.hd-service-job--words textarea {
-  min-height: 2.75rem;
+/* What a job comes to stands at the right, as on its papers. */
+.hd-service-totals {
+  width: min(100%, 26rem);
+  margin-inline-start: auto;
+}
+
+/* The discount is typed on its own row, what it comes to beside it. */
+.hd-service-discount {
+  display: grid;
+  grid-template-columns: 9rem minmax(6.5rem, auto);
+  align-items: center;
+  gap: var(--hd-space-3);
+  white-space: normal;
 }
 
 .hd-service-job--words + * {
@@ -343,6 +356,17 @@ td:last-child > .hd-service-actions {
 }
 
 /* The filter a list was opened with, over its table in the list's card. */
+/* Words of a table that scrolls sideways: a column is as wide as they need, not one word. */
+.hd-service-words {
+  min-width: 15rem;
+}
+
+.hd-service-name {
+  min-width: 9rem;
+}
+
 .hd-service-filter {
+  display: flex;
+  flex-wrap: wrap;
   padding: var(--app-card-padding);
 }

@@ -41,7 +41,7 @@ import { jobMeter } from "../job-meter";
 import { objectCard, shownCode } from "../object-card";
 import { jobAddress } from "../job-address";
 import { isOnPaper, labourOf, placeOf } from "../labour";
-import { orderAmounts } from "../order-amount";
+import { orderAmounts, typedDiscount } from "../order-amount";
 import { orderFlow } from "../order-flow";
 import { doneWorkSql, finishedJobs } from "../finished-jobs";
 import { pastJobs } from "../past-jobs";
@@ -502,7 +502,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       received: own.received,
       remaining: own.remaining,
       toReturn: own.toReturn,
-      isOwed: own.received > 0 || own.remaining > 0,
+      // With nothing paid what is left is the total itself, said once.
+      isOwed: own.received > 0,
       isShared: own.total > 0 && own.total !== gross,
       note:
         own.total === 0 && order.status !== "cancelled"
@@ -573,6 +574,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       totals: {
         before: total.before,
         discount: total.discount,
+        discountName: total.discountName,
+        letOff: -total.discount,
         net: total.net,
         vat: total.vat,
         gross: total.gross,
@@ -917,6 +920,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           workOrderId: workOrder,
         }) as readonly LineView[];
         const included = packages().included(listed.map((line) => line.id));
+        const amount = amounts.of(workOrder);
         return {
           lines: listed.map((line) => {
             // A variant row is never removed, its card only marked.
@@ -948,7 +952,12 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           isVatIncluded: amounts.isVatIncluded(workOrder),
           // An earlier version's job: a card's price comes to it without its VAT.
           isPricedNet: amounts.isPricedNet(workOrder),
-          amount: amounts.of(workOrder),
+          amount,
+          // The discount as it was typed: a percent, or what it comes to.
+          discount: typedDiscount(
+            amounts.discountOf(workOrder),
+            amount.discount
+          ),
           // What was taken of it, what is left and what is to be given back.
           money: money.of(order),
         };

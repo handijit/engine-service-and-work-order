@@ -13,6 +13,8 @@ type ServiceRoute =
       readonly code?: string;
       /** The vehicle or device itself, from its page: one without a number is not found by it. */
       readonly object?: string;
+      /** The customer whose page it was started from: known already, one of their objects or a new one. */
+      readonly customer?: string;
     }
   /** İş emirleri's "Yeni …" when the intake takes in a tyre set (lastik oteli's Araç kabul). */
   | { readonly view: "work-order-intake"; readonly code?: string }
@@ -50,7 +52,12 @@ type ServiceRoute =
   | { readonly view: "contract"; readonly id: string; readonly tab?: string }
   | { readonly view: "quote"; readonly id: string }
   | { readonly view: "object"; readonly id: string; readonly tab?: string }
-  | { readonly view: "parts"; readonly tab?: string }
+  | {
+      readonly view: "parts";
+      readonly tab?: string;
+      /** The parts running out only. */
+      readonly isLow?: boolean;
+    }
   | { readonly view: "part"; readonly id: string; readonly tab?: string }
   | {
       readonly view: "purchase-order";
@@ -61,6 +68,8 @@ type ServiceRoute =
   | {
       readonly view: "billing";
       readonly tab?: string;
+      /** The list opens on today's (Bugün's "Bugün tahsil edilen"). */
+      readonly isToday?: boolean;
       /** With the "cash" tab (the day's close): the list tab it was opened from. */
       readonly from?: string;
     }

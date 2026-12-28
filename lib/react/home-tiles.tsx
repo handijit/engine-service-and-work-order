@@ -4,6 +4,8 @@ import type {
   ServiceProgramProfile,
 } from "@handijitcom/engine-service-and-work-order";
 
+import { formatMoney } from "@handijitcom/ui";
+
 import { todayIso } from "./kit";
 import type { Service } from "./kit";
 import type { StoredItem } from "./pages/storage-kit";
@@ -29,7 +31,22 @@ type StorageToday = {
 /** The reads Bugün's tiles are drawn from; each read once, only when a tile needs it. */
 type HomeData = {
   readonly counts: Readonly<Record<string, number>>;
+  /** What the jobs under way come to. */
+  readonly inside: { readonly total: number } | null;
   readonly receivables: Receivables | null;
+  /** What was taken from the customers today. */
+  readonly collected: {
+    readonly count: number;
+    readonly amount: number;
+  } | null;
+  /** What the till, the bank and the card machine hold. */
+  readonly money: {
+    readonly cash: number;
+    readonly bank: number;
+    readonly pos: number;
+  } | null;
+  /** How many parts are under their least stock. */
+  readonly low: number | null;
   readonly storage: StorageToday | null;
   /** The calls still new, the urgent ones among them and the calls to ring back (`request.today`). */
   readonly calls: {
@@ -68,12 +85,15 @@ const HOME_TILES: Readonly<
 > = {
   // The jobs under way: the workshop's in the sector's word ("Onarımda"), the field's open.
   inside: {
-    source: "counts",
+    source: "inside",
     tile: ({ data, navigate, term, isField }) => ({
       id: "inside",
       label: isField ? "Açık işler" : term("workOrder.inProgress"),
       count: countOf(data.counts, OPEN_STATES),
       tone: "info",
+      ...((data.inside?.total ?? 0) === 0
+        ? {}
+        : { hint: `Toplam ${formatMoney(data.inside?.total ?? 0)}` }),
       onOpen: () => navigate({ view: "work-orders", tab: "open" }),
     }),
   },
@@ -98,16 +118,64 @@ const HOME_TILES: Readonly<
         ? null
         : {
             id: "receivables",
-            // Counted by the customer, as the list it opens; Ödenmemiş is told by the job.
-            label: "Borçlu müşteriler",
-            count: data.receivables.count,
+            label: "Alacak",
+            count: formatMoney(data.receivables.amount),
             tone: data.receivables.overdue.count > 0 ? "danger" : "warning",
-            // The way on, the overdue said first: the amounts are in Borçlular.
-            hint:
-              data.receivables.overdue.count > 0
-                ? `${String(data.receivables.overdue.count)} vadesi geçti`
-                : "Borçlular",
+            hint: [
+              `${String(data.receivables.count)} müşteri`,
+              ...(data.receivables.overdue.count > 0
+                ? [`${String(data.receivables.overdue.count)} gecikmiş`]
+                : []),
+            ].join(" · "),
             onOpen: () => navigate({ view: "customers", tab: "debtors" }),
+          },
+  },
+  // What the customers paid today; a refund is off it.
+  collected: {
+    source: "collected",
+    tile: ({ data, navigate }) =>
+      data.collected === null
+        ? null
+        : {
+            id: "collected",
+            label: "Bugün tahsil edilen",
+            count: formatMoney(data.collected.amount),
+            tone: "success",
+            hint: `${String(data.collected.count)} tahsilat`,
+            onOpen: () =>
+              navigate({ view: "billing", tab: "collections", isToday: true }),
+          },
+  },
+  // What Kasa ve faturalar heads its lists with, summed.
+  money: {
+    source: "money",
+    tile: ({ data, navigate }) =>
+      data.money === null
+        ? null
+        : {
+            id: "money",
+            label: "Kasa ve banka",
+            count: formatMoney(
+              data.money.cash + data.money.bank + data.money.pos
+            ),
+            tone: "info",
+            hint: `Kasada ${formatMoney(data.money.cash)}`,
+            onOpen: () => navigate({ view: "billing", tab: "money" }),
+          },
+  },
+  // The parts under their least stock, as the list it opens reads them.
+  "low-stock": {
+    source: "low",
+    tile: ({ data, navigate }) =>
+      data.low === null
+        ? null
+        : {
+            id: "low-stock",
+            label: "Azalan parça",
+            count: data.low,
+            tone: data.low > 0 ? "warning" : "success",
+            onOpen: () =>
+              navigate({ view: "parts", tab: "products", isLow: true }),
           },
   },
   "storage.out": {
@@ -229,11 +297,21 @@ const HOME_TILES: Readonly<
 /** Bugün as a profile without its own draws it: the workshop's figures and work orders. */
 const homeOf = (
   profile: ServiceProgramProfile
-): NonNullable<ServiceProgramProfile["home"]> =>
-  profile.home ?? {
-    tiles: ["inside", "parts", "receivables"],
+): NonNullable<ServiceProgramProfile["home"]> => {
+  const { tiles, nextUp } = profile.home ?? {
+    tiles: ["inside", "parts"],
     nextUp: "work-orders",
   };
+  // The trade's own first, then the money and the stock of every program.
+  const own = new Set<HomeTileId>([
+    ...tiles,
+    "receivables",
+    "collected",
+    "money",
+    ...(profile.menu.includes("parts") ? (["low-stock"] as const) : []),
+  ]);
+  return { tiles: [...own], nextUp };
+};
 
 /** The reads Bugün needs for its tiles and list, each once; a failed one reads as none. */
 const loadHome = async (
@@ -247,39 +325,82 @@ const loadHome = async (
   if (home.nextUp === "storage") needs.add("storage");
   // The checklist counts the work orders whatever the tiles.
   needs.add("counts");
-  const [counts, receivables, storage, calls, field, recalls] =
-    await Promise.all([
-      call<Record<string, number>>("workorder.view.counts", {}),
-      needs.has("receivables")
-        ? call<Receivables>("billing.receivables", {}).catch(() => null)
-        : Promise.resolve(null),
-      needs.has("storage")
-        ? call<StorageToday>("safekeeping.view.today", {}).catch(() => null)
-        : Promise.resolve(null),
-      needs.has("calls")
-        ? call<NonNullable<HomeData["calls"]>>("request.today", {}).catch(
-            () => null
-          )
-        : Promise.resolve(null),
-      needs.has("field")
-        ? call<{ jobs: readonly unknown[] }>("field.day", {
-            day: todayIso(),
-          }).then(
-            (day) => day.jobs.length,
-            () => null
-          )
-        : Promise.resolve(null),
-      needs.has("recalls")
-        ? call<{ total: number }>("recall.recall:list", {
-            filters: { status: ["listed", "invited"] },
-            limit: 1,
-          }).then(
-            (page) => page.total,
-            () => null
-          )
-        : Promise.resolve(null),
-    ]);
-  return { counts, receivables, storage, calls, field, recalls };
+  const read = <Answer,>(
+    source: HomeSource,
+    channel: string,
+    input: object = {}
+  ): Promise<Answer | null> =>
+    needs.has(source)
+      ? call<Answer>(channel, input).catch(() => null)
+      : Promise.resolve(null);
+  const today = todayIso();
+  const [
+    counts,
+    inside,
+    collected,
+    money,
+    low,
+    receivables,
+    storage,
+    calls,
+    field,
+    recalls,
+  ] = await Promise.all([
+    call<Record<string, number>>("workorder.view.counts", {}),
+    read<{ total: number }>("inside", "workorder.view.totals", {
+      statuses: OPEN_STATES,
+    }),
+    read<NonNullable<HomeData["collected"]>>(
+      "collected",
+      "workorder.view.collectionTotals",
+      { from: today, to: today }
+    ),
+    read<NonNullable<HomeData["money"]>>("money", "billing.cash.balances"),
+    read<{ total: number }>("low", "catalog.product:list", {
+      filters: { kind: ["stock"], "low-stock": true },
+      limit: 1,
+    }).then((page) => page?.total ?? null),
+    needs.has("receivables")
+      ? call<Receivables>("billing.receivables", {}).catch(() => null)
+      : Promise.resolve(null),
+    needs.has("storage")
+      ? call<StorageToday>("safekeeping.view.today", {}).catch(() => null)
+      : Promise.resolve(null),
+    needs.has("calls")
+      ? call<NonNullable<HomeData["calls"]>>("request.today", {}).catch(
+          () => null
+        )
+      : Promise.resolve(null),
+    needs.has("field")
+      ? call<{ jobs: readonly unknown[] }>("field.day", {
+          day: todayIso(),
+        }).then(
+          (day) => day.jobs.length,
+          () => null
+        )
+      : Promise.resolve(null),
+    needs.has("recalls")
+      ? call<{ total: number }>("recall.recall:list", {
+          filters: { status: ["listed", "invited"] },
+          limit: 1,
+        }).then(
+          (page) => page.total,
+          () => null
+        )
+      : Promise.resolve(null),
+  ]);
+  return {
+    counts,
+    inside,
+    collected,
+    money,
+    low,
+    receivables,
+    storage,
+    calls,
+    field,
+    recalls,
+  };
 };
 
 /** The profile's tiles drawn over the reads, in its order. */

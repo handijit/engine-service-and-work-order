@@ -102,7 +102,7 @@ describe("a job's papers", () => {
       );
       says(
         textOf("proforma", proforma as string),
-        "Ara toplam (KDV hariç) 1.833,33 TL KDV 366,67 TL Genel toplam (KDV dahil) 2.200,00"
+        "Mal / hizmet toplamı (KDV hariç) 1.833,33 TL KDV %20 366,67 TL Genel toplam 2.200,00"
       );
       // The intake's slip and the technician's form have no amounts at all.
       expect(textOf("intake-receipt", job)).not.toContain("2.200,00");

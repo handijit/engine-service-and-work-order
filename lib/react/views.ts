@@ -1,3 +1,4 @@
+import type { Discount } from "@handijitcom/app-kit";
 import { workOrderStatus } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceProgramProfile } from "@handijitcom/engine-service-and-work-order";
 import { formatMoney, formatPhone } from "@handijitcom/ui";
@@ -16,7 +17,14 @@ type WorkOrderRow = {
   readonly plannedStart: string | null;
   /** Who does it. */
   readonly staff: string;
-  readonly total: number;
+  /** Null for a cancelled one: nobody owes it. */
+  readonly total: number | null;
+  /** What was done, in a few words; null while nothing is written. */
+  readonly work: string | null;
+  readonly meter: number | null;
+  readonly paid: number;
+  readonly remaining: number;
+  readonly discount: Discount | null;
   readonly customerId: string | null;
   readonly customer: string;
   readonly phone: string;
@@ -25,6 +33,14 @@ type WorkOrderRow = {
   readonly objectName: string;
   readonly typeName: string;
   readonly complaint: string;
+};
+
+/** A record's last job: its day, what was done and what it came to. */
+type LastJob = {
+  readonly id: string;
+  readonly day: string;
+  readonly work: string | null;
+  readonly total: number | null;
 };
 
 /** An object as `workorder.view.objects` answers it. */
@@ -42,6 +58,14 @@ type ObjectRow = {
   readonly phone: string;
   readonly lastVisit: string | null;
   readonly warrantyEndsOn: string | null;
+  readonly year: number | null;
+  readonly meter: number | null;
+  readonly lastJob: LastJob | null;
+  /** What its jobs came to in all, and what is still owed of them. */
+  readonly spent: number;
+  readonly remaining: number;
+  readonly inspectionOn: string | null;
+  readonly insuranceOn: string | null;
 };
 
 /** The states of a job that is not over. */
@@ -93,6 +117,10 @@ const workOrderTabsOf = (
   ];
 };
 
+/** Whether a job's discount may still change: not once it is handed over or given up. */
+const isDiscountOpen = (row: Pick<WorkOrderRow, "status">): boolean =>
+  !["completed", "delivered", "closed", "cancelled"].includes(row.status);
+
 const countOf = (
   counts: Readonly<Record<string, number>>,
   states: readonly string[]
@@ -128,18 +156,27 @@ const objectText = (row: {
 }): string =>
   [row.objectCode, row.objectName].filter((part) => part !== "").join(" · ");
 
+/** A phone as it is read; empty where there is none. */
+const phoneText = (phone: string | null): string =>
+  phone === null || phone === "" ? "" : formatPhone(phone);
+
 /** One line of a work order's facts beside its references (the customer is a link). */
 const workOrderMeta = (row: WorkOrderRow): string =>
-  [row.phone === "" ? "" : formatPhone(row.phone), formatMoney(row.total)]
+  [
+    row.phone === "" ? "" : formatPhone(row.phone),
+    row.total === null ? "" : formatMoney(row.total),
+  ]
     .filter((part) => part !== "")
     .join(" · ");
 
-export type { ObjectRow, WorkOrderRow };
+export type { LastJob, ObjectRow, WorkOrderRow };
 export {
   countOf,
+  isDiscountOpen,
   isFieldProgram,
   listWorkOrders,
   objectText,
+  phoneText,
   OPEN_STATES,
   WAITING_STATES,
   workOrderMeta,

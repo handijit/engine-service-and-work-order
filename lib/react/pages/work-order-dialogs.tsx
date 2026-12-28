@@ -36,6 +36,7 @@ type Delivery = {
   readonly amount: {
     readonly before: number;
     readonly discount: number;
+    readonly discountName: string;
     readonly vat: number;
     readonly gross: number;
   };
@@ -223,7 +224,7 @@ const DeliveryDialog = ({
                   ? []
                   : [
                       row("Ara toplam", amount.before),
-                      row("İndirim", -amount.discount),
+                      row(amount.discountName, -amount.discount),
                     ]),
                 ...(delivery.isVatIncluded
                   ? []

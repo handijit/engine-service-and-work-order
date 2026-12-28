@@ -93,15 +93,21 @@ const screenOf = (
       if (profile.intake === undefined) return <TodayPage />;
       return profile.intake.receives === "tyre-set" ? (
         <TyreIntakeWizard
-          key={route.object ?? route.code ?? "new"}
+          key={route.object ?? route.customer ?? route.code ?? "new"}
           {...(route.code === undefined ? {} : { code: route.code })}
           {...(route.object === undefined ? {} : { object: route.object })}
+          {...(route.customer === undefined
+            ? {}
+            : { customer: route.customer })}
         />
       ) : (
         <IntakeWizard
-          key={route.object ?? route.code ?? "new"}
+          key={route.object ?? route.customer ?? route.code ?? "new"}
           {...(route.code === undefined ? {} : { code: route.code })}
           {...(route.object === undefined ? {} : { object: route.object })}
+          {...(route.customer === undefined
+            ? {}
+            : { customer: route.customer })}
         />
       );
     case "work-order-intake":
@@ -222,7 +228,8 @@ const screenOf = (
     case "parts":
       return (
         <PartsPage
-          key={route.tab ?? "products"}
+          key={`${route.tab ?? "products"}:${String(route.isLow === true)}`}
+          isLow={route.isLow === true}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
@@ -251,7 +258,7 @@ const screenOf = (
         );
       return (
         <BillingPage
-          key={route.tab ?? "invoices"}
+          isToday={route.isToday === true}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );

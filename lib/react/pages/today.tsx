@@ -6,7 +6,7 @@ import {
 } from "@handijitcom/app-kit/react";
 import { useSeen } from "@handijitcom/app-kit/program-react";
 import { safekeepingStatus } from "@handijitcom/engine-service-and-work-order";
-import { formatDate } from "@handijitcom/ui";
+import { formatDate, formatMoney } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
@@ -19,13 +19,19 @@ import {
   listWorkOrders,
   objectText,
   OPEN_STATES,
-  workOrderMeta,
   workOrderStatus,
 } from "../views";
 import type { WorkOrderRow } from "../views";
 import { bothText, OpenEarlierDialog, useEarlierFile } from "./earlier-records";
 import { setText } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
+
+/** How long a job has been here ("3 gündür içeride"); at the customer's, how long it is open. */
+const sinceText = (day: string, isField: boolean): string => {
+  const days = Math.round((Date.parse(todayIso()) - Date.parse(day)) / 864e5);
+  if (days <= 0) return isField ? "bugün açıldı" : "bugün geldi";
+  return `${String(days)} gündür ${isField ? "açık" : "içeride"}`;
+};
 
 /**
  * Bugün (HomePage): the profile's figures (`profile.home`; by default the jobs under way, those
@@ -249,21 +255,9 @@ const TodayPage = (): ReactElement => {
                   ]),
               ...waiting.slice(0, 10).map((row) => ({
                 id: row.id,
-                title: row.code,
-                // The row is the job: its number and its plate open it, the customer's name theirs.
+                // The job is known by what came in; its number says one without an object.
+                title: objectText(row) || row.code,
                 references: [
-                  ...(objectText(row) === ""
-                    ? []
-                    : [
-                        {
-                          label: objectText(row),
-                          onOpen: () =>
-                            navigation.navigate({
-                              view: "work-order",
-                              id: row.id,
-                            }),
-                        },
-                      ]),
                   ...(row.customerId === null || row.customer === ""
                     ? []
                     : [
@@ -277,7 +271,15 @@ const TodayPage = (): ReactElement => {
                         },
                       ]),
                 ],
-                meta: workOrderMeta(row),
+                meta: [
+                  row.work ?? "",
+                  sinceText(row.openedOn, isFieldProgram(profile)),
+                  row.total === null || row.total === 0
+                    ? ""
+                    : formatMoney(row.total),
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
                 status: workOrderStatus(row.status, term, row.flow),
                 onOpen: () =>
                   navigation.navigate({ view: "work-order", id: row.id }),

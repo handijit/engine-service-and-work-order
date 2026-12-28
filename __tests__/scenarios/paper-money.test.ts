@@ -94,10 +94,10 @@ describe("the job's own money on its papers", () => {
       const credit = orderOf(customerOf().id, 120_000);
       const slip = slipOf(credit, 0);
       expect(slip).not.toContain("Ödenen</td>");
-      expect(slip).toContain(row("Kalan", "1.200,00 TL"));
-      expect(paperOf("work-order", credit.id)).toContain(
-        row("Kalan", "1.200,00 TL")
-      );
+      expect(slip).toContain(row("Toplam", "1.200,00 TL"));
+      // The total says it: what is left is not written a second time.
+      expect(slip).not.toContain("Kalan</td>");
+      expect(paperOf("work-order", credit.id)).not.toContain("Kalan</td>");
     },
     SLOW
   );
@@ -110,11 +110,16 @@ describe("the job's own money on its papers", () => {
         valueOf(
           world.call("workorder.change", { workOrder: order.id, ...input })
         );
-      change({ discount: 20_000 });
+      change({ discount: { amount: 20_000 } });
       const inside = paperOf("work-order", order.id);
       expect(inside).toContain(row("Ara toplam", "1.200,00 TL"));
-      expect(inside).toContain(row("İndirim", "200,00 TL"));
+      expect(inside).toContain(row("İskonto", "-200,00 TL"));
       expect(inside).toContain(row("Toplam", "1.000,00 TL"));
+      change({ discount: { rate: 1000 } });
+      expect(paperOf("work-order", order.id)).toContain(
+        row("İskonto (%10)", "-120,00 TL")
+      );
+      change({ discount: { amount: 20_000 } });
       change({ vatIncluded: false });
       const onTop = paperOf("work-order", order.id);
       expect(onTop).toContain(row("KDV", "200,00 TL"));

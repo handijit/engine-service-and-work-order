@@ -34,7 +34,7 @@ import { pastDay, pastJobs } from "../past-jobs";
 import { notFound } from "../world";
 import { shownCode } from "../object-card";
 import { callOf } from "../typed-customer";
-import { registerObject, TYPED_OBJECT } from "../typed-object";
+import { registerObject, takeObject, TYPED_OBJECT } from "../typed-object";
 import type { SafekeepingPort, ServiceWorld } from "../world";
 
 const id = z.string().min(1);
@@ -411,7 +411,7 @@ const safekeepingOperations = (
         workOrder: id.optional(),
         account: id.optional(),
         object: id.optional(),
-        /** A vehicle not on record yet, registered with its owner in the same write. */
+        /** What was typed of the vehicle and its owner: one not on record is registered. */
         card: TYPED_OBJECT.optional(),
         type: z.string().min(1),
         label: z.string().min(1).optional(),
@@ -429,7 +429,9 @@ const safekeepingOperations = (
         const typed =
           card === undefined
             ? {}
-            : registerObject(world, callOf(ops), card, accept);
+            : input.object === undefined
+              ? registerObject(world, callOf(ops), card, accept)
+              : takeObject(world, callOf(ops), input.object, card, accept);
         const take = () =>
           receive({ ...input, ...typed } as Parameters<typeof receive>[0]);
         const past = pastJobs(world);

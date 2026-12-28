@@ -158,9 +158,9 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
         })
       ).html;
       for (const paper of [slip, job]) {
-        expect(paper).toContain(
-          '<tr><td>Kalan</td><td class="num">900,00 TL</td></tr>'
-        );
+        // Nothing was paid of it: the total is not said again as what is left.
+        expect(paper).toMatch(/>Toplam<\/td><td class="num">900,00 TL</);
+        expect(paper).not.toContain("<td>Kalan</td>");
         expect(paper).not.toContain("borcunuz");
       }
       // Eleven days later: one day overdue, among the debtors and Bugün's receivables.
@@ -274,7 +274,7 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
         ).html
       ).toContain("Başlangıçtan bugüne");
       const excel = valueOf<{
-        fileName: string;
+        fileName: unknown;
         tables: { rows: unknown[][] }[];
       }>(
         world.call("outputs.excel", {
@@ -282,24 +282,23 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
           record: customer.id,
         })
       );
-      expect(excel.fileName).toBe("hesap-dokumu-baslangic-2026-11-23.xlsx");
-      expect(excel.tables[0]?.rows[0]).toEqual([
-        null,
-        "Devreden",
-        null,
-        null,
-        0,
-      ]);
-      expect(excel.tables[0]?.rows.at(-1)?.[4]).toBe(1_000);
+      expect(excel.fileName).toEqual({
+        of: "Kemal Aktaş",
+        document: "Hesap dökümü",
+        detail: "2026-11-23",
+      });
+      // Every movement: nothing is carried into it.
+      expect(excel.tables[0]?.rows[0]?.[1]).toBe("Devir");
+      expect(excel.tables[0]?.rows.at(-1)?.at(-1)).toBe(1_000);
       expect(
-        valueOf<{ fileName: string }>(
+        valueOf<{ fileName: unknown }>(
           world.call("outputs.excel", {
             output: "account-statement",
             record: customer.id,
             params: { from: "2026-11-01", to: "2026-11-30" },
           })
         ).fileName
-      ).toBe("hesap-dokumu-2026-11-01-2026-11-30.xlsx");
+      ).toMatchObject({ detail: "2026-11-01-2026-11-30" });
       expect(
         refusalOf(
           world.call("outputs.excel", {

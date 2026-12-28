@@ -52,11 +52,14 @@ const KeptNotice = ({ object }: { readonly object: string }): ReactNode => {
 const TyreIntakeWizard = ({
   code: initialCode,
   object: initialObject,
+  customer,
 }: {
   readonly code?: string;
   readonly object?: string;
+  /** The customer whose page it was started from. */
+  readonly customer?: string;
 }): ReactElement => {
-  const { ask, call, term, profile, print } = useService();
+  const { ask, call, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const intake = intakeOf(profile);
@@ -88,7 +91,7 @@ const TyreIntakeWizard = ({
   const photos = useIntakePhotos("safekeeping.item", "tyre-photos");
   const { isTouched, cells, notices, reads, resolve, refuse } = useIntakeObject(
     intake,
-    { code: initialCode, object: initialObject },
+    { code: initialCode, object: initialObject, customer },
     {
       isLocked: received !== null,
       notice: (found) => (
@@ -107,15 +110,11 @@ const TyreIntakeWizard = ({
       if (received === null) {
         const found = await resolve();
         if (typeof found === "string") return found;
-        const owner = "card" in found ? undefined : found.found.object.owner;
-        if (owner === null)
-          return `${term("object")} kaydının sahibi yok; önce müşterisini seçin.`;
         const taken = await ask<{ id: string; label: string }>(
           "safekeeping.item.receive",
           {
-            ...("card" in found
-              ? { card: found.card }
-              : { account: owner, object: found.object }),
+            ...(found.object === undefined ? {} : { object: found.object }),
+            card: found.card,
             type: "tire_set",
             pieces: Number(fields.pieces),
             description: [tire.size, tire.brand].filter(Boolean).join(" "),

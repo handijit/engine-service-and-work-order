@@ -22,7 +22,7 @@ import type {
 import { operation, operationTable } from "../operation";
 import { serviceOperations } from "./services";
 import type { ModuleOps } from "../operation";
-import { costMissing } from "../cost";
+import { costMissing, lowStock } from "../cost";
 import {
   allOf,
   inClause,
@@ -325,6 +325,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
     list: ({ search, filters, offset, limit }) => {
       // domain-product filters by one kind; the engine's filters name their cards.
       const missing = filters["cost-missing"];
+      const low = filters["low-stock"];
       const where = allOf([
         { sql: "p.deleted_at IS NULL", params: [] },
         inClause("p.kind", filters.kind),
@@ -332,6 +333,13 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
           sql:
             typeof missing === "boolean"
               ? `${costMissing("p")} = ${missing ? "1" : "0"}`
+              : "",
+          params: [],
+        },
+        {
+          sql:
+            typeof low === "boolean"
+              ? `${lowStock("p")} = ${low ? "1" : "0"}`
               : "",
           params: [],
         },

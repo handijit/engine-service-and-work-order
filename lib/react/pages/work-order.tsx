@@ -25,7 +25,6 @@ import {
   formatDate,
   formatDateTime,
   formatMoney,
-  formatPhone,
   StatusBadge,
   Timeline,
   toast,
@@ -45,6 +44,7 @@ import {
   useService,
   wallText,
 } from "../kit";
+import { savedWork } from "../saved-work";
 import { MessageDialog, momentValues, objectValues } from "../messages";
 import type { MessageAsk } from "../messages";
 import type { OutputItem, Page } from "../kit";
@@ -60,6 +60,8 @@ import { InvoiceDialog } from "./invoice-recipients";
 import { MeasurementsTab, useMeasurementFormCount } from "./measurements";
 import { DeliveryDialog, PlanDialog } from "./work-order-dialogs";
 import { JobBar } from "./job-bar";
+import { phoneText } from "../views";
+import { VehicleHistoryDialog } from "./vehicle-history";
 import { JobCard } from "./job-card";
 import type { JobHead } from "./job-card";
 import {
@@ -223,6 +225,7 @@ const WorkOrderPage = ({
     | null
   >(null);
   const [isBusy, setBusy] = useState(false);
+  const [isHistory, setHistory] = useState(false);
   // The photos as the panel last read them, until the page is read again.
   const [hasPairs, setHasPairs] = useState<boolean | null>(null);
   const load = useLoad(async () => {
@@ -360,11 +363,7 @@ const WorkOrderPage = ({
    * Whether everything typed on the page is saved: a field left by the press on a button is still
    * on its way. What was refused is said and nothing is opened.
    */
-  const isSaved = async (): Promise<boolean> => {
-    const problem = await work.settled();
-    if (problem !== null) toast.error(problem);
-    return problem === null;
-  };
+  const isSaved = (): Promise<boolean> => savedWork(work);
   /**
    * The papers of a delivery: the one slip opens by itself; several are listed in one window. A
    * payment's receipt alone opens nothing: the slip says it, Belgeler has it.
@@ -831,7 +830,6 @@ const WorkOrderPage = ({
           : {
               meta: (
                 <>
-                  {title === order.code ? "" : `${order.code} · `}
                   {head.customer.id === "" ? null : (
                     <>
                       <Reference
@@ -839,9 +837,9 @@ const WorkOrderPage = ({
                         onOpen={open("customer", head.customer.id)}
                       />
                       {" · "}
-                      {head.customer.phone === null
+                      {phoneText(head.customer.phone) === ""
                         ? ""
-                        : `${formatPhone(head.customer.phone)} · `}
+                        : `${phoneText(head.customer.phone)} · `}
                       {isField && head.address !== ""
                         ? `${head.address} · `
                         : ""}
@@ -852,6 +850,11 @@ const WorkOrderPage = ({
                       <Reference
                         text={`${term("object")} kartı`}
                         onOpen={open("object", head.object.id)}
+                      />
+                      {" · "}
+                      <Reference
+                        text={`${term("object")} geçmişi`}
+                        onOpen={() => setHistory(true)}
                       />
                       {" · "}
                     </>
@@ -1238,6 +1241,14 @@ const WorkOrderPage = ({
           />
         </>
       )}
+      {isHistory && head?.object != null ? (
+        <VehicleHistoryDialog
+          object={head.object.id}
+          title={`${head.object.code} · ${term("object")} geçmişi`}
+          current={id}
+          onClose={() => setHistory(false)}
+        />
+      ) : null}
     </>
   );
 };

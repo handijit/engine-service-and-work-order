@@ -1,3 +1,4 @@
+import { useFooterClearance } from "@handijitcom/app-kit/react";
 import {
   Button,
   DataTable,
@@ -103,6 +104,7 @@ const JobBar = ({
   readonly onChanged: () => void;
 }): ReactElement => {
   const [isListing, setListing] = useState(false);
+  const barRef = useFooterClearance<HTMLDivElement>();
   const { amount, money } = data;
   const figure = (
     label: string,
@@ -129,7 +131,7 @@ const JobBar = ({
     </div>
   );
   return (
-    <div className="hd-service-bar" data-testid="job-bar">
+    <div className="hd-service-bar" data-testid="job-bar" ref={barRef}>
       <dl>
         {figure("Toplam", amount.gross, true)}
         {isCancelled && money.received === 0

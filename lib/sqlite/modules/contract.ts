@@ -926,6 +926,9 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
       label: world.texts.statementContract
         .replace("{code}", line.code)
         .replace("{month}", month),
+      type: world.texts.statementContractType,
+      no: line.code,
+      description: month,
     };
   });
 

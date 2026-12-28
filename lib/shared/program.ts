@@ -108,7 +108,8 @@ type ServiceIntake = {
 
 /**
  * A tile of Bugün (12.0, the home's figures), each its module's: the workshop's (inside,
- * parts: waiting for a part, receivables) and the tyre hotel's (storage.out: the
+ * parts: waiting for a part, receivables, collected: taken today, money: in the till and the bank,
+ * low-stock: the parts running out) and the tyre hotel's (storage.out: the
  * sets going out today, storage.appointments: today's appointments, storage.uncollected,
  * storage.free: the free bins).
  */
@@ -116,6 +117,9 @@ type HomeTileId =
   | "inside"
   | "parts"
   | "receivables"
+  | "collected"
+  | "money"
+  | "low-stock"
   | "storage.out"
   | "storage.appointments"
   | "storage.uncollected"
@@ -143,6 +147,7 @@ const TILE_SCREEN: Readonly<
   "calls.urgent": "calls",
   "calls.callback": "calls",
   "field.today": "day-plan",
+  "low-stock": "parts",
   recalls: "customers.recalls",
 });
 

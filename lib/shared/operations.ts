@@ -89,6 +89,12 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "party.caller.lookup": op("party", "read"),
     // Two cards of one customer: the ones that look alike, the merge, the last
     // card merged into one, and taking that merge back.
+    // Müşteriler with what each owes, last came for and paid.
+    "party.accounts.view": op("party", "read"),
+    // "Borç yaz": a debt written by hand, corrected and taken back.
+    "party.charge": op("party", "write", COLLECT),
+    "party.charge.change": op("party", "write", COLLECT),
+    "party.charge.reverse": op("party", "write", COLLECT),
     "party.duplicates.find": op("party", "read"),
     "party.duplicates.merge": op("party", "write"),
     "party.duplicates.merged": op("party", "read"),
@@ -143,7 +149,11 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "workorder.invoice.renew": op("workorder", "write"),
     "workorder.view.list": op("workorder", "read"),
     "workorder.view.counts": op("workorder", "read"),
+    "workorder.view.totals": op("workorder", "read"),
     "workorder.view.objects": op("workorder", "read"),
+    "workorder.view.customers": op("workorder", "read"),
+    "workorder.view.known": op("workorder", "read"),
+    "workorder.view.collectionTotals": op("workorder", "read"),
     "workorder.view.collections": op("workorder", "read"),
     "workorder.view.stockMovements": op("workorder", "read"),
     "parts.toOrder.list": op("parts", "read"),

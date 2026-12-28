@@ -606,7 +606,7 @@ describe("a job of an earlier version", () => {
           quantity: 10_000,
         })
       );
-      /** Each row's price and amount, then Ara toplam, KDV and Genel toplam (kuruş). */
+      /** Each row's price and amount, then the lines without VAT, KDV and Genel toplam (kuruş). */
       const printed = (workOrder: string) => {
         const [record] = valueOf<string[]>(
           world.call("billing.proforma.fromWorkOrder", { workOrder })
@@ -623,7 +623,7 @@ describe("a job of an earlier version", () => {
             /<tr><td>\d+<\/td>.*?<td class="num">([^<]*)<\/td><\/tr>/g
           ),
           sums: kurus(
-            /<tr><td>(?:Ara toplam[^<]*|KDV|Genel toplam[^<]*)<\/td><td class="num">([^<]*)</g
+            /<tr><td>(?:Mal \/ hizmet[^<]*|KDV[^<]*|Genel toplam)<\/td><td class="num">([^<]*)</g
           ),
         };
       };
@@ -633,7 +633,10 @@ describe("a job of an earlier version", () => {
         [made, true],
       ] as const) {
         const { rows, sums } = printed(workOrder);
-        const [subtotal, vat, gross] = sums as [number, number, number];
+        // A row of VAT for each rate.
+        const subtotal = sums[0] as number;
+        const gross = sums.at(-1) as number;
+        const vat = sums.slice(1, -1).reduce((sum, each) => sum + each, 0);
         expect(rows.reduce((sum, amount) => sum + amount, 0)).toBe(
           isVatIn ? gross : subtotal
         );

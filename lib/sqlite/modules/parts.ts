@@ -362,7 +362,6 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
           rows: orderLines(order),
         };
         return {
-          fileName: `siparis-${order.number ?? order.date}.xlsx`,
           tables: [table],
         };
       },

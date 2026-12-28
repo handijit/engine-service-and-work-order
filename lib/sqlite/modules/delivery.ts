@@ -7,7 +7,7 @@ import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { CANCEL_MONEY } from "../cancel-job";
+import { CANCEL_MONEY, restReturner } from "../cancel-job";
 import { lira } from "../debt";
 import type { Debts } from "../debt";
 import { jobMoney } from "../job-money";
@@ -49,6 +49,7 @@ const deliveryOperations = (
   const { workOrders, stock } = world.services;
   const flow = orderFlow(world);
   const amounts = orderAmounts(world);
+  const returnRest = restReturner(world);
   const money = jobMoney(world);
   const call = <T>(channel: string, input?: unknown): T => {
     const answer = (ops[channel] as (input?: unknown) => Answer)(input);
@@ -278,21 +279,7 @@ const deliveryOperations = (
                 // More than is left is asked of under the job's own money (`overpaid`).
                 accept: ["over_debt"],
               }).id;
-        const { toReturn } = money.of(order);
-        if (toReturn > 0) {
-          if (overpaid === undefined) {
-            const said = world.texts.overpaidMoney.replace(
-              "{amount}",
-              lira(toReturn)
-            );
-            throw serviceError("INVALID", said, {
-              fields: [{ field: "overpaid", message: said }],
-              details: { reason: "moneyAnswer", amount: toReturn },
-            });
-          }
-          if (overpaid === "refunded")
-            money.refund(order, toReturn, money.credits(order), accept);
-        }
+        returnRest(order, overpaid, accept);
         // What is left unpaid goes on credit until its day (veresiye).
         if (dueOn !== undefined && debts().orderDebt(order).open > 0)
           debts().setDue(order, dueOn);

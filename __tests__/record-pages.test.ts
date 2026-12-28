@@ -147,6 +147,7 @@ test(
       call("request.create", {
         name: "Arayan",
         phone: "0532 000 00 01",
+        accept: ["keep_phone"],
         account,
         object,
         description: "Ses yapıyor",

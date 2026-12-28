@@ -177,6 +177,15 @@ describe("a customer's papers", () => {
                 if (layout.endsWith(":release") && !released.has(id)) continue;
                 read.push(layout);
                 const text = textOf(world, { output, record: id }, layout);
+                expect(
+                  fileOf(
+                    world,
+                    output,
+                    id,
+                    output === "day-list" ? { params: { day: DAY } } : {}
+                  ).of,
+                  output
+                ).toBeTruthy();
                 read.push(output);
                 expect(text, `${output} ${layout}`).not.toMatch(
                   /77\.777,77|önceki bor|toplam borc|güncel borc|bakiye/iu
@@ -245,6 +254,108 @@ const namedJob = (world: TestWorld) => {
   });
   return { order, object, staff: staff.id };
 };
+
+type FileName = { of?: string | null; document: string; detail?: string };
+/** What the file of an output is called. */
+const fileOf = (
+  world: TestWorld,
+  output: string,
+  record: string,
+  more: object = {}
+): FileName =>
+  valueOf<{ fileName: FileName }>(
+    world.call("outputs.render", { output, record, ...more })
+  ).fileName;
+
+describe("the file of an output", () => {
+  it(
+    "says whose it is, what it is and its number or its days",
+    () => {
+      const world = createTestWorld({
+        now: () => Date.parse(`${DAY}T09:00:00.000Z`),
+      });
+      try {
+        const { order, object, staff } = namedJob(world);
+        const { code, account } = rowOf(
+          world.call("workorder.work-order:get", order)
+        ) as unknown as { code: string; account: string };
+        const { name } = rowOf(
+          world.call("party.account:get", account)
+        ) as unknown as { name: string };
+        const [proforma] = valueOf<string[]>(
+          world.call("billing.proforma.fromWorkOrder", { workOrder: order })
+        );
+        const { invoices, receipt } = deliver(world, order, {
+          invoice: true,
+          payment: { amount: 10_000, method: "cash" },
+        });
+        const plate = "34 ORN 100";
+        for (const [output, document] of [
+          ["work-order", "İş emri"],
+          ["intake-receipt", "Kabul fişi"],
+          ["delivery-receipt", "Teslim fişi"],
+          ["service-report", "Servis raporu"],
+          ["comparison", "Onarım özeti"],
+          ["field-form", "Saha formu"],
+          ["installation-report", "Kurulum tutanağı"],
+        ] as const)
+          expect(fileOf(world, output, order)).toEqual({
+            of: plate,
+            document,
+            detail: code,
+          });
+        for (const [output, record, document] of [
+          ["proforma", proforma, "Proforma"],
+          ["invoice", invoices[0], "Fatura"],
+          ["receipt", receipt, "Tahsilat makbuzu"],
+        ] as const)
+          expect(fileOf(world, output, record as string)).toEqual({
+            of: name,
+            document,
+            detail: expect.stringMatching(/\d$/) as string,
+          });
+        const days = { from: "2026-01-01", to: DAY };
+        for (const [output, document] of [
+          ["account-statement", "Hesap dökümü"],
+          ["period-report", "Servis dökümü"],
+        ] as const)
+          expect(fileOf(world, output, account, { params: days })).toEqual({
+            of: name,
+            document,
+            detail: `2026-01-01-${DAY}`,
+          });
+        // Every record there is: named by the day it was read.
+        expect(fileOf(world, "account-statement", account).detail).toBe(DAY);
+        expect(fileOf(world, "staff-statement", staff)).toEqual({
+          of: "Ali Usta",
+          document: "Hesap dökümü",
+          detail: DAY,
+        });
+        expect(
+          fileOf(world, "staff-statement", staff, {
+            params: { month: "2026-12" },
+          }).detail
+        ).toBe("2026-12");
+        expect(fileOf(world, "call-list", "all")).toEqual({
+          document: "Arama listesi",
+          detail: DAY,
+        });
+        expect(
+          fileOf(world, "label", object, { params: { kind: "object" } })
+        ).toEqual({ of: plate, document: "Etiket" });
+        // A job of no vehicle is its customer's.
+        const { type } = rowOf(
+          world.call("workorder.work-order:get", order)
+        ) as unknown as { type: string };
+        const bare = save(world, "workorder.work-order", { type, account }).id;
+        expect(fileOf(world, "work-order", bare).of).toBe(name);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+});
 
 describe("the firm's bank accounts", () => {
   it(

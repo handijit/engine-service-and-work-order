@@ -24,15 +24,23 @@ const preset = library({
   ],
 });
 
+// Every test opens a world of its own before it starts: over ten seconds on a busy machine.
+const HOOK_TIMEOUT = 60_000;
 const projects = preset.test?.projects?.map((project) =>
   typeof project === "object" &&
   "test" in project &&
   project.test?.name === "jsdom"
     ? // Rendering whole screens takes a few seconds on a shared CI runner: a looser default.
       mergeConfig(project, {
-        test: { setupFiles: [DOM_SETUP], testTimeout: 30_000 },
+        test: {
+          setupFiles: [DOM_SETUP],
+          testTimeout: 30_000,
+          hookTimeout: HOOK_TIMEOUT,
+        },
       })
-    : project
+    : typeof project === "object"
+      ? mergeConfig(project, { test: { hookTimeout: HOOK_TIMEOUT } })
+      : project
 );
 
 export default mergeConfig(

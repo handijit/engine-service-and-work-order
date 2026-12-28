@@ -231,7 +231,7 @@ describe("billing: the proforma (ux/oto-servis.md 1.2)", () => {
           Number((found[1] as string).replace(/\D/g, ""))
         );
       const [subtotal, vat, gross] = kurus(
-        /<tr><td>(?:Ara toplam[^<]*|KDV|Genel toplam[^<]*)<\/td><td class="num">([^<]*)</g
+        /<tr><td>(?:Mal \/ hizmet[^<]*|KDV[^<]*|Genel toplam)<\/td><td class="num">([^<]*)</g
       ) as [number, number, number];
       const lines = kurus(
         /<tr><td>\d+<\/td>.*?<td class="num">([^<]*)<\/td><\/tr>/g

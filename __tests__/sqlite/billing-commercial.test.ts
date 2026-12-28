@@ -319,7 +319,10 @@ describe("billing: the payers' drafts, the period report and the Settings lists"
           params,
         })
       );
-      expect(excel.fileName).toBe("donem-dokumu-2026-11-01-2026-11-30.xlsx");
+      expect(excel.fileName).toMatchObject({
+        document: "Servis dökümü",
+        detail: "2026-11-01-2026-11-30",
+      });
       expect(excel.tables[0]?.rows.length).toBeGreaterThanOrEqual(2);
     },
     SLOW

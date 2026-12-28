@@ -219,9 +219,12 @@ const SLIP_OBJECT = objectBoxes(KIND_BOX);
  * What a job comes to: its one total (`orderData`'s `totals`); the VAT is written apart only where
  * it was said to come on top of the prices (Teslim et, "KDV dahil" off).
  */
+/** The lines' sum, what is let off and the whole; a slip an earlier version kept says "İndirim". */
 const JOB_TOTAL = `{{#if totals.discount}}
 <tr><td>Ara toplam</td><td class="num">{{totals.before | money}}</td></tr>
-<tr><td>İndirim</td><td class="num">{{totals.discount | money}}</td></tr>{{/if}}
+{{#if totals.letOff}}
+<tr><td>{{totals.discountName}}</td><td class="num">{{totals.letOff | money}}</td></tr>{{else}}
+<tr><td>İndirim</td><td class="num">{{totals.discount | money}}</td></tr>{{/if}}{{/if}}
 {{#if isVatOnTop}}{{#if totals.discount}}{{else}}
 <tr><td>Toplam</td><td class="num">{{totals.net | money}}</td></tr>{{/if}}
 <tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
@@ -623,7 +626,7 @@ const STAFF_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
 {{#each rows as row}}
 <tr><td>{{row.date | day}}</td><td>{{row.kindLabel}}</td><td>{{row.description | default:"–"}}</td><td class="num">{{row.signed | money}}</td><td class="num">{{row.remaining | money}}</td></tr>
 {{else}}
-<tr><td colspan="5" class="hd-muted">Bu dönemde hareket yok.</td></tr>
+<tr><td colspan="8" class="hd-muted">Bu dönemde hareket yok.</td></tr>
 {{/each}}
 </tbody>
 </table>
@@ -657,11 +660,11 @@ const ACCOUNT_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
 </div>
 <div class="hd-section">02 · HAREKETLER</div>
 <table class="hd-table">
-<thead><tr><th>Tarih</th><th>Belge</th><th class="num">Borç</th><th class="num">Ödenen</th><th class="num">Kalan borç</th></tr></thead>
+<thead><tr><th>Tarih</th><th>Tür</th><th>No</th><th>{{aboutLabel}}</th><th>Açıklama</th><th class="num">Tutar</th><th class="num">Ödenen</th><th class="num">Kalan borç</th></tr></thead>
 <tbody>
-<tr><td></td><td>Devreden</td><td class="num"></td><td class="num"></td><td class="num">{{opening}}</td></tr>
+<tr><td></td><td colspan="4">Devreden</td><td class="num"></td><td class="num"></td><td class="num">{{opening}}</td></tr>
 {{#each rows as row}}
-<tr><td>{{row.date | day}}</td><td>{{row.label}}</td><td class="num">{{row.debit | money}}</td><td class="num">{{row.credit | money}}</td><td class="num">{{row.balance}}</td></tr>
+<tr><td>{{row.date | day}}</td><td>{{row.type}}</td><td>{{row.no}}</td><td>{{row.plate}}</td><td>{{row.description}}</td><td class="num">{{#if row.debit}}{{row.debit | money}}{{/if}}</td><td class="num">{{#if row.credit}}{{row.paid | money}}{{/if}}</td><td class="num">{{row.balance}}</td></tr>
 {{else}}
 <tr><td colspan="5" class="hd-muted">Bu dönemde hareket yok.</td></tr>
 {{/each}}
@@ -712,9 +715,8 @@ ${OBJECT_BOXES}
 </tbody>
 </table>
 <table class="hd-totals">
-<tr><td>Ara toplam (KDV hariç)</td><td class="num">{{totals.subtotal | money}}</td></tr>
-<tr><td>KDV</td><td class="num">{{totals.vatTotal | money}}</td></tr>
-<tr><td>Genel toplam (KDV dahil)</td><td class="num">{{totals.grandTotal | money}}</td></tr>
+{{#each breakdown as row}}<tr><td>{{row.label}}</td><td class="num">{{row.amount | money}}</td></tr>
+{{/each}}
 </table>
 <p class="hd-note">Bu belge fatura değildir. {{facts.validUntil | day}} tarihine kadar geçerlidir.</p>
 {{> payment}}

@@ -1,5 +1,7 @@
 import { basename } from "node:path";
 
+import { outputFileName } from "@handijitcom/app-kit";
+import type { OutputName } from "@handijitcom/app-kit";
 import { exportTables } from "@handijitcom/data/sheet";
 import { SERVICE_OUTPUTS } from "@handijitcom/engine-service-and-work-order";
 import type { BackupRequester } from "@handijitcom/engine-service-and-work-order";
@@ -19,9 +21,17 @@ type OutputHandlers = Pick<
 type Printed = {
   readonly html: string;
   readonly title?: string;
+  /** The parts of its file's name. */
+  readonly fileName?: OutputName;
   readonly paper: string;
   readonly widthMm: number;
   readonly heightMm: number;
+};
+
+/** An output's tables with the name of their file. */
+type ExcelFile = {
+  readonly fileName: OutputName;
+  readonly tables: unknown[];
 };
 
 type Entity = { type: string; id: string };
@@ -91,13 +101,16 @@ const documentOf = (printed: Printed, output: string) => ({
   html: printed.html,
   // A designed label names itself ("Araç kabul etiketi"); else the output's first name.
   title: printed.title ?? titleOf(output),
+  ...(printed.fileName === undefined
+    ? {}
+    : { fileName: outputFileName(printed.fileName) }),
   widthMm: printed.widthMm,
   ...(printed.paper.startsWith("receipt")
     ? {}
     : { heightMm: printed.heightMm }),
 });
 
-/** A document's name on screen and as a file: its output's first name ("Fatura"). */
+/** A document's name on screen: its output's first name ("Fatura"). */
 const titleOf = (output: string): string => {
   const spec = SERVICE_OUTPUTS[output as keyof typeof SERVICE_OUTPUTS] as
     { name?: string } | undefined;
@@ -183,17 +196,14 @@ const createOutputHandlers = <Window>({
         : { document: null, error: refusalOf(answer) };
     },
     "outputs:excel": async (item: Omit<Item, "layout">) => {
-      const answer = await op<{ fileName: string; tables: unknown[] }>(
-        "outputs.excel",
-        item
-      );
+      const answer = await op<ExcelFile>("outputs.excel", item);
       if (!answer.ok) return { fileName: null, error: refusalOf(answer) };
-      const file = answer.value as { fileName: string; tables: unknown[] };
+      const file = answer.value as ExcelFile;
       // A report may be asked for as CSV (`params.format`); every other output is Excel.
       const csv = item.params?.format === "csv";
       return saveAs(
         csv ? "CSV dosyasını kaydedin" : "Excel dosyasını kaydedin",
-        file.fileName,
+        outputFileName(file.fileName, csv ? "csv" : "xlsx"),
         csv
           ? { name: "CSV", extensions: ["csv"] }
           : { name: "Excel", extensions: ["xlsx"] },

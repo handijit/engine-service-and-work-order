@@ -258,24 +258,26 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
           expect(html).toContain(choice.label);
           expect(html).not.toContain(choice.value);
         }
-        const excel = valueOf<{ fileName: string; tables: unknown[] }>(
+        const excel = valueOf<{ fileName: object; tables: unknown[] }>(
           world.call("outputs.excel", {
             output: "report",
             record: "service.r16",
             params: { ...params, columns: ["code", "net"] },
           })
         );
-        expect(excel.fileName).toMatch(/\.xlsx$/);
+        expect(excel.fileName).toMatchObject({
+          detail: `2020-01-01-${opened.today}`,
+        });
         expect(excel.tables).toHaveLength(1);
         expect(
-          valueOf<{ fileName: string }>(
+          valueOf<{ fileName: object }>(
             world.call("outputs.excel", {
               output: "report",
               record: "service.r01",
               params: { ...params, format: "csv" },
             })
           ).fileName
-        ).toMatch(/\.csv$/);
+        ).toMatchObject({ document: "Günlük iş özeti" });
 
         // A request left out reads every row; a required period may have one end only.
         expect(

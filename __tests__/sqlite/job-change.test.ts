@@ -72,6 +72,8 @@ const linesOf = (
 ): {
   isVatIncluded: boolean;
   amount: Record<string, number>;
+  discount: object | null;
+  lines: { id: string; version: number; kind: string }[];
   money: Money;
 } => valueOf(world.call("workorder.line.list", { workOrder }));
 
@@ -220,7 +222,7 @@ describe("a job corrected on its own screen", () => {
         amount: { before: 100_000, net: 100_000, vat: 20_000, gross: 120_000 },
         money: { total: 120_000 },
       });
-      valueOf(change(job, { discount: 10_000 }));
+      valueOf(change(job, { discount: { amount: 10_000 } }));
       expect(linesOf(job)).toMatchObject({
         amount: { discount: 10_000, vat: 18_000, gross: 108_000 },
         money: { total: 108_000 },
@@ -233,7 +235,7 @@ describe("a job corrected on its own screen", () => {
           "SELECT payable_amount AS payable, document_discount AS discount FROM commercialdocument_document"
         )
       ).toEqual([{ payable: 108_000, discount: 10_000 }]);
-      expect(refusalOf(change(job, { discount: 0 }))).toMatchObject({
+      expect(refusalOf(change(job, { discount: null }))).toMatchObject({
         reason: "jobLocked",
       });
       expect(
@@ -242,6 +244,246 @@ describe("a job corrected on its own screen", () => {
       // The kilometres are the vehicle's: corrected on a job handed over too.
       valueOf(change(job, { meter: 60_000 }));
       expect(headOf(job).meter?.value).toBe(60_000);
+    },
+    SLOW
+  );
+});
+
+describe("the discount of a whole job", () => {
+  const priced = (unitPrice = 10_000_000): string => {
+    const job = intake(car("34 ABC 123", customer("Ali Can").id).id);
+    setLabour(world, job, { unitPrice });
+    return job;
+  };
+  const part = (job: string, unitPrice: number, more: object = {}): void => {
+    valueOf(
+      world.call("workorder.line.add", {
+        workOrder: job,
+        description: "Kapı",
+        quantity: 10_000,
+        unitPrice,
+        ...more,
+      })
+    );
+  };
+  const insured = (
+    job: string,
+    more: { deductible?: number; cap?: number } = {}
+  ): Row => {
+    const insurer = customer("Güven Sigorta");
+    valueOf(
+      world.call("workorder.coverage.save", {
+        workOrder: job,
+        version: 1,
+        type: "insurance",
+        payer: insurer.id,
+        cap: null,
+        deductible: null,
+        ...more,
+      })
+    );
+    return insurer;
+  };
+
+  it(
+    "takes a percent again as the lines change, and leaves an amount as it is",
+    () => {
+      const job = priced();
+      valueOf(change(job, { discount: { rate: 1000 } }));
+      expect(linesOf(job)).toMatchObject({
+        discount: { rate: 1000 },
+        amount: { discount: 10_000, discountName: "İskonto (%10)" },
+        money: { total: 90_000 },
+      });
+      part(job, 5_000_000);
+      expect(linesOf(job)).toMatchObject({
+        amount: { before: 150_000, discount: 15_000, gross: 135_000 },
+      });
+      valueOf(change(job, { discount: { amount: 10_000 } }));
+      part(job, 5_000_000);
+      expect(linesOf(job)).toMatchObject({
+        discount: { amount: 10_000 },
+        amount: { before: 200_000, discountName: "İskonto", gross: 190_000 },
+      });
+      valueOf(change(job, { discount: null }));
+      expect(linesOf(job)).toMatchObject({
+        discount: null,
+        amount: { discount: 0, gross: 200_000 },
+      });
+    },
+    SLOW
+  );
+
+  it(
+    "keeps the percent when the rest is let off at the delivery, and adds the two",
+    () => {
+      const job = priced();
+      valueOf(change(job, { discount: { rate: 1000 } }));
+      deliver(world, job, {
+        payment: { amount: 80_000, method: "cash" },
+        letOff: true,
+      });
+      expect(linesOf(job)).toMatchObject({
+        discount: { amount: 20_000 },
+        amount: { discount: 20_000, discountName: "İskonto", gross: 80_000 },
+        money: { total: 80_000, remaining: 0 },
+      });
+      expect(
+        world.read(
+          "SELECT rate, amount FROM service_work_order_discount WHERE deleted_at IS NULL"
+        )
+      ).toEqual([{ rate: 1000, amount: 10_000 }]);
+      // Opened again and worked on: the percent of the whole, and what was let off over it.
+      valueOf(
+        world.call("workorder.transition", {
+          id: job,
+          version: rowOf(world.call("workorder.work-order:get", job)).version,
+          transition: "reopen",
+        })
+      );
+      part(job, 10_000_000);
+      expect(linesOf(job).amount).toMatchObject({
+        discount: 30_000,
+        gross: 170_000,
+      });
+    },
+    SLOW
+  );
+
+  it(
+    "is the customer's alone on an insured job, never over their part of it",
+    () => {
+      // The insurer pays 800,00 of the 1.000,00; the customer 200,00 and nothing is let off over it.
+      const job = priced();
+      const insurer = insured(job, { deductible: 20_000 });
+      expect(refusalOf(change(job, { discount: { amount: 50_000 } }))).toEqual(
+        expect.objectContaining({
+          reason: "discountTooMuch",
+          fields: ["discount"],
+        })
+      );
+      valueOf(change(job, { discount: { rate: 5000 } }));
+      expect(linesOf(job)).toMatchObject({
+        amount: { before: 100_000, discount: 10_000, gross: 90_000 },
+        money: { total: 10_000 },
+      });
+      expect(balanceOf(insurer.id)).toBe(80_000);
+      // The job, its debts and its invoices come to the same.
+      deliver(world, job, { invoice: true });
+      expect(
+        world
+          .read<{ payable: number }>(
+            "SELECT payable_amount AS payable FROM commercialdocument_document ORDER BY payable_amount"
+          )
+          .map(({ payable }) => payable)
+      ).toEqual([10_000, 80_000]);
+    },
+    SLOW
+  );
+
+  it(
+    "takes it off every line, each at its VAT",
+    () => {
+      const job = priced();
+      const { id: product } = save(world, "catalog.product", {
+        code: "YAG",
+        name: "Yağ",
+        kind: "stock",
+        unit: "adet",
+        vat_rate: 1000,
+      });
+      part(job, 5_000_000, { product, deductStock: false });
+      valueOf(change(job, { vatIncluded: false }));
+      valueOf(change(job, { discount: { amount: 10_000 } }));
+      // The discount is spread over both, so each takes its own VAT of what is left.
+      const { net, vat = 0, gross } = linesOf(job).amount;
+      expect([net, gross]).toEqual([140_000, 140_000 + vat]);
+      expect(vat).toBeGreaterThan(14_000);
+      expect(vat).toBeLessThan(28_000);
+      expect(moneyOf(job).total).toBe(gross);
+      deliver(world, job, { invoice: true });
+      expect(
+        world.read(
+          "SELECT payable_amount AS payable FROM commercialdocument_document"
+        )
+      ).toEqual([{ payable: gross }]);
+    },
+    SLOW
+  );
+
+  it(
+    "is never over the job, and says why a job handed over or given up keeps its own",
+    () => {
+      const job = priced();
+      expect(refusalOf(change(job, { discount: { amount: 100_001 } }))).toEqual(
+        expect.objectContaining({ reason: "discountTooMuch" })
+      );
+      for (const wrong of [
+        { amount: -1 },
+        { amount: 0 },
+        { rate: 10_001 },
+        { rate: 0 },
+      ])
+        expect(refusalOf(change(job, { discount: wrong })).code).toBe(
+          "INVALID"
+        );
+      // Every line goes: the discount has nothing left to be of.
+      valueOf(change(job, { discount: { rate: 10_000 } }));
+      expect(linesOf(job).amount.gross).toBe(0);
+      valueOf(
+        world.call("workorder.transition", {
+          id: job,
+          version: rowOf(world.call("workorder.work-order:get", job)).version,
+          transition: "cancel",
+        })
+      );
+      expect(
+        (change(job, { discount: null }) as { message: string }).message
+      ).toContain("İptali geri al");
+    },
+    SLOW
+  );
+
+  it(
+    "asks what becomes of the money when it goes under what was taken",
+    () => {
+      const taken = (): string => {
+        const job = priced();
+        valueOf(
+          world.call("billing.deposit.take", {
+            workOrder: job,
+            amount: 90_000,
+            method: "cash",
+          })
+        );
+        return job;
+      };
+      const till = (): unknown =>
+        world.read(
+          "SELECT SUM(amount) AS till FROM treasury_movement WHERE deleted_at IS NULL"
+        )[0]?.till;
+      const job = taken();
+      const less = { discount: { rate: 2000 } };
+      expect(change(job, less)).toMatchObject({
+        ok: false,
+        details: {
+          reason: "moneyAnswer",
+          accept: "money_refunded",
+          refuse: "money_kept",
+        },
+      });
+      // Nothing was written yet.
+      expect(linesOf(job).amount.discount).toBe(0);
+      valueOf(change(job, { ...less, accept: ["money_refunded"] }));
+      expect(moneyOf(job)).toMatchObject({ total: 80_000, toReturn: 0 });
+      expect(till()).toBe(80_000);
+      // Left on the account; what was over already is not asked of again.
+      valueOf(
+        change(job, { discount: { rate: 3000 }, accept: ["money_kept"] })
+      );
+      expect(moneyOf(job)).toMatchObject({ total: 70_000, toReturn: 10_000 });
+      expect(till()).toBe(80_000);
+      valueOf(change(job, { discount: { rate: 2500 } }));
     },
     SLOW
   );
@@ -685,7 +927,7 @@ describe("the odds of a job's own screen", () => {
         payable: 120_000,
         account: firm.id,
       });
-      valueOf(change(jobs[1], { discount: 100_000 }));
+      valueOf(change(jobs[1], { discount: { amount: 100_000 } }));
       expect(deliver(world, jobs[1], { reissue: true }).invoices).toEqual([]);
       expect(balanceOf(account.id)).toBe(120_000);
     },

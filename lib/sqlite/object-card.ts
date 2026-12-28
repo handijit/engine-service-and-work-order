@@ -158,4 +158,17 @@ const registerObjectCode = (world: ServiceWorld): void => {
   );
 };
 
-export { objectCard, registerObjectCode, shownCode };
+/**
+ * What the program calls its objects' identity: one label for all their types ("Plaka"), else the
+ * general "Kimlik no".
+ */
+const objectCodeLabel = (world: ServiceWorld): string => {
+  const [label, ...others] = new Set(
+    world.services.asset.objectTypes
+      .list()
+      .map((type) => type.identity.code.label)
+  );
+  return label === undefined || others.length > 0 ? "Kimlik no" : label;
+};
+
+export { objectCard, objectCodeLabel, registerObjectCode, shownCode };

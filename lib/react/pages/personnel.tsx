@@ -281,9 +281,14 @@ const PersonnelPage = ({
     <>
       <ListPage
         title="Personel"
+        // Every tab has the line: the strip under it stays where it is.
+        subtitle={
+          panel === undefined
+            ? `${monthLabel(month)}: her kişinin hak ettiği, aldığı ve kalan alacağı.`
+            : "Primin nasıl hesaplandığı."
+        }
         {...(panel === undefined
           ? {
-              subtitle: `${monthLabel(month)}: her kişinin hak ettiği, aldığı ve kalan alacağı.`,
               primaryAction: {
                 label: "Ödeme yap",
                 isNew: true,

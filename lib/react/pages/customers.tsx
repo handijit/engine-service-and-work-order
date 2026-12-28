@@ -1,7 +1,7 @@
 import {
   AccountState,
+  ChargeDialog,
   ContentCard,
-  formatBalance,
   ListPage,
   RecordPage,
   StatementTable,
@@ -9,12 +9,15 @@ import {
   useAccountStatus,
   useLanding,
   useNavigation,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
 import type {
+  Charge,
   ListMoreAction,
-  StatementRange,
   StatementRow,
 } from "@handijitcom/app-kit/react";
+import { EVERY_DAY } from "@handijitcom/app-kit";
+import type { Period } from "@handijitcom/app-kit";
 import {
   inSentence,
   intakeOf,
@@ -22,7 +25,6 @@ import {
   recallStatus,
   safekeepingStatus,
   searchHintOf,
-  workOrderStatus,
 } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
@@ -33,18 +35,16 @@ import {
   formatPhone,
   FormGrid,
   FormGridItem,
+  Modal,
   ReadOnlyValue,
   StatusBadge,
   toast,
   UIVariant,
 } from "@handijitcom/ui";
-import type { DataTableColumn } from "@handijitcom/ui";
-import { dateCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import {
-  Reference,
   sayError,
   sentenceOf,
   todayIso,
@@ -54,6 +54,7 @@ import {
   usePhoneSave,
   useRows,
   useService,
+  periodDays,
 } from "../kit";
 import type { Page } from "../kit";
 import { MergeDialog, useMergeBack, useDuplicateWarning } from "./duplicates";
@@ -74,8 +75,18 @@ type SupportState = {
   readonly daysLeft: number;
   readonly isActive: boolean;
 };
-import { listWorkOrders, objectText } from "../views";
+import { listWorkOrders, phoneText } from "../views";
 import type { ObjectRow, WorkOrderRow } from "../views";
+import { useDiscountSave, useJobColumns } from "./job-columns";
+import {
+  lastVisitLabel,
+  objectNameLabel,
+  paymentText,
+  useAccountColumns,
+  useDebtorColumns,
+  useObjectColumns,
+} from "./party-columns";
+import type { AccountRow, Debtor } from "./party-columns";
 import { CollectFor } from "./account";
 import { ContractsTab } from "./contracts";
 import { QuotesTab } from "./quotes";
@@ -119,36 +130,20 @@ type Recall = {
   readonly phone: string | null;
 };
 
-/** A device's name typed in a list of objects; a vehicle's belongs to its card. */
-const deviceNameCell = (save: ReturnType<typeof useCellSave>) =>
-  textCell<ObjectRow>({
-    placeholder: "Ad yazın",
-    value: (row) => row.name,
-    onSave: (row, name) => save(row, { name: name || null }),
-  });
-
-/** A row of the statement (`billing.statement`): its document and amounts. */
+/** A row of the statement (`billing.statement`): its document, its words and its amounts. */
 type StatementLine = {
   readonly id: string;
   readonly date: string;
   readonly document:
-    "workOrder" | "invoice" | "collection" | "opening" | "contract";
+    "workOrder" | "collection" | "opening" | "contract" | "charge";
   readonly documentId: string;
-  readonly number: string;
-  readonly label: string;
+  readonly type: string;
+  readonly no: string;
+  readonly about: { readonly id: string; readonly label: string } | null;
+  readonly description: string;
   readonly debit: number;
   readonly credit: number;
   readonly balance: number;
-};
-
-/** A row of Borçlular (`billing.debtors`). */
-type Debtor = {
-  readonly account: string;
-  readonly name: string;
-  readonly balance: number;
-  readonly oldestOpenDate: string | null;
-  readonly dueDate: string | null;
-  readonly overdueDays: number;
 };
 
 /** What an invoice and its e-document need of the customer (ORTAK §13). */
@@ -171,46 +166,6 @@ const ACCOUNT_FIELDS = [
 /** Asked under "Diğer bilgiler". */
 const MORE_ACCOUNT_FIELDS = ["email", ...INVOICE_FIELDS] as const;
 
-/** A customer's work orders. */
-const useOrderColumns = (): DataTableColumn<WorkOrderRow>[] => {
-  const { term } = useService();
-  const open = useOpen();
-  return [
-    {
-      key: "code",
-      label: "No",
-      isAlwaysVisible: true,
-      render: (row) => row.code,
-    },
-    {
-      key: "object",
-      label: term("object"),
-      render: (row) => (
-        <Reference
-          text={objectText(row)}
-          onOpen={open("object", row.objectId)}
-        />
-      ),
-    },
-    { key: "date", label: "Tarih", render: (row) => formatDate(row.openedOn) },
-    {
-      key: "status",
-      label: "Durum",
-      render: (row) => {
-        const status = workOrderStatus(row.status, term);
-        return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
-      },
-    },
-    {
-      key: "total",
-      label: "Tutar",
-      isMoney: true,
-      readOnly: "computed",
-      render: (row) => formatMoney(row.total),
-    },
-  ];
-};
-
 /**
  * Müşteriler ve araçlar (ListPage): the customers, their objects and the follow-ups (recalls), one
  * search each; a customer's row opens the customer, an object's the object, a follow-up's its
@@ -224,7 +179,6 @@ const CustomersPage = ({
   const { call, term, lower, profile, print, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
-  const open = useOpen();
   // Every customer is a cari (ORTAK §17): the list has its debtors beside it.
   const ownTabs = profile.customerTabs
     .filter((each) =>
@@ -302,8 +256,8 @@ const CustomersPage = ({
     if (isTabGone) land({ view: "customers" }, "replace");
   }, [isTabGone, land]);
   const asked = { search };
-  const accounts = useRows<Account>(
-    "party.account:list",
+  const accounts = useRows<AccountRow>(
+    "party.accounts.view",
     tab === "customers" ? asked : null,
     [round]
   );
@@ -356,6 +310,13 @@ const CustomersPage = ({
           ? objects
           : recalls;
   const rowsCount = current.rows.length;
+  const accountColumns = useAccountColumns(accounts.rows, saveCustomer);
+  const debtorColumns = useDebtorColumns(debtors.rows);
+  const objectColumns = useObjectColumns({
+    rows: objects.rows,
+    save: saveObject,
+    saveOwner,
+  });
   const label = (id: string): string =>
     id === "customers"
       ? "Müşteriler"
@@ -576,60 +537,19 @@ const CustomersPage = ({
         testId="customers"
       >
         {tab === "customers" ? (
-          <DataTable<Account>
+          <DataTable<AccountRow>
             label="Müşteriler"
-            rows={accounts.data?.rows ?? []}
+            rows={accounts.rows}
             getRowKey={(row) => row.id}
             onRowActivate={(row) =>
               navigation.navigate({ view: "customer", id: row.id })
             }
-            columns={[
-              {
-                key: "name",
-                label: "Ad",
-                isAlwaysVisible: true,
-                render: (row) => row.name,
-              },
-              {
-                key: "phone",
-                label: "Telefon",
-                className: "hd-service-nowrap",
-                render: (row) =>
-                  row.phone === null ? null : formatPhone(row.phone),
-                edit: textCell({
-                  type: "tel",
-                  placeholder: "Telefon ekleyin",
-                  value: (row) => row.phone ?? "",
-                  onSave: (row, phone) =>
-                    saveCustomer(row, { phone: phone || null }),
-                }),
-              },
-              {
-                key: "email",
-                label: "E-posta",
-                render: (row) => row.email,
-                edit: textCell({
-                  type: "email",
-                  placeholder: "E-posta ekleyin",
-                  value: (row) => row.email ?? "",
-                  onSave: (row, email) =>
-                    saveCustomer(row, { email: email || null }),
-                }),
-              },
-              {
-                key: "balance",
-                label: "Borç",
-                // "X TL borçlu", "X TL alacaklı" or "—": the state in words, not a bare amount.
-                isNumeric: true,
-                readOnly: "computed",
-                render: (row) => formatBalance(row.balance ?? 0),
-              },
-            ]}
+            columns={accountColumns}
           />
         ) : tab === "debtors" ? (
           <DataTable<Debtor>
             label="Borçlular"
-            rows={debtors.data?.rows ?? []}
+            rows={debtors.rows}
             getRowKey={(row) => row.account}
             onRowActivate={(row) =>
               navigation.navigate({
@@ -638,144 +558,18 @@ const CustomersPage = ({
                 tab: "account",
               })
             }
-            columns={[
-              {
-                key: "name",
-                label: "Müşteri",
-                isAlwaysVisible: true,
-                render: (row) => (
-                  <Reference
-                    text={row.name}
-                    onOpen={open("customer", row.account)}
-                  />
-                ),
-              },
-              {
-                key: "balance",
-                label: "Borç",
-                isNumeric: true,
-                readOnly: "computed",
-                // An overdue debt in the problem colour (ORTAK §17), the rest as words.
-                render: (row) =>
-                  row.overdueDays > 0 ? (
-                    <StatusBadge tone="danger">
-                      {formatBalance(row.balance)}
-                    </StatusBadge>
-                  ) : (
-                    formatBalance(row.balance)
-                  ),
-              },
-              {
-                key: "oldest",
-                label: "En eski açık borç",
-                render: (row) =>
-                  row.oldestOpenDate === null
-                    ? "–"
-                    : formatDate(row.oldestOpenDate),
-              },
-              {
-                key: "due",
-                label: "Vade",
-                render: (row) =>
-                  row.dueDate === null ? "–" : formatDate(row.dueDate),
-              },
-              {
-                key: "late",
-                label: "Gecikme (gün)",
-                isNumeric: true,
-                readOnly: "computed",
-                render: (row) =>
-                  row.overdueDays > 0 ? (
-                    <StatusBadge tone="danger">
-                      {`${String(row.overdueDays)} gün`}
-                    </StatusBadge>
-                  ) : (
-                    "–"
-                  ),
-              },
-            ]}
+            columns={debtorColumns}
           />
         ) : tab === "objects" ? (
           <DataTable<ObjectRow>
             label={term("object.plural")}
-            rows={objects.data?.rows ?? []}
+            rows={objects.rows}
             getRowKey={(row) => row.id}
             onRowActivate={(row) =>
               navigation.navigate({ view: "object", id: row.id })
             }
             columns={[
-              {
-                key: "code",
-                label: identity.codeLabel,
-                isAlwaysVisible: true,
-                render: (row) => row.code,
-              },
-              {
-                key: "name",
-                label: intakeNameLabel(identity.isVehicle),
-                // A vehicle's make and model are its card's fields, changed on its page.
-                ...(identity.isVehicle
-                  ? { readOnly: "page" as const }
-                  : { edit: deviceNameCell(saveObject) }),
-                render: (row) => row.name,
-              },
-              ...(addsObjects
-                ? [
-                    {
-                      key: "type",
-                      label: "Tür",
-                      render: (row: ObjectRow) => row.type,
-                    },
-                    {
-                      key: "warranty",
-                      label: "Garanti bitişi",
-                      render: (row: ObjectRow) =>
-                        row.warrantyEndsOn === null
-                          ? null
-                          : formatDate(row.warrantyEndsOn),
-                      edit: dateCell<ObjectRow>({
-                        value: (row) => row.warrantyEndsOn,
-                        onSave: (row, day) =>
-                          saveObject(row, { warranty_ends_on: day }),
-                      }),
-                    },
-                  ]
-                : []),
-              {
-                key: "owner",
-                label: "Müşteri",
-                render: (row) => (
-                  <Reference
-                    text={row.owner}
-                    onOpen={open("customer", row.ownerId)}
-                  />
-                ),
-              },
-              {
-                key: "phone",
-                label: "Telefon",
-                className: "hd-service-nowrap",
-                render: (row) =>
-                  row.phone === "" ? null : formatPhone(row.phone),
-                // The customer's own phone, wherever it is written.
-                edit: textCell({
-                  type: "tel",
-                  placeholder: "Telefon ekleyin",
-                  value: (row) => row.phone,
-                  canEdit: (row) => row.ownerId !== null,
-                  onSave: (row, phone) =>
-                    saveOwner(
-                      { id: row.ownerId as string, version: row.ownerVersion },
-                      { phone: phone || null }
-                    ),
-                }),
-              },
-              {
-                key: "last",
-                label: lastVisitLabel(profile.intake === undefined),
-                render: (row) =>
-                  row.lastVisit === null ? "–" : formatDate(row.lastVisit),
-              },
+              ...objectColumns,
               ...(profile.qualityClasses === true
                 ? [
                     {
@@ -922,30 +716,128 @@ const CustomersPage = ({
   );
 };
 
-/**
- * An object's last job: its last visit to the shop, or, in a program without an intake (the
- * technician goes to the device), its last service.
- */
-const lastVisitLabel = (isField: boolean): string =>
-  isField ? "Son servis" : "Son gelişi";
-
-const intakeNameLabel = (isVehicle: boolean): string =>
-  isVehicle ? "Marka ve model" : "Model";
-
 /** This month up to today: a period report's days. */
 const monthOf = (): { from: string; to: string } => {
   const today = todayIso();
   return { from: `${today.slice(0, 8)}01`, to: today };
 };
 
-/** The statement's first range: from the first day of last month up to today (two months). */
-const statementRange = (): StatementRange => {
-  const today = todayIso();
-  const [year, month] = today.split("-").map(Number) as [number, number];
-  const first = new Date(Date.UTC(year, month - 2, 1))
-    .toISOString()
-    .slice(0, 10);
-  return { from: first, to: today };
+type Fact = readonly [
+  label: string,
+  value: string | null,
+  onOpen?: (() => void) | undefined,
+];
+const factCells = (of: readonly Fact[]): ReactElement[] =>
+  of
+    .filter(([, value]) => value !== null && value !== "")
+    .map(([label, value, onOpen]) => (
+      <FormGridItem key={label} span={4}>
+        <ReadOnlyValue
+          label={label}
+          value={value}
+          {...(onOpen === undefined ? {} : { onOpen })}
+        />
+      </FormGridItem>
+    ));
+/** What is known of a record, field by field: nothing is drawn for what is not written. */
+const Facts = ({ of }: { readonly of: readonly Fact[] }): ReactElement => (
+  <FormGrid>{factCells(of)}</FormGrid>
+);
+
+/**
+ * A debt written by hand, opened from the statement: corrected, or taken off the account with the
+ * way back in the message.
+ */
+const ChargeCard = ({
+  line,
+  party,
+  onClose,
+  onDone,
+}: {
+  readonly line: StatementLine;
+  readonly party: string;
+  readonly onClose: () => void;
+  readonly onDone: () => void;
+}): ReactElement => {
+  const { ask, call } = useService();
+  const [isCorrecting, setCorrecting] = useState(false);
+  const charge = line.documentId;
+  /** Puts back what stood before a change or a removal. */
+  const undo = (before: Charge): void => {
+    const { amount, date, description } = before;
+    call("party.charge.change", {
+      charge,
+      amount,
+      date,
+      description,
+      accept: ["collected"],
+    }).then(onDone, (cause: unknown) => toast.error(sayError(cause)));
+  };
+  const said = (text: string, before: Charge): void => {
+    toast.success(text, {
+      action: { label: "Geri al", onClick: () => undo(before) },
+    });
+    onDone();
+  };
+  if (isCorrecting)
+    return (
+      <ChargeDialog
+        party={party}
+        today={todayIso()}
+        value={{
+          amount: line.debit,
+          date: line.date,
+          description: line.description,
+        }}
+        onClose={onClose}
+        onSave={async (written) => {
+          const before = await ask<Charge>("party.charge.change", {
+            charge,
+            ...written,
+          });
+          if (before !== undefined) said("Borç düzeltildi.", before);
+        }}
+      />
+    );
+  const remove = async (): Promise<void> => {
+    try {
+      const before = await ask<Charge>("party.charge.reverse", { charge });
+      if (before !== undefined)
+        said(`${formatMoney(before.amount)} borç silindi.`, before);
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+  };
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={`Borç · ${party}`}
+      testId="charge-card"
+      footer={
+        <>
+          <WriteButton
+            type="button"
+            variant={UIVariant.SECONDARY}
+            onClick={remove}
+          >
+            Sil
+          </WriteButton>
+          <WriteButton type="button" onClick={() => setCorrecting(true)}>
+            Düzelt
+          </WriteButton>
+        </>
+      }
+    >
+      <Facts
+        of={[
+          ["Tutar", formatMoney(line.debit)],
+          ["Tarih", formatDate(line.date)],
+          ["Açıklama", line.description],
+        ]}
+      />
+    </Modal>
+  );
 };
 
 /**
@@ -963,21 +855,25 @@ const CustomerPage = ({
 }): ReactElement => {
   const { call, term, profile, print, excel } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const land = useLanding<ServiceRoute>();
   const [tab, setTab] = useState(initialTab ?? "summary");
   const [dialog, setDialog] = useState<
-    "edit" | "collect" | "object" | "merge" | "remove" | null
+    "edit" | "collect" | "charge" | "object" | "merge" | "remove" | null
   >(null);
   const [round, setRound] = useState(0);
   const mergeBack = useMergeBack(id, round, () =>
     setRound((value) => value + 1)
   );
-  const [range, setRange] = useState<StatementRange>(statementRange);
-  const orderColumns = useOrderColumns();
+  // Every movement until the user narrows it.
+  const [range, setRange] = useState<Period>(EVERY_DAY);
+  /** The debt written by hand the statement's row was opened with. */
+  const [charge, setCharge] = useState<StatementLine | null>(null);
   const identity = objectIdentity(profile);
   const load = useLoad(async () => {
-    const [account, objects, orders, state] = await Promise.all([
+    const [account, seen, objects, orders, state] = await Promise.all([
       call<Account>("party.account:get", id),
+      call<Page<AccountRow>>("party.accounts.view", { id }),
       call<Page<ObjectRow>>("workorder.view.objects", {
         owner: id,
         limit: 1000,
@@ -985,9 +881,27 @@ const CustomerPage = ({
       listWorkOrders(call, { account: id, limit: 1000 }),
       call<AccountStateRow>("billing.account.state", { account: id }),
     ]);
-    return { account, objects: objects.rows, orders: orders.rows, state };
+    return {
+      account,
+      figures: seen.rows[0] ?? null,
+      objects: objects.rows,
+      orders: orders.rows,
+      state,
+    };
   }, [id, round]);
   const saveObject = useCellSave("asset.object", load.reload);
+  const saveDiscount = useDiscountSave(() => setRound((value) => value + 1));
+  const orderColumns = useJobColumns({
+    rows: load.data?.orders ?? [],
+    without: ["customer"],
+    onDiscount: saveDiscount,
+  });
+  const objectColumns = useObjectColumns({
+    rows: load.data?.objects ?? [],
+    save: saveObject,
+    isOfOwner: true,
+  });
+  const days = periodDays(range);
   const statement = useLoad(
     () =>
       tab === "account"
@@ -995,14 +909,14 @@ const CustomerPage = ({
             "billing.statement",
             {
               account: id,
-              from: range.from,
-              to: range.to,
+              ...days,
             }
           )
         : Promise.resolve({ opening: 0, rows: [] as StatementLine[] }),
     [id, round, tab, range.from, range.to]
   );
   const account = load.data?.account ?? null;
+  const figures = load.data?.figures ?? null;
   const state = load.data?.state ?? null;
   const balance = {
     balance: state?.balance ?? account?.balance ?? 0,
@@ -1020,12 +934,14 @@ const CustomerPage = ({
       // A contract's fee charged and still open (ORTAK §17).
       { label: "Sözleşme bedelleri", amount: state?.contracts ?? 0 },
       { label: "Devir", amount: state?.opening ?? 0 },
+      { label: "Elle yazılan borç", amount: state?.charges ?? 0 },
       // Only what it is made of is said.
     ].filter(({ amount }) => amount !== 0),
   };
   const status = useAccountStatus(balance);
   const owes = balance.balance > 0;
-  const intake = (): void => navigation.navigate({ view: "intake" });
+  const intake = (): void =>
+    navigation.navigate({ view: "intake", customer: id });
   // The next step when nothing is owed: the intake, else (a program without one) a new object.
   const start =
     profile.intake === undefined
@@ -1036,6 +952,7 @@ const CustomerPage = ({
       : { label: profile.intake.title, onClick: intake };
   const reload = (): void => {
     setDialog(null);
+    setCharge(null);
     setRound((value) => value + 1);
   };
   /**
@@ -1045,9 +962,10 @@ const CustomerPage = ({
   const rowOf = (line: StatementLine): StatementRow => ({
     id: line.id,
     date: line.date,
-    // The link reads as the page it opens names it (TASARIM §6): the document's own number.
+    type: line.type,
     document: {
-      label: line.number,
+      // One without a number is opened by its name.
+      label: line.no === "" ? line.type : line.no,
       onOpen:
         line.document === "workOrder"
           ? () =>
@@ -1060,8 +978,20 @@ const CustomerPage = ({
                     view: "contract",
                     id: line.documentId,
                   })
-              : () => setDialog("edit"),
+              : line.document === "charge"
+                ? () => setCharge(line)
+                : () => setDialog("edit"),
     },
+    about:
+      line.about === null
+        ? null
+        : {
+            label: line.about.label,
+            ...(open("object", line.about.id) === undefined
+              ? {}
+              : { onOpen: open("object", line.about.id) as () => void }),
+          },
+    description: line.description,
     debit: line.debit,
     credit: line.credit,
     balance: line.balance,
@@ -1095,6 +1025,12 @@ const CustomerPage = ({
           ...(owes
             ? [{ id: "intake", label: start.label, onSelect: start.onClick }]
             : []),
+          {
+            id: "charge",
+            label: "Borç yaz",
+            isWrite: true,
+            onSelect: () => setDialog("charge"),
+          },
           { id: "edit", label: "Düzenle", onSelect: () => setDialog("edit") },
           {
             id: "period",
@@ -1149,62 +1085,49 @@ const CustomerPage = ({
                     <AccountState balance={balance} />
                   </ContentCard>
                   <ContentCard title="Bilgiler">
-                    <FormGrid>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue label="Ad" value={account.name} />
-                      </FormGridItem>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue
-                          label="Telefon"
-                          value={
-                            account.phone === null
-                              ? "–"
-                              : formatPhone(account.phone)
-                          }
-                        />
-                      </FormGridItem>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue
-                          label="E-posta"
-                          value={account.email ?? "–"}
-                        />
-                      </FormGridItem>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue
-                          label="Vergi ya da kimlik no"
-                          value={account.tax_number ?? "–"}
-                        />
-                      </FormGridItem>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue
-                          label="Vergi dairesi"
-                          value={account.tax_office ?? "–"}
-                        />
-                      </FormGridItem>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue
-                          label="Adres"
-                          value={
-                            [account.address, account.district, account.city]
-                              .filter(
-                                (part): part is string =>
-                                  typeof part === "string" && part !== ""
-                              )
-                              .join(", ") || "–"
-                          }
-                        />
-                      </FormGridItem>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue
-                          label="e-Fatura"
-                          value={
-                            account.e_invoice === true
-                              ? "e-Fatura mükellefi"
-                              : "e-Arşiv (mükellef değil)"
-                          }
-                        />
-                      </FormGridItem>
-                    </FormGrid>
+                    <Facts
+                      of={[
+                        ["Telefon", phoneText(account.phone)],
+                        [
+                          term("object.plural"),
+                          (figures?.codes ?? []).join(", "),
+                        ],
+                        [
+                          "Son ödeme",
+                          figures?.lastPayment == null
+                            ? ""
+                            : paymentText(figures.lastPayment),
+                        ],
+                        [
+                          "Toplam ciro",
+                          (figures?.turnover ?? 0) === 0
+                            ? ""
+                            : formatMoney(figures?.turnover ?? 0),
+                        ],
+                        ["Son iş", figures?.lastJob?.work ?? ""],
+                        [
+                          lastVisitLabel(profile.intake === undefined),
+                          figures?.lastJob == null
+                            ? ""
+                            : formatDate(figures.lastJob.day),
+                        ],
+                        ["E-posta", account.email ?? ""],
+                        ["Vergi ya da kimlik no", account.tax_number ?? ""],
+                        ["Vergi dairesi", account.tax_office ?? ""],
+                        [
+                          "Adres",
+                          [account.address, account.district, account.city]
+                            .filter(Boolean)
+                            .join(", "),
+                        ],
+                        [
+                          "e-Fatura",
+                          account.e_invoice === true
+                            ? "e-Fatura mükellefi"
+                            : "",
+                        ],
+                      ]}
+                    />
                   </ContentCard>
                 </>
               ),
@@ -1222,29 +1145,7 @@ const CustomerPage = ({
                   navigation.navigate({ view: "object", id: row.id })
                 }
                 emptyMessage={`Kayıtlı ${term("object").toLocaleLowerCase("tr-TR")} yok.`}
-                columns={[
-                  {
-                    key: "code",
-                    label: identity.codeLabel,
-                    isAlwaysVisible: true,
-                    render: (row) => row.code,
-                  },
-                  {
-                    key: "name",
-                    label: intakeNameLabel(identity.isVehicle),
-                    // A vehicle's make and model are its card's fields, changed on its page.
-                    ...(identity.isVehicle
-                      ? { readOnly: "page" as const }
-                      : { edit: deviceNameCell(saveObject) }),
-                    render: (row) => row.name,
-                  },
-                  {
-                    key: "last",
-                    label: lastVisitLabel(profile.intake === undefined),
-                    render: (row) =>
-                      row.lastVisit === null ? "–" : formatDate(row.lastVisit),
-                  },
-                ]}
+                columns={objectColumns}
               />
             ),
           },
@@ -1275,25 +1176,25 @@ const CustomerPage = ({
                 rows={(statement.data?.rows ?? []).map(rowOf)}
                 opening={statement.data?.opening ?? 0}
                 range={range}
+                aboutLabel={identity.codeLabel}
                 onRangeChange={setRange}
                 onPrint={(chosen) =>
                   print({
                     output: "account-statement",
                     record: id,
-                    params: { from: chosen.from, to: chosen.to },
+                    params: periodDays(chosen),
                   })
                 }
                 onExport={(chosen) =>
                   excel({
                     output: "account-statement",
                     record: id,
-                    params: { from: chosen.from, to: chosen.to },
+                    params: periodDays(chosen),
                   })
                 }
                 isLoading={statement.isLoading}
                 error={statement.error}
                 onRetry={statement.reload}
-                emptyText="Bu tarihler arasında hareket yok."
                 testId="customer-statement"
               />
             ),
@@ -1335,6 +1236,26 @@ const CustomerPage = ({
           }}
         />
       ) : null}
+      {dialog === "charge" && account !== null ? (
+        <ChargeDialog
+          party={account.name}
+          today={todayIso()}
+          onClose={() => setDialog(null)}
+          onSave={async (written) => {
+            await call("party.charge", { account: id, ...written });
+            toast.success(`${formatMoney(written.amount)} borç yazıldı.`);
+            reload();
+          }}
+        />
+      ) : null}
+      {charge === null || account === null ? null : (
+        <ChargeCard
+          line={charge}
+          party={account.name}
+          onClose={() => setCharge(null)}
+          onDone={reload}
+        />
+      )}
       {dialog === "collect" && account !== null ? (
         <CollectFor
           target={{ account: id }}
@@ -1386,8 +1307,8 @@ const VEHICLE_DAY_FIELDS = [
 /** A device's card in a program with an intake: what the intake wrote, and its second number. */
 const DEVICE_FIELDS = ["code", "name", "second_code", "owner"] as const;
 
-const dayText = (day: string | null): string =>
-  day === null ? "–" : formatDate(day);
+const dayOf = (day: string | null): string =>
+  day === null ? "" : formatDate(day);
 
 /**
  * An object (RecordPage): Özet, its history (the work orders) and, with the tyre hotel on, its
@@ -1404,7 +1325,7 @@ const ObjectPage = ({
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const printCard = usePrintCard();
-  const [tab, setTab] = useState(initialTab ?? "summary");
+  const [tab, setTab] = useState(initialTab ?? "history");
   const [releasing, setReleasing] = useState<KeptItem | null>(null);
   const [isEditing, setEditing] = useState(false);
   const [isRemoving, setRemoving] = useState(false);
@@ -1460,9 +1381,23 @@ const ObjectPage = ({
         {...(object === null
           ? {}
           : {
+              ...(object.remaining === 0
+                ? {}
+                : {
+                    status: {
+                      label: `Kalan ${formatMoney(object.remaining)}`,
+                      tone: "danger" as const,
+                    },
+                  }),
               meta: [
                 object.owner,
                 object.phone === "" ? null : formatPhone(object.phone),
+                object.meter === null
+                  ? null
+                  : `${object.meter.toLocaleString("tr-TR")} km`,
+                object.spent === 0
+                  ? null
+                  : `Toplam ${formatMoney(object.spent)}`,
               ]
                 .filter(Boolean)
                 .join(" · "),
@@ -1549,95 +1484,61 @@ const ObjectPage = ({
         onRetry={load.reload}
         testId="object"
         tabs={[
+          // What was done to it is what its page is opened for.
+          {
+            id: "history",
+            label: "Geçmiş",
+            count: load.data?.orders.length ?? 0,
+            frame: "cards" as const,
+            content: (
+              <TableCard>
+                <VehicleHistory object={id} />
+              </TableCard>
+            ),
+          },
           {
             id: "summary",
             label: "Özet",
             content:
               object === null ? null : (
                 <FormGrid>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label={
-                        device.data?.type.identityLabel ?? identity.codeLabel
-                      }
-                      value={object.code}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label={intakeNameLabel(identity.isVehicle)}
-                      value={object.name || "–"}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Müşteri"
-                      value={object.owner || "–"}
-                      onOpen={open("customer", object.ownerId)}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label={lastVisitLabel(profile.intake === undefined)}
-                      value={
-                        object.lastVisit === null
-                          ? "–"
-                          : formatDate(object.lastVisit)
-                      }
-                    />
-                  </FormGridItem>
-                  {isVehicle && own !== null
-                    ? (
-                        [
-                          ["Model yılı", own.model_year?.toString() ?? "–"],
-                          ["Renk", own.color ?? "–"],
-                          ["Şasi no", own.vin ?? "–"],
-                          ["Muayene bitişi", dayText(own.inspection_due_on)],
+                  {factCells([
+                    [
+                      device.data?.type.identityLabel ?? identity.codeLabel,
+                      object.code,
+                    ],
+                    [objectNameLabel(identity.isVehicle), object.name],
+                    ["Müşteri", object.owner, open("customer", object.ownerId)],
+                    [
+                      lastVisitLabel(profile.intake === undefined),
+                      dayOf(object.lastVisit),
+                    ],
+                    ...(isVehicle && own !== null
+                      ? ([
+                          ["Model yılı", own.model_year?.toString() ?? ""],
+                          ["Renk", own.color ?? ""],
+                          ["Şasi no", own.vin ?? ""],
+                          ["Muayene bitişi", dayOf(own.inspection_due_on)],
                           [
                             "Trafik sigortası bitişi",
-                            dayText(own.traffic_insurance_ends_on),
+                            dayOf(own.traffic_insurance_ends_on),
                           ],
-                          ["Kasko bitişi", dayText(own.casco_ends_on)],
-                        ] as const
-                      ).map(([label, value]) => (
-                        <FormGridItem key={label} span={4}>
-                          <ReadOnlyValue label={label} value={value} />
-                        </FormGridItem>
-                      ))
-                    : null}
+                          ["Kasko bitişi", dayOf(own.casco_ends_on)],
+                        ] as const)
+                      : []),
+                    ...(device.data === null
+                      ? []
+                      : ([
+                          ["Tür", device.data.type.name],
+                          ["Kurulum tarihi", dayOf(device.data.inServiceOn)],
+                          ["Garanti bitişi", dayOf(device.data.warrantyEndsOn)],
+                        ] as const)),
+                  ])}
                   {profile.qualityClasses === true ? (
                     <SupportPeriodFields object={object.id} />
                   ) : null}
                   {device.data === null ? null : (
-                    <>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue
-                          label="Tür"
-                          value={device.data.type.name}
-                        />
-                      </FormGridItem>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue
-                          label="Kurulum tarihi"
-                          value={
-                            device.data.inServiceOn === null
-                              ? "–"
-                              : formatDate(device.data.inServiceOn)
-                          }
-                        />
-                      </FormGridItem>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue
-                          label="Garanti bitişi"
-                          value={
-                            device.data.warrantyEndsOn === null
-                              ? "–"
-                              : formatDate(device.data.warrantyEndsOn)
-                          }
-                        />
-                      </FormGridItem>
-                      <DeviceFields device={device.data} />
-                    </>
+                    <DeviceFields device={device.data} />
                   )}
                   {hasMaintenance ? (
                     <FormGridItem span={12}>
@@ -1646,12 +1547,6 @@ const ObjectPage = ({
                   ) : null}
                 </FormGrid>
               ),
-          },
-          {
-            id: "history",
-            label: "Geçmiş",
-            count: load.data?.orders.length ?? 0,
-            content: <VehicleHistory object={id} />,
           },
           // A device's measurements over its visits (its type's forms).
           ...(isDevice

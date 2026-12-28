@@ -24,4 +24,14 @@ const costMissing = (alias: string): string =>
                 JOIN stock_warehouse w ON w.id = s.warehouse_id
                 WHERE s.variant_id = cv.id AND w.kind <> 'virtual') > 0))))`;
 
-export { costMissing, costOf };
+/**
+ * Whether a product (`alias`) has less on hand, its real warehouses summed as the parts list shows
+ * it, than its least stock: 1 or 0. A part without a least stock is never low.
+ */
+const lowStock = (alias: string): string =>
+  `EXISTS (SELECT 1 FROM stock_item_policy ip JOIN product_variant lv ON lv.id = ip.variant_id
+    WHERE lv.product_id = ${alias}.id AND ip.deleted_at IS NULL AND ip.min_qty > COALESCE((
+      SELECT SUM(ls.quantity) FROM stock_summary ls JOIN stock_warehouse lw ON lw.id = ls.warehouse_id
+       WHERE ls.variant_id = lv.id AND lw.kind <> 'virtual'), 0))`;
+
+export { costMissing, costOf, lowStock };

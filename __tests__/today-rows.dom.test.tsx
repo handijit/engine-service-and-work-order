@@ -58,7 +58,6 @@ const LABEL = "LT-1";
 
 let world: TestWorld;
 let ids: Record<"customer" | "object" | "set" | "job", string>;
-let jobCode: string;
 /** One vehicle with a set that goes out today and an open job. */
 beforeEach(() => {
   setClock();
@@ -88,7 +87,6 @@ beforeEach(() => {
     object: car.object,
     complaint: "Fren sesi",
   });
-  jobCode = String(job.code);
   ids = {
     customer: account.id,
     object: String(car.object),
@@ -152,8 +150,7 @@ const ROWS = [
   ["storage", "the set's label", LABEL, "storage-item", "set"],
   ["storage", "the vehicle's plate", PLATE, "object", "object"],
   ["storage", "the owner", CUSTOMER, "customer", "customer"],
-  // ux/oto-servis.md 1: a job's row is the job, its plate opens it as its number does.
-  ["work-orders", "the job's number", null, "work-order", "job"],
+  // ux/oto-servis.md 1: a job's row is the job, known by what came in.
   ["work-orders", "the job's plate", PLATE, "work-order", "job"],
   ["work-orders", "the customer", CUSTOMER, "customer", "customer"],
 ] as const;
@@ -163,14 +160,13 @@ describe("Bugün's rows", () => {
     "%s: %s opens its own record",
     async (nextUp, _what, name, view, record) => {
       const route = show(nextUp);
-      const label = name ?? jobCode;
       const row = await waitFor(() => {
         const found = document.querySelector<HTMLElement>(".hd-home__row");
         expect(found).not.toBeNull();
         return found as HTMLElement;
       });
       const link = [...row.querySelectorAll<HTMLElement>("a, button")].find(
-        (each) => each.textContent?.startsWith(label)
+        (each) => each.textContent?.startsWith(name)
       );
       fireEvent.click(link as HTMLElement);
       await waitFor(() => expect(route()).toEqual({ view, id: ids[record] }));

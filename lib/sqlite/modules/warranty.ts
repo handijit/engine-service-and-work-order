@@ -1,5 +1,4 @@
 import { uniqueKey } from "@handijitcom/data";
-import { slugify } from "@handijitcom/tr";
 import type { DataTable } from "@handijitcom/data";
 import { createStore } from "@handijitcom/data/sqlite";
 import { addMonths } from "@handijitcom/domain-asset";
@@ -272,7 +271,6 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           ]),
         };
         return {
-          fileName: `hakedis-${slugify(brand.name)}-${month}.xlsx`,
           tables: [table],
         };
       },

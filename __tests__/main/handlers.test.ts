@@ -154,6 +154,7 @@ describe("main's handlers of a service program", () => {
       value: {
         ...printed.value,
         title: "Araç kabul etiketi",
+        fileName: { of: "34 ORN 100", document: "Etiket" },
         paper: "label-60x40",
         widthMm: 60,
         heightMm: 40,
@@ -166,7 +167,12 @@ describe("main's handlers of a service program", () => {
         ],
       })) as { document: { title: string } }
     ).toMatchObject({
-      document: { title: "Araç kabul etiketi", heightMm: 40 },
+      document: {
+        title: "Araç kabul etiketi",
+        // What its PDF is offered as.
+        fileName: "34-orn-100-etiket",
+        heightMm: 40,
+      },
     });
     // Several records merge into one document; an unknown output says its name as it is.
     request.mockResolvedValueOnce(printed as never);
@@ -193,7 +199,7 @@ describe("main's handlers of a service program", () => {
     request.mockResolvedValueOnce({
       ok: true,
       value: {
-        fileName: "siparis.xlsx",
+        fileName: { of: "Yılmaz", document: "Sipariş", detail: "SAS1" },
         tables: [
           { name: "Sipariş", columns: [{ header: "Kod" }], rows: [["A"]] },
         ],
@@ -210,7 +216,7 @@ describe("main's handlers of a service program", () => {
     request.mockResolvedValueOnce({
       ok: true,
       value: {
-        fileName: "Açık işler.csv",
+        fileName: { document: "Açık işler", detail: "2026-12-28" },
         tables: [
           { name: "Rapor", columns: [{ header: "Kod" }], rows: [["A"]] },
         ],
@@ -229,13 +235,13 @@ describe("main's handlers of a service program", () => {
     ).toEqual({ fileName: "Açık işler.csv", error: null });
     expect(dialog.showSaveDialog).toHaveBeenLastCalledWith(expect.anything(), {
       title: "CSV dosyasını kaydedin",
-      defaultPath: "Açık işler.csv",
+      defaultPath: "acik-isler-2026-12-28.csv",
       filters: [{ name: "CSV", extensions: ["csv"] }],
     });
     // The save dialog closed: nothing written.
     request.mockResolvedValueOnce({
       ok: true,
-      value: { fileName: "siparis.xlsx", tables: [] },
+      value: { fileName: { document: "Sipariş" }, tables: [] },
     } as never);
     dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true });
     expect(

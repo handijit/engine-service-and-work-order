@@ -5,6 +5,7 @@ import {
   WriteButton,
 } from "@handijitcom/app-kit/react";
 import { formatPct, formatQuantity } from "@handijitcom/app-kit";
+import type { Discount } from "@handijitcom/app-kit";
 import { withoutVat } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
@@ -19,7 +20,6 @@ import {
   Select,
   Textarea,
   toast,
-  TotalsList,
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
@@ -37,13 +37,15 @@ import {
   textCell,
   useDraftRows,
 } from "@handijitcom/ui/table-cells";
-import type { ComponentProps, ReactElement, RefObject } from "react";
+import type { ReactElement, RefObject } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Reference, sayError, useOpen, useService } from "../kit";
+import { savedWork } from "../saved-work";
 import type { Page } from "../kit";
 import { classLabel, useQualityClasses } from "../quality";
 import { useSearch } from "../use-search";
+import { JobTotals } from "./job-totals";
 import { useTyped } from "./use-typed";
 
 /**
@@ -107,9 +109,13 @@ type JobLines = {
   readonly amount: {
     readonly before: number;
     readonly discount: number;
+    /** "İskonto (%10)", "İskonto". */
+    readonly discountName: string;
     readonly vat: number;
     readonly gross: number;
   };
+  /** The discount as it was typed: a percent, or what it comes to. */
+  readonly discount: Discount | null;
   readonly money: JobMoney;
   readonly warehouses: readonly {
     readonly id: string;
@@ -835,14 +841,6 @@ const LabourFields = ({
       () => setStaff([])
     );
   }, [call]);
-  const discount = useTyped<number | null>(
-    work.data?.amount.discount || null,
-    (kurus) =>
-      write(() =>
-        call("workorder.change", { workOrder, discount: kurus ?? 0 })
-      ),
-    "İndirim"
-  );
   const amount = useTyped<number | null>(
     labour === undefined || labour.unitPrice === 0
       ? null
@@ -979,27 +977,13 @@ const LabourFields = ({
         }}
         onClose={() => setAsked(null)}
       />
-      <Field label="İndirim" {...discount.field}>
-        {(props) => (
-          <MoneyInput
-            {...props}
-            minorDigits={2}
-            currency="TL"
-            min={0}
-            placeholder="0,00"
-            value={discount.value}
-            onChange={discount.change}
-            onBlur={discount.leave}
-            data-testid="job-discount"
-          />
-        )}
-      </Field>
       <div className="hd-service-labour__done">
         <Field label="Yapılan işler" {...done.field}>
           {(props) => (
             <Textarea
               {...props}
-              rows={2}
+              rows={1}
+              isAutoSize
               value={done.value}
               onChange={(event) => done.change(event.target.value)}
               onBlur={done.leave}
@@ -1009,36 +993,12 @@ const LabourFields = ({
       </div>
       <LeaveQuestion
         isDirty={
-          amount.isDirty || discount.isDirty || employee.isDirty || done.isDirty
+          amount.isDirty || name.isDirty || employee.isDirty || done.isDirty
         }
+        save={() => savedWork(work)}
       />
     </div>
   );
-};
-
-/** Under the job's work: what is let off and its VAT; the whole is on the job's bar. */
-const totalsOf = (
-  data: JobLines | null,
-  isCancelled: boolean
-): ComponentProps<typeof TotalsList>["items"] => {
-  if (data === null) return [];
-  const { amount, money, isVatIncluded } = data;
-  const row = (term: string, kurus: number) => ({
-    term,
-    description: formatMoney(kurus),
-  });
-  // A cancelled job is owed by nobody.
-  const others = isCancelled ? 0 : amount.gross - money.total;
-  return [
-    ...(amount.discount === 0 ? [] : [row("İndirim", -amount.discount)]),
-    ...(isVatIncluded
-      ? []
-      : [
-          row("KDV hariç tutar", amount.gross - amount.vat),
-          row("KDV", amount.vat),
-        ]),
-    ...(others === 0 ? [] : [row("Diğer ödeyenin payı", others)]),
-  ];
 };
 
 /** Parçalar, Hizmetler and İşçilik with the Toplam: the job's whole work. */
@@ -1081,28 +1041,18 @@ const WorkOrderLines = ({
   const { draftsRef } = work;
   const unreadable = useUnreadableCheck();
   const labourRef = useRef<HTMLDivElement>(null);
+  const totalsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     draftsRef.current = async () => {
       const done = [await settleParts(), await settleServices()];
-      return done.every(Boolean) ? unreadable(labourRef.current) : UNFINISHED;
+      return done.every(Boolean)
+        ? (unreadable(labourRef.current) ?? unreadable(totalsRef.current))
+        : UNFINISHED;
     };
     return () => {
       draftsRef.current = null;
     };
   }, [draftsRef, settleParts, settleServices, unreadable]);
-  // What the total is made of; a kind with nothing in it has no row.
-  const subtotals = [
-    { term: "Parçalar", lines: parts },
-    { term: "Hizmetler", lines: work.services },
-    { term: "İşçilik", lines: work.labour === undefined ? [] : [work.labour] },
-  ]
-    .map(({ term, lines }) => ({
-      term,
-      amount: lines.reduce((sum, line) => sum + line.net, 0),
-    }))
-    .filter(({ amount }) => amount !== 0)
-    .map(({ term, amount }) => ({ term, description: formatMoney(amount) }));
-  const totals = [...subtotals, ...totalsOf(work.data, isCancelled)];
   const short = isLocked
     ? []
     : parts.filter((line) => line.stock?.toOrder === true);
@@ -1171,12 +1121,7 @@ const WorkOrderLines = ({
           emptyMessage={isLocked ? "Hizmet eklenmedi." : "Henüz hizmet yok."}
         />
       </TableCard>
-      <TableCard
-        title="İşçilik"
-        {...(totals.length === 0
-          ? {}
-          : { totals: <TotalsList items={totals} /> })}
-      >
+      <TableCard title="İşçilik">
         <LabourFields
           workOrder={workOrder}
           workDone={workDone}
@@ -1185,8 +1130,16 @@ const WorkOrderLines = ({
           rootRef={labourRef}
         />
       </TableCard>
+      <JobTotals
+        workOrder={workOrder}
+        work={work}
+        isLocked={isLocked}
+        isCancelled={isCancelled}
+        rootRef={totalsRef}
+      />
       <LeaveQuestion
         isDirty={drafts.hasUnsaved || services.drafts.hasUnsaved}
+        save={() => savedWork(work)}
       />
       <ConfirmDialog
         isOpen={removed !== null}

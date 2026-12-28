@@ -15,8 +15,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { homeTiles, loadHome } from "../lib/react/home-tiles";
 import { ServiceProvider, todayIso } from "../lib/react/kit";
+import { BillingPage } from "../lib/react/pages/billing";
 import { CallsPage } from "../lib/react/pages/calls";
 import { CustomersPage } from "../lib/react/pages/customers";
+import { PartsPage } from "../lib/react/pages/parts";
 import { WorkOrdersPage } from "../lib/react/pages/work-orders";
 import { WorkshopPage } from "../lib/react/pages/workshop";
 import type { ServiceRoute } from "../lib/react/routes";
@@ -107,6 +109,24 @@ beforeEach(() => {
       dueAt: "2099-12-18T14:00:00.000+03:00",
     })
   );
+  valueOf(
+    world.call("billing.payment.collect", {
+      account: account.id,
+      amount: 1000,
+      method: "cash",
+    })
+  );
+  for (const [code, min_stock] of [
+    ["BALATA", 20_000],
+    ["BUJI", null],
+  ] as const)
+    save(world, "catalog.product", {
+      code,
+      name: code,
+      kind: "stock",
+      unit: "adet",
+      min_stock,
+    });
   const usta = save(world, "planning.resource", {
     name: "Cemal",
     employee: save(world, "staff.employee", { name: "Cemal Usta" }).id,
@@ -155,6 +175,17 @@ const pageOf = (route: ServiceRoute): ReactElement => {
       return (
         <WorkshopPage
           tab={route.tab ?? "calendar"}
+          isToday={route.isToday === true}
+        />
+      );
+    case "parts":
+      return (
+        <PartsPage tab={route.tab ?? "products"} isLow={route.isLow === true} />
+      );
+    case "billing":
+      return (
+        <BillingPage
+          tab={route.tab ?? "invoices"}
           isToday={route.isToday === true}
         />
       );
@@ -210,8 +241,11 @@ const tileOf = async (
   const profile = { ...PROFILE, home: { ...PROFILE.home, tiles: [id] } };
   const [tile] = homeTiles(profile as never, {
     data: await loadHome(
-      (async (channel: string, input: unknown) =>
-        valueOf(world.call(channel, input))) as never,
+      (async (channel: string, input: unknown) => {
+        const answer = world.call(channel, input);
+        // A record's list answers its rows bare.
+        return "rows" in (answer as object) ? answer : valueOf(answer);
+      }) as never,
       profile as never
     ),
     navigate: (to) => {
@@ -222,7 +256,11 @@ const tileOf = async (
   });
   tile?.onOpen?.();
   return {
-    count: tile?.count as number,
+    // A sum says under it how many it is of ("3 müşteri").
+    count:
+      typeof tile?.count === "number"
+        ? tile.count
+        : Number.parseInt(tile?.hint ?? "", 10),
     route: route as unknown as ServiceRoute,
   };
 };
@@ -232,6 +270,8 @@ describe("Bugün's figures and the lists they open", () => {
     ["inside", 3],
     ["parts", 1],
     ["receivables", 1],
+    ["collected", 1],
+    ["low-stock", 1],
     ["calls.new", 3],
     ["calls.urgent", 1],
     ["calls.callback", 1],
@@ -249,6 +289,7 @@ describe("Bugün's figures and the lists they open", () => {
 
   it.each([
     ["parts", "Parça bekliyor", 3],
+    ["low-stock", "Azalan parça", 2],
     ["calls.urgent", "Acil", 3],
     ["storage.appointments", "Bugün", 3],
   ] as const)(

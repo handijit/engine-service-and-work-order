@@ -13,9 +13,11 @@ import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { formatLira } from "@handijitcom/tr";
 
-import { discountOn } from "./order-amount";
+import { discountOn, percentOff, wholeOf } from "./order-amount";
 import type { JobDiscount } from "./order-amount";
 import { STANDS_SQL } from "./documents";
+import { jobWork } from "./job-figures";
+import { objectCodeLabel } from "./object-card";
 import type { DraftPlan, PlanLine } from "./payer-split";
 import type { ServiceWorld } from "./world";
 
@@ -24,6 +26,8 @@ const SALES_INVOICE = "sales_invoice";
 
 /** The ledger source of a contract fee's accrual line (domain-billing-schedule). */
 const ACCRUAL_SOURCE = "billingschedule.accrual";
+/** The ledger source of a debt written by hand ("Borç yaz"). */
+const CHARGE_SOURCE = "service.charge";
 
 /** An amount as the screens write it ("1.388,00 TL"). */
 const lira = (kurus: number): string =>
@@ -82,13 +86,21 @@ type StatementLine = {
    * The document it opens: a work order, a collection (its receipt), the devir, a contract (its
    * fee's accrual line).
    */
-  readonly document: "workOrder" | "collection" | "opening" | "contract";
+  readonly document:
+    "workOrder" | "collection" | "opening" | "contract" | "charge";
   /** The document's id (the account's own for the devir). */
   readonly documentId: string;
   /** The document as its row names it ("IE000041 · Fatura SFT…", "Tahsilat · Nakit · TH-…", "Devir"). */
   readonly number: string;
   /** The document in words, for the printout ("İş emri IE000041", "Tahsilat TH-…"). */
   readonly label: string;
+  /** What the row is, in a word ("İş emri", "Tahsilat", "Borç"), and its number alone. */
+  readonly type: string;
+  readonly no: string;
+  /** The vehicle (the device) it is about. */
+  readonly about: { readonly id: string; readonly label: string } | null;
+  /** What was done, how it was paid, what a debt was written for. */
+  readonly description: string;
   readonly debit: number;
   readonly credit: number;
   /** What the customer owes after this row (debt positive). */
@@ -108,6 +120,8 @@ type AccountState = {
   readonly opening: number;
   /** A contract's fee charged and still open (its accrual lines). */
   readonly contracts: number;
+  /** Written by hand and still open ("Borç yaz"). */
+  readonly charges: number;
 };
 
 /** A live source debt of a work order: one per payer, two of one account once two payers were merged. */
@@ -177,7 +191,41 @@ type Debts = {
   readonly statementTable: (
     accountId: string,
     params: Readonly<Record<string, unknown>>
-  ) => { fileName: string; tables: DataTable[] };
+  ) => { tables: DataTable[] };
+};
+
+/**
+ * The day a change of a source's debt is written on: today, so that the days before keep what was
+ * owed on them; none while the debt is as old as today. What is written and changed on one day is
+ * one debt.
+ */
+const changeDay = (
+  world: ServiceWorld,
+  sourceType: string
+): ((source: string, account: string) => { readonly reversedOn?: string }) => {
+  // Something was owed for the source before today: the amount standing as today began, or one that
+  // stood until a day.
+  const owedBefore = world.engine.context.db.prepare(
+    `SELECT EXISTS (SELECT 1 FROM party_movement m
+         LEFT JOIN party_movement k ON k.id = m.reversed_by
+       WHERE m.source_type = ? AND m.source_id = ? AND m.account_id = ? AND m.created_at < ?
+         AND CASE WHEN m.reversal_of IS NOT NULL THEN m.counts_from IS NOT NULL
+           ELSE k.id IS NULL OR k.created_at >= ? END) AS isOwed`
+  );
+  return (source, account) => {
+    const today = world.bookedOn();
+    const start = new Date(
+      zonedTimeToInstant(today, "00:00", { timeZone: world.timeZone })
+    ).toISOString();
+    const { isOwed } = owedBefore.get(
+      sourceType,
+      source,
+      account,
+      start,
+      start
+    ) as { isOwed: number };
+    return isOwed === 1 ? { reversedOn: today } : {};
+  };
 };
 
 /**
@@ -194,26 +242,31 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   const db = world.engine.context.db;
   const { ledger } = party;
 
-  /** What a part's lines come to before its discount. */
-  const wholeOf = (plan: DraftPlan): number =>
-    plan.lines.reduce(
-      (sum, line) => sum + (line.kind === "line" ? line.line.net : line.amount),
-      0
-    );
+  /** The discount is the customer's: another payer's part is as it is. */
   const discountOnPlan = (
     order: WorkOrder,
     plan: DraftPlan,
-    amount = parts.discountOf(order.id)?.amount ?? 0
-  ) => (plan.payer === "customer" ? discountOn(amount, wholeOf(plan)) : {});
+    discount: Pick<JobDiscount, "rate" | "amount"> | null = parts.discountOf(
+      order.id
+    )
+  ) =>
+    plan.payer === "customer"
+      ? discountOn(discount, wholeOf(plan.lines))
+      : null;
+  /** What a part comes to; with this much off it (kuruş) instead of its discount, when given. */
   const payableOf = (
     order: WorkOrder,
     plan: DraftPlan,
-    discount?: number
+    amount?: number
   ): number =>
     calculateCommercialDocument({
       date: order.openedOn,
       pricesIncludeVat: parts.isVatIncluded(order.id),
-      ...discountOnPlan(order, plan, discount),
+      documentDiscount: discountOnPlan(
+        order,
+        plan,
+        amount === undefined ? undefined : { rate: null, amount }
+      ),
       lines: plan.lines.map((line) => parts.invoiceLine(order, line)),
     }).totals.payable;
 
@@ -245,7 +298,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     const { plan } = parts
       .plansOf(order)
       .find((part) => part.plan.payer === "customer") as { plan: DraftPlan };
-    const whole = wholeOf(plan);
+    const whole = wholeOf(plan.lines);
     const full = payableOf(order, plan, 0);
     // Near it by the job's own share of VAT, then by the kuruş: each line rounds its VAT.
     let amount = Math.round((whole * (full - target)) / full);
@@ -255,7 +308,13 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       amount -= 1;
     // Where no discount comes to it, the paper says the kuruş over it.
     if (payableOf(order, plan, amount) < target) amount -= 1;
-    return { amount, settled: target };
+    // A percent said before stays one: what is let off now is over it.
+    const rate = parts.discountOf(order.id)?.rate ?? null;
+    return {
+      rate,
+      amount: Math.max(0, amount - percentOff(rate, whole)),
+      settled: target,
+    };
   };
 
   const liveDebts = (orderId: string): LiveDebt[] =>
@@ -273,36 +332,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       )
       .all(WORK_ORDER_TYPE, orderId) as LiveDebt[];
 
-  // Something was owed for the source before today: the amount standing as today began, or one that
-  // stood until a day. What is written and changed on one day is one debt.
-  const owedBefore = db.prepare(
-    `SELECT EXISTS (SELECT 1 FROM party_movement m
-         LEFT JOIN party_movement k ON k.id = m.reversed_by
-       WHERE m.source_type = ? AND m.source_id = ? AND m.account_id = ? AND m.created_at < ?
-         AND CASE WHEN m.reversal_of IS NOT NULL THEN m.counts_from IS NOT NULL
-           ELSE k.id IS NULL OR k.created_at >= ? END) AS isOwed`
-  );
-  /**
-   * The day a change of an order's debt is written on: today, so that the days before keep what was
-   * owed on them; none while the debt is as old as today.
-   */
-  const changedOn = (
-    orderId: string,
-    account: string
-  ): { readonly reversedOn?: string } => {
-    const today = world.bookedOn();
-    const start = new Date(
-      zonedTimeToInstant(today, "00:00", { timeZone: world.timeZone })
-    ).toISOString();
-    const { isOwed } = owedBefore.get(
-      WORK_ORDER_TYPE,
-      orderId,
-      account,
-      start,
-      start
-    ) as { isOwed: number };
-    return isOwed === 1 ? { reversedOn: today } : {};
-  };
+  const changedOn = changeDay(world, WORK_ORDER_TYPE);
 
   /**
    * Posts the order's debts as they are now; an account no longer paying, or a removed order, is
@@ -634,7 +664,8 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
            COALESCE(SUM(CASE WHEN m.source_type = ? AND (w.status IS NULL
              OR w.status NOT IN ('delivered', 'closed')) THEN o.open_amount END), 0) AS workshop,
            COALESCE(SUM(CASE WHEN m.kind = 'opening' THEN o.open_amount END), 0) AS opening,
-           COALESCE(SUM(CASE WHEN m.source_type = ? THEN o.open_amount END), 0) AS contracts
+           COALESCE(SUM(CASE WHEN m.source_type = ? THEN o.open_amount END), 0) AS contracts,
+           COALESCE(SUM(CASE WHEN m.source_type = '${CHARGE_SOURCE}' THEN o.open_amount END), 0) AS charges
          FROM party_open_item o JOIN party_movement m ON m.id = o.movement_id
          LEFT JOIN workorder_work_order w ON w.id = m.source_id
          WHERE o.account_id = ? AND m.side = 'debit'`
@@ -644,6 +675,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       workshop: number;
       opening: number;
       contracts: number;
+      charges: number;
     };
     return {
       balance: summary.balance,
@@ -654,9 +686,6 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     };
   };
 
-  const methodOf = db.prepare(
-    "SELECT method FROM treasury_movement WHERE id = ?"
-  );
   /**
    * What an account's jobs were invoiced with up to a day, by the job: " · Fatura SFT…" with the
    * e-document recorded for it (ORTAK §13), so the two are matched on paper too. An invoice is a
@@ -699,81 +728,158 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     return found;
   };
 
+  /** The vehicles and the words of the statement's rows, one query of a kind for them all. */
+  const wordsOf = (
+    rows: readonly { documentType: string; documentId: string; id: string }[]
+  ) => {
+    const read = <Row extends { id: string }>(
+      ids: readonly string[],
+      sql: string
+    ): ReadonlyMap<string, Row> =>
+      new Map(
+        (db.prepare(sql).all(JSON.stringify(ids)) as Row[]).map((row) => [
+          row.id,
+          row,
+        ])
+      );
+    const payments = read<{
+      id: string;
+      method: string | null;
+      job: string | null;
+    }>(
+      rows.map(({ documentId }) => documentId),
+      `SELECT id, method, CASE source_type WHEN '${WORK_ORDER_TYPE}' THEN source_id END AS job
+         FROM treasury_movement WHERE id IN (SELECT value FROM json_each(?1))`
+    );
+    const jobs = rows
+      .filter(({ documentType }) => documentType === WORK_ORDER_TYPE)
+      .map(({ documentId }) => documentId);
+    const objects = read<{ id: string; object: string; code: string }>(
+      [...jobs, ...[...payments.values()].flatMap(({ job }) => job ?? [])],
+      `SELECT w.id AS id, o.id AS object, service_object_code(o.id, o.code) AS code
+         FROM workorder_work_order w JOIN asset_object o ON o.id = w.object_id
+        WHERE w.id IN (SELECT value FROM json_each(?1))`
+    );
+    const charges = read<{ id: string; description: string | null }>(
+      rows
+        .filter(({ documentType }) => documentType === CHARGE_SOURCE)
+        .map(({ id }) => id),
+      `SELECT id, description FROM party_movement WHERE id IN (SELECT value FROM json_each(?1))`
+    );
+    const aboutOf = (job: string | null): StatementLine["about"] => {
+      const object = job === null ? undefined : objects.get(job);
+      return object === undefined
+        ? null
+        : { id: object.object, label: object.code };
+    };
+    return {
+      payment: (id: string) => {
+        const method = payments.get(id)?.method ?? null;
+        return {
+          about: aboutOf(payments.get(id)?.job ?? null),
+          method:
+            method === null
+              ? ""
+              : TREASURY_TEXTS.methods[
+                  method as keyof typeof TREASURY_TEXTS.methods
+                ],
+        };
+      },
+      about: aboutOf,
+      work: jobWork(world)(jobs),
+      charge: (id: string) => charges.get(id)?.description ?? "",
+    };
+  };
+
   /** A ledger row's document and its words on the statement. */
   const documentOf = (
     row: {
+      id: string;
       kind: string;
       documentType: string;
       documentId: string;
       documentLabel: string;
       isReversal?: true;
     },
-    invoices: ReadonlyMap<string, string>
-  ): Pick<StatementLine, "document" | "documentId" | "number" | "label"> & {
-    readonly note?: string;
-  } => {
+    invoices: ReadonlyMap<string, string>,
+    words: ReturnType<typeof wordsOf>
+  ): Omit<StatementLine, "id" | "date" | "debit" | "credit" | "balance"> => {
+    const { texts } = world;
+    const { documentId } = row;
     if (row.kind === "opening")
       return {
         document: "opening",
-        documentId: row.documentId,
-        number: world.texts.statementOpening,
-        label: world.texts.statementOpening,
+        documentId,
+        number: texts.statementOpening,
+        label: texts.statementOpening,
+        type: texts.statementOpening,
+        no: "",
+        about: null,
+        description: "",
       };
-    if (row.documentType === WORK_ORDER_TYPE)
+    if (row.documentType === WORK_ORDER_TYPE) {
+      const note = invoices.get(documentId) ?? "";
+      const type = world.term("workOrder");
       return {
         document: "workOrder",
-        documentId: row.documentId,
-        number: row.documentLabel,
-        label: `${world.term("workOrder")} ${row.documentLabel}`,
-        note: invoices.get(row.documentId) ?? "",
+        documentId,
+        number: `${row.documentLabel}${note}`,
+        label: `${type} ${row.documentLabel}${note}`,
+        type,
+        no: row.documentLabel,
+        about: words.about(documentId),
+        description: `${words.work.get(documentId) ?? ""}${note}`.replace(
+          /^ · /,
+          ""
+        ),
       };
+    }
+    if (row.documentType === CHARGE_SOURCE) {
+      const type =
+        row.isReversal === true
+          ? texts.statementChargeBack
+          : texts.statementCharge;
+      const description = words.charge(row.id);
+      const label = [type, description].filter(Boolean).join(" · ");
+      return {
+        document: "charge",
+        documentId,
+        number: label,
+        label,
+        type,
+        no: "",
+        about: null,
+        description,
+      };
+    }
     // A debt of another module's source (a contract's fee) is named by that module.
     const source =
-      world.registry.statementSources.get(row.documentType)?.(row.documentId) ??
+      world.registry.statementSources.get(row.documentType)?.(documentId) ??
       null;
-    if (source !== null) return source;
-    // Money given back to the customer (a refund of domain-treasury).
-    if (row.kind === "payment" && row.isReversal !== true) {
-      const label =
-        `${world.texts.statementRefund} ${row.documentLabel}`.trim();
-      return {
-        document: "collection",
-        documentId: row.documentId,
-        number: label,
-        label,
-      };
-    }
-    // Every credit of a customer is a collection or a deposit of domain-treasury (its receipt); its
-    // reversal is that payment, cancelled on a later day.
-    if (row.isReversal === true) {
-      const label = `${PARTY_TEXTS.cancelledKinds.collection as string} ${row.documentLabel}`;
-      return {
-        document: "collection",
-        documentId: row.documentId,
-        number: label,
-        label,
-      };
-    }
-    const { method } = methodOf.get(row.documentId) as {
-      method: string | null;
-    };
-    // How it was paid is what the customer remembers; its receipt's number follows.
-    const label = [
-      world.texts.statementCollection,
-      ...(method === null
-        ? []
-        : [
-            TREASURY_TEXTS.methods[
-              method as keyof typeof TREASURY_TEXTS.methods
-            ],
-          ]),
-      row.documentLabel,
-    ].join(" · ");
+    if (source !== null) return { ...source, about: null };
+    // Money given back to the customer (a refund of domain-treasury), a payment cancelled on a later
+    // day, or a collection or a deposit (its receipt).
+    const { about, method } = words.payment(documentId);
+    const isRefund = row.kind === "payment" && row.isReversal !== true;
+    const type = isRefund
+      ? texts.statementRefund
+      : row.isReversal === true
+        ? (PARTY_TEXTS.cancelledKinds.collection as string)
+        : texts.statementCollection;
+    const label =
+      isRefund || row.isReversal === true
+        ? `${type} ${row.documentLabel}`.trim()
+        : // How it was paid is what the customer remembers; its receipt's number follows.
+          [type, method, row.documentLabel].filter(Boolean).join(" · ");
     return {
       document: "collection",
-      documentId: row.documentId,
+      documentId,
       number: label,
       label,
+      type,
+      no: row.documentLabel,
+      about,
+      description: method,
     };
   };
 
@@ -792,19 +898,15 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       ...(range.to === undefined ? {} : { to: range.to }),
     });
     const invoices = invoicesOn(accountId, range.to);
-    const rows = read.rows.map((row): StatementLine => {
-      const { note = "", ...document } = documentOf(row, invoices);
-      return {
-        id: row.id,
-        date: row.date,
-        ...document,
-        number: `${document.number}${note}`,
-        label: `${document.label}${note}`,
-        debit: row.debit,
-        credit: row.credit,
-        balance: row.runningBalance,
-      };
-    });
+    const words = wordsOf(read.rows);
+    const rows = read.rows.map((row): StatementLine => ({
+      id: row.id,
+      date: row.date,
+      ...documentOf(row, invoices, words),
+      debit: row.debit,
+      credit: row.credit,
+      balance: row.runningBalance,
+    }));
     return { opening: read.opening, rows, closing: read.closing };
   };
 
@@ -839,8 +941,12 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       opening: balanceText(read.opening),
       rows: read.rows.map((row) => ({
         ...row,
+        plate: row.about?.label ?? "",
+        // What was paid stands below zero, as on the screen.
+        paid: -row.credit,
         balance: balanceText(row.balance),
       })),
+      aboutLabel: objectCodeLabel(world),
       totals: {
         debit: read.rows.reduce((sum, row) => sum + row.debit, 0),
         credit: read.rows.reduce((sum, row) => sum + row.credit, 0),
@@ -851,34 +957,47 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   const statementTable = (
     accountId: string,
     params: Readonly<Record<string, unknown>>
-  ): { fileName: string; tables: DataTable[] } => {
-    const { read, from, to } = statementOf(accountId, params);
+  ): { tables: DataTable[] } => {
+    const { read, from } = statementOf(accountId, params);
     return {
-      fileName: `hesap-dokumu-${from ?? "baslangic"}-${to ?? world.today()}.xlsx`,
       tables: [
         {
           name: "Hesap dökümü",
           columns: [
             { header: "Tarih", kind: "date" },
-            { header: "Belge", width: 30 },
-            { header: "Borç", kind: "money" },
+            { header: "Tür", width: 16 },
+            { header: "No", width: 16 },
+            { header: objectCodeLabel(world), width: 16 },
+            { header: "Açıklama", width: 40 },
+            { header: "Tutar", kind: "money" },
             { header: "Ödenen", kind: "money" },
             // Below zero while the customer is in credit.
             { header: "Kalan borç", kind: "money" },
           ],
           rows: [
-            [
-              null,
-              world.texts.statementCarried,
-              null,
-              null,
-              read.opening / 100,
-            ],
+            // From the first movement on there is nothing before it to carry.
+            ...(from === undefined
+              ? []
+              : [
+                  [
+                    null,
+                    world.texts.statementCarried,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    read.opening / 100,
+                  ],
+                ]),
             ...read.rows.map((row) => [
               new Date(`${row.date}T00:00:00.000Z`),
-              row.label,
-              row.debit / 100,
-              row.credit / 100,
+              row.type,
+              row.no,
+              row.about?.label ?? "",
+              row.description,
+              row.debit === 0 ? null : row.debit / 100,
+              row.credit === 0 ? null : -row.credit / 100,
               row.balance / 100,
             ]),
           ],
@@ -907,4 +1026,11 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
 };
 
 export type { AccountState, Debts, StatementLine };
-export { createDebts, lira, SALES_INVOICE };
+export {
+  ACCRUAL_SOURCE,
+  changeDay,
+  CHARGE_SOURCE,
+  createDebts,
+  lira,
+  SALES_INVOICE,
+};

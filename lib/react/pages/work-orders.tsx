@@ -1,36 +1,37 @@
-import { ListPage, useNavigation } from "@handijitcom/app-kit/react";
+import { EVERY_DAY } from "@handijitcom/app-kit";
+import type { Period } from "@handijitcom/app-kit";
+import {
+  ListPage,
+  PeriodPicker,
+  useNavigation,
+} from "@handijitcom/app-kit/react";
 import {
   inSentence,
   objectIdentity,
   searchHintOf,
 } from "@handijitcom/engine-service-and-work-order";
-import {
-  DataTable,
-  formatDate,
-  formatMoney,
-  StatusBadge,
-} from "@handijitcom/ui";
+import { DataTable, toast } from "@handijitcom/ui";
 import type { DataTableColumn } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import {
-  Reference,
-  useLoad,
-  useOpen,
-  useRows,
-  useService,
-  wallText,
-} from "../kit";
+import { useLoad, useRows, useService, isNarrowed, periodDays } from "../kit";
 import { ListFilter } from "../list-filter";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
+import { RowActions } from "../row-parts";
+import {
+  DiscountDialog,
+  jobTotalsText,
+  useDiscountSave,
+  useJobColumns,
+} from "./job-columns";
 import { MeasurementLimits } from "./measurements";
 import { WorkTypesSection } from "./work-types";
 import type { ServiceRoute } from "../routes";
 import {
   countOf,
-  isFieldProgram,
+  isDiscountOpen,
   objectText,
   WAITING_STATES,
   workOrderStatus,
@@ -41,8 +42,8 @@ import type { WorkOrderRow } from "../views";
 /**
  * İş emirleri (ListPage): Onarımda, Teslim edilen and Tümü (Açık, Biten and Tümü where the jobs are
  * at the customers', with their day and technician), one search over the number, the plate or code,
- * the customer and the phone; a row opens the work order. A waiting part and a device out are the
- * row's status.
+ * the customer and the phone, and the days they came in; a row opens the work order. A waiting part
+ * and a device out are the row's status; the discount is typed in its cell or from the row's ⋯.
  */
 const WorkOrdersPage = ({
   tab: initial,
@@ -54,8 +55,6 @@ const WorkOrdersPage = ({
 }): ReactElement => {
   const { call, term, lower, profile, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
-  const open = useOpen();
-  const isField = isFieldProgram(profile);
   const tabs = workOrderTabsOf(profile, term);
   // After the states: the small lists of the page, then its rules (TASARIM section 2).
   const panels: readonly PagePanel[] = [
@@ -79,8 +78,9 @@ const WorkOrdersPage = ({
     []
   );
   const current = tabs.find((each) => each.id === tab);
-  const list = useRows<WorkOrderRow>(
-    "workorder.view.list",
+  // Every day until the user narrows it.
+  const [period, setPeriod] = useState<Period>(EVERY_DAY);
+  const asked =
     panel !== undefined
       ? null
       : {
@@ -89,8 +89,19 @@ const WorkOrdersPage = ({
             : current?.states === undefined
               ? {}
               : { statuses: current.states }),
+          ...periodDays(period),
           search,
-        }
+        };
+  const list = useRows<WorkOrderRow>("workorder.view.list", asked);
+  const totals = useLoad(
+    () =>
+      asked === null
+        ? Promise.resolve(null)
+        : call<Parameters<typeof jobTotalsText>[0]>("workorder.view.totals", {
+            ...asked,
+            ...(search === "" ? { search: undefined } : {}),
+          }),
+    [JSON.stringify(asked)]
   );
   // The main action: a tyre hotel's work orders open with the vehicle's intake (its own intake
   // keeps a set); a program without an intake starts its job with a new call.
@@ -111,78 +122,40 @@ const WorkOrdersPage = ({
                 : { view: "work-order-intake" }
             ),
         };
+  const { rows } = list;
+  const [discounted, setDiscounted] = useState<WorkOrderRow | null>(null);
+  const saveDiscount = useDiscountSave(() => {
+    list.reload();
+    totals.reload();
+  });
   const columns: DataTableColumn<WorkOrderRow>[] = [
+    ...useJobColumns({ rows, onDiscount: saveDiscount }),
     {
-      key: "code",
-      label: "No",
+      key: "actions",
+      srLabel: "İşlemler",
       isAlwaysVisible: true,
       render: (row) => (
-        <Reference text={row.code} onOpen={open("work-order", row.id)} />
-      ),
-    },
-    {
-      key: "object",
-      label: term("object"),
-      isAlwaysVisible: true,
-      // The record of this list is the job: its plate opens it too, not the vehicle.
-      render: (row) => (
-        <Reference text={objectText(row)} onOpen={open("work-order", row.id)} />
-      ),
-    },
-    {
-      key: "customer",
-      label: "Müşteri",
-      render: (row) => (
-        <Reference
-          text={row.customer}
-          onOpen={open("customer", row.customerId)}
+        <RowActions
+          of={objectText(row) || row.code}
+          actions={[]}
+          more={[
+            {
+              label: "İskonto uygula",
+              onPress: () => {
+                if (isDiscountOpen(row)) setDiscounted(row);
+                else
+                  toast.info(
+                    row.status === "cancelled"
+                      ? `İptal edilen ${lower("workOrder.gen")} iskontosu değişmez.`
+                      : `Teslim edilen ${lower("workOrder.gen")} iskontosu değişmez. Önce “Yeniden aç”ı seçin.`
+                  );
+              },
+            },
+          ]}
         />
       ),
     },
-    { key: "type", label: "İş türü", render: (row) => row.typeName },
-    ...(isField
-      ? [
-          {
-            key: "planned",
-            label: "Gün",
-            className: "hd-service-nowrap",
-            render: (row: WorkOrderRow) =>
-              row.plannedStart === null
-                ? "Planlanmadı"
-                : wallText(row.plannedStart),
-          },
-          {
-            key: "staff",
-            label: term("resource"),
-            render: (row: WorkOrderRow) => row.staff || "–",
-          },
-        ]
-      : [
-          {
-            key: "opened",
-            label: "Tarih",
-            render: (row: WorkOrderRow) => formatDate(row.openedOn),
-          },
-        ]),
-    {
-      key: "status",
-      label: "Durum",
-      isAlwaysVisible: true,
-      render: (row) => {
-        const status = workOrderStatus(row.status, term, row.flow);
-        return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
-      },
-    },
-    {
-      key: "total",
-      label: "Tutar",
-      isMoney: true,
-      readOnly: "computed",
-      isAlwaysVisible: true,
-      render: (row) => formatMoney(row.total),
-    },
   ];
-  const { rows } = list;
   const showAll = (): void => navigation.replace({ view: "work-orders", tab });
   const tabsOfList = {
     items: [
@@ -221,13 +194,21 @@ const WorkOrdersPage = ({
           }, müşteri ya da telefon`,
         }}
         isLoading={list.isLoading}
-        {...list.foot}
+        {...(rows.length === 0 || totals.data === null
+          ? {}
+          : {
+              footer: {
+                ...list.foot.footer,
+                count: jobTotalsText(totals.data),
+              },
+            })}
         error={list.error}
         onRetry={list.reload}
         isEmpty={rows.length === 0}
-        isFiltered={search !== "" || isWaiting}
+        isFiltered={search !== "" || isWaiting || isNarrowed(period)}
         onClearFilter={() => {
           setSearch("");
+          setPeriod(EVERY_DAY);
           if (isWaiting) showAll();
         }}
         empty={{
@@ -244,6 +225,9 @@ const WorkOrdersPage = ({
             onRemove={showAll}
           />
         ) : null}
+        <div className="hd-service-filter">
+          <PeriodPicker value={period} onChange={setPeriod} label="Geliş" />
+        </div>
         <DataTable<WorkOrderRow>
           label={term("workOrder.plural")}
           columns={columns}
@@ -254,6 +238,13 @@ const WorkOrdersPage = ({
           }
         />
       </ListPage>
+      {discounted === null ? null : (
+        <DiscountDialog
+          row={discounted}
+          onSave={saveDiscount}
+          onClose={() => setDiscounted(null)}
+        />
+      )}
     </>
   );
 };

@@ -285,7 +285,16 @@ const STEPS: Readonly<
         workOrder: pick(a, ordersIn(state, OPEN)),
         ...pick<object>(b, [
           { vatIncluded: (c ?? 0) < 0.5 },
-          { discount: pick(c, [0, 12_345, 99_999]) },
+          {
+            discount: pick<object | null>(c, [
+              null,
+              { amount: 12_345 },
+              { amount: 99_999 },
+              { rate: 1000 },
+              { rate: 333 },
+            ]),
+            accept: ["money_kept"],
+          },
           { account: pick(c, state.accounts) },
         ]),
       })

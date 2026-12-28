@@ -1,3 +1,4 @@
+import { newId } from "@handijitcom/data";
 import { createStore } from "@handijitcom/data/sqlite";
 import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { addDays } from "@handijitcom/date";
@@ -80,6 +81,7 @@ import { splitPayers } from "../payer-split";
 import type { DraftPlan, PlanLine } from "../payer-split";
 import { fieldOf, textOf } from "../values";
 import { shownCode } from "../object-card";
+import { accountFigures } from "../party-figures";
 import {
   eInvoiceOperations,
   ensureEFaturaSeries,
@@ -553,15 +555,21 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         "receipt-80": receiptTemplates.receiptRoll,
       },
       data: (movementId, company) => {
+        const { partyAccountId } = treasury.getMovement(movementId as never);
         const printed = receiptPrintData(
           treasury.receiptData(movementId as never),
-          { company }
+          {
+            company,
+            purpose: receiptPurpose(movementId),
+            partyPhone:
+              partyAccountId === null
+                ? null
+                : namedAccount(world, partyAccountId).phone,
+          }
         );
-        // The receipt names what it was paid for and who signs it.
-        const reference = receiptReference(movementId);
+        // The receipt names who signs it.
         return {
           ...printed,
-          documentRef: reference ?? printed.documentRef,
           firstSign: world.texts.receiptPayer,
           secondSign: world.texts.receiptCollector,
         };
@@ -575,8 +583,17 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       module: "billing",
       // The invoice says its own work alone: what else the customer owes is on the statement.
       layouts: { A4: commercialDocumentTemplates().invoice },
-      data: (invoiceId, company) =>
-        commercialDocumentPrintData(requiredInvoice(invoiceId), { company }),
+      data: (invoiceId, company) => {
+        const invoice = requiredInvoice(invoiceId);
+        const order = jobOf(invoice);
+        return commercialDocumentPrintData(
+          // Its job stands in "Ne için": the note that says it once more is left out.
+          order !== null && invoice.note === orderNote(order)
+            ? { ...invoice, note: null }
+            : invoice,
+          { company, purpose: order === null ? "" : purposeOf(order) }
+        );
+      },
       frozen: (invoiceId) => requiredInvoice(invoiceId).finalizedAt !== null,
       live: (invoiceId) =>
         commercialDocumentLiveData(requiredInvoice(invoiceId)),
@@ -655,7 +672,6 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       excel: (account, params) => {
         const { reading } = reportOf(account, params);
         return {
-          fileName: `donem-dokumu-${String(params.from)}-${String(params.to)}.xlsx`,
           tables: toReportTables(periodReportOf(), reading, {
             format: "xlsx",
             timeZone: world.timeZone,
@@ -690,11 +706,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     invoice: CommercialDocument | null,
     order: WorkOrder | null
   ): string | null => {
-    const of =
-      order ??
-      (invoice?.origin?.type === WORK_ORDER_TYPE
-        ? workOrders.getWorkOrder({ id: invoice.origin.id })
-        : null);
+    const of = order ?? (invoice === null ? null : jobOf(invoice));
     const parts = [
       invoice?.number ?? null,
       of === null ? null : `${world.term("workOrder")} ${of.code}`,
@@ -720,11 +732,26 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     return parts.length === 0 ? null : parts.join(" · ");
   };
   /** A deposit's receipt names its work order; a collection says it in its description. */
-  const receiptReference = (movementId: string): string | null => {
+  const receiptPurpose = (movementId: string): string => {
     const movement = treasury.getMovement(movementId as never);
     return movement.kind === "down_payment"
-      ? paidFor(null, requiredOrder(movement.sourceId as string))
+      ? (paidFor(null, requiredOrder(movement.sourceId as string)) as string)
+      : "";
+  };
+  /** The work order an invoice was made of. */
+  const jobOf = ({ origin }: CommercialDocument): WorkOrder | null =>
+    origin?.type === WORK_ORDER_TYPE
+      ? workOrders.getWorkOrder({ id: origin.id })
       : null;
+  /** What an invoice is for ("34 ABC 123 · IE000041"): its work order's object and number. */
+  const purposeOf = ({ code, objectId }: WorkOrder): string => {
+    const object =
+      objectId === null
+        ? ""
+        : (world.services.asset.objects.get(objectId) as { code: string }).code;
+    return object === ""
+      ? code
+      : `${shownCode(world, objectId as string, object)} · ${code}`;
   };
 
   // --- The payer split -------------------------------------------------------------------------
@@ -915,7 +942,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           ? `${orderNote(order)} · ${world.texts.invoicePayer.replace("{name}", customerOf(payer).name)}`
           : orderNote(order),
         pricesIncludeVat: amounts.isVatIncluded(order.id),
-        ...debts.discountOn(order, plan),
+        documentDiscount: debts.discountOn(order, plan),
         lines: plan.lines.map((line) => issuedLine(order, line)),
       }).id;
       // The debt and what is paid stay with the payer: the invoice is a paper for the other.
@@ -1128,8 +1155,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             .find(
               (made) =>
                 made.pricesIncludeVat === amounts.isVatIncluded(order.id) &&
-                made.totals.documentDiscount ===
-                  (discount.documentDiscount?.amount ?? 0) &&
+                JSON.stringify(made.documentDiscountInput) ===
+                  JSON.stringify(discount) &&
                 made.lines.map(lineKey).join("\n") === wanted
             );
           if (same !== undefined) return same.id;
@@ -1141,7 +1168,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             origin: { type: WORK_ORDER_TYPE, id: order.id },
             note: orderNote(order),
             pricesIncludeVat: amounts.isVatIncluded(order.id),
-            ...discount,
+            documentDiscount: discount,
             lines,
           });
           return documents.finalize(draft.id, draft.version).id;
@@ -1412,10 +1439,29 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           ...(query?.offset === undefined ? {} : { offset: query.offset }),
           ...(query?.limit === undefined ? {} : { limit: query.limit }),
         });
+        const figuresOf = accountFigures(world)(
+          rows.map((row) => row.accountId)
+        );
+        const phones = new Map(
+          (
+            world.engine.context.db
+              .prepare(
+                `SELECT a.id AS id, COALESCE(c.phone, '') AS phone FROM party_account a
+                   JOIN party_contact c ON c.id = a.contact_id
+                  WHERE a.id IN (SELECT value FROM json_each(?))`
+              )
+              .all(JSON.stringify(rows.map((row) => row.accountId))) as {
+              id: string;
+              phone: string;
+            }[]
+          ).map(({ id: account, phone }) => [account, phone])
+        );
         return {
           rows: rows.map((row) => ({
+            ...figuresOf(row.accountId),
             account: row.accountId,
             name: row.name,
+            phone: phones.get(row.accountId) ?? "",
             balance: row.balance,
             oldestOpenDate: row.oldestOpenDate,
             dueDate: row.dueDate,
@@ -1602,6 +1648,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           method,
           description,
           sourceType: TILL_ENTRY,
+          // Its own record: nothing else stands behind it.
+          sourceId: newId(),
           accept: accept as never,
         }).id,
       }),

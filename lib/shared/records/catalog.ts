@@ -136,6 +136,12 @@ const PRODUCT = defineRecord({
       label: "Alış fiyatı eksik",
       readOnly: true,
     },
+    // The program's own: less on hand than the least the shop wants of it.
+    low_stock: {
+      kind: "boolean",
+      label: "Azalan parça",
+      readOnly: true,
+    },
   },
   title: "name",
   list: {
@@ -152,6 +158,12 @@ const PRODUCT = defineRecord({
         id: "cost-missing",
         label: "Alış fiyatı eksik",
         field: "cost_missing",
+        kind: "boolean",
+      },
+      {
+        id: "low-stock",
+        label: "Azalan parça",
+        field: "low_stock",
         kind: "boolean",
       },
     ],

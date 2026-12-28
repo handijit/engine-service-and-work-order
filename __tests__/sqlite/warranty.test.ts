@@ -263,7 +263,11 @@ describe("the warranty module", () => {
           params: { period: "2026-12" },
         })
       );
-      expect(excel.fileName).toBe("hakedis-arcelik-2026-12.xlsx");
+      expect(excel.fileName).toEqual({
+        of: "Arçelik",
+        document: "Marka hakedişi",
+        detail: "2026-12",
+      });
       expect(excel.tables[0]?.rows).toHaveLength(1);
 
       // Reported once.

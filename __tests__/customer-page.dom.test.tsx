@@ -1,0 +1,262 @@
+import { ProgramFrame } from "@handijitcom/app-kit/program-react";
+import { defineServiceProgram } from "@handijitcom/engine-service-and-work-order";
+import { ServiceProvider } from "@handijitcom/engine-service-and-work-order/react";
+import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  CustomerPage,
+  CustomersPage,
+  ObjectPage,
+} from "../lib/react/pages/customers";
+import { releaseClock, setClock } from "./support/clock";
+import { deliver, save, setLabour, SLOW, valueOf } from "./support/world";
+
+vi.mock("@handijitcom/electron/renderer", () => ({
+  syncTheme: () => () => undefined,
+  updateClient: {},
+}));
+vi.mock("@handijitcom/electron/update-ui", () => ({
+  UpdateGate: ({ children }: { children: ReactNode }) => children,
+  UpdateBanner: () => null,
+}));
+vi.mock("@handijitcom/license/react", () => ({
+  LicenseGate: ({ children }: { children: ReactNode }) => children,
+  LicenseBanner: () => null,
+  LicenseSettings: () => null,
+  useLicense: () => ({ status: "active" }),
+}));
+
+const PROFILE = defineServiceProgram({
+  sector: "test",
+  terms: { object: "Araç", "object.plural": "Araçlar" },
+  menu: ["today", "work-orders", "customers", "billing", "staff", "reports"],
+  customerTabs: ["customers", "objects"],
+  intake: {
+    receives: "work-order",
+    isVehicle: true,
+    title: "Araç kabul",
+    codeLabel: "Plaka",
+    codePlaceholder: "34 ABC 123",
+    finishLabel: "Bitir",
+  },
+  modules: [],
+} as never);
+
+let world: TestWorld;
+let ali: string;
+let car: string;
+/** A customer who had their car's engine out three years ago and owes half of it. */
+beforeEach(() => {
+  setClock();
+  world = createTestWorld();
+  (window as unknown as { desktop: object }).desktop = {
+    invoke: () => Promise.resolve(null),
+    on: () => () => undefined,
+    platform: "darwin",
+  };
+  ali = save(world, "party.account", {
+    name: "Ali Can",
+    kind: "individual",
+    phone: "0532 111 22 33",
+  }).id;
+  save(world, "asset.type", { code: "arac", name: "Araç", meter_unit: "km" });
+  const type = save(world, "workorder.type", { code: "B", name: "Bakım" });
+  car = save(world, "vehicle.profile", {
+    plate: "34 ABC 123",
+    make: "Renault",
+    model: "Clio",
+    owner: ali,
+  }).object as string;
+  const job = save(world, "workorder.work-order", {
+    type: type.id,
+    account: ali,
+    object: car,
+  }).id;
+  setLabour(world, job, { unitPrice: 20_000_000, name: "Motor indirme" });
+  deliver(world, job);
+  valueOf(
+    world.call("billing.payment.collect", {
+      account: ali,
+      amount: 100_000,
+      method: "cash",
+    })
+  );
+});
+afterEach(() => {
+  releaseClock();
+  world.close();
+});
+
+const show = (page: ReactNode): void => {
+  const bridge = {
+    invoke: (
+      channel: string,
+      input: { channel: string; input: unknown }
+    ): Promise<unknown> =>
+      Promise.resolve(
+        channel === "program:invoke"
+          ? world.call(input.channel, input.input)
+          : channel === "program:info"
+            ? { name: "Program", version: "1.0.0", readOnly: false }
+            : channel === "encryption:state"
+              ? { status: "off" }
+              : []
+      ),
+  };
+  render(
+    <ProgramFrame
+      name="Program"
+      glyph={"wrench" as never}
+      bridge={bridge as never}
+      initial={{ view: "today" } as never}
+      items={[]}
+      settings={
+        { id: "settings", route: { view: "settings" }, icon: null } as never
+      }
+      help={[]}
+      helpScreenOf={() => "today" as never}
+    >
+      {() => (
+        <ServiceProvider bridge={bridge as never} profile={PROFILE as never}>
+          {page}
+        </ServiceProvider>
+      )}
+    </ProgramFrame>
+  );
+};
+const settle = async (work: () => void): Promise<void> => {
+  await act(async () => {
+    work();
+    await Promise.resolve();
+  });
+};
+const headings = (): string[] =>
+  [...document.querySelectorAll("thead th")]
+    .map((cell) => cell.textContent)
+    .filter((text) => text !== "");
+const cellsOf = (row: Element): string[] =>
+  [...row.querySelectorAll("td")].map((cell) => cell.textContent);
+const statement = (): string[][] =>
+  [...document.querySelectorAll("tbody tr")].map(cellsOf);
+const press = async (name: string | RegExp): Promise<void> =>
+  settle(() => fireEvent.click(screen.getByRole("button", { name })));
+
+describe("the lists of customers and vehicles", () => {
+  it(
+    "say what each owns, owes and last came for, and no column nobody has a word for",
+    async () => {
+      show(<CustomersPage tab="customers" />);
+      await screen.findByText("Ali Can");
+      expect(headings()).toEqual([
+        "Ad",
+        "Telefon",
+        "Araçlar",
+        "Kalan borç",
+        "Son iş",
+        "Son geliş",
+        "Toplam ciro",
+      ]);
+      const text = document.querySelector("tbody tr")?.textContent ?? "";
+      for (const word of [
+        "34 ABC 123",
+        "1.000,00 TL borçlu",
+        "Motor indirme",
+        "2.000,00 TL",
+      ])
+        expect(text).toContain(word);
+    },
+    SLOW
+  );
+
+  it(
+    "say whose a vehicle is, its last job and what is left of it",
+    async () => {
+      show(<CustomersPage tab="objects" />);
+      await screen.findByText("Renault Clio");
+      expect(headings()).toEqual([
+        "Plaka",
+        "Marka ve model",
+        "Sahibi",
+        "Telefon",
+        "Son iş",
+        "Son geliş",
+        "Son iş tutarı",
+        "Kalan",
+      ]);
+    },
+    SLOW
+  );
+});
+
+describe("a customer's page", () => {
+  it(
+    "writes a debt by hand, corrects it, deletes it and puts it back, each from the statement",
+    async () => {
+      show(<CustomerPage id={ali} tab="account" />);
+      await waitFor(() => expect(statement()).toHaveLength(2));
+      expect(statement().map((cells) => cells.join(" | "))).toEqual([
+        expect.stringMatching(/İş emri.*34 ABC 123.*Motor indirme.*2\.000,00/),
+        expect.stringMatching(/Tahsilat.*-1\.000,00/),
+      ]);
+      await press(/^Diğer işlemler/);
+      await settle(() =>
+        fireEvent.click(screen.getByRole("menuitem", { name: "Borç yaz" }))
+      );
+      const dialog = await screen.findByRole("dialog", { name: /Borç/ });
+      await settle(() =>
+        fireEvent.change(within(dialog).getByLabelText(/^Tutar/), {
+          target: { value: "250" },
+        })
+      );
+      await settle(() =>
+        fireEvent.change(within(dialog).getByLabelText(/^Açıklama/), {
+          target: { value: "Çekici" },
+        })
+      );
+      await settle(() =>
+        fireEvent.click(within(dialog).getByRole("button", { name: "Kaydet" }))
+      );
+      await waitFor(() => expect(statement()).toHaveLength(3));
+      const row = (): Element =>
+        [...document.querySelectorAll("tbody tr")].find((each) =>
+          each.textContent.includes("Çekici")
+        ) as Element;
+      expect(row().textContent).toMatch(/Borç.*Çekici.*250,00/);
+      // Opened from its row: deleted, and put back from the message.
+      await settle(() =>
+        fireEvent.click(row().querySelector("a, button") as Element)
+      );
+      const card = await screen.findByTestId("charge-card");
+      await settle(() =>
+        fireEvent.click(within(card).getByRole("button", { name: "Sil" }))
+      );
+      await waitFor(() => expect(statement()).toHaveLength(2));
+      await press("Geri al");
+      await waitFor(() => expect(statement()).toHaveLength(3));
+      expect(row().textContent).toMatch(/250,00/);
+    },
+    SLOW
+  );
+
+  it(
+    "heads a vehicle with its owner, last visit, sum and what is left",
+    async () => {
+      show(<ObjectPage id={car} />);
+      await screen.findByText(/Toplam 2\.000,00 TL/);
+      expect(document.body.textContent).toContain("Kalan 1.000,00 TL");
+      await screen.findByText("Motor indirme");
+    },
+    SLOW
+  );
+});

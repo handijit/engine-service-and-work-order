@@ -344,6 +344,10 @@ type StatementSource = {
   readonly documentId: string;
   readonly number: string;
   readonly label: string;
+  /** Its words of the statement's columns. */
+  readonly type: string;
+  readonly no: string;
+  readonly description: string;
 };
 /** A dashboard tile a module registers: report's tile, where it goes, its order there. */
 type ServiceTile = DashboardTile & {

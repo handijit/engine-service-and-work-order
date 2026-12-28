@@ -25,8 +25,9 @@ import { pastJobs } from "../past-jobs";
 import { labelFonts } from "../label-fonts";
 import { angleLabels, imagesOf } from "./intake-data";
 import { objectCard, shownCode } from "../object-card";
+import type { ObjectCard } from "../object-card";
 import { callOf } from "../typed-customer";
-import { registerObject, TYPED_OBJECT } from "../typed-object";
+import { registerObject, takeObject, TYPED_OBJECT } from "../typed-object";
 import type { SupportPeriod } from "./warranty-support";
 
 const id = z.string().min(1);
@@ -325,8 +326,9 @@ const intakeOperations = (
         // The owner's name (none for an object without one), so the counter sees whose it is
         // before going on.
         const ownerName = world.engine.context.db.prepare(
-          `SELECT (SELECT c.name FROM party_account a JOIN party_contact c ON c.id = a.contact_id
-                    WHERE a.id = ?) AS name`
+          `SELECT c.name AS name, c.phone AS phone FROM (SELECT ? AS id) o
+             LEFT JOIN party_account a ON a.id = o.id
+             LEFT JOIN party_contact c ON c.id = a.contact_id`
         );
         // Its last visit, so the counter knows the car before opening another job.
         const lastVisit = world.engine.context.db.prepare(
@@ -335,50 +337,60 @@ const intakeOperations = (
         );
         return {
           code,
-          objects: objects.map((object) => ({
-            // Named as every screen names it: a vehicle by its make and model.
-            object: {
-              ...object,
-              name: (objectCard(world, object.id) as { name: string | null })
-                .name,
-            },
-            ownerName: (ownerName.get(object.owner) as { name: string | null })
-              .name,
-            lastVisitOn: (lastVisit.get(object.id) as { day: string | null })
-              .day,
-            openWorkOrders: (
-              world.registry.workOrders.summaries as NonNullable<
-                typeof world.registry.workOrders.summaries
-              >
-            )({
-              object: object.id,
-              openOnly: true,
-            }),
-            safekeeping:
-              world.registry.safekeeping?.openFor({
-                type: OBJECT_ENTITY,
-                id: object.id,
-              }) ?? [],
-            // What its owner owes today: said before another job is opened.
-            debt:
-              object.owner === null
-                ? 0
-                : Math.max(
-                    0,
-                    world.services.party.ledger.accountSummary(
-                      object.owner as never,
-                      { today: world.today() }
-                    ).balance
-                  ),
-            // Its last repair's support period (`warranty`): the counter is told while it holds.
-            support: supportOf(object.id),
-          })),
+          objects: objects.map((object) => {
+            const card = objectCard(world, object.id) as ObjectCard;
+            const owner = ownerName.get(object.owner) as {
+              name: string | null;
+              phone: string | null;
+            };
+            return {
+              // Named as every screen names it: a vehicle by its make and model.
+              object: { ...object, name: card.name },
+              // What the form is filled with; the last reading is only said.
+              make: card.make,
+              model: card.model,
+              meter: card.meter,
+              ownerName: owner.name,
+              ownerPhone: owner.phone,
+              lastVisitOn: (lastVisit.get(object.id) as { day: string | null })
+                .day,
+              openWorkOrders: (
+                world.registry.workOrders.summaries as NonNullable<
+                  typeof world.registry.workOrders.summaries
+                >
+              )({
+                object: object.id,
+                openOnly: true,
+              }),
+              safekeeping:
+                world.registry.safekeeping?.openFor({
+                  type: OBJECT_ENTITY,
+                  id: object.id,
+                }) ?? [],
+              // What its owner owes today: said before another job is opened.
+              debt:
+                object.owner === null
+                  ? 0
+                  : Math.max(
+                      0,
+                      world.services.party.ledger.accountSummary(
+                        object.owner as never,
+                        { today: world.today() }
+                      ).balance
+                    ),
+              // Its last repair's support period (`warranty`): the counter is told while it holds.
+              support: supportOf(object.id),
+            };
+          }),
         };
       },
     }),
     "intake.finish": operation({
       input: z.object({
-        /** The object on record; without it the one typed (`card`) is registered with its owner. */
+        /**
+         * The object on record, with what was typed beside it (`card`); without it the one typed is
+         * registered with its owner.
+         */
         object: id.optional(),
         card: TYPED_OBJECT.optional(),
         account: id.optional(),
@@ -417,15 +429,15 @@ const intakeOperations = (
         const today = world.today();
         const { receivedOn, deliveredOn } = past.daysOf(input);
         // Read as it is now: on the past day the object had no owner on record yet.
-        const object = call<{
-          id: string;
-          owner: string | null;
-          type: string;
-        }>(
+        const taken =
+          input.object !== undefined
+            ? takeObject(world, call, input.object, input.card, input.accept)
+            : input.card === undefined
+              ? notFound(world, "object", "objectNotFound")
+              : registerObject(world, call, input.card, input.accept);
+        const object = call<{ id: string; type: string }>(
           "asset.object:get",
-          input.card === undefined
-            ? (input.object ?? notFound(world, "object", "objectNotFound"))
-            : registerObject(world, call, input.card, input.accept).object
+          taken.object
         );
         const take = () => {
           // A device back within its support period may come in as its last repair's free return.
@@ -437,7 +449,7 @@ const intakeOperations = (
             });
           const fields = {
             type: input.type,
-            account: input.account ?? object.owner,
+            account: input.account ?? taken.account,
             object: object.id,
             ...(input.complaint === undefined
               ? {}

@@ -56,6 +56,7 @@ import {
 } from "../kit";
 import type { Load, Page } from "../kit";
 import { ListFilter } from "../list-filter";
+import { phoneText } from "../views";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { usePastDays } from "../past-days";
@@ -410,7 +411,7 @@ const CallFormDialog = ({
 }): ReactElement => {
   const { ask, call, term } = useService();
   const first = {
-    phone: request === undefined ? "" : formatPhone(request.phone),
+    phone: phoneText(request?.phone ?? null),
     name: request?.callerName ?? "",
     address: request?.address ?? "",
     device: request?.device ?? "",

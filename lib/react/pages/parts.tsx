@@ -43,6 +43,7 @@ import type { Load, Page } from "../kit";
 import { classLabel, useQualityClasses } from "../quality";
 import { ServiceRecordDialog } from "../record-dialog";
 import { correctionText, stockCell, useStockCount } from "../stock-count";
+import { ListFilter } from "../list-filter";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { useQualityClassesSection } from "./settings-sections";
@@ -212,8 +213,11 @@ const hasNoPrice = (row: Product): boolean => (row.purchase_price ?? 0) === 0;
  */
 const PartsPage = ({
   tab: initial,
+  isLow = false,
 }: {
   readonly tab?: string;
+  /** The parts running out only, until the filter is taken off. */
+  readonly isLow?: boolean;
 }): ReactElement => {
   const { call, term, profile } = useService();
   const vatHint = useVatRateHint();
@@ -273,6 +277,7 @@ const PartsPage = ({
       filters: {
         kind: ["stock"],
         ...(costMissing ? { "cost-missing": true } : {}),
+        ...(isLow ? { "low-stock": true } : {}),
       },
     },
     [round]
@@ -292,6 +297,8 @@ const PartsPage = ({
   });
   const stock = useStockCount(() => setRound((value) => value + 1));
   const missingCount = missing.data?.total ?? 0;
+  const showAll = (): void =>
+    navigation.replace({ view: "parts", tab: "products" });
   const movements = useRows<Movement>("workorder.view.stockMovements", asked, [
     round,
   ]);
@@ -501,8 +508,11 @@ const PartsPage = ({
         error={current.error}
         onRetry={current.reload}
         isEmpty={isEmpty}
-        isFiltered={search !== "" || (tab === "products" && costMissing)}
+        isFiltered={
+          search !== "" || (tab === "products" && (costMissing || isLow))
+        }
         onClearFilter={() => {
+          if (isLow) showAll();
           setSearch("");
           setCostMissing(false);
         }}
@@ -562,6 +572,9 @@ const PartsPage = ({
         }
         testId="parts"
       >
+        {tab === "products" && isLow ? (
+          <ListFilter group="Stok" label="Azalan parça" onRemove={showAll} />
+        ) : null}
         {tab === "packages" ? (
           <PackageTable
             rows={packages.data?.rows ?? []}

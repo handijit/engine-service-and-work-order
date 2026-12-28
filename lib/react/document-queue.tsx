@@ -15,6 +15,8 @@ type OutputItem = {
 /** A printable document as the preview shows it. */
 type ShownDocument = {
   readonly title: string;
+  /** What its PDF is called; its title without one. */
+  readonly fileName?: string | undefined;
   readonly html: string;
   readonly widthMm: number;
   readonly heightMm?: number;
@@ -169,7 +171,7 @@ const QueuedPreview = ({
           ? {}
           : { heightMm: shown.document.heightMm }),
       }}
-      fileName={shown.document.title}
+      fileName={shown.document.fileName ?? shown.document.title}
       notice={
         given === null || given.current === null ? null : (
           <SlipNotice

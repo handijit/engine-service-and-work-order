@@ -9,6 +9,8 @@ type Typed<Value> = {
   readonly leave: (
     event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>
   ) => void;
+  /** The field is left and says its own problem: what it holds is saved. */
+  readonly settle: () => void;
   /** Chosen at once (a list): saved as it is picked. */
   readonly pick: (value: Value) => void;
   /** Its field's error, when the last save was refused. */
@@ -20,17 +22,18 @@ const UNREADABLE = "Geçerli bir sayı yazın.";
 
 /**
  * A field that saves itself when it is left: what is typed, until the job says it. `name` is what an
- * amount below zero is refused by ("İndirim eksi olamaz.").
+ * amount below zero is refused by ("İşçilik eksi olamaz.").
  */
 const useTyped = <Value>(
   saved: Value,
   save: (value: Value) => Promise<string | null>,
-  name?: string
+  name?: string,
+  isSame: (a: Value, b: Value) => boolean = Object.is
 ): Typed<Value> => {
   const [typed, setTyped] = useState<{ readonly value: Value } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const commit = async (value: Value): Promise<void> => {
-    if (Object.is(value, saved)) {
+    if (isSame(value, saved)) {
       setTyped(null);
       return;
     }
@@ -38,7 +41,9 @@ const useTyped = <Value>(
     setError(problem);
     // What was typed since stays.
     if (problem === null)
-      setTyped((now) => (now !== null && now.value !== value ? now : null));
+      setTyped((now) =>
+        now !== null && !isSame(now.value, value) ? now : null
+      );
   };
   return {
     value: typed === null ? saved : typed.value,
@@ -59,6 +64,9 @@ const useTyped = <Value>(
         );
       else if (typed === null) setError(null);
       else void commit(typed.value);
+    },
+    settle: (): void => {
+      if (typed !== null) void commit(typed.value);
     },
     pick: (value: Value): void => {
       setTyped({ value });

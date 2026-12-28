@@ -3,6 +3,7 @@ import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 
 import { lira } from "./debt";
+import { jobMoney } from "./job-money";
 import type { JobMoneys } from "./job-money";
 import { RESTORE, RESTORE_OPEN } from "./job-layers";
 import { orderFlow } from "./order-flow";
@@ -113,4 +114,33 @@ const cancelJob = (
 };
 
 export type { CancelJob };
-export { CANCEL_MONEY, cancelJob, RESTORE_MONEY };
+/** Asks what becomes of the money taken over what a job comes to, and gives it back if told. */
+const restReturner = (
+  world: ServiceWorld
+): ((
+  order: WorkOrder,
+  answer: (typeof CANCEL_MONEY)[number] | undefined,
+  accept: readonly string[],
+  /** The words its two answers are resent with, where the question is asked by itself. */
+  words?: { readonly accept: string; readonly refuse: string }
+) => void) => {
+  const money = jobMoney(world);
+  return (order, answer, accept, words = undefined) => {
+    const { toReturn } = money.of(order);
+    if (toReturn === 0) return;
+    if (answer === undefined) {
+      const said = world.texts.overpaidMoney.replace(
+        "{amount}",
+        lira(toReturn)
+      );
+      throw serviceError("INVALID", said, {
+        fields: [{ field: "overpaid", message: said }],
+        details: { reason: "moneyAnswer", amount: toReturn, ...words },
+      });
+    }
+    if (answer === "refunded")
+      money.refund(order, toReturn, money.credits(order), accept);
+  };
+};
+
+export { CANCEL_MONEY, cancelJob, RESTORE_MONEY, restReturner };

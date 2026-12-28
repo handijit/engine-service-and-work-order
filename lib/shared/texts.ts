@@ -22,7 +22,18 @@ const SERVICE_TEXTS = Object.freeze({
   phoneUnreadable: "Bu telefon numarası okunamadı.",
   /** A name typed with a phone another customer has, or a name already on record. */
   phoneOfAnother: "Bu numara kayıtlı: {name}. Aynı kişi mi?",
+  phoneOfAnotherName:
+    "Bu numara {name} adına kayıtlı, siz {typed} yazdınız. Aynı kişi mi?",
   nameOnRecord: "Kayıtlı bir {name}{phone} var. Aynı kişi mi?",
+  /** Somebody else is typed beside a registered vehicle: its owner never changes without a word. */
+  ownerChanged:
+    "{code} {owner} adına kayıtlı. Sahibi değişti mi, artık {name} mi?",
+  phoneChanged: "{name} için kayıtlı telefon {old}. {new} ile değişsin mi?",
+  chargeAhead: "Borcun tarihi bugünden sonra olamaz.",
+  chargeCollected:
+    "Bu borcun {amount} kadarı tahsil edildi. Devam ederseniz o para müşterinin alacağı olarak kalır. Devam edilsin mi?",
+  statementCharge: "Borç",
+  statementChargeBack: "Borç düzeltmesi",
   ownerRequired: "Müşterinin adını ya da telefonunu yazın.",
   /** Why the plan holds an hour that may be another's too. */
   planBack: "İptal geri alındı",
@@ -37,6 +48,9 @@ const SERVICE_TEXTS = Object.freeze({
   formIncomplete: "Formun zorunlu alanları boş: {fields}.",
   jobLocked:
     "{term:workOrder} teslim edilmiş. Değiştirmek için önce “Yeniden aç”ı seçin.",
+  jobCancelled:
+    "{term:workOrder} iptal edilmiş. Değiştirmek için önce “İptali geri al”ı seçin.",
+  discountTooMuch: "İskonto müşterinin ödeyeceği {amount} tutarını aşamaz.",
   /** The kilometres written on a job do not go with the ones around them. */
   meterBefore:
     "Önceki gelişte {last} {unit}. Yazdığınız {value} {unit}. Doğru mu?",
@@ -216,6 +230,7 @@ const SERVICE_TEXTS = Object.freeze({
     "Yürürlükteki sözleşmenin süresi Yenile ya da Feshet ile değişir.",
   contractAccrual: "Sözleşme bedeli ({code})",
   contractRenewalTask: "Sözleşme yenileme: {code} · {customer}",
+  statementContractType: "Sözleşme",
   statementContract: "Sözleşme {code} · {month}",
   // A device back within its support period (warranty): the free return job's reason and the
   // refusal when the period is over.

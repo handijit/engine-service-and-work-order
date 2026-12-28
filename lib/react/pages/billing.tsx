@@ -1,3 +1,5 @@
+import { EVERY_DAY } from "@handijitcom/app-kit";
+import type { Period } from "@handijitcom/app-kit";
 import { ProgramRefusalError } from "@handijitcom/app-kit";
 import {
   ContentCard,
@@ -7,6 +9,7 @@ import {
   useNavigation,
   WriteButton,
   WriteFormDialog,
+  PeriodPicker,
 } from "@handijitcom/app-kit/react";
 import type { Kurus } from "@handijitcom/decimal";
 import { formatCashDifference } from "@handijitcom/domain-treasury";
@@ -46,6 +49,8 @@ import {
   useOpen,
   useRows,
   useService,
+  isNarrowed,
+  periodDays,
 } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { useBrandClaims } from "./brand-claims";
@@ -196,13 +201,17 @@ const TABS = [
  */
 const BillingPage = ({
   tab: initial,
+  isToday = false,
 }: {
   readonly tab?: string;
+  /** Tahsilatlar opens on today's. */
+  readonly isToday?: boolean;
 }): ReactElement => {
   const { call, print, has, lower, term, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initial ?? "invoices");
+  // The route holds the tab: what heads the page stays while its lists change.
+  const tab = initial ?? "invoices";
   const [isListingClosed, setListingClosed] = useState(false);
   const [cancelling, setCancelling] = useState<Collection | null>(null);
   const [entering, setEntering] = useState<"in" | "out" | null>(null);
@@ -210,11 +219,26 @@ const BillingPage = ({
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
   const asked = { search };
+  // Every day until the user narrows it.
+  const [period, setPeriod] = useState<Period>(
+    isToday ? { from: todayIso(), to: todayIso() } : EVERY_DAY
+  );
+  const takenOn = periodDays(period);
   const invoices = useRows<Invoice>("billing.invoice:list", asked, [round]);
   const unpaid = useRows<Unpaid>("billing.unpaid", asked, [round]);
-  const collections = useRows<Collection>("workorder.view.collections", asked, [
-    round,
-  ]);
+  const collections = useRows<Collection>(
+    "workorder.view.collections",
+    { ...asked, ...takenOn },
+    [round]
+  );
+  const taken = useLoad(
+    () =>
+      call<{ count: number; amount: number }>(
+        "workorder.view.collectionTotals",
+        { ...(search === "" ? {} : { search }), ...takenOn }
+      ),
+    [round, search, period.from, period.to]
+  );
   const money = useRows<Money>("billing.movements", asked, [round]);
   const held = useLoad(
     () =>
@@ -268,17 +292,18 @@ const BillingPage = ({
     <>
       <ListPage
         title="Kasa ve faturalar"
-        {...(held.data === null
-          ? {}
-          : {
-              subtitle: [
+        // The line is there before its figures: the tabs under it never move.
+        subtitle={
+          held.data === null
+            ? "\u00a0"
+            : [
                 `Kasada ${formatMoney(held.data.cash)}`,
                 `Bankada ${formatMoney(held.data.bank)}`,
                 ...(held.data.pos === 0
                   ? []
                   : [`Kart cihazında ${formatMoney(held.data.pos)}`]),
-              ].join(" · "),
-            })}
+              ].join(" · ")
+        }
         primaryAction={{
           label: "Gün sonu",
           // A route of its own: the menu's "Kasa ve faturalar" leads back to the list.
@@ -293,7 +318,7 @@ const BillingPage = ({
           })),
           activeId: tab,
           onChange: (id) => {
-            setTab(id);
+            setSearch("");
             navigation.replace({ view: "billing", tab: id });
           },
         }}
@@ -304,6 +329,16 @@ const BillingPage = ({
         }}
         isLoading={current.isLoading && current.data === null}
         {...("foot" in current ? current.foot : {})}
+        {...(tab === "collections" &&
+        collections.rows.length > 0 &&
+        taken.data !== null
+          ? {
+              footer: {
+                ...collections.foot.footer,
+                count: `${String(taken.data.count)} tahsilat · ${formatMoney(taken.data.amount)}`,
+              },
+            }
+          : {})}
         error={current.error}
         onRetry={current.reload}
         isEmpty={
@@ -315,8 +350,13 @@ const BillingPage = ({
                 ? money.rows.length === 0
                 : rows.length === 0
         }
-        isFiltered={search !== ""}
-        onClearFilter={() => setSearch("")}
+        isFiltered={
+          search !== "" || (tab === "collections" && isNarrowed(period))
+        }
+        onClearFilter={() => {
+          setSearch("");
+          setPeriod(EVERY_DAY);
+        }}
         empty={
           tab === "claims"
             ? {
@@ -375,6 +415,11 @@ const BillingPage = ({
         {...(tab === "claims" ? { actions: claims.actions } : {})}
         testId="billing"
       >
+        {tab === "collections" ? (
+          <div className="hd-service-filter">
+            <PeriodPicker value={period} onChange={setPeriod} />
+          </div>
+        ) : null}
         {tab === "claims" ? (
           claims.view
         ) : tab === "money" ? (

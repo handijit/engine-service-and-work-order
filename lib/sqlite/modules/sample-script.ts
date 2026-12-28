@@ -1035,6 +1035,16 @@ const staffSample = (
     (index) => technicians[index % technicians.length] as string
   ) as [string, string, string];
   const thisMonth = monthStart(today, 0);
+  // The salaries are paid from what the bank held before.
+  on(start, () =>
+    call("billing.cash.record", {
+      direction: "in",
+      amount: 50_000_000,
+      description: "Bankadaki para (örnek)",
+      date: start,
+      method: "wire_transfer",
+    })
+  );
   for (
     let month = monthStart(start, 0);
     month < thisMonth;

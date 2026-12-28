@@ -1,3 +1,4 @@
+import type { Period } from "@handijitcom/app-kit";
 import {
   DEFAULT_TIME_ZONE,
   fieldError,
@@ -108,6 +109,8 @@ type QuestionWords = {
   readonly no: string;
   /** The label of the field a no goes back to, its value selected. */
   readonly field?: string;
+  /** Yes is nearly always the answer: its button is the main one. */
+  readonly isYesMain?: boolean;
 };
 /** What the two buttons of a question say, by the word that answers it. */
 const ANSWERS: Readonly<Record<string, QuestionWords>> = {
@@ -117,7 +120,17 @@ const ANSWERS: Readonly<Record<string, QuestionWords>> = {
     no: "Tutarı düzelt",
     field: "Tutar",
   },
-  same_customer: { yes: "Evet, aynı kişi", no: "Hayır, yeni müşteri" },
+  same_customer: {
+    yes: "Evet, aynı kişi",
+    no: "Hayır, yeni müşteri",
+    isYesMain: true,
+  },
+  money_refunded: { yes: "Geri verdim", no: "Hesabında kalsın" },
+  new_owner: {
+    yes: "Evet, sahibi değişti",
+    no: "Hayır, yalnız bu işi o verdi",
+  },
+  new_phone: { yes: "Evet, değiştir", no: "Hayır, eskisi kalsın" },
   past_day: { yes: "Evet, doğru", no: "Günü düzelt" },
   busy: { yes: "Yine de yaz", no: "Saati değiştir" },
   insufficient_balance: {
@@ -281,7 +294,7 @@ const ServiceProvider = ({
           call={value.call}
         />
       )}
-      {/* It asks about a slip of the hand: the button pressed without reading puts it right. */}
+      {/* The button pressed without reading is the one that does no harm: "Düzelt", "Evet, aynı kişi". */}
       <Modal
         isOpen={question !== null}
         onClose={() => answer(null)}
@@ -289,20 +302,21 @@ const ServiceProvider = ({
         testId="question"
         footer={
           <>
-            <Button
-              type="button"
-              variant={UIVariant.SECONDARY}
-              onClick={() => answer(true)}
-            >
-              {words.yes}
-            </Button>
-            <Button
-              type="button"
-              data-ui-autofocus
-              onClick={() => answer(false)}
-            >
-              {words.no}
-            </Button>
+            {/* The main one stands last, whichever of the two it is. */}
+            {(words.isYesMain === true ? [false, true] : [true, false]).map(
+              (isYes, index) => (
+                <Button
+                  key={String(isYes)}
+                  type="button"
+                  {...(index === 0
+                    ? { variant: UIVariant.SECONDARY }
+                    : { "data-ui-autofocus": true })}
+                  onClick={() => answer(isYes)}
+                >
+                  {isYes ? words.yes : words.no}
+                </Button>
+              )
+            )}
           </>
         }
       />
@@ -591,6 +605,18 @@ const useCellSave = (record: string, reload: () => void) => {
     });
 };
 
+/** The days of a period as the server takes them; none for every day. */
+const periodDays = ({
+  from,
+  to,
+}: Period): Readonly<Record<string, string>> => ({
+  ...(from === null ? {} : { from }),
+  ...(to === null ? {} : { to }),
+});
+/** Whether a period leaves some days out. */
+const isNarrowed = ({ from, to }: Period): boolean =>
+  from !== null || to !== null;
+
 /**
  * A customer's phone typed in a table of other records (a call list): written on the customer's
  * card, unless it was changed there since the table was read.
@@ -637,6 +663,8 @@ export {
   ServiceProvider,
   ProgramRefusalError,
   instantOf,
+  isNarrowed,
+  periodDays,
   todayIso,
   wallOf,
   minutesBetween,

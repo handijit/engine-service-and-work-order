@@ -241,11 +241,12 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     class: "main",
     columns: {
       work_order_id: requiredRef("workorder_work_order"),
+      rate: { type: "integer", scale: "pct2", nullable: true },
       amount: { type: "integer", scale: "kurus" },
       settled: { type: "integer", scale: "kurus", nullable: true },
     },
     description:
-      "What a work order's customer was let off, in its prices (with their VAT or without it, as they are). `settled` is what the job was to come to with it: what was left unpaid is let off to the kuruş where the VAT's rounding cannot say it.",
+      "What a work order's customer was let off: a percent of their part, and an amount over it in the job's prices (with their VAT or without it, as they are). `settled` is what the job was to come to with it: what was left unpaid is let off to the kuruş where the VAT's rounding cannot say it.",
   }),
   table("service_work_order_amount", {
     class: "derived",

@@ -27,6 +27,7 @@ const SERVICE_CONTRACT = {
           .object({
             html: z.string(),
             title: z.string(),
+            fileName: z.string().optional(),
             widthMm: z.number(),
             heightMm: z.number().optional(),
           })

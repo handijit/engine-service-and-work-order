@@ -47,6 +47,70 @@ const NEW = "new_customer";
 const isNewCustomer = (accept: readonly string[]): boolean =>
   accept.includes(NEW);
 
+/** A question's answer: yes, no, or asked now (`details.accept`, `details.refuse`). */
+const answered = (
+  accept: readonly string[],
+  message: string,
+  reason: string,
+  yes: string,
+  no: string
+): boolean => {
+  if (accept.includes(yes)) return true;
+  if (accept.includes(no)) return false;
+  throw serviceError("INVALID", message, {
+    details: { reason, accept: yes, refuse: no },
+  });
+};
+
+/** Whether the number typed beside a customer takes the place of the one on their card. */
+const NEW_PHONE = "new_phone";
+const KEEP_PHONE = "keep_phone";
+
+/** A phone as it is kept; one that cannot be read is refused on its field. */
+const readPhone = (world: ServiceWorld, phone: string): string => {
+  const read = normalizePhone(phone);
+  if (read !== undefined) return read;
+  throw serviceError("INVALID", world.texts.phoneUnreadable, {
+    fields: [{ field: "phone", message: world.texts.phoneUnreadable }],
+    details: { reason: "phoneUnreadable" },
+  });
+};
+/** Whether a phone typed is the one on a card. */
+const isPhoneOf = (typed: string, kept: string | null): boolean =>
+  kept !== null && normalizePhone(typed) === normalizePhone(kept);
+
+/** Writes the phone typed beside a customer on record: one they lack at once, another when told. */
+const writePhone = (
+  world: ServiceWorld,
+  call: Call,
+  account: string,
+  typed: string,
+  accept: readonly string[]
+): void => {
+  if (typed === "") return;
+  const phone = readPhone(world, typed);
+  const row = call<{ version: number; name: string; phone: string | null }>(
+    "party.account:get",
+    account
+  );
+  if (isPhoneOf(typed, row.phone)) return;
+  if (
+    row.phone === null ||
+    row.phone === "" ||
+    answered(
+      accept,
+      world.texts.phoneChanged
+        .replace("{name}", row.name)
+        .replace("{old}", formatPhone(row.phone) as string)
+        .replace("{new}", formatPhone(phone) as string),
+      "phoneChanged",
+      NEW_PHONE,
+      KEEP_PHONE
+    )
+  )
+    call("party.account:save", { id: account, version: row.version, phone });
+};
+
 type Known = {
   readonly id: string;
   readonly version: number;
@@ -67,12 +131,11 @@ const knownCustomer = (
   { account, name, phone }: TypedCustomer,
   accept: readonly string[]
 ): string | null => {
-  if (account !== undefined) return account;
-  if (phone !== "" && normalizePhone(phone) === undefined)
-    throw serviceError("INVALID", world.texts.phoneUnreadable, {
-      fields: [{ field: "phone", message: world.texts.phoneUnreadable }],
-      details: { reason: "phoneUnreadable" },
-    });
+  if (account !== undefined) {
+    writePhone(world, call, account, phone, accept);
+    return account;
+  }
+  if (phone !== "") readPhone(world, phone);
   if (name === "" && phone === "") return null;
   const found = call<readonly Known[]>("party.duplicates.find", {
     ...(name === "" ? {} : { name }),
@@ -94,10 +157,13 @@ const knownCustomer = (
     throw serviceError(
       "INVALID",
       (has(doubted, "phone")
-        ? world.texts.phoneOfAnother
+        ? name === ""
+          ? world.texts.phoneOfAnother
+          : world.texts.phoneOfAnotherName
         : world.texts.nameOnRecord
       )
         .replace("{name}", doubted.name)
+        .replace("{typed}", name)
         .replace(
           "{phone}",
           doubted.phone === null ? "" : ` (${formatPhone(doubted.phone)})`
@@ -136,4 +202,13 @@ const typedCustomer = (
   }).id;
 
 export type { Call, TypedCustomer };
-export { callOf, isNewCustomer, knownCustomer, TYPED_CUSTOMER, typedCustomer };
+export {
+  answered,
+  callOf,
+  isNewCustomer,
+  isPhoneOf,
+  knownCustomer,
+  TYPED_CUSTOMER,
+  typedCustomer,
+  writePhone,
+};

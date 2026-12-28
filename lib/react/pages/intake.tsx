@@ -57,10 +57,13 @@ type WorkType = {
 const IntakeWizard = ({
   code: initialCode,
   object: initialObject,
+  customer,
   intake: given,
 }: {
   readonly code?: string;
   readonly object?: string;
+  /** The customer whose page it was started from. */
+  readonly customer?: string;
   /** The intake drawn (İş emirleri's "Yeni …" of a tyre hotel); default the profile's. */
   readonly intake?: ServiceIntake;
 }): ReactElement => {
@@ -108,7 +111,7 @@ const IntakeWizard = ({
   const { found, isTouched, cells, notices, reads, resolve, refuse } =
     useIntakeObject(
       intake,
-      { code: initialCode, object: initialObject },
+      { code: initialCode, object: initialObject, customer },
       {
         isLocked: isOpen,
         // A device back within its last repair's support period (a program with `warranty`).
@@ -147,9 +150,8 @@ const IntakeWizard = ({
     if (typeof object === "string") return object;
     try {
       const opened = await ask<Finished>("intake.finish", {
-        ...("card" in object
-          ? { card: object.card }
-          : { object: object.object }),
+        ...(object.object === undefined ? {} : { object: object.object }),
+        card: object.card,
         type,
         ...(complaint.trim() === "" ? {} : { complaint: complaint.trim() }),
         ...(!intake.isVehicle || meter === ""

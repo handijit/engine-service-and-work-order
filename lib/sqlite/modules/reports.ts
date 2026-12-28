@@ -1,3 +1,4 @@
+import { periodFileDetail } from "@handijitcom/app-kit";
 import { instantToZonedTime } from "@handijitcom/date";
 import { PARTY_TEXTS } from "@handijitcom/domain-party";
 import { countedMovementSql, takesBackSql } from "@handijitcom/domain-treasury";
@@ -23,7 +24,6 @@ import {
 import {
   createReportRegistry,
   defineReport,
-  exportFileName,
   initialValues,
   planReport,
   toReportTables,
@@ -57,7 +57,7 @@ import {
 import { lineBase } from "../order-amount";
 import { operation } from "../operation";
 import { PLAN_KIND_OPTIONS } from "./maintenance";
-import { shownCode } from "../object-card";
+import { objectCodeLabel, shownCode } from "../object-card";
 import type { OperationSpec } from "../operation";
 import { CORRECTION_KIND } from "../stock-kinds";
 import { notFound } from "../world";
@@ -347,16 +347,9 @@ const localizedSource = (
  * "Plaka"; else the general "Kimlik no") and the sector's word for the object.
  */
 const reportWords = (world: ServiceWorld): Readonly<Record<string, string>> => {
-  const labels = [
-    ...new Set(
-      world.services.asset.objectTypes
-        .list()
-        .map((type) => type.identity.code.label)
-    ),
-  ];
   const object = world.term("object");
   return {
-    [OBJECT_CODE]: labels.length === 1 ? (labels[0] as string) : "Kimlik no",
+    [OBJECT_CODE]: objectCodeLabel(world),
     [OBJECT_LOWER]: object.toLocaleLowerCase("tr"),
     [OBJECT]: object,
     [RESOURCE_TERM]: world.term("resource"),
@@ -1816,6 +1809,20 @@ const reportOperations = (
       code: "report",
       module: "dashboard",
       layouts: { "A4-landscape": reportTemplate() },
+      fileName: (id, params) => {
+        const { filters = {} } = (params.request ?? {}) as ReportRequest;
+        const days = Object.values(filters).find(
+          (value): value is { from: string; to: string } =>
+            typeof value === "object" && value !== null && "from" in value
+        );
+        return {
+          document: definitionOf(id).title,
+          detail: periodFileDetail(
+            { from: days?.from ?? null, to: days?.to ?? null },
+            world.today()
+          ),
+        };
+      },
       data: (id, company, params) => {
         const { definition, keys, asked, reading, selected } = readingOf(
           id,
@@ -1847,12 +1854,6 @@ const reportOperations = (
         );
         const format = params.format === "csv" ? "csv" : "xlsx";
         return {
-          fileName: exportFileName(
-            definition.title,
-            world.engine.context.now(),
-            format,
-            world.timeZone
-          ),
           tables: toReportTables(definition, reading, {
             format,
             granted: keys,

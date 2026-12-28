@@ -16,6 +16,7 @@ type AccountStateRow = {
   readonly opening: number;
   /** A contract's fee charged and still open. */
   readonly contracts: number;
+  readonly charges: number;
 };
 
 /** app-kit's way to pay as billing's method. */
@@ -46,22 +47,23 @@ const CollectFor = ({
   readonly onClose: () => void;
   readonly onCollected: () => void;
 }): ReactElement => {
-  const { ask } = useService();
+  const { call } = useService();
   return (
     <CollectDialog
       isOpen
       onClose={onClose}
       suggested={suggested}
       title={title}
-      onCollect={async ({ amount, method }) => {
-        const done = await ask("billing.payment.collect", {
+      onCollect={async ({ amount, method, accept }) => {
+        await call("billing.payment.collect", {
           ...target,
           amount,
           method: METHOD_OF[method],
           // What is paid on a job closes that job first.
           ...("workOrder" in target ? { ownFirst: true } : {}),
+          // Money over what is owed: the dialog asked about it itself.
+          ...(accept === undefined ? {} : { accept }),
         });
-        if (done === undefined) return;
         toast.success(`${formatMoney(amount)} tahsil edildi.`);
         onCollected();
       }}
