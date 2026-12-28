@@ -84,6 +84,7 @@ import { ObjectMeasurementsTab } from "./measurements";
 import type { AccountStateRow } from "./account";
 import { BookingDialog, usePrintCard, VehicleMaintenance } from "./maintenance";
 import { ReleaseDialog } from "./storage-dialogs";
+import { VehicleHistory } from "./vehicle-history";
 
 type Account = {
   readonly id: string;
@@ -166,13 +167,8 @@ const INVOICE_FIELDS = [
 /** A new customer: "Önceki borcu" too, the account's devir (ORTAK §17). */
 const NEW_ACCOUNT_FIELDS = [...ACCOUNT_FIELDS, "opening_balance"] as const;
 
-/**
- * A customer's work orders and a vehicle's: the same columns; on the customer's page the object is
- * a link (TASARIM §6), on the object's own page it is not shown.
- */
-const useOrderColumns = (
-  of: "customer" | "object"
-): DataTableColumn<WorkOrderRow>[] => {
+/** A customer's work orders. */
+const useOrderColumns = (): DataTableColumn<WorkOrderRow>[] => {
   const { term } = useService();
   const open = useOpen();
   return [
@@ -182,20 +178,16 @@ const useOrderColumns = (
       isAlwaysVisible: true,
       render: (row) => row.code,
     },
-    ...(of === "customer"
-      ? [
-          {
-            key: "object",
-            label: term("object"),
-            render: (row: WorkOrderRow) => (
-              <Reference
-                text={objectText(row)}
-                onOpen={open("object", row.objectId)}
-              />
-            ),
-          },
-        ]
-      : []),
+    {
+      key: "object",
+      label: term("object"),
+      render: (row) => (
+        <Reference
+          text={objectText(row)}
+          onOpen={open("object", row.objectId)}
+        />
+      ),
+    },
     { key: "date", label: "Tarih", render: (row) => formatDate(row.openedOn) },
     {
       key: "status",
@@ -976,7 +968,7 @@ const CustomerPage = ({
     setRound((value) => value + 1)
   );
   const [range, setRange] = useState<StatementRange>(statementRange);
-  const orderColumns = useOrderColumns("customer");
+  const orderColumns = useOrderColumns();
   const identity = objectIdentity(profile);
   const load = useLoad(async () => {
     const [account, objects, orders, state] = await Promise.all([
@@ -1439,7 +1431,6 @@ const ObjectPage = ({
   const [isRemoving, setRemoving] = useState(false);
   const [card, setCard] = useState<"card" | "days" | null>(null);
   const [round, setRound] = useState(0);
-  const orderColumns = useOrderColumns("object");
   const hasStorage = has("safekeeping");
   const identity = objectIdentity(profile);
   // A vehicle's maintenance (its interval, its card) is a workshop's with Bakımı gelenler.
@@ -1682,18 +1673,7 @@ const ObjectPage = ({
             id: "history",
             label: "Geçmiş",
             count: load.data?.orders.length ?? 0,
-            content: (
-              <DataTable<WorkOrderRow>
-                label="Geçmiş"
-                rows={load.data?.orders ?? []}
-                getRowKey={(row) => row.id}
-                onRowActivate={(row) =>
-                  navigation.navigate({ view: "work-order", id: row.id })
-                }
-                emptyMessage="Henüz iş yok."
-                columns={orderColumns}
-              />
-            ),
+            content: <VehicleHistory object={id} />,
           },
           // A device's measurements over its visits (its type's forms).
           ...(isDevice

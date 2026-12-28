@@ -1,5 +1,6 @@
 import { createStore } from "@handijitcom/data/sqlite";
 import { calculateCommercialDocument } from "@handijitcom/domain-commercial-document";
+import type { Kurus } from "@handijitcom/decimal";
 import type { LineInput } from "@handijitcom/domain-commercial-document";
 import type { WorkOrderLine } from "@handijitcom/domain-work-order";
 
@@ -14,18 +15,42 @@ type OrderAmount = {
   readonly net: number;
   readonly vat: number;
   readonly gross: number;
+  /** What the lines come to in their own prices, before the discount. */
+  readonly before: number;
+  /** What the customer is let off, in the same prices. */
+  readonly discount: number;
 };
 
-const NOTHING: OrderAmount = { labour: 0, part: 0, net: 0, vat: 0, gross: 0 };
+const NOTHING: OrderAmount = {
+  labour: 0,
+  part: 0,
+  net: 0,
+  vat: 0,
+  gross: 0,
+  before: 0,
+  discount: 0,
+};
+
+/** What the customer is let off a job, as a document's calculation takes it. */
+type JobDiscount = {
+  /** Off its prices (kuruş), with their VAT in it when they have it. */
+  readonly amount: number;
+  /** What the customer's part was to come to with it, when it was let off to the kuruş. */
+  readonly settled: number | null;
+};
 
 type OrderAmounts = {
+  /** What the customer is let off the job ("İndirim"); null for a job without one. */
+  readonly discountOf: (orderId: string) => JobDiscount | null;
+  /** Lets the customer off this much, or nothing (0). */
+  readonly setDiscount: (orderId: string, discount: JobDiscount) => void;
   /** Whether the job's prices have their VAT in them ("KDV dahil"; they do unless said). */
   readonly isVatIncluded: (orderId: string) => boolean;
   readonly setVatIncluded: (orderId: string, isIncluded: boolean) => void;
   /** Whether the job is of a version that priced it without the VAT: a service comes so too. */
   readonly isPricedNet: (orderId: string) => boolean;
-  /** The job's amount as its invoice comes to, as it stands or with the VAT in or on top. */
-  readonly of: (orderId: string, isVatIncluded?: boolean) => OrderAmount;
+  /** The job's amount as its invoice comes to. */
+  readonly of: (orderId: string) => OrderAmount;
   /** Marks a job so: made of an earlier version's quote, whose prices are without the VAT. */
   readonly setPricedNet: (orderId: string) => void;
   /** The net its coverage takes; an earlier version's job may have rows the customer pays. */
@@ -43,15 +68,26 @@ type PricedLine = Pick<
   "quantity" | "unitPrice" | "discountRate" | "vatRate"
 >;
 
+/** A job's discount as a document takes it: never more than its lines (`whole`) come to. */
+const discountOn = (
+  amount: number,
+  whole: number
+): { documentDiscount?: { amount: Kurus } } =>
+  amount > 0 && whole > 0
+    ? { documentDiscount: { amount: Math.min(amount, whole) as Kurus } }
+    : {};
+
 /** A job's lines as a document calculates them: the job, its papers and its prim read this alone. */
 const calculated = (
   lines: readonly PricedLine[],
   pricesIncludeVat: boolean,
-  date: string
+  date: string,
+  discount: ReturnType<typeof discountOn> = {}
 ) =>
   calculateCommercialDocument({
     date,
     pricesIncludeVat,
+    ...discount,
     lines: lines.map((line) => ({
       quantity: line.quantity,
       unitPrice: line.unitPrice,
@@ -83,6 +119,11 @@ const orderAmounts = (world: ServiceWorld): OrderAmounts => {
     work_order_id: string;
     is_priced_net: number | boolean;
   }>(context.data, SERVICE_TABLE.service_work_order_vat);
+  const discounts = createStore<
+    JobDiscount & { id: string; version: number; work_order_id: string }
+  >(context.data, SERVICE_TABLE.service_work_order_discount);
+  const discountRow = (orderId: string) =>
+    discounts.list({ where: "work_order_id = ?", params: [orderId] })[0];
   const rowOf = (orderId: string) =>
     onTop.list({ where: "work_order_id = ?", params: [orderId] })[0];
   const wasPricedNet = context.db.prepare(
@@ -107,7 +148,14 @@ const orderAmounts = (world: ServiceWorld): OrderAmounts => {
     const { result, totals } = calculated(
       lines,
       pricesIncludeVat,
-      world.today()
+      world.today(),
+      isCoveredOnly
+        ? {}
+        : discountOn(
+            discountRow(orderId)?.amount ?? 0,
+            // A line's net is its price after its own discount, as a document adds it up.
+            lines.reduce((sum, { net }) => sum + net, 0)
+          )
     );
     const netOf = (isPart: boolean): number =>
       result.lines.reduce(
@@ -121,6 +169,8 @@ const orderAmounts = (world: ServiceWorld): OrderAmounts => {
       net: totals.subtotal,
       vat: totals.vatTotal,
       gross: totals.payable,
+      before: lines.reduce((sum, { net }) => sum + net, 0),
+      discount: totals.documentDiscount,
     };
   };
 
@@ -145,12 +195,22 @@ const orderAmounts = (world: ServiceWorld): OrderAmounts => {
     );
   };
 
-  const of: OrderAmounts["of"] = (
-    orderId,
-    pricesIncludeVat = isVatIncluded(orderId)
-  ) => amountOf(orderId, pricesIncludeVat);
+  const of: OrderAmounts["of"] = (orderId) =>
+    amountOf(orderId, isVatIncluded(orderId));
 
   return {
+    discountOf: (orderId) => {
+      const row = discountRow(orderId);
+      return row === undefined
+        ? null
+        : { amount: row.amount, settled: row.settled };
+    },
+    setDiscount: (orderId, { amount, settled }) => {
+      const row = discountRow(orderId);
+      if (row !== undefined) discounts.remove(row.id, row.version);
+      if (amount > 0)
+        discounts.insert({ work_order_id: orderId, amount, settled });
+    },
     isVatIncluded,
     setVatIncluded: (orderId, isIncluded) => {
       const row = rowOf(orderId);
@@ -192,5 +252,5 @@ const orderAmounts = (world: ServiceWorld): OrderAmounts => {
   };
 };
 
-export type { OrderAmount, OrderAmounts };
-export { discountRatesOf, lineBase, orderAmounts };
+export type { JobDiscount, OrderAmount, OrderAmounts };
+export { discountOn, discountRatesOf, lineBase, orderAmounts };

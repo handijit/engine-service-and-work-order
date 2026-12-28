@@ -29,7 +29,11 @@ type Line = {
   employeeId: string | null;
   isCustomerPaid: boolean;
 };
-type JobLines = { lines: Line[]; total: number; vatOnTop: number };
+type JobLines = {
+  lines: Line[];
+  isVatIncluded: boolean;
+  amount: { before: number; vat: number };
+};
 
 const open = (version: string, now = () => EARLIER_NOW): TestWorld =>
   withEarlier(version, (file) => createTestWorld({ now, file }));
@@ -415,9 +419,7 @@ describe("a job of an earlier version", () => {
         })
       );
       expect(priceIn(written)).toBe(first.price);
-      expect(
-        valueOf(world.call("workorder.line.list", { workOrder }))
-      ).toMatchObject({ isPricedNet: true });
+      expect(linesOf(workOrder).isVatIncluded).toBe(false);
     },
     SLOW
   );
@@ -526,8 +528,10 @@ describe("a job of an earlier version", () => {
       expect(added.lines.find((each) => each.id === line)?.unitPrice).toBe(
         Math.round(price / 1.2)
       );
-      expect(added.vatOnTop).toBeGreaterThan(0);
-      expect(orderOf(workOrder).total).toBe(added.total + added.vatOnTop);
+      expect(added.amount.vat).toBeGreaterThan(0);
+      expect(orderOf(workOrder).total).toBe(
+        added.amount.before + added.amount.vat
+      );
     },
     SLOW
   );
@@ -558,7 +562,8 @@ describe("a job of an earlier version", () => {
         valueOf(world.call("workorder.delivery", { workOrder }))
       ).toMatchObject({
         isVatIncluded: false,
-        vatOnTop: { gross: 66_000, due: 18_000, others: 48_000 },
+        amount: { gross: 66_000 },
+        money: { total: 18_000, remaining: 18_000 },
       });
     },
     SLOW

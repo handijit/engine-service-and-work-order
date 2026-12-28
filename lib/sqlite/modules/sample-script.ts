@@ -679,8 +679,8 @@ const workshopSampleScript =
         () => {
           const {
             version,
-            vatIncluded: { due },
-          } = call<{ version: number; vatIncluded: { due: number } }>(
+            money: { remaining: due },
+          } = call<{ version: number; money: { remaining: number } }>(
             "workorder.delivery",
             { workOrder: order }
           );

@@ -133,12 +133,12 @@ describe("the sample beside the company's own money", () => {
           part.name
         );
         // The money taken against the job's debt is all that is on the account.
-        const { total } = valueOf<{ total: number }>(
+        const { amount } = valueOf<{ amount: { gross: number } }>(
           world.call("workorder.line.list", { workOrder: order.id })
         );
         expect(
           valueOf(world.call("billing.account.state", { account: owner }))
-        ).toMatchObject({ balance: total - 30_000 });
+        ).toMatchObject({ balance: amount.gross - 30_000 });
         // The kept vehicle and part have their plate and code: the set does not load over them.
         expect(refusalOf(world.call("sample.load")).code).toBe("BLOCKED");
         expect(valueOf(world.call("sample.status"))).toEqual({ rows: 0 });

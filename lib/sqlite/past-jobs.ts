@@ -66,6 +66,13 @@ type PastJobs = {
    * is delivered again within the same transaction.
    */
   readonly change: <T>(orderId: string, work: () => T) => T;
+  /**
+   * The day a step taken now is told on: today, but the delivery day of a past job entered today,
+   * which nobody was told of yet.
+   */
+  readonly bookedOn: (orderId: string) => string;
+  /** Runs the cancel of an order, told on `bookedOn`. */
+  readonly cancelling: (orderId: string, work: () => void) => void;
 };
 
 /** The jobs entered after their day (ux/oto-servis.md 1.5, "Kabul tarihi"). */
@@ -102,8 +109,22 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
       details: { reason },
     });
   };
+  /** The delivery day of a past job entered today, else null. */
+  const untoldDay = (orderId: string): string | null => {
+    const row = of(orderId);
+    return row === null ||
+      dayOf(row.created_at) < dayOf(world.engine.context.now())
+      ? null
+      : row.delivered_on;
+  };
   return {
     of,
+    bookedOn: (orderId) => untoldDay(orderId) ?? world.today(),
+    cancelling: (orderId, work) => {
+      const day = untoldDay(orderId);
+      if (day === null) work();
+      else world.onDay(day, DELIVERED_AT, { isDelivered: true }, work);
+    },
     note: (record, receivedOn) => {
       store.insert({
         ...none,

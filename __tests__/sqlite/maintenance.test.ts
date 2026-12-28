@@ -258,6 +258,57 @@ describe("Bakımı gelenler (ux/oto-servis.md 1.8)", () => {
 
 describe("Parça ve stok › Yeni parça (ux/oto-servis.md 1.3)", () => {
   it(
+    "is due again when the job that did the maintenance is cancelled",
+    () => {
+      const object = vehicle("34 IPT 34", "0532 111 22 33");
+      valueOf(world.call("maintenance.plans.ensure", {}));
+      const nextOn = () =>
+        valueOf<{ nextOn: string | null }>(
+          world.call("maintenance.interval.get", { object })
+        ).nextOn;
+      const before = nextOn();
+      const account = rowOf(world.call("asset.object:get", object)).owner;
+      const type = save(world, "workorder.type", {
+        code: "BAKIM",
+        name: "Periyodik bakım",
+      }).id;
+      const job = save(world, "workorder.work-order", {
+        type,
+        account,
+        object,
+      });
+      clock += 40 * DAY;
+      deliver(world, job.id);
+      const after = nextOn();
+      expect(after).not.toBe(before);
+      const move = (transition: string): void => {
+        valueOf(
+          world.call("workorder.transition", {
+            id: job.id,
+            version: rowOf(world.call("workorder.work-order:get", job.id))
+              .version,
+            transition,
+          })
+        );
+      };
+      move("cancel");
+      expect(nextOn()).toBe(before);
+      move("restore");
+      expect(nextOn()).toBe(after);
+      // A job of no vehicle has no plan to take back.
+      const bare = save(world, "workorder.work-order", { type, account });
+      valueOf(
+        world.call("workorder.transition", {
+          id: bare.id,
+          version: bare.version,
+          transition: "cancel",
+        })
+      );
+    },
+    SLOW
+  );
+
+  it(
     "makes the stock code (P-000001…), never changes it, keeps the OEM no apart",
     () => {
       const first = save(world, "catalog.product", {

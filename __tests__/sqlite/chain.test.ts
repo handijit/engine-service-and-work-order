@@ -77,6 +77,7 @@ describe("the migration chain", () => {
       "service_stage_work",
       "service_stock_correction_note",
       "service_work_order_amount",
+      "service_work_order_discount",
       "service_work_order_fault",
       "service_work_order_field",
       "service_work_order_vat",

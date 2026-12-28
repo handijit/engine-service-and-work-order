@@ -357,6 +357,31 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       });
   });
 
+  /** A cancelled job answered no invitation: its rows are to be called again, until it comes back. */
+  world.engine.context.events.on(
+    "workorder.work_order.transitioned",
+    (raised) => {
+      const event = raised as unknown as {
+        workOrderId: string;
+        from: string;
+        to: string;
+      };
+      const isBack = event.from === "cancelled";
+      if (event.to !== "cancelled" && !isBack) return;
+      for (const raw of rows.list({
+        where: `deleted_at IS NULL AND work_order_id = ? AND status ${isBack ? "<>" : "="} 'converted'`,
+        params: [event.workOrderId],
+      }))
+        rows.update(raw.id, raw.version, {
+          status: isBack
+            ? "converted"
+            : raw.invited_at === null
+              ? "listed"
+              : "invited",
+        });
+    }
+  );
+
   /** A set handed back closes its season rows: it is on its car (no call to make). */
   if (world.isModuleOn("recall"))
     world.engine.context.events.on("safekeeping.item.released", (raised) => {

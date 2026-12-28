@@ -290,6 +290,34 @@ td:last-child > .hd-service-actions {
   }
 }
 
+/* A job's own fields, three beside each other; its words under them, side by side. */
+.hd-service-job {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  gap: var(--hd-space-3) var(--hd-space-4);
+}
+
+/* A job's totals and the money button under them. */
+.hd-service-totals {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--hd-space-3);
+}
+
+.hd-service-job--words {
+  margin-top: var(--hd-space-3);
+}
+
+.hd-service-job--words textarea {
+  min-height: 4rem;
+}
+
+.hd-service-job--words + * {
+  margin-top: var(--hd-space-3);
+}
+
 /* The filter a list was opened with, over its table in the list's card. */
 .hd-service-filter {
   padding: var(--app-card-padding);

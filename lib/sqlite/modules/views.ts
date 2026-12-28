@@ -2,6 +2,7 @@ import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import { z } from "zod";
 
 import { REFUNDED_SQL } from "../documents";
+import { doneWorkSql } from "../finished-jobs";
 import { WARRANTY_ENDS_SQL } from "../object-warranty";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
@@ -64,6 +65,22 @@ type ObjectView = {
   readonly phone: string;
   readonly lastVisit: string | null;
   readonly warrantyEndsOn: string | null;
+};
+
+/** A visit of a vehicle (a device) as its history tells it. */
+type VisitView = {
+  readonly id: string;
+  readonly code: string;
+  readonly status: string;
+  readonly day: string;
+  /** The kilometres written on that job; null for one without. */
+  readonly meter: number | null;
+  /** What was done: its services and what was written of it, then its parts. */
+  readonly done: string;
+  /** Whose it was then. */
+  readonly customer: string;
+  readonly customerId: string | null;
+  readonly gross: number;
 };
 
 /** The search over a customer's name, phone and an object's code (each word starts a word). */
@@ -264,6 +281,49 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           limit,
         }),
     }),
+    // "Araç geçmişi": every job of a vehicle, the last first, with what was done at how many
+    // kilometres and whose it was then.
+    "workorder.history": operation({
+      input: z.object({ object: id }),
+      run: ({ object }) => {
+        const meters = new Map(
+          world.services.asset.meters
+            .history(object as never)
+            .filter(({ voided }) => !voided)
+            .map(({ source, value }) => [source?.id, value])
+        );
+        return (
+          db
+            .prepare(
+              `SELECT w.id AS id, w.code AS code, w.status AS status, w.opened_on AS day,
+                 ${doneWorkSql("w")} AS work, COALESCE(w.complaint, '') AS complaint,
+                 (SELECT COALESCE(group_concat(p.description, ', '), '')
+                    FROM (SELECT description FROM workorder_line WHERE work_order_id = w.id
+                      AND kind = 'part' AND deleted_at IS NULL ORDER BY sort_order, id) p) AS parts,
+                 COALESCE(a.name, '') AS customer, w.customer_account_id AS customerId,
+                 COALESCE(t.gross, 0) AS gross
+               FROM workorder_work_order w
+                 LEFT JOIN party_account a ON a.id = w.customer_account_id
+                 LEFT JOIN service_work_order_amount t ON t.work_order_id = w.id
+               WHERE w.object_id = ? AND w.deleted_at IS NULL
+               ORDER BY w.opened_on DESC, w.code_key DESC`
+            )
+            .all(object) as (Omit<VisitView, "meter" | "done"> & {
+            work: string;
+            parts: string;
+            complaint: string;
+          })[]
+        ).map(({ work, parts, complaint, ...visit }): VisitView => {
+          const done = [work, parts].filter((text) => text !== "").join(", ");
+          return {
+            ...visit,
+            meter: meters.get(visit.id) ?? null,
+            // Nothing written on it yet: what it came in with.
+            done: done === "" ? complaint : done,
+          };
+        });
+      },
+    }),
     "workorder.view.collections": operation({
       input: z.object({ ...page }),
       run: ({ search, limit, offset }) =>
@@ -300,5 +360,5 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
   });
 };
 
-export type { ObjectView, WorkOrderView };
+export type { ObjectView, VisitView, WorkOrderView };
 export { searchAny, viewsOperations };

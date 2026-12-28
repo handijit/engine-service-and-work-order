@@ -19,7 +19,6 @@ import { z } from "zod";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound, SYSTEM_ACTOR } from "../world";
-import type { Debts } from "../debt";
 import type { ServiceWorld } from "../world";
 import { pastJobs } from "../past-jobs";
 import { labelFonts } from "../label-fonts";
@@ -108,8 +107,6 @@ const intakeOperations = (
         subjectId: orderId,
       })
       .findLast((row) => row.transition === "deliver");
-  /** The customer account: `intake` requires `billing`, which registers it. */
-  const debts = (): Debts => world.registry.debts.port as Debts;
   /**
    * A line as a delivery slip prints it: its words, its quantity, its quality class (its
    * own, else its card's) and its support period (section 4.2 "destek süresi gün": the card's own
@@ -259,8 +256,6 @@ const intakeOperations = (
           showSupport: parts.some((line) => line.supportDays !== null),
           handedTo: delivered?.reason ?? null,
           deliveredAt: delivered?.occurredAt ?? null,
-          // Önceki borcunuz + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
-          account: debts().orderLine(order),
         };
       },
       // Final once handed over; one opened again and handed over anew has a slip of its own.

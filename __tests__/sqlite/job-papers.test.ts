@@ -92,10 +92,10 @@ describe("a job's papers", () => {
     "print the part, both services and the labour with the total, the VAT in the prices",
     () => {
       const job = openJob();
-      const { total } = valueOf<{ total: number }>(
+      const { amount } = valueOf<{ amount: { gross: number } }>(
         world.call("workorder.line.list", { workOrder: job })
       );
-      expect(total).toBe(220_000);
+      expect(amount.gross).toBe(220_000);
       says(textOf("work-order", job), "Toplam 2.200,00");
       says(textOf("service-report", job), "Toplam 2.200,00");
       const [proforma] = valueOf<string[]>(

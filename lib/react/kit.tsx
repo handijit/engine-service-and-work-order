@@ -16,6 +16,7 @@ import type {
 } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
+  ConfirmDialog,
   DateField,
   Field,
   formatDate,
@@ -56,6 +57,14 @@ type Service = {
   readonly program: ProgramClient;
   /** An operation's value; a refusal throws `ProgramRefusalError`. */
   readonly call: <T>(channel: string, input?: unknown) => Promise<T>;
+  /**
+   * As `call`, and asks what the data process asks ("Son gelişte 70.800 km idi. 12 doğru mu?"): on
+   * yes the same input goes again with that answer. `undefined` when the user says no.
+   */
+  readonly ask: <T>(
+    channel: string,
+    input: Readonly<Record<string, unknown>>
+  ) => Promise<T | undefined>;
   /** A word of the engine as the sector says it ("İş emri", "Araç"). */
   readonly term: (key: string) => string;
   /** The same word inside a sentence ("iş emri", "aracı"). */
@@ -82,6 +91,13 @@ type Service = {
   readonly show: (document: ShownDocument) => void;
 };
 
+/** The word that answers a refusal which is a question; undefined for one that is final. */
+const answerOf = (error: unknown): string | undefined =>
+  error instanceof ProgramRefusalError &&
+  typeof error.details.accept === "string"
+    ? error.details.accept
+    : undefined;
+
 const ServiceContext = createContext<Service | null>(null);
 
 /**
@@ -102,6 +118,11 @@ const ServiceProvider = ({
   const [queue, setQueue] = useState<readonly QueuedDocument[]>([]);
   const [preview] = queue;
   const asked = useRef(0);
+  /** The question on the screen and who waits for its answer. */
+  const [question, setQuestion] = useState<{
+    readonly text: string;
+    readonly answer: (isYes: boolean) => void;
+  } | null>(null);
   const enqueue = useCallback(
     (document: ShownDocument, item: OutputItem | null): void => {
       asked.current += 1;
@@ -142,6 +163,28 @@ const ServiceProvider = ({
       bridge,
       program,
       call: (channel, input) => program.run(channel, input),
+      ask: async <T,>(
+        channel: string,
+        input: Readonly<Record<string, unknown>>
+      ): Promise<T | undefined> => {
+        const accept: string[] = [];
+        for (;;)
+          try {
+            return await program.run<T>(channel, {
+              ...input,
+              ...(accept.length === 0 ? {} : { accept }),
+            });
+          } catch (error) {
+            const word = answerOf(error);
+            if (word === undefined || accept.includes(word)) throw error;
+            const isYes = await new Promise<boolean>((resolve) => {
+              setQuestion({ text: sayError(error), answer: resolve });
+            });
+            setQuestion(null);
+            if (!isYes) return undefined;
+            accept.push(word);
+          }
+      },
       term,
       lower: (key) => term(key).toLocaleLowerCase("tr-TR"),
       profile,
@@ -182,6 +225,16 @@ const ServiceProvider = ({
           call={value.call}
         />
       )}
+      <ConfirmDialog
+        isOpen={question !== null}
+        kind="warning"
+        title={question?.text ?? ""}
+        confirmLabel="Evet"
+        cancelLabel="Hayır"
+        onClose={() => question?.answer(false)}
+        onConfirm={() => question?.answer(true)}
+        testId="question"
+      />
     </ServiceContext.Provider>
   );
 };

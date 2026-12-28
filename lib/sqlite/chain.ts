@@ -35,6 +35,7 @@ import { WORKFLOW_MODULE } from "@handijitcom/workflow/sqlite";
 
 import { PUBLISHED_STEPS } from "./published-steps";
 import { SERVICE_TABLES } from "./schema";
+import { LATER_STEPS } from "./later-steps";
 import { publishedStep, toServices } from "./services-step";
 
 /** The engine's own module: section 3.1's tables. */
@@ -42,7 +43,7 @@ const SERVICE_MODULE: EngineModule = defineEngineModule({
   name: "service",
   layer: "engine",
   tables: SERVICE_TABLES,
-  steps: [...PUBLISHED_STEPS.map(publishedStep), toServices],
+  steps: [...PUBLISHED_STEPS.map(publishedStep), toServices, ...LATER_STEPS],
   after: [
     "access",
     "party",

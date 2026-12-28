@@ -105,6 +105,26 @@ describe("S16: the recall list", () => {
         expect(
           rowOf(world.call("recall.recall:get", invited[0]?.id))
         ).toMatchObject({ status: "converted" });
+        // That job cancelled, the customer is to be called again; brought back, they came.
+        const [came] = world.read<{ id: string; version: number }>(
+          `SELECT w.id, w.version FROM workorder_work_order w
+             JOIN service_recall r ON r.work_order_id = w.id WHERE r.id = ?`,
+          invited[0]?.id as string
+        ) as [{ id: string; version: number }];
+        const again = (transition: string, version: number, status: string) => {
+          const done = valueOf<{ version: number }>(
+            world.call("workorder.transition", {
+              id: came.id,
+              version,
+              transition,
+            })
+          );
+          expect(
+            rowOf(world.call("recall.recall:get", invited[0]?.id)).status
+          ).toBe(status);
+          return done.version;
+        };
+        again("restore", again("cancel", came.version, "invited"), "converted");
         // R11 opens grouped by reason: listed, invited, booked and converted.
         const funnel = reportPage(world, "R11");
         expect(funnel.rows.map((row) => row.values)).toEqual([

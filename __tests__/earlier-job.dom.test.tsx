@@ -156,7 +156,6 @@ describe("a job of an earlier version on the screen", () => {
       expect(screen.queryByTestId("add-part")).toBeNull();
       await press("button", "Diğer işlemler");
       await screen.findByRole("menuitem", { name: "Yeniden aç" });
-      expect(screen.queryByRole("menuitem", { name: /iptal et/u })).toBeNull();
     },
     SLOW
   );
@@ -165,9 +164,10 @@ describe("a job of an earlier version on the screen", () => {
     "says its note among its particulars",
     async () => {
       show(<WorkOrderPage id={job("answered")} />);
-      await press("tab", "Bilgiler");
-      await screen.findByText("İş notu");
-      await screen.findByText(/Pahalı/u);
+      const note = await screen.findByRole<HTMLTextAreaElement>("textbox", {
+        name: "İş notu",
+      });
+      expect(note.value).toMatch(/Pahalı/u);
     },
     SLOW
   );

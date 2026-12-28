@@ -77,10 +77,10 @@ describe("S36: a part line with Stoktan düş off", () => {
           )
         ).toMatchObject({ code: "WRONG_STATUS", reason: "lineNotStocked" });
         // Its amount counts: 600 TL a unit, five units.
-        const { total } = valueOf<{ total: number }>(
+        const { amount } = valueOf<{ amount: { gross: number } }>(
           world.call("workorder.line.list", { workOrder: order })
         );
-        expect(total).toBe(300_000);
+        expect(amount.gross).toBe(300_000);
 
         // Handed over without a stock warning; only the kept
         // line leaves the stock.

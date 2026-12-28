@@ -182,8 +182,10 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
         expect(
           valueOf(world.call("workorder.delivery", { workOrder: order }))
         ).toMatchObject({
-          vatIncluded: { due: 5_000 },
-          vatOnTop: { due: 6_000 },
+          isVatIncluded: true,
+          money: { total: 5_000, received: 0, remaining: 5_000, toReturn: 0 },
+          isFree: false,
+          oldInvoice: null,
           dueOn: null,
           isWaitingForParts: false,
           kept: [finished.safekeeping.label],

@@ -237,6 +237,16 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     description:
       "The work orders whose prices take their VAT on top; every other one has it in them. One priced without it (a published version's) takes a card's price without it too.",
   }),
+  table("service_work_order_discount", {
+    class: "main",
+    columns: {
+      work_order_id: requiredRef("workorder_work_order"),
+      amount: { type: "integer", scale: "kurus" },
+      settled: { type: "integer", scale: "kurus", nullable: true },
+    },
+    description:
+      "What a work order's customer was let off, in its prices (with their VAT or without it, as they are). `settled` is what the job was to come to with it: what was left unpaid is let off to the kuruş where the VAT's rounding cannot say it.",
+  }),
   table("service_work_order_amount", {
     class: "derived",
     key: ["work_order_id"],
@@ -388,6 +398,7 @@ type ServiceTableName =
   | "service_work_order_field"
   | "service_work_order_fault"
   | "service_work_order_vat"
+  | "service_work_order_discount"
   | "service_work_order_amount"
   | "service_package"
   | "service_package_use"

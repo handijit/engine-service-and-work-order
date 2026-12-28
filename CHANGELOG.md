@@ -7,6 +7,34 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A work order is one screen: its customer, vehicle (device), kilometres, type, complaint and finding are corrected where
+  they stand (`workorder.change`), over its parts, services and labour; Toplam, Alınan and Kalan (or "Müşteriye geri
+  verilecek") stand under them (`workorder.money`). Moved to another customer, the job takes its own payments along.
+- "KDV dahil / KDV hariç" is chosen on the job itself; its screens, its papers and its invoice say the same prices.
+- İptal et works in every state, a job handed over too; its reason may be left out. When money was taken it asks whether it
+  was given back (out of where it was taken into, today) or stays on the customer's account. "İptali geri al" brings the job
+  back on its own days, with its parts and its debt; its invoice stays cancelled.
+- "Para geri ver" gives an overpayment back (`workorder.refund`).
+- Teslim et asks what was taken (all, a part, nothing), whether the rest is let off or written as debt, and what becomes of
+  more money than the job comes to. A debt may be left without a payment day; it is never late.
+- An invoice that no longer says what a reopened job comes to is told on the job, and renewed with one press
+  (`workorder.invoice.renew`).
+- "Araç geçmişi" on the job: each earlier visit's day, kilometres, work and owner then (`workorder.history`).
+
+### Changed
+
+- `workorder.deliver` takes no `vatIncluded`: it is the job's own (`workorder.change`).
+- Printed papers no longer carry the customer's older debt; the account statement does.
+- A job is not handed over with a row that has no price; one that is free is priced 0.
+
+### Fixed
+
+- The row typed last was missing from the total of Teslim et.
+- An unpaid invoice an earlier version left on a cancelled job was shown as "Ödendi".
+- Several windows opened one after another once a job was handed over.
+
 ## [16.0.4] - 2026-12-28
 
 ### Fixed

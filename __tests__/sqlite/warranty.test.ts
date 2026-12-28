@@ -305,6 +305,11 @@ describe("the warranty module", () => {
       );
       deliver(world, other);
       expect(month().rows).toHaveLength(2);
+      // Cancelled, a job claims nothing of its brand; brought back, it claims again.
+      step(third, "cancel");
+      expect(month().rows).toHaveLength(1);
+      step(third, "restore");
+      expect(month().rows).toHaveLength(2);
       expect(
         valueOf<Claims>(
           world.call("warranty.brandClaim.list", {

@@ -83,6 +83,7 @@ import type { Debts } from "./debt";
 import type { PackagePort } from "./modules/packages";
 import type { SectorReport } from "./modules/reports";
 
+import { JOB_LAYERS } from "./job-layers";
 import { cardOf, COPY_TABLES, followCard } from "./card-copies";
 import { createCardMove } from "./merge";
 import type { CardMovers, SubjectMover } from "./merge";
@@ -417,6 +418,12 @@ type ServiceWorld = OperationWorld & {
     work: () => T
   ) => T;
   /**
+   * Runs the steps a job had been through before, at the moment each was taken (a cancelled job
+   * brought back, `restore-job.ts`): the job keeps its days, nothing is asked, proposed or reminded
+   * again, and what is written is told, and its stock leaves, on `bookedOn`.
+   */
+  readonly again: <T>(moment: string, bookedOn: string, work: () => T) => T;
+  /**
    * The day what is written now is told on in the reports and the accounts: `today()`, but for a
    * past job changed on a later day than it was entered. A day already told never changes.
    */
@@ -535,26 +542,40 @@ const createServiceWorld = (
   };
   /** The past day whose work is being written (`onDay`), else null. */
   const past: {
-    now: { at: string; isDelivered: boolean; bookedOn: string } | null;
+    now: {
+      at: string;
+      isDelivered: boolean;
+      bookedOn: string;
+      /** The day the parts leave the stock on, when that is not the work's. */
+      stockOn: string | null;
+    } | null;
   } = { now: null };
-  const onDay: ServiceWorld["onDay"] = (
-    day,
-    time,
-    { isDelivered, bookedOn: booked = day },
-    work
-  ) => {
+  const during = <T>(now: NonNullable<typeof past.now>, work: () => T): T => {
     const before = past.now;
-    past.now = {
-      at: new Date(zonedTimeToInstant(day, time, { timeZone })).toISOString(),
-      isDelivered,
-      bookedOn: booked,
-    };
+    past.now = now;
     try {
       return work();
     } finally {
       past.now = before;
     }
   };
+  const onDay: ServiceWorld["onDay"] = (
+    day,
+    time,
+    { isDelivered, bookedOn: booked = day },
+    work
+  ) =>
+    during(
+      {
+        at: new Date(zonedTimeToInstant(day, time, { timeZone })).toISOString(),
+        isDelivered,
+        bookedOn: booked,
+        stockOn: null,
+      },
+      work
+    );
+  const again: ServiceWorld["again"] = (at, booked, work) =>
+    during({ at, isDelivered: true, bookedOn: booked, stockOn: booked }, work);
   const isPastDelivered = (): boolean => past.now?.isDelivered === true;
   /** The company's moment now: the file's clock, moved while a sample load writes its past. */
   const moment = (): string => {
@@ -691,32 +712,33 @@ const createServiceWorld = (
    */
   const orderStock: typeof stock = {
     ...stock,
-    post: (source, inputs, options) =>
-      stock.post(
+    post: (source, inputs, options) => {
+      const stockOn = past.now?.stockOn ?? null;
+      return stock.post(
         source,
         past.now === null
           ? inputs
-          : inputs.map((input) =>
-              context.db
+          : inputs.map((given) => {
+              const input =
+                stockOn === null ? given : { ...given, date: stockOn };
+              const counted = context.db
                 .prepare(
                   `SELECT 1 FROM stock_movement WHERE variant_id = ? AND warehouse_id = ?
                      AND kind IN ${COUNTED_KINDS_SQL} AND date > ? LIMIT 1`
                 )
-                .get(
-                  input.variantId,
-                  input.warehouseId,
-                  input.date as string
-                ) === undefined
+                .get(input.variantId, input.warehouseId, input.date as string);
+              return counted === undefined
                 ? input
                 : {
                     ...input,
                     date: instantToZonedTime(Date.parse(context.now()), {
                       timeZone,
                     }).date,
-                  }
-            ),
+                  };
+            }),
         options
-      ),
+      );
+    },
   };
   const workOrders = createWorkOrderService(data, {
     // A sector numbers its work orders in its own word (teknik servis: SF000001).
@@ -726,6 +748,7 @@ const createServiceWorld = (
     stock: orderStock,
     today,
     hostRequirements,
+    texts: { refusals: { locked: () => texts.jobLocked } },
     hooks: {
       // The intake and field forms of the order (`forms`): a completion waits for their
       // required fields (BLOCKED, `formIncomplete`).
@@ -746,11 +769,12 @@ const createServiceWorld = (
     },
     onEvent: (event: WorkOrderEvent) => {
       // ORTAK §17: a line written, the order saved (its customer) or
-      // cancelled (a final state) sets its debt again in the same transaction; the other steps
+      // cancelled, or brought back, sets its debt again in the same transaction; the other steps
       // of the flow leave the lines, and so the debt, as they are.
       if (
         event.type !== "workorder.work_order.transitioned" ||
-        event.to === "cancelled"
+        event.to === "cancelled" ||
+        event.from === "cancelled"
       )
         registry.settle.order?.(event.workOrderId);
       registry.settle.finish?.(event.workOrderId);
@@ -765,7 +789,7 @@ const createServiceWorld = (
     },
   });
   const workflow = createWorkflowService(facts, {
-    workflows: compileWorkOrderWorkflows({}, { hostRequirements }),
+    workflows: compileWorkOrderWorkflows(JOB_LAYERS, { hostRequirements }),
     permissions: {
       // Main's guard checks a channel's key; a flow's own key (a reopening's `workorder.reopen`)
       // is checked here, against the signed-in user's role. With users off anyone may.
@@ -897,6 +921,7 @@ const createServiceWorld = (
     today,
     moment,
     onDay,
+    again,
     bookedOn,
     isPastDelivered,
     actor: () => context.actor(),

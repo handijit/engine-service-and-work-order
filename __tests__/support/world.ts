@@ -82,12 +82,21 @@ type Delivered = {
   prints: { output: string; record: string }[];
 };
 
+/** `workorder.deliver`'s input; `vatIncluded` is written on the job before it. */
+type Delivery = {
+  readonly vatIncluded?: boolean;
+  readonly [field: string]: unknown;
+};
+
 /** Teslim et on a job as it stands: nothing paid and no invoice unless said. */
 const deliver = (
   world: TestWorld,
   workOrder: string,
-  input: object = {}
+  { vatIncluded, ...input }: Delivery = {}
 ): Delivered => {
+  // The job's own choice, at the top of its screen.
+  if (vatIncluded !== undefined)
+    valueOf(world.call("workorder.change", { workOrder, vatIncluded }));
   const { version } = valueOf<{ version: number }>(
     world.call("workorder.delivery", { workOrder })
   );

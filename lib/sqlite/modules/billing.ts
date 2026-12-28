@@ -33,7 +33,6 @@ import type {
   RecordServiceSave,
 } from "@handijitcom/engine-kit";
 import {
-  ACCOUNT_LINE,
   ACCOUNT_STATEMENT_TEMPLATE,
   DOCUMENT_SERIES,
   INVOICE,
@@ -64,6 +63,7 @@ import {
 } from "../documents";
 import { createDebts, SALES_INVOICE } from "../debt";
 import { doneWorkSql } from "../finished-jobs";
+import { openTill } from "../job-money";
 import { namedAccount } from "../named-account";
 import { EXEMPTION, operation, operationTable, RECIPIENTS } from "../operation";
 import { SERVICE_TABLE } from "../schema";
@@ -184,8 +184,7 @@ const moneyAccount = (
   const { treasury } = world.services;
   if (method === "cash") {
     const account = tillAccount(world, till);
-    if (treasury.currentSession(account) === null)
-      treasury.openSession({ accountId: account, date: world.today() });
+    openTill(world, account);
     return account;
   }
   if (method === "card")
@@ -538,32 +537,13 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       live: (movementId) =>
         receiptLiveData(treasury.receiptData(movementId as never)),
     });
-    const invoiceTemplate = commercialDocumentTemplates().invoice;
     world.registry.outputs.set("invoice", {
       code: "invoice",
       module: "billing",
-      // The package's invoice, ending with the customer's account (ORTAK §17).
-      layouts: {
-        A4: {
-          ...invoiceTemplate,
-          source: invoiceTemplate.source.replace(
-            "{{> footer}}",
-            `${ACCOUNT_LINE}\n{{> footer}}`
-          ),
-        },
-      },
-      data: (invoiceId, company) => {
-        const invoice = requiredInvoice(invoiceId);
-        return {
-          ...commercialDocumentPrintData(invoice, { company }),
-          // The engine issues to an account only (a work order's customer or payer).
-          account: debts.invoiceLine({
-            id: invoice.id,
-            accountId: invoice.accountId as string,
-            payable: invoice.totals.payable,
-          }),
-        };
-      },
+      // The invoice says its own work alone: what else the customer owes is on the statement.
+      layouts: { A4: commercialDocumentTemplates().invoice },
+      data: (invoiceId, company) =>
+        commercialDocumentPrintData(requiredInvoice(invoiceId), { company }),
       frozen: (invoiceId) => requiredInvoice(invoiceId).finalizedAt !== null,
       live: (invoiceId) =>
         commercialDocumentLiveData(requiredInvoice(invoiceId)),
@@ -809,6 +789,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     plansOf,
     invoiceLine,
     isVatIncluded: amounts.isVatIncluded,
+    discountOf: amounts.discountOf,
   });
   if (world.isModuleOn("billing")) {
     world.registry.debts.port = debts;
@@ -883,6 +864,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           ? `${orderNote(order)} · ${world.texts.invoicePayer.replace("{name}", customerOf(payer).name)}`
           : orderNote(order),
         pricesIncludeVat: amounts.isVatIncluded(order.id),
+        ...debts.discountOn(order, plan),
         lines: plan.lines.map((line) => issuedLine(order, line)),
       }).id;
       // The debt and what is paid stay with the payer: the invoice is a paper for the other.
@@ -997,6 +979,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         const today = world.today();
         return plans.map(({ account, plan }) => {
           const lines = plan.lines.map((line) => invoiceLine(order, line));
+          const discount = debts.discountOn(order, plan);
           const wanted = lines.map(lineKey).join("\n");
           const same = documents
             .list({
@@ -1011,6 +994,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             .find(
               (made) =>
                 made.pricesIncludeVat === amounts.isVatIncluded(order.id) &&
+                made.totals.documentDiscount ===
+                  (discount.documentDiscount?.amount ?? 0) &&
                 made.lines.map(lineKey).join("\n") === wanted
             );
           if (same !== undefined) return same.id;
@@ -1022,6 +1007,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             origin: { type: WORK_ORDER_TYPE, id: order.id },
             note: orderNote(order),
             pricesIncludeVat: amounts.isVatIncluded(order.id),
+            ...discount,
             lines,
           });
           return documents.finalize(draft.id, draft.version).id;

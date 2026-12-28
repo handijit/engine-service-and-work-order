@@ -120,14 +120,21 @@ describe("billing: deposits, the till's session and the day end", () => {
         world.call("outputs.render", { output: "invoice", record: draftId })
       ).html;
       expect(invoice).toContain("İşçilik");
-      // Its deposits and the card collection are what was paid for it (ORTAK §17).
-      expect(invoice).toContain(
-        "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz"
-      );
-      expect(invoice).toContain(
+      // It says its own work alone: the customer's account is on the statement.
+      expect(invoice).not.toContain("borcunuz");
+      const slip = valueOf<Printed>(
+        world.call("outputs.render", {
+          output: "delivery-receipt",
+          record: order.id,
+        })
+      ).html;
+      // Its deposits and the card collection are what was paid for the job.
+      expect(slip).toContain(
         '<tr><td>Ödenen</td><td class="num">70,00 TL</td></tr>'
       );
-      expect(invoice).toContain("1.130,00 TL borçlu");
+      expect(slip).toContain(
+        '<tr><td>Kalan</td><td class="num">1.130,00 TL</td></tr>'
+      );
     },
     SLOW
   );

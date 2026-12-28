@@ -60,7 +60,7 @@ describe("what few files of an earlier version hold", () => {
     employeeId: string | null;
   };
   const linesOf = (workOrder: string) =>
-    valueOf<{ lines: Line[]; isPricedNet: boolean }>(
+    valueOf<{ lines: Line[]; isVatIncluded: boolean }>(
       world.call("workorder.line.list", { workOrder })
     );
   const noteOf = (id: string): unknown =>
@@ -238,8 +238,8 @@ describe("what few files of an earlier version hold", () => {
           type: rowOf(world.call("workorder.work-order:get", job("open"))).type,
         })
       );
-      const { lines, isPricedNet } = linesOf(workOrder.id);
-      expect(isPricedNet).toBe(true);
+      const { lines, isVatIncluded } = linesOf(workOrder.id);
+      expect(isVatIncluded).toBe(false);
       expect(lines).toContainEqual(
         expect.objectContaining({
           kind: "part",

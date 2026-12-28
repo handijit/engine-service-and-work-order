@@ -343,6 +343,8 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         ...(row.collected === 0
           ? {}
           : { payment: { amount: row.collected, method: row.method } }),
+        // Taken at the door over what the job comes to: it stays the customer's.
+        overpaid: "kept",
       });
       return;
     }

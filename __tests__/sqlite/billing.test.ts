@@ -595,9 +595,9 @@ describe("billing: an invoice and a payment taken back", () => {
       const both = reopened();
       const standing = both.statusOf();
       // Refused as a whole: the invoice is not taken back without the job.
-      refusalOf(both.step("cancel", { cancelInvoices: true, version: 1 }));
+      refusalOf(both.step("cancel", { version: 1 }));
       expect(both.statusOf()).toBe(standing);
-      valueOf(both.step("cancel", { cancelInvoices: true }));
+      valueOf(both.step("cancel"));
       expect(both.statusOf()).toBe("cancelled");
       expect(balanceOf(both.account.id)).toBe(0);
       expect(
@@ -634,7 +634,6 @@ describe("billing: an invoice and a payment taken back", () => {
                 .version,
               transition,
               reason: "Müşteri vazgeçti",
-              cancelInvoices: true,
             })
           );
       };
@@ -642,11 +641,6 @@ describe("billing: an invoice and a payment taken back", () => {
       expect(rowOf(world.call("billing.invoice:get", draft.id)).status).toBe(
         "draft"
       );
-
-      const left = reopened();
-      valueOf(left.step("cancel"));
-      expect(left.statusOf()).toBe(standing);
-      expect(balanceOf(left.account.id)).toBe(0);
     },
     SLOW
   );

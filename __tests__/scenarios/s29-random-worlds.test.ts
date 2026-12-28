@@ -57,7 +57,7 @@ const DONE = ["completed", "delivered", "closed"];
 const OPEN = ["open", "in_progress", "awaiting_parts"];
 const WRONG_LABEL = "YANLIS-ETIKET";
 /** The user's steps (Teslim et, the parts' mark and the invoice are operations of their own). */
-const TRANSITIONS = ["start", "resume", "reopen", "cancel"];
+const TRANSITIONS = ["start", "resume", "reopen", "cancel", "restore"];
 
 /** One of `list` by a draw (`undefined` for an empty list). */
 const pick = <T>(draw: number | undefined, list: readonly T[]): T =>
@@ -258,7 +258,7 @@ const STEPS: Readonly<
         unitPrice: pick(b, [0, 4_500_000, 12_345_600]),
       })
     ),
-  transition: (state, [a, b]) => {
+  transition: (state, [a, b, c]) => {
     const order = pick(a, state.orders);
     const transition = pick(b, TRANSITIONS);
     return `${transition}: ${told(
@@ -269,8 +269,40 @@ const STEPS: Readonly<
         ...(transition === "reopen" || transition === "cancel"
           ? { reason: "Müşteri yeniden geldi" }
           : {}),
+        // What became of the money: asked only when some was taken, or given back.
+        ...(transition === "cancel"
+          ? { money: pick(c, ["refunded", "kept"]) }
+          : transition === "restore"
+            ? { money: pick(c, ["given", "here"]) }
+            : {}),
       })
     )}`;
+  },
+  // The top of the job: its VAT, its discount, its customer.
+  change: (state, [a, b, c]) =>
+    told(
+      call(state, "workorder.change", {
+        workOrder: pick(a, ordersIn(state, OPEN)),
+        ...pick<object>(b, [
+          { vatIncluded: (c ?? 0) < 0.5 },
+          { discount: pick(c, [0, 12_345, 99_999]) },
+          { account: pick(c, state.accounts) },
+        ]),
+      })
+    ),
+  // "Para geri ver": all of what is to be given back.
+  refund: (state, [a]) => {
+    const order = pick(a, state.orders);
+    const { value } = call(state, "workorder.money", { workOrder: order });
+    const { toReturn } = value as { toReturn: number };
+    return toReturn === 0
+      ? nothing
+      : told(
+          call(state, "workorder.refund", {
+            workOrder: order,
+            amount: toReturn,
+          })
+        );
   },
   partsWaiting: (state, [a, b]) =>
     told(
@@ -279,26 +311,27 @@ const STEPS: Readonly<
         waiting: (b ?? 0) < 0.6,
       })
     ),
-  // Teslim et with what its window shows: paid whole, in part or not at all, the VAT in the prices
-  // or on top, with or without its invoice.
+  // Teslim et with what its window shows: paid whole, in part or not at all, what is left on credit
+  // or let off, with or without its invoice.
   deliver: (state, [a, b, c, d]) => {
     const order = pick(a, ordersIn(state, OPEN));
-    const vatIncluded = (b ?? 0) < 0.5;
     const read = call(state, "workorder.delivery", { workOrder: order });
     const asked = read.value as {
       version: number;
-      vatIncluded: { due: number };
-      vatOnTop: { due: number };
+      money: { remaining: number };
     };
-    const { due } = vatIncluded ? asked.vatIncluded : asked.vatOnTop;
+    const { remaining: due } = asked.money;
     const amount = pick(c, [0, Math.floor(due / 3), due]);
     const answer = call(state, "workorder.deliver", {
       workOrder: order,
       version: asked.version,
-      vatIncluded,
       invoice: (d ?? 0) < 0.5,
+      reissue: (d ?? 0) < 0.25,
+      overpaid: pick(b, ["refunded", "kept"]),
       ...(amount === 0 ? {} : { payment: { amount, method: "cash" } }),
-      ...(amount < due ? { dueOn: "2027-06-01" } : {}),
+      ...(amount < due
+        ? pick<object>(b, [{ dueOn: "2027-06-01" }, {}, { letOff: true }])
+        : {}),
     });
     if (answer.ok)
       state.invoices.push(...(answer.value as { invoices: string[] }).invoices);
@@ -419,9 +452,19 @@ const INVARIANTS: readonly Invariant<World>[] = [
         const listed = state.world.call<Answer>("workorder.line.list", {
           workOrder: order,
         });
-        const { lines, total } = listed.value as {
+        const {
+          lines,
+          amount: { before: total },
+          money: job,
+        } = listed.value as {
           lines: { net: number }[];
-          total: number;
+          amount: { before: number };
+          money: {
+            total: number;
+            received: number;
+            remaining: number;
+            toReturn: number;
+          };
         };
         const sum = lines.reduce((all, line) => all + line.net, 0);
         const [money] = state.read<{
@@ -439,7 +482,8 @@ const INVARIANTS: readonly Invariant<World>[] = [
                 WHERE origin_id = w.id AND type = 'sales_invoice'
                   AND status NOT IN ('draft', 'cancelled') AND deleted_at IS NULL) AS invoiced,
              EXISTS (SELECT 1 FROM workflow_transition t
-                WHERE t.subject_id = w.id AND t.transition_key = 'reopen') AS reopened
+                WHERE t.subject_id = w.id
+                  AND t.transition_key IN ('reopen', 'restore', 'restore_open')) AS reopened
            FROM workorder_work_order w
           WHERE w.id = ? AND w.status IN ('delivered', 'closed')`,
           order
@@ -448,6 +492,11 @@ const INVARIANTS: readonly Invariant<World>[] = [
           ...(sum === total
             ? []
             : [`order ${order}: total ${String(total)} ≠ ${String(sum)}`]),
+          // Toplam, Alınan and Kalan always agree on the job's screen.
+          ...(job.remaining === Math.max(0, job.total - job.received) &&
+          (job.remaining === 0 || job.toReturn === 0)
+            ? []
+            : [`order ${order}: ${JSON.stringify(job)}`]),
           ...(money === undefined ||
           (money.gross === money.debt &&
             (money.invoiced === null ||
@@ -603,6 +652,10 @@ const OPS: readonly string[] = [
   "deliver",
   "deliver",
   "transition",
+  "transition",
+  "change",
+  "change",
+  "refund",
   "invoice",
   "invoice",
   "pay",

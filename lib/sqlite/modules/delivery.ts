@@ -1,18 +1,22 @@
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
-import type { WorkOrder } from "@handijitcom/domain-work-order";
+import type {
+  WorkOrder,
+  WorkOrderCoverage,
+} from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { lira, SALES_INVOICE } from "../debt";
+import { CANCEL_MONEY } from "../cancel-job";
+import { lira } from "../debt";
 import type { Debts } from "../debt";
-import { STANDS_SQL } from "../documents";
+import { jobMoney } from "../job-money";
 import { operation, operationTable, EXEMPTION, RECIPIENTS } from "../operation";
 import type { ModuleOps } from "../operation";
 import { orderAmounts } from "../order-amount";
 import { orderFlow } from "../order-flow";
 import { notFound } from "../world";
-import type { ServiceWorld } from "../world";
+import type { InvoiceRecipient, ServiceWorld } from "../world";
 
 const id = z.string().min(1);
 
@@ -30,8 +34,7 @@ type Answer = {
  * Teslim et (`ux/oto-servis.md` section 1.6): one step ends a job. In one transaction its parts
  * leave the stock, what is paid is collected, the rest goes on credit, its invoice is issued when
  * asked, and the job is handed over and closed; a refusal of any of them leaves nothing written.
- * Whether the VAT is in the job's prices or comes on top is said here, for its debt and its
- * invoice alike. `workorder.delivery` reads what the window asks before it.
+ * What is left unpaid may be let off instead, what was paid over it given back. `workorder.delivery` reads what the window asks before it.
  */
 const deliveryOperations = (
   world: ServiceWorld,
@@ -40,6 +43,7 @@ const deliveryOperations = (
   const { workOrders, stock } = world.services;
   const flow = orderFlow(world);
   const amounts = orderAmounts(world);
+  const money = jobMoney(world);
   const call = <T>(channel: string, input?: unknown): T => {
     const answer = (ops[channel] as (input?: unknown) => Answer)(input);
     if (!answer.ok)
@@ -60,22 +64,68 @@ const deliveryOperations = (
       type: WORK_ORDER_TYPE,
       id: orderId,
     }) ?? [];
-  /** A job opened again and changed after its invoice: an issued invoice stays as it is. */
-  const invoiceDiffers = (orderId: string): string[] => {
-    const { invoiced } = world.engine.db.all<{ invoiced: number | null }>(
-      `SELECT SUM(d.payable_amount) AS invoiced FROM commercialdocument_document d
-        WHERE d.origin_type = ? AND d.origin_id = ? AND d.type = ? AND ${STANDS_SQL}`,
-      WORK_ORDER_TYPE,
-      orderId,
-      SALES_INVOICE
-    )[0] as { invoiced: number | null };
-    const { gross } = amounts.of(orderId);
-    return invoiced === null || invoiced === gross
+  /**
+   * The issued invoices of a job opened again that no longer say it: another amount, or made out to
+   * a customer who is not the job's any more.
+   */
+  const oldInvoice = (
+    order: WorkOrder
+  ): { payable: number; hasEDocument: boolean } | null => {
+    const issued = debts()
+      .invoicesOf(order.id)
+      .filter(({ status }) => status !== "draft");
+    if (issued.length === 0) return null;
+    const payable = issued.reduce((sum, { totals }) => sum + totals.payable, 0);
+    const payers = new Set([
+      order.customerAccountId,
+      workOrders.getCoverage({ workOrderId: order.id })?.payerAccountId,
+    ]);
+    return payable === amounts.of(order.id).gross &&
+      issued.every((invoice) => payers.has(debts().payerOf(invoice)))
+      ? null
+      : {
+          payable,
+          hasEDocument: issued.some(
+            ({ eDocumentNumber }) => eDocumentNumber !== null
+          ),
+        };
+  };
+  const issue: NonNullable<typeof world.registry.invoices.issue> = (...given) =>
+    (
+      world.registry.invoices.issue as NonNullable<
+        typeof world.registry.invoices.issue
+      >
+    )(...given);
+  /** Takes the old invoices back and issues the job as it is now, to whom the old ones were. */
+  const renewed = (
+    order: WorkOrder,
+    recipients: readonly InvoiceRecipient[],
+    exemption: string | null
+  ): readonly string[] => {
+    const others = debts()
+      .invoicesOf(order.id)
+      .flatMap((invoice) => {
+        const payer = debts().payerOf(invoice);
+        return payer === null ||
+          invoice.accountId === null ||
+          payer === invoice.accountId
+          ? []
+          : [{ payer, account: invoice.accountId }];
+      });
+    world.registry.invoices.cancel?.(order.id);
+    // Let off whole, the job has nothing to invoice.
+    return amounts.of(order.id).gross === 0
+      ? []
+      : issue(order.id, recipients.length > 0 ? recipients : others, exemption);
+  };
+  const invoiceDiffers = (order: WorkOrder): string[] => {
+    const old = oldInvoice(order);
+    return old === null
       ? []
       : [
           world.texts.invoiceDiffers
-            .replace("{invoice}", lira(invoiced))
-            .replace("{total}", lira(gross)),
+            .replace("{invoice}", lira(old.payable))
+            .replace("{total}", lira(amounts.of(order.id).gross)),
         ];
   };
   /** The parts whose stock is below zero now: said, never refused (R37). */
@@ -99,29 +149,34 @@ const deliveryOperations = (
     });
 
   return operationTable(world, "workorder", {
+    // "Eski faturayı iptal edip yenisini kes", asked on the job once it was handed over.
+    "workorder.invoice.renew": operation({
+      input: z.object({
+        workOrder: id,
+        recipients: RECIPIENTS,
+        exemption: EXEMPTION,
+      }),
+      write: true,
+      run: ({ workOrder, recipients, exemption }) =>
+        renewed(requiredOrder(workOrder), recipients, exemption),
+    }),
     "workorder.delivery": operation({
       input: z.object({ workOrder: id }),
       run: ({ workOrder }) => {
         const order = requiredOrder(workOrder);
-        const debt = debts().orderDebt(order);
-        const amountOf = (isVatIncluded: boolean) => {
-          const amount = amounts.of(order.id, isVatIncluded);
-          const own = debts().customerAmount(order, isVatIncluded);
-          return {
-            ...amount,
-            due: Math.max(0, own - debt.amount + debt.open),
-            // What another pays of it (an insurer, a fleet).
-            others: Math.max(0, amount.gross - own),
-          };
-        };
+        const amount = amounts.of(order.id);
+        const { type } = workOrders.getCoverage({
+          workOrderId: order.id,
+        }) as WorkOrderCoverage;
         return {
           version: order.version,
-          // The job as it comes to with the VAT in its prices and on top of them, and what the
-          // customer still owes of it in each.
           isVatIncluded: amounts.isVatIncluded(order.id),
-          vatIncluded: amountOf(true),
-          vatOnTop: amountOf(false),
-          dueOn: debt.dueOn,
+          amount,
+          money: money.of(order),
+          // A paid job with nothing to pay on it: handed over for nothing only when meant so.
+          isFree: type === "paid" && amount.gross === 0,
+          dueOn: debts().orderDebt(order).dueOn,
+          oldInvoice: oldInvoice(order),
           isWaitingForParts: order.status === "awaiting_parts",
           kept: keptOf(order.id).map((item) => item.label),
         };
@@ -142,8 +197,12 @@ const deliveryOperations = (
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)
           .optional(),
-        /** "KDV dahil": the VAT is in the job's prices; else it comes on top. */
-        vatIncluded: z.boolean().default(true),
+        /** What is left unpaid is let off instead ("İndirim yap"). */
+        letOff: z.boolean().default(false),
+        /** What becomes of the money taken over what the job comes to. */
+        overpaid: z.enum(CANCEL_MONEY).optional(),
+        /** The old invoice of a changed job is taken back and a new one is issued. */
+        reissue: z.boolean().default(false),
         invoice: z.boolean().default(false),
         recipients: RECIPIENTS,
         exemption: EXEMPTION,
@@ -157,7 +216,9 @@ const deliveryOperations = (
         version,
         payment,
         dueOn,
-        vatIncluded,
+        letOff,
+        overpaid,
+        reissue,
         invoice,
         recipients,
         exemption,
@@ -178,18 +239,26 @@ const deliveryOperations = (
           });
         for (const label of labels)
           port?.releaseByScan(order.id, label, handedTo);
-        // A job opened again after its invoice keeps the way it was invoiced.
-        if (world.registry.invoices.has?.(order.id) !== true)
-          amounts.setVatIncluded(order.id, vatIncluded);
         world.registry.settle.order?.(order.id);
+        if (letOff) {
+          const { total, remaining } = money.of(order);
+          const left = remaining - (payment?.amount ?? 0);
+          if (left > 0) {
+            amounts.setDiscount(
+              order.id,
+              debts().discountTo(order, total - left)
+            );
+            world.registry.settle.order?.(order.id);
+          }
+        }
         flow.finish(order.id);
-        const invoices = invoice
-          ? (
-              world.registry.invoices.issue as NonNullable<
-                typeof world.registry.invoices.issue
-              >
-            )(order.id, recipients, exemption)
-          : [];
+        const isLetOff = letOff && amounts.of(order.id).gross === 0;
+        const invoices =
+          reissue && oldInvoice(order) !== null
+            ? renewed(order, recipients, exemption)
+            : invoice && !isLetOff
+              ? issue(order.id, recipients, exemption)
+              : [];
         const receipt =
           payment === undefined
             ? null
@@ -199,6 +268,21 @@ const deliveryOperations = (
                 // What is paid for this job closes it, not the customer's oldest debt.
                 ownFirst: true,
               }).id;
+        const { toReturn } = money.of(order);
+        if (toReturn > 0) {
+          if (overpaid === undefined) {
+            const said = world.texts.overpaidMoney.replace(
+              "{amount}",
+              lira(toReturn)
+            );
+            throw serviceError("INVALID", said, {
+              fields: [{ field: "overpaid", message: said }],
+              details: { reason: "moneyAnswer", amount: toReturn },
+            });
+          }
+          if (overpaid === "refunded")
+            money.refund(order, toReturn, money.credits(order));
+        }
         // What is left unpaid goes on credit until its day (veresiye).
         if (dueOn !== undefined && debts().orderDebt(order).open > 0)
           debts().setDue(order, dueOn);
@@ -211,7 +295,7 @@ const deliveryOperations = (
           kept: kept.map((item) => item.label),
           receipt,
           invoices,
-          warnings: [...invoiceDiffers(order.id), ...belowZero(order.id)],
+          warnings: [...invoiceDiffers(order), ...belowZero(order.id)],
           prints: [
             ...(world.isModuleOn("intake") &&
             // At the customer's nothing is handed over.

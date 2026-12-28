@@ -219,8 +219,11 @@ const SLIP_OBJECT = objectBoxes(KIND_BOX);
  * What a job comes to: its one total (`orderData`'s `totals`); the VAT is written apart only where
  * it was said to come on top of the prices (Teslim et, "KDV dahil" off).
  */
-const JOB_TOTAL = `{{#if isVatOnTop}}
-<tr><td>Toplam</td><td class="num">{{totals.net | money}}</td></tr>
+const JOB_TOTAL = `{{#if totals.discount}}
+<tr><td>Ara toplam</td><td class="num">{{totals.before | money}}</td></tr>
+<tr><td>İndirim</td><td class="num">{{totals.discount | money}}</td></tr>{{/if}}
+{{#if isVatOnTop}}{{#if totals.discount}}{{else}}
+<tr><td>Toplam</td><td class="num">{{totals.net | money}}</td></tr>{{/if}}
 <tr><td>KDV</td><td class="num">{{totals.vat | money}}</td></tr>
 <tr><td>Genel toplam</td><td class="num">{{totals.gross | money}}</td></tr>
 {{else}}
@@ -228,12 +231,20 @@ const JOB_TOTAL = `{{#if isVatOnTop}}
 {{/if}}`;
 
 /**
- * The customer's account at the end of a printout given to them (ORTAK §17: the invoice, the
- * delivery slip and the work order): "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz", the
- * amounts in words (borçlu, alacaklı) as the screens write them; "Ödenen" only when something was
- * paid for it (a collection at the delivery, a deposit). The data's `account` is
- * `{ previous, document, paid, total }`, its owner's (the `billing` module); none without
- * `billing`.
+ * What was paid for the job itself and what is left of it, under its total: only this job's money,
+ * never the customer's other debts (they are on the account statement). The data's `money` is the
+ * `workorder` module's; `own` is the customer's part of a job another pays for too.
+ */
+const JOB_MONEY = `{{#if money}}{{#if money.note}}
+<tr><td colspan="2">{{money.note}}</td></tr>{{/if}}{{#if money.isShared}}
+<tr><td>Müşterinin payı</td><td class="num">{{money.own | money}}</td></tr>{{/if}}{{#if money.received}}
+<tr><td>Ödenen</td><td class="num">{{money.received | money}}</td></tr>{{/if}}{{#if money.toReturn}}
+<tr><td>Geri verilecek</td><td class="num">{{money.toReturn | money}}</td></tr>{{else}}{{#if money.isOwed}}
+<tr><td>Kalan</td><td class="num">{{money.remaining | money}}</td></tr>{{/if}}{{/if}}{{/if}}`;
+
+/**
+ * The customer's account on a slip an earlier version kept as it was given ("Önceki borcunuz + Bu
+ * belge − Ödenen = Toplam borcunuz"): it prints again as it was; a slip of today has no such data.
  */
 const ACCOUNT_LINE = `{{#if account}}
 <table class="hd-totals hd-account">
@@ -307,8 +318,8 @@ ${OBJECT_BOXES}
 <div class="hd-total-block">
 <table class="hd-totals">
 ${JOB_TOTAL}
+${JOB_MONEY}
 </table>
-${ACCOUNT_LINE}
 </div>
 {{> footer}}`,
 });
@@ -452,6 +463,7 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 {{#if amounts.services}}<tr><td>Hizmetler</td><td class="num">{{amounts.services | money}}</td></tr>{{/if}}
 {{#if amounts.labour}}<tr><td>İşçilik</td><td class="num">{{amounts.labour | money}}</td></tr>{{/if}}{{/if}}
 ${JOB_TOTAL}
+${JOB_MONEY}
 </table>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">Teslim tarihi</div><div class="hd-field__value">{{deliveredAt | datetime | default:"–"}}</div></div>

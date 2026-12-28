@@ -154,6 +154,13 @@ const warrantyOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         { type: "workorder.work_order.transitioned" }
       >;
       if (event.to === "completed") claim(event.workOrderId);
+      // A cancelled job has nothing to claim; what was reported stays as it was told.
+      if (event.to === "cancelled")
+        for (const stored of claims.list({
+          where: "work_order_id = ? AND status = 'ready'",
+          params: [event.workOrderId] as never,
+        }))
+          claims.remove(stored.id, stored.version);
     });
 
   const shown = (raw: ClaimRaw): ClaimRow => {

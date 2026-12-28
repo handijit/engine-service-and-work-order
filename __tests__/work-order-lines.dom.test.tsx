@@ -26,7 +26,6 @@ import {
   SLOW,
   valueOf,
 } from "./support/world";
-import type { Row } from "./support/world";
 
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
@@ -195,6 +194,14 @@ const add = async (): Promise<void> => {
   await settle(() => fireEvent.click(button));
 };
 
+/** Takes a step of Diğer işlemler. */
+const menu = async (item: string): Promise<void> => {
+  const more = await screen.findByRole("button", { name: "Diğer işlemler" });
+  await settle(() => fireEvent.click(more));
+  const row = await screen.findByRole("menuitem", { name: item });
+  await settle(() => fireEvent.click(row));
+};
+
 describe("a work order's parts and labour", () => {
   it(
     "takes a part in an empty row of the table, saved once the row is left",
@@ -329,21 +336,26 @@ describe("a work order's parts and labour", () => {
     async () => {
       partLine(world, order, part, 10_000);
       show(<WorkOrderPage id={order} />);
-      const wait = await screen.findByRole("button", {
-        name: "Parça bekliyor",
-      });
-      await settle(() => fireEvent.click(wait));
-      await screen.findByRole("button", { name: "Parça geldi" });
+      // Another's debt or the job's own words are never in the way of its lines.
+      await menu("Parça bekliyor");
+      await waitFor(() =>
+        expect(
+          rowOf(world.call("workorder.work-order:get", order)).status
+        ).toBe("awaiting_parts")
+      );
       cleanup();
       deliver(world, order);
       show(<WorkOrderPage id={order} />);
       await screen.findByRole("cell", { name: /Parça BALATA/ });
       expect(screen.queryByTestId("add-part")).toBeNull();
       expect(screen.queryByRole("button", { name: /^Miktar/ })).toBeNull();
+      expect(
+        screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Şikâyet" })
+          .value
+      ).toBe("Fren sesi");
       await settle(() =>
         fireEvent.click(screen.getByRole("tab", { name: "Bilgiler" }))
       );
-      await screen.findByText("Fren sesi");
       screen.getByRole("heading", { name: "Fatura ve tahsilat" });
       screen.getByRole("heading", { name: "Geçmiş" });
       expect(screen.getAllByRole("tab")).toHaveLength(2);
@@ -353,12 +365,6 @@ describe("a work order's parts and labour", () => {
 });
 
 describe("a job's papers and its customer", () => {
-  const menu = async (item: string): Promise<void> => {
-    const more = await screen.findByRole("button", { name: "Diğer işlemler" });
-    await settle(() => fireEvent.click(more));
-    const row = await screen.findByRole("menuitem", { name: item });
-    await settle(() => fireEvent.click(row));
-  };
   const papers = async (): Promise<(string | null)[]> => {
     await menu("Belgeler");
     return within(screen.getByTestId("papers-dialog"))
@@ -506,78 +512,235 @@ describe("a job's papers and its customer", () => {
   );
 });
 
-describe("cancelling a job opened again after its invoice", () => {
-  /** Hands the job over (with its invoice or not), opens it again and opens its cancel dialog. */
-  const openCancel = async (invoice: boolean): Promise<void> => {
-    setLabour(world, order, { unitPrice: 100_000, workDone: "Balata" });
-    deliver(world, order, { invoice });
-    const { version } = rowOf(world.call("workorder.work-order:get", order));
+describe("a job's one screen", () => {
+  type Money = { received: number; remaining: number; toReturn: number };
+  const moneyOf = (): Money =>
+    valueOf<Money>(world.call("workorder.money", { workOrder: order }));
+  const status = (): unknown =>
+    rowOf(world.call("workorder.work-order:get", order)).status;
+  /** The page keeps its closed dialogs mounted: the one open. */
+  const openDialog = async (testId: string): Promise<HTMLElement> => {
+    await waitFor(() =>
+      expect(document.querySelector("dialog[open]")).not.toBeNull()
+    );
+    return screen.getByTestId(testId);
+  };
+  const press = (name: string | RegExp, inside?: HTMLElement): Promise<void> =>
+    settle(() =>
+      fireEvent.click(
+        (inside === undefined ? screen : within(inside)).getByRole("button", {
+          name,
+          hidden: inside !== undefined,
+        })
+      )
+    );
+  /** One of the choices of a question. */
+  const pick = (name: string, inside: HTMLElement): Promise<void> =>
+    settle(() => fireEvent.click(within(inside).getByText(name)));
+  /** Types in a field and leaves it. */
+  const write = async (field: HTMLElement, value: string): Promise<void> => {
+    await settle(() => field.focus());
+    await settle(() => fireEvent.change(field, { target: { value } }));
+    await settle(() => field.blur());
+  };
+  const priced = (): void => {
+    setLabour(world, order, { unitPrice: 10_000_000, workDone: "Balata" });
+  };
+  const deposit = (amount: number): void => {
     valueOf(
-      world.call("workorder.transition", {
-        id: order,
-        version,
-        transition: "reopen",
-        reason: "Yanlış teslim",
+      world.call("billing.payment.collect", {
+        workOrder: order,
+        amount,
+        method: "cash",
+        ownFirst: true,
       })
     );
-    show(<WorkOrderPage id={order} />);
-    const menu = await screen.findByRole("button", { name: /Diğer işlemler/ });
-    await settle(() => fireEvent.click(menu));
-    const item = await screen.findByRole("menuitem", { name: /iptal et/ });
-    await settle(() => fireEvent.click(item));
   };
-  /** The page keeps its closed dialogs mounted. */
-  const openDialog = (): HTMLElement =>
-    document.querySelector("dialog[open]") as HTMLElement;
-  const invoiceOf = (): Row =>
-    (
-      world.call("billing.invoice:list", {
-        filters: { "work-order": [order] },
-      }) as { rows: Row[] }
-    ).rows[0] as Row;
 
-  it.each([true, false])(
-    "names the invoice and takes it back with the job when it is ticked (%s)",
-    async (isTicked) => {
-      await openCancel(true);
-      const { number, status } = invoiceOf();
-      const dialog = openDialog();
-      expect(dialog.textContent).toContain(String(number));
-      const box = within(dialog).getByRole<HTMLInputElement>("checkbox", {
-        name: /Faturayı da iptal et/,
-        hidden: true,
-      });
-      expect(box.checked).toBe(true);
-      if (!isTicked) await settle(() => fireEvent.click(box));
-      await settle(() =>
-        fireEvent.change(
-          within(dialog).getByRole("textbox", { name: /Neden/, hidden: true }),
-          { target: { value: "Müşteri vazgeçti" } }
+  it(
+    "says what was taken and what is left under the work, with the discount and the VAT",
+    async () => {
+      priced();
+      deposit(30_000);
+      show(<WorkOrderPage id={order} />);
+      const totals = async (): Promise<string> =>
+        (await screen.findByText("Toplam", { selector: "dt" })).parentElement
+          ?.parentElement?.textContent ?? "";
+      expect(await totals()).toMatch(
+        /Toplam1\.000,00.*Alınan300,00.*Kalan700,00/
+      );
+      await write(screen.getByTestId("job-discount"), "100");
+      await waitFor(async () =>
+        expect(await totals()).toMatch(
+          /İndirim.*100,00.*Toplam900,00.*Kalan600/
         )
       );
-      await settle(() =>
-        fireEvent.click(
-          within(dialog).getByRole("button", { name: "İptal et", hidden: true })
+      await settle(() => fireEvent.click(screen.getByText("KDV hariç")));
+      await waitFor(async () =>
+        expect(await totals()).toMatch(
+          /KDV hariç tutar900,00.*KDV180,00.*Toplam1\.080,00.*Kalan780,00/
         )
       );
-      await waitFor(() =>
-        expect(
-          rowOf(world.call("workorder.work-order:get", order)).status
-        ).toBe("cancelled")
-      );
-      expect(invoiceOf().status).toBe(isTicked ? "cancelled" : status);
     },
     SLOW
   );
 
   it(
-    "asks only why when the job has no invoice",
+    "puts its words, its type and its customer right where they stand",
     async () => {
-      await openCancel(false);
-      const dialog = openDialog();
-      expect(
-        within(dialog).queryByRole("checkbox", { hidden: true })
-      ).toBeNull();
+      priced();
+      deposit(30_000);
+      const type = save(world, "workorder.type", {
+        code: "KPRT",
+        name: "Kaporta",
+      }).id;
+      const right = save(world, "party.account", {
+        name: "Elif Ak",
+        kind: "individual",
+      }).id;
+      show(<WorkOrderPage id={order} />);
+      await write(
+        await screen.findByRole("textbox", { name: "Tespit" }),
+        "Disk çizik"
+      );
+      await waitFor(() =>
+        expect(
+          rowOf(world.call("workorder.work-order:get", order)).finding
+        ).toBe("Disk çizik")
+      );
+      await settle(() =>
+        fireEvent.click(screen.getByRole("combobox", { name: "İş türü" }))
+      );
+      await settle(() =>
+        fireEvent.click(screen.getByRole("option", { name: "Kaporta" }))
+      );
+      await waitFor(() =>
+        expect(rowOf(world.call("workorder.work-order:get", order)).type).toBe(
+          type
+        )
+      );
+      await settle(() =>
+        fireEvent.click(screen.getByRole("combobox", { name: /Müşteri/ }))
+      );
+      const option = await screen.findByRole("option", {
+        name: /Elif Ak/,
+        hidden: true,
+      });
+      await settle(() => fireEvent.click(option));
+      const dialog = await openDialog("move-job");
+      await waitFor(() =>
+        expect(dialog.textContent).toMatch(/Elif Ak adına.*300,00 TL/)
+      );
+      await press("Müşteriyi değiştir", dialog);
+      await waitFor(() =>
+        expect(
+          rowOf(world.call("workorder.work-order:get", order)).account
+        ).toBe(right)
+      );
+      expect(moneyOf().received).toBe(30_000);
+    },
+    SLOW
+  );
+
+  it(
+    "takes a part of the money and lets the rest off, the last line typed in it",
+    async () => {
+      priced();
+      show(<WorkOrderPage id={order} />);
+      await add();
+      await choose("BALATA", /Parça BALATA/);
+      // Straight from the open row to the button.
+      await press("Teslim et");
+      const dialog = await openDialog("delivery-dialog");
+      expect(dialog.textContent).toMatch(/Alınacak1\.600,00/);
+      await pick("Bir kısmını aldım", dialog);
+      await write(
+        within(dialog).getByRole("textbox", { name: /^Alınan/, hidden: true }),
+        "1500"
+      );
+      await press("Teslim et", dialog);
+      expect(dialog.textContent).toContain("Birini seçin.");
+      await pick("İndirim yap", dialog);
+      await press("Teslim et", dialog);
+      await waitFor(() => expect(status()).toBe("closed"));
+      expect(moneyOf()).toMatchObject({ received: 150_000, remaining: 0 });
+    },
+    SLOW
+  );
+
+  it(
+    "asks what became of the money when it is cancelled, and brings the job back",
+    async () => {
+      priced();
+      deliver(world, order, {
+        invoice: true,
+        payment: { amount: 40_000, method: "cash" },
+      });
+      show(<WorkOrderPage id={order} />);
+      await screen.findByRole("button", { name: "Tahsil et" });
+      await press("İptal et");
+      const dialog = await openDialog("cancel-job");
+      expect(dialog.textContent).toMatch(
+        /400,00 TL alındı.*Kesilen fatura da iptal olur/
+      );
+      await press("İptal et", dialog);
+      expect(dialog.textContent).toContain("Birini seçin.");
+      await pick("Geri verdim", dialog);
+      await press("İptal et", dialog);
+      await waitFor(() => expect(status()).toBe("cancelled"));
+      const back = await screen.findByRole("button", {
+        name: "İptali geri al",
+      });
+      expect(screen.queryByRole("button", { name: "Tahsil et" })).toBeNull();
+      await settle(() => fireEvent.click(back));
+      const question = await openDialog("restore-job");
+      await pick("Para bende", question);
+      await press("İptali geri al", question);
+      await waitFor(() => expect(status()).toBe("closed"));
+      expect(moneyOf()).toMatchObject({ received: 40_000, remaining: 60_000 });
+    },
+    SLOW
+  );
+
+  it(
+    "gives back what was taken over it, and renews an invoice that is no longer right",
+    async () => {
+      priced();
+      deliver(world, order, {
+        invoice: true,
+        payment: { amount: 100_000, method: "cash" },
+      });
+      valueOf(
+        world.call("workorder.transition", {
+          id: order,
+          version: rowOf(world.call("workorder.work-order:get", order)).version,
+          transition: "reopen",
+        })
+      );
+      setLabour(world, order, { unitPrice: 7_000_000 });
+      deliver(world, order, { overpaid: "kept" });
+      show(<WorkOrderPage id={order} />);
+      await screen.findByText(/Kesilen fatura 1\.000,00 TL, iş şimdi 700,00/);
+      await settle(() =>
+        fireEvent.click(screen.getByRole("button", { name: "Yenisini kes" }))
+      );
+      await settle(() =>
+        fireEvent.click(
+          within(
+            document.querySelector("dialog[open]") as HTMLElement
+          ).getByRole("button", { name: "Yenisini kes", hidden: true })
+        )
+      );
+      await waitFor(() =>
+        expect(printed.map(({ output }) => output)).toEqual(["invoice"])
+      );
+      cleanup();
+      show(<WorkOrderPage id={order} />);
+      const back = await screen.findByRole("button", { name: "Para geri ver" });
+      await settle(() => fireEvent.click(back));
+      const dialog = await openDialog("refund-dialog");
+      await press("Geri verdim", dialog);
+      await waitFor(() => expect(moneyOf().toReturn).toBe(0));
     },
     SLOW
   );

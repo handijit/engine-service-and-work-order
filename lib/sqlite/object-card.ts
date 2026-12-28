@@ -40,6 +40,8 @@ type ObjectCard = {
   readonly year: number | null;
   /** The meter's name of its type ("Kilometre"); null for a type without a meter (a phone). */
   readonly meterLabel: string | null;
+  /** Its unit's word ("km"). */
+  readonly meterUnit: string | null;
   readonly meter: CardReading | null;
 };
 
@@ -111,6 +113,10 @@ const objectCard = (
       object.type.meterUnit === null
         ? null
         : (UNIT_WORDS[object.type.meterUnit] as { label: string }).label,
+    meterUnit:
+      object.type.meterUnit === null
+        ? null
+        : (UNIT_WORDS[object.type.meterUnit] as { unit: string }).unit,
     meter:
       reading === null || reading === undefined
         ? null

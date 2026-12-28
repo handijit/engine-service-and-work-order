@@ -47,6 +47,7 @@ const OWN_TABLES: Pick<
     ["service_recall", "object_id"],
     ["service_recall", "work_order_id"],
     ["service_work_order_vat", "work_order_id"],
+    ["service_work_order_discount", "work_order_id"],
     ["service_work_order_amount", "work_order_id"],
     ["service_work_order_fault", "work_order_id"],
     ["service_work_order_field", "work_order_id"],

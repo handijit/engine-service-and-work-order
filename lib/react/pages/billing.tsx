@@ -10,7 +10,7 @@ import { formatCashDifference } from "@handijitcom/domain-treasury";
 import type { SessionSummary } from "@handijitcom/domain-treasury";
 import { CashCloseWizard } from "@handijitcom/domain-treasury/react";
 import type { CashClosePort } from "@handijitcom/domain-treasury/react";
-import { invoiceStatus } from "@handijitcom/engine-service-and-work-order";
+
 import {
   Button,
   ConfirmDialog,
@@ -43,6 +43,7 @@ import { useBrandClaims } from "./brand-claims";
 import { CollectFor } from "./account";
 import type { AccountStateRow } from "./account";
 import { useEInvoice } from "./e-invoice";
+import { invoiceBadge } from "./invoice-badge";
 
 type Invoice = {
   readonly id: string;
@@ -130,17 +131,6 @@ const METHODS: Readonly<Record<string, string>> = {
   cheque: "Çek",
   promissory_note: "Senet",
   other: "Diğer",
-};
-
-/** An invoice's state as its money says it: paid, partly paid, open. */
-const invoiceBadge = (row: Invoice) => {
-  if (row.status === "draft" || row.status === "cancelled")
-    return invoiceStatus(row.status);
-  if (row.open_amount === 0)
-    return { label: "Ödendi", tone: "success" as const };
-  if (row.open_amount < row.payable)
-    return { label: "Kısmen ödendi", tone: "warning" as const };
-  return { label: "Kesildi", tone: "info" as const };
 };
 
 const TABS = [

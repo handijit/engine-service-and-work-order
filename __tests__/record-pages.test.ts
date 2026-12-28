@@ -228,7 +228,7 @@ test(
         version: versionOf("workorder_work_order", id),
         transition,
         reason: REASON,
-        cancelInvoices: true,
+        ...(transition === "cancel" ? { money: "kept" } : {}),
       });
     const file = writer(world);
     /** A final document cancelled, as domain-commercial-document keeps it. */

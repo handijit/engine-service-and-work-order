@@ -149,7 +149,7 @@ const toMenu = (): Promise<void> =>
   settle(() => fireEvent.click(screen.getByRole("link", { name: "Raporlar" })));
 /** The question before what was entered is dropped, or null. */
 const question = (): HTMLElement | null =>
-  screen.queryByRole("button", { name: "Kaydetmeden devam et" });
+  screen.queryByRole("button", { name: "Sil ve çık" });
 
 /** Leaves by the menu, is asked, stays: the step and what it holds are still there. */
 const staysAsked = async (heading: string): Promise<void> => {
@@ -161,7 +161,7 @@ const staysAsked = async (heading: string): Promise<void> => {
         question()?.closest(
           "dialog, [role=alertdialog], [role=dialog]"
         ) as HTMLElement
-      ).getByRole("button", { name: "Vazgeç" })
+      ).getByRole("button", { name: "Ekranda kal" })
     )
   );
   await waitFor(() => expect(question()).toBeNull());

@@ -481,13 +481,21 @@ const serviceReports = ({
             handed(day, jobs) AS MATERIALIZED (
               SELECT f.delivered_on, SUM(f.step) FROM service_job_finish f
               WHERE f.deleted_at IS NULL AND f.delivered_on BETWEEN ? AND ? AND ${finishTyped} GROUP BY 1),
-            -- By the flow and its state: the transitions' index begins with them.
-            cancelled(day, jobs) AS MATERIALIZED (
-              SELECT MAX(w.opened_on, service_day(x.occurred_at)), COUNT(*)
-              FROM workflow_transition x JOIN workorder_work_order w ON w.id = x.subject_id
+            -- By the flow and its state: the transitions' index begins with them. A job brought back
+            -- waits again from that day.
+            dropped(id, day, step) AS MATERIALIZED (
+              SELECT x.subject_id, service_day(x.occurred_at), 1 FROM workflow_transition x
               WHERE x.workflow_key IN ('${WORKSHOP_FLOW}', '${FIELD_FLOW}') AND x.to_state = 'cancelled'
-                AND x.deleted_at IS NULL AND x.kind = 'transition' AND w.deleted_at IS NULL
-                AND ${typed} GROUP BY 1)
+                AND x.deleted_at IS NULL AND x.kind = 'transition'),
+            cancelled(day, jobs) AS MATERIALIZED (
+              SELECT MAX(w.opened_on, c.day), SUM(c.step)
+              FROM (SELECT id, day, step FROM dropped
+                UNION ALL SELECT x.subject_id, service_day(x.occurred_at), -1
+                  FROM (SELECT DISTINCT id FROM dropped) d CROSS JOIN workflow_transition x
+                    ON x.subject_type = '${WORK_ORDER_TYPE}' AND x.subject_id = d.id
+                  WHERE x.from_state = 'cancelled' AND x.deleted_at IS NULL) c
+              JOIN workorder_work_order w ON w.id = c.id
+              WHERE w.deleted_at IS NULL AND ${typed} GROUP BY 1)
             SELECT d.day AS id, d.day AS day,
               COALESCE((SELECT a.jobs FROM arrived a WHERE a.day = d.day), 0) AS opened,
               COALESCE((SELECT e.jobs FROM finished e WHERE e.day = d.day), 0) AS completed,

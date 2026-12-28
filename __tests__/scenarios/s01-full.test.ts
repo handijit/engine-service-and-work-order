@@ -200,9 +200,9 @@ describe("S01: the workshop end to end", () => {
 
         // 1.000,00 labour + 600,00 pads + 2 × 600,00 discs, the VAT in them.
         expect(
-          valueOf<{ total: number }>(
+          valueOf<{ amount: { gross: number } }>(
             world.call("workorder.line.list", { workOrder: order })
-          ).total
+          ).amount.gross
         ).toBe(280_000);
 
         // The usta offered first: Veli Usta, with no open job.
@@ -228,18 +228,25 @@ describe("S01: the workshop end to end", () => {
           rowOf(world.call("workorder.work-order:get", order)).status
         ).toBe("in_progress");
 
-        // Teslim et: what the window shows, then one step with the VAT on top. The parts leave the
+        // The prices are without their VAT: said on the job. Teslim et is then one step. The parts leave the
         // stock, the money is taken, the invoice is issued and the job is closed.
-        const asked = valueOf<{
-          vatIncluded: { gross: number; vat: number; due: number };
-          vatOnTop: { gross: number; due: number };
-        }>(world.call("workorder.delivery", { workOrder: order }));
-        expect(asked).toMatchObject({
-          vatIncluded: { gross: 280_000, vat: 46_667, due: 280_000 },
-          vatOnTop: { gross: 336_000, vat: 56_000, due: 336_000 },
+        const asked = () =>
+          valueOf(world.call("workorder.delivery", { workOrder: order }));
+        expect(asked()).toMatchObject({
+          amount: { gross: 280_000, vat: 46_667 },
+          money: { remaining: 280_000 },
+        });
+        valueOf(
+          world.call("workorder.change", {
+            workOrder: order,
+            vatIncluded: false,
+          })
+        );
+        expect(asked()).toMatchObject({
+          amount: { gross: 336_000, vat: 56_000 },
+          money: { remaining: 336_000 },
         });
         const delivered = deliver(world, order, {
-          vatIncluded: false,
           invoice: true,
           payment: { amount: 336_000, method: "cash" },
           handedTo: "Ahmet Demir",

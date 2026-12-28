@@ -89,7 +89,10 @@ describe("a vehicle's work order head and a line's serial", () => {
           object: car.object,
         });
         valueOf(
-          world.call("asset.meter.post", { object: car.object, value: 48_250 })
+          world.call("workorder.change", {
+            workOrder: order.id,
+            meter: 48_250,
+          })
         );
         const head = valueOf<{
           vehicle: { make: string } | null;

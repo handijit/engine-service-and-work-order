@@ -24,9 +24,15 @@ const SERVICE_TEXTS = Object.freeze({
   causeTooMany: "En çok 50 olası neden yazılabilir.",
   serviceIncomplete: "Hizmetin adını ve fiyatını yazın.",
   formIncomplete: "Formun zorunlu alanları boş: {fields}.",
-  typeFixed: "{term:workOrder} türü açıldıktan sonra değişmez.",
+  jobLocked:
+    "{term:workOrder} teslim edilmiş. Değiştirmek için önce “Yeniden aç”ı seçin.",
+  /** The kilometres written on a job do not go with the ones around them. */
+  meterBefore: "Son gelişte {last} {unit} idi. {value} doğru mu?",
+  meterAfter: "{date} günü {last} {unit} yazılmış. {value} doğru mu?",
+  meterCorrected: "İşten düzeltildi",
   lineDescription: "Kalemin açıklamasını yazın.",
   linePrice: "Parçanın fiyatını yazın.",
+  linePriceOf: "“{line}” için fiyat yazın; ücretsizse 0 yazın.",
   invoiceNotCompleted:
     "Fatura yalnız tamamlanan {lower:workOrder.abl} hazırlanır.",
   invoiceExists: "Bu {lower:workOrder.gen} faturası zaten hazırlandı.",
@@ -68,6 +74,19 @@ const SERVICE_TEXTS = Object.freeze({
   invoiceCancelled: "Bu fatura zaten iptal edilmiş.",
   invoiceCancelReason: "Fatura iptal edildi",
   notPayment: "Bu hareket bir müşteri ödemesi değil.",
+  refundTooMuch: "Geri verilecek para en çok {amount}.",
+  freeWarranty: "Garanti kapsamında; müşteriden ücret alınmaz.",
+  freeContract: "Sözleşme kapsamında; müşteriden ücret alınmaz.",
+  freeRevisit: "Ücretsiz tekrar; müşteriden ücret alınmaz.",
+  refundNote: "{code} için alınan para geri verildi",
+  moneyMoved: "{code} için alınan para doğru müşteriye yazıldı",
+  refundTakenNote: "{code} için geri verilen para yeniden alındı",
+  jobCancelReason: "İptal edildi",
+  jobReopenReason: "Yeniden açıldı",
+  cancelMoney: "Bu iş için {amount} alındı. Parayı geri verdiniz mi?",
+  overpaidMoney: "Bu iş için {amount} fazla alındı. Parayı geri verdiniz mi?",
+  restoreMoney:
+    "İptalde {amount} geri verildi yazılmıştı. Para şimdi sizde mi, müşteride mi?",
   paymentCancelReason: "{number} tahsilatı iptal edildi",
   collectAccount:
     "Tahsilat için bir müşteri, {lower:workOrder} ya da fatura seçin.",
@@ -76,6 +95,7 @@ const SERVICE_TEXTS = Object.freeze({
   statementCarried: "Devreden",
   statementAll: "Başlangıçtan bugüne",
   statementCollection: "Tahsilat",
+  statementRefund: "Geri verilen para",
   statementInvoice: "Fatura",
   /** The e-document recorded for an invoice, after its number on the statement. */
   statementEDocument: "e-Belge",

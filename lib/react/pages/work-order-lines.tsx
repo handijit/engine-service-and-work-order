@@ -32,13 +32,14 @@ import {
   textCell,
   useDraftRows,
 } from "@handijitcom/ui/table-cells";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Reference, sayError, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
 import { classLabel, useQualityClasses } from "../quality";
 import { useSearch } from "../use-search";
+import { useTyped } from "./use-typed";
 
 /**
  * The work of a job (ux/oto-servis.md 1.6): its parts, each typed in the table itself, the services
@@ -78,17 +79,33 @@ type Line = {
   readonly included: number | null;
 };
 
+/** The customer's money of the job (kuruş), as `workorder.money` answers it too. */
+type JobMoney = {
+  /** What the job comes to for its customer; less than the whole when another pays a part. */
+  readonly total: number;
+  readonly received: number;
+  readonly remaining: number;
+  /** Taken over what the job comes to. */
+  readonly toReturn: number;
+  /** What the customer owes in all, this job among it. */
+  readonly balance: number;
+};
+
 /** `workorder.line.list`: the parts, the services and the labour, and what they come to as they are typed. */
 type JobLines = {
   readonly lines: readonly Line[];
-  /** Kuruş. */
-  readonly total: number;
-  /** An earlier version's job: its prices are typed without their VAT. */
+  /** Whether the job's prices are typed with their VAT in them ("KDV dahil"). */
+  readonly isVatIncluded: boolean;
+  /** An earlier version's job: a card's price comes to it without its VAT. */
   readonly isPricedNet: boolean;
-  /** The VAT that came on top of the total at Teslim et (kuruş); 0 while it is in it. */
-  readonly vatOnTop: number;
-  /** What the customer still owes of the job (kuruş). */
-  readonly due: number;
+  /** What the job comes to (kuruş): its lines as typed, what is let off, its VAT, the whole. */
+  readonly amount: {
+    readonly before: number;
+    readonly discount: number;
+    readonly vat: number;
+    readonly gross: number;
+  };
+  readonly money: JobMoney;
   readonly warehouses: readonly {
     readonly id: string;
     readonly name: string;
@@ -113,7 +130,12 @@ type JobWork = {
    * (said once).
    */
   readonly settled: () => Promise<string | null>;
+  /** The open new rows of the parts, while their table is on the screen: `settled` saves them first. */
+  readonly draftsRef: RefObject<(() => Promise<boolean>) | null>;
 };
+
+/** Why nothing goes on while a new row of the parts is incomplete: the row itself says what. */
+const UNFINISHED = "Parçalar’da yarım kalan satırı tamamlayın ya da silin.";
 
 const ignore = (): void => undefined;
 const NO_LINES: readonly Line[] = [];
@@ -165,14 +187,18 @@ const useJobWork = (
     },
     [read]
   );
+  const draftsRef = useRef<(() => Promise<boolean>) | null>(null);
   const lines = data?.lines ?? NO_LINES;
   return {
+    draftsRef,
     data,
     parts: lines.filter((line) => line.kind === "part"),
     services: lines.filter((line) => line.kind === "service"),
     labour: lines.find((line) => line.kind === "labour"),
     write,
     settled: useCallback(async () => {
+      if (draftsRef.current !== null && !(await draftsRef.current()))
+        return UNFINISHED;
       const problem = await last.current;
       last.current = Promise.resolve(null);
       return problem;
@@ -643,42 +669,6 @@ const serviceColumns = ({
   ];
 };
 
-/** A field that saves itself when it is left: what is typed, until the job says it. */
-const useTyped = <Value,>(
-  saved: Value,
-  save: (value: Value) => Promise<string | null>
-) => {
-  const [typed, setTyped] = useState<{ readonly value: Value } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const commit = async (value: Value): Promise<void> => {
-    if (Object.is(value, saved)) {
-      setTyped(null);
-      return;
-    }
-    const problem = await save(value);
-    setError(problem);
-    // What was typed since stays.
-    if (problem === null)
-      setTyped((now) => (now !== null && now.value !== value ? now : null));
-  };
-  return {
-    value: typed === null ? saved : typed.value,
-    isDirty: typed !== null,
-    change: (value: Value): void => {
-      setTyped({ value });
-      setError(null);
-    },
-    leave: (): void => {
-      if (typed !== null) void commit(typed.value);
-    },
-    pick: (value: Value): void => {
-      setTyped({ value });
-      void commit(value);
-    },
-    field: error === null ? {} : { error },
-  };
-};
-
 /** A service as Hizmetler lists it (`catalog.service.list`). */
 type ServiceOption = {
   readonly id: string;
@@ -823,6 +813,11 @@ const LabourFields = ({
       () => setStaff([])
     );
   }, [call]);
+  const discount = useTyped<number | null>(
+    work.data?.amount.discount || null,
+    (kurus) =>
+      write(() => call("workorder.change", { workOrder, discount: kurus ?? 0 }))
+  );
   const amount = useTyped<number | null>(
     labour === undefined || labour.unitPrice === 0
       ? null
@@ -917,6 +912,21 @@ const LabourFields = ({
         }}
         onClose={() => setAsked(null)}
       />
+      <Field label="İndirim" {...discount.field}>
+        {(props) => (
+          <MoneyInput
+            {...props}
+            minorDigits={2}
+            currency="TL"
+            min={0}
+            placeholder="0,00"
+            value={discount.value}
+            onChange={discount.change}
+            onBlur={discount.leave}
+            data-testid="job-discount"
+          />
+        )}
+      </Field>
       <div className="hd-service-labour__done">
         <Field label="Yapılan işler" {...done.field}>
           {(props) => (
@@ -931,10 +941,49 @@ const LabourFields = ({
         </Field>
       </div>
       <LeaveQuestion
-        isDirty={amount.isDirty || employee.isDirty || done.isDirty}
+        isDirty={
+          amount.isDirty || discount.isDirty || employee.isDirty || done.isDirty
+        }
       />
     </div>
   );
+};
+
+/**
+ * Under the job's work: what is let off, its VAT where it comes on top, the Toplam, and the
+ * customer's money of it (Alınan, then Kalan or Geri verilecek).
+ */
+const totalsOf = (
+  data: JobLines | null
+): ComponentProps<typeof TotalsList>["items"] => {
+  if (data === null) return [];
+  const { amount, money, isVatIncluded } = data;
+  const row = (term: string, kurus: number, isTotal = false) => ({
+    term,
+    description: formatMoney(kurus),
+    ...(isTotal ? { isTotal } : {}),
+  });
+  const others = amount.gross - money.total;
+  return [
+    ...(amount.discount === 0 ? [] : [row("İndirim", -amount.discount)]),
+    ...(isVatIncluded
+      ? []
+      : [
+          row("KDV hariç tutar", amount.gross - amount.vat),
+          row("KDV", amount.vat),
+        ]),
+    row("Toplam", amount.gross, true),
+    ...(others === 0 ? [] : [row("Diğer ödeyenin payı", others)]),
+    // A job without a price yet, or a free one, has no money to tell of.
+    ...(amount.gross === 0 && money.received === 0
+      ? []
+      : [
+          row("Alınan", money.received),
+          money.toReturn > 0
+            ? row("Müşteriye geri verilecek", money.toReturn, true)
+            : row("Kalan", money.remaining, true),
+        ]),
+  ];
 };
 
 /** Parçalar, Hizmetler and İşçilik with the Toplam: the job's whole work. */
@@ -944,16 +993,14 @@ const WorkOrderLines = ({
   device,
   work,
   isLocked,
-  isWaiting,
-  onWaiting,
+  moneyAction,
 }: PartsProps & {
+  /** The button beside the totals (Tahsil et, Para geri ver). */
+  readonly moneyAction: ReactNode;
   /** Yapılan işler, as the job keeps it. */
   readonly workDone: string;
   /** The work order's object as named ("Apple iPhone 13"): its model's prices come first. */
   readonly device: string;
-  /** "Parça bekliyor": a mark on the job; undefined where it cannot be put (the device is out). */
-  readonly isWaiting: boolean;
-  readonly onWaiting?: ((isWaiting: boolean) => Promise<void>) | undefined;
 }): ReactElement => {
   const { call, lower } = useService();
   const [removed, setRemoved] = useState<Pick<
@@ -980,7 +1027,14 @@ const WorkOrderLines = ({
     isLocked,
     onRemove: setRemoved,
   });
-  const { total = 0, vatOnTop = 0 } = work.data ?? {};
+  const { settle } = drafts;
+  const { draftsRef } = work;
+  useEffect(() => {
+    draftsRef.current = settle;
+    return () => {
+      draftsRef.current = null;
+    };
+  }, [draftsRef, settle]);
   // What the total is made of; a kind with nothing in it has no row.
   const subtotals = [
     { term: "Parçalar", lines: parts },
@@ -1004,25 +1058,14 @@ const WorkOrderLines = ({
           ? {}
           : {
               toolbar: (
-                <>
-                  {onWaiting === undefined ? null : (
-                    <WriteButton
-                      type="button"
-                      variant={UIVariant.SECONDARY}
-                      onClick={() => onWaiting(!isWaiting)}
-                    >
-                      {isWaiting ? "Parça geldi" : "Parça bekliyor"}
-                    </WriteButton>
-                  )}
-                  <WriteButton
-                    type="button"
-                    variant={UIVariant.SECONDARY}
-                    onClick={drafts.add}
-                    data-testid="add-part"
-                  >
-                    Parça ekle
-                  </WriteButton>
-                </>
+                <WriteButton
+                  type="button"
+                  variant={UIVariant.SECONDARY}
+                  onClick={drafts.add}
+                  data-testid="add-part"
+                >
+                  Parça ekle
+                </WriteButton>
               ),
             })}
       >
@@ -1062,31 +1105,10 @@ const WorkOrderLines = ({
       <TableCard
         title="İşçilik ve toplam"
         totals={
-          <TotalsList
-            items={[
-              ...subtotals,
-              ...(vatOnTop === 0
-                ? [
-                    {
-                      term: "Toplam",
-                      description: formatMoney(total),
-                      isTotal: true,
-                    },
-                  ]
-                : [
-                    {
-                      term: "KDV hariç tutar",
-                      description: formatMoney(total),
-                    },
-                    { term: "KDV", description: formatMoney(vatOnTop) },
-                    {
-                      term: "Toplam",
-                      description: formatMoney(total + vatOnTop),
-                      isTotal: true,
-                    },
-                  ]),
-            ]}
-          />
+          <div className="hd-service-totals">
+            <TotalsList items={[...subtotals, ...totalsOf(work.data)]} />
+            {moneyAction}
+          </div>
         }
       >
         <LabourFields
@@ -1175,5 +1197,5 @@ const JobPartsDialog = ({
   );
 };
 
-export type { JobWork, Line };
+export type { JobMoney, JobWork, Line };
 export { JobPartsDialog, useJobWork, WorkOrderLines };

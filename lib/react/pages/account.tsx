@@ -27,7 +27,8 @@ const METHOD_OF: Readonly<Record<PaymentMethod, string>> = {
 
 /**
  * Tahsil et (app-kit's `CollectDialog`, UX.md item 8) from the customer, a work order or an
- * invoice: the amount offered is what is owed, a part may be paid, the oldest debt closes first.
+ * invoice: the amount offered is what is owed there, a part may be paid. On a job it closes that job
+ * first, else the oldest debt.
  */
 const CollectFor = ({
   target,
@@ -45,7 +46,7 @@ const CollectFor = ({
   readonly onClose: () => void;
   readonly onCollected: () => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { ask } = useService();
   return (
     <CollectDialog
       isOpen
@@ -53,11 +54,14 @@ const CollectFor = ({
       suggested={suggested}
       title={title}
       onCollect={async ({ amount, method }) => {
-        await call("billing.payment.collect", {
+        const done = await ask("billing.payment.collect", {
           ...target,
           amount,
           method: METHOD_OF[method],
+          // What is paid on a job closes that job first.
+          ...("workOrder" in target ? { ownFirst: true } : {}),
         });
+        if (done === undefined) return;
         toast.success(`${formatMoney(amount)} tahsil edildi.`);
         onCollected();
       }}

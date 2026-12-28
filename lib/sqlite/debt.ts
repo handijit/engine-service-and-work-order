@@ -12,6 +12,8 @@ import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { formatLira } from "@handijitcom/tr";
 
+import { discountOn } from "./order-amount";
+import type { JobDiscount } from "./order-amount";
 import type { DraftPlan, PlanLine } from "./payer-split";
 import type { ServiceWorld } from "./world";
 
@@ -67,6 +69,7 @@ type DebtParts = {
   ) => { account: string; plan: DraftPlan }[];
   readonly invoiceLine: (order: WorkOrder, line: PlanLine) => LineInput;
   readonly isVatIncluded: (orderId: string) => boolean;
+  readonly discountOf: (orderId: string) => JobDiscount | null;
 };
 
 /** A row of the customer's statement (Hesap), each opening its document (TASARIM §6). */
@@ -117,17 +120,6 @@ type LiveDebt = {
   readonly isBrought: number;
 };
 
-/**
- * A printout's account line: "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz", each in
- * words; `paid` is null when nothing was paid for the document or since it.
- */
-type AccountLine = {
-  readonly previous: string;
-  readonly document: string;
-  readonly paid: string | null;
-  readonly total: string;
-};
-
 /** The customer account's work (`createDebts`), `billing`'s port in the world's registry. */
 type Debts = {
   /** What a payer's part of an order comes to on its invoice, with the VAT. */
@@ -152,8 +144,13 @@ type Debts = {
    * order's debt first; what is left of it closes the oldest one, as every other collection does.
    */
   readonly settleOwn: (order: WorkOrder) => void;
-  /** The customer's share of an order with the VAT in its prices, or on top of them. */
-  readonly customerAmount: (order: WorkOrder, isVatIncluded: boolean) => number;
+  /** The discount of a payer's part, as its papers take it: the customer's alone has one. */
+  readonly discountOn: (
+    order: WorkOrder,
+    plan: DraftPlan
+  ) => ReturnType<typeof discountOn>;
+  /** The discount that brings the customer's part of an order down to this much (kuruş). */
+  readonly discountTo: (order: WorkOrder, target: number) => JobDiscount;
   readonly setDue: (order: WorkOrder, dueOn: string) => void;
   readonly invoiceOpen: (invoice: {
     id: string;
@@ -171,17 +168,6 @@ type Debts = {
     accountId: string,
     range?: { from?: string | undefined; to?: string | undefined }
   ) => { opening: number; rows: StatementLine[]; closing: number };
-  readonly accountLine: (
-    accountId: string,
-    document: number,
-    own?: readonly string[]
-  ) => AccountLine;
-  readonly orderLine: (order: WorkOrder) => AccountLine;
-  readonly invoiceLine: (invoice: {
-    id: string;
-    accountId: string;
-    payable: number;
-  }) => AccountLine | null;
   readonly statementData: (
     accountId: string,
     customer: { name: string; phone: string | null },
@@ -207,30 +193,68 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   const db = world.engine.context.db;
   const { ledger } = party;
 
+  /** What a part's lines come to before its discount. */
+  const wholeOf = (plan: DraftPlan): number =>
+    plan.lines.reduce(
+      (sum, line) => sum + (line.kind === "line" ? line.line.net : line.amount),
+      0
+    );
+  const discountOnPlan = (
+    order: WorkOrder,
+    plan: DraftPlan,
+    amount = parts.discountOf(order.id)?.amount ?? 0
+  ) => (plan.payer === "customer" ? discountOn(amount, wholeOf(plan)) : {});
   const payableOf = (
     order: WorkOrder,
     plan: DraftPlan,
-    pricesIncludeVat = parts.isVatIncluded(order.id)
+    discount?: number
   ): number =>
     calculateCommercialDocument({
       date: order.openedOn,
-      pricesIncludeVat,
+      pricesIncludeVat: parts.isVatIncluded(order.id),
+      ...discountOnPlan(order, plan, discount),
       lines: plan.lines.map((line) => parts.invoiceLine(order, line)),
     }).totals.payable;
 
-  /** Each payer's debt now: the payable of its share as its invoice would print it. */
-  const amountsOf = (
-    order: WorkOrder,
-    pricesIncludeVat = parts.isVatIncluded(order.id)
-  ): Map<string, number> => {
+  /**
+   * Each payer's debt now: the payable of its share as its invoice would print it; what is let off
+   * to the kuruş is, though the VAT's rounding leaves the paper one kuruş over it.
+   */
+  const amountsOf = (order: WorkOrder): Map<string, number> => {
     const amounts = new Map<string, number>();
     if (order.status === "cancelled") return amounts;
-    for (const { account, plan } of parts.plansOf(order))
+    const settled = parts.discountOf(order.id)?.settled ?? null;
+    for (const { account, plan } of parts.plansOf(order)) {
+      const payable = payableOf(order, plan);
       amounts.set(
         account,
-        (amounts.get(account) ?? 0) + payableOf(order, plan, pricesIncludeVat)
+        (amounts.get(account) ?? 0) +
+          (plan.payer === "customer" &&
+          settled !== null &&
+          Math.abs(payable - settled) <= 1
+            ? settled
+            : payable)
       );
+    }
     return amounts;
+  };
+
+  const discountTo = (order: WorkOrder, target: number): JobDiscount => {
+    // Asked of a job its customer still owes: it has their part.
+    const { plan } = parts
+      .plansOf(order)
+      .find((part) => part.plan.payer === "customer") as { plan: DraftPlan };
+    const whole = wholeOf(plan);
+    const full = payableOf(order, plan, 0);
+    // Near it by the job's own share of VAT, then by the kuruş: each line rounds its VAT.
+    let amount = Math.round((whole * (full - target)) / full);
+    while (amount < whole && payableOf(order, plan, amount) > target)
+      amount += 1;
+    while (amount > 0 && payableOf(order, plan, amount - 1) <= target)
+      amount -= 1;
+    // Where no discount comes to it, the paper says the kuruş over it.
+    if (payableOf(order, plan, amount) < target) amount -= 1;
+    return { amount, settled: target };
   };
 
   const liveDebts = (orderId: string): LiveDebt[] =>
@@ -343,7 +367,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
          FROM treasury_movement t JOIN party_movement p ON p.id = t.party_movement_id
          WHERE t.source_type = ? AND t.source_id = ? AND t.deleted_at IS NULL
            AND t.reversal_of IS NULL AND t.reversed_by IS NULL AND p.reversed_by IS NULL
-           AND p.account_id = ?
+           AND p.account_id = ? AND p.side = 'credit'
          ORDER BY p.created_at, p.id`
       )
       .all(WORK_ORDER_TYPE, order.id, order.customerAccountId) as {
@@ -355,8 +379,25 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       WHERE credit_id = ? AND debit_id = ? AND reversal_of IS NULL AND reversed_by IS NULL`
   );
 
+  /** What was given back of an order's money: its own payments close it before its debt. */
+  const givenBack = db.prepare(
+    `SELECT p.id AS id, COALESCE(o.open_amount, 0) AS open
+       FROM treasury_movement t JOIN party_movement p ON p.id = t.party_movement_id
+       LEFT JOIN party_open_item o ON o.movement_id = p.id
+      WHERE t.source_type = ? AND t.source_id = ? AND t.kind = 'refund' AND t.deleted_at IS NULL
+        AND t.reversal_of IS NULL AND t.reversed_by IS NULL AND p.account_id = ?
+        AND p.side = 'debit' AND p.reversal_of IS NULL AND p.reversed_by IS NULL
+      ORDER BY p.created_at, p.id`
+  );
+
   const settleOwn = (order: WorkOrder): void => {
-    const debts = customerDebts(order).map(({ id, open }) => ({ id, open }));
+    const debts = [
+      ...(givenBack.all(WORK_ORDER_TYPE, order.id, order.customerAccountId) as {
+        id: string;
+        open: number;
+      }[]),
+      ...customerDebts(order).map(({ id, open }) => ({ id, open })),
+    ];
     for (const credit of ownCredits(order)) {
       const here = debts.map(
         ({ id }) => (closedBy.get(credit.id, id) as { amount: number }).amount
@@ -527,10 +568,16 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
      WHERE m.account_id = ? AND m.source_type = ? AND m.side = 'debit'
        AND m.source_id IN (${INVOICE_ORDERS_SQL})`
   );
+  const isOfCancelled = db.prepare(
+    `SELECT 1 FROM (
+       SELECT COUNT(*) AS jobs, SUM(status = 'cancelled') AS cancelled
+         FROM workorder_work_order WHERE id IN (${INVOICE_ORDERS_SQL}))
+      WHERE jobs > 0 AND jobs = cancelled`
+  );
   /**
    * What is unpaid of an issued invoice: its work orders' debts on its payer's account that are still
    * open, never more than it asks; of a job in two parts on one account, its own part's. Null for a
-   * draft or a cancelled invoice.
+   * draft, a cancelled invoice and one whose jobs were all cancelled (an earlier version left it).
    */
   const invoiceOpen = (invoice: {
     id: string;
@@ -542,7 +589,8 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       invoice.accountId === null ||
       invoice.status === "draft" ||
       invoice.status === "cancelled" ||
-      invoice.status === "rejected"
+      invoice.status === "rejected" ||
+      isOfCancelled.get(...invoiceOrdersParams(invoice.id)) !== undefined
     )
       return null;
     const payer = payerOf(invoice) as string;
@@ -555,14 +603,6 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     ) as { open: number };
     return Math.min(open, invoice.payable);
   };
-
-  /** An invoice's work orders: its origin's, its lines' and their work order lines'. */
-  const invoiceOrders = (invoiceId: string): string[] =>
-    (
-      db.prepare(INVOICE_ORDERS_SQL).all(...invoiceOrdersParams(invoiceId)) as {
-        origin_id: string;
-      }[]
-    ).map((row) => row.origin_id);
 
   /** The account's state on today: the balance, the payment day, the open debt by its work. */
   const state = (accountId: string): AccountState => {
@@ -624,6 +664,17 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       world.registry.statementSources.get(row.documentType)?.(row.documentId) ??
       null;
     if (source !== null) return source;
+    // Money given back to the customer (a refund of domain-treasury).
+    if (row.kind === "payment" && row.isReversal !== true) {
+      const label =
+        `${world.texts.statementRefund} ${row.documentLabel}`.trim();
+      return {
+        document: "collection",
+        documentId: row.documentId,
+        number: label,
+        label,
+      };
+    }
     // Every credit of a customer is a collection or a deposit of domain-treasury (its receipt); its
     // reversal is that payment, cancelled on a later day.
     if (row.isReversal === true) {
@@ -728,114 +779,6 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     return { opening: read.opening, rows, closing: read.closing };
   };
 
-  /**
-   * What was taken for these work orders themselves (a deposit, the payment at Teslim et): the
-   * ids. Asked for a document on the account, so with one id at least.
-   */
-  const depositsOf = (orders: readonly string[]): ReadonlySet<string> =>
-    new Set(
-      (
-        db
-          .prepare(
-            `SELECT id FROM treasury_movement
-             WHERE deleted_at IS NULL AND kind IN ('down_payment', 'collection')
-               AND reversed_by IS NULL AND reversal_of IS NULL
-               AND source_type = ? AND source_id IN (${orders.map(() => "?").join(", ")})`
-          )
-          .all(WORK_ORDER_TYPE, ...orders) as { id: string }[]
-      ).map((row) => row.id)
-    );
-
-  const closedDebts = db.prepare(
-    `SELECT a.debit_id AS debt, a.amount AS amount
-     FROM party_allocation a
-     WHERE a.credit_id = ? AND a.reversal_of IS NULL AND a.reversed_by IS NULL`
-  );
-  /** How much a credit closed of these debts (rows of the statement). */
-  const closedOf = (credit: string, debts: ReadonlySet<string>): number =>
-    (closedDebts.all(credit) as { debt: string; amount: number }[])
-      .filter(({ debt }) => debts.has(debt))
-      .reduce((sum, { amount }) => sum + amount, 0);
-
-  /**
-   * "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz" of a document given to the customer
-   * (ORTAK §17), told from the account's rows around the document's own debt (`own`: the work
-   * orders, or the invoice, whose postings it is): the balance before its first posting, the
-   * document, what was paid since then and the deposits taken on it whenever they came (a
-   * collection at the delivery, a down payment), and their sum. A later document's debt is its
-   * own slip's. A document not on the account (nothing posted yet) is in the balance now.
-   *
-   * Each other document counts once, as it stands now, at the place of its first row: a payment
-   * cancelled on a later day was not paid, and a job's debt changed on a later day is no payment.
-   * What a payment closed of a later document is that one's, as its debt is: the sum is what the
-   * customer owes now, without the later documents.
-   */
-  const accountLine = (
-    accountId: string,
-    document: number,
-    own: readonly string[] = []
-  ): AccountLine => {
-    const { rows, closing } = statement(accountId);
-    const isOwn = (row: StatementLine): boolean => own.includes(row.documentId);
-    const first = rows.findIndex((row) => isOwn(row) && row.debit > 0);
-    if (first === -1)
-      return {
-        previous: balanceText(closing - document),
-        document: lira(document),
-        paid: null,
-        total: balanceText(closing),
-      };
-    const deposits = depositsOf(own);
-    /** The debts written after this document's. */
-    const later = new Set<string>();
-    /** What each other document adds to the debt, in the order of their first rows. */
-    const others = new Map<
-      string,
-      { isBefore: boolean; isPayment: boolean; amount: number }
-    >();
-    rows.forEach((row, index) => {
-      if (isOwn(row)) return;
-      const other = others.get(row.documentId) ?? {
-        // The devir is what was owed before the program, whenever it is written.
-        isBefore: index < first || row.document === "opening",
-        isPayment: row.document === "collection",
-        amount: 0,
-      };
-      other.amount += row.debit - row.credit;
-      others.set(row.documentId, other);
-      if (!other.isBefore && !other.isPayment) later.add(row.id);
-    });
-    for (const row of rows) {
-      const other = others.get(row.documentId);
-      if (other !== undefined && row.credit > 0)
-        other.amount += closedOf(row.id, later);
-    }
-    let previous = 0;
-    let paid = 0;
-    for (const [id, { isBefore, isPayment, amount }] of others)
-      // The document's own deposit: paid for it, never an older credit.
-      if (deposits.has(id) || (isPayment && !isBefore)) paid -= amount;
-      else if (isBefore) previous += amount;
-    // An invoice of one of a job's two parts on this account: the other part is owed beside it.
-    // (A debt changed on a later day has rows of its own days too: it is one debt all the same.)
-    const isInParts = own.some(
-      (source) =>
-        liveDebts(source).filter(({ account }) => account === accountId)
-          .length > 1
-    );
-    if (isInParts)
-      previous +=
-        rows
-          .filter(isOwn)
-          .reduce((sum, row) => sum + row.debit - row.credit, 0) - document;
-    return {
-      previous: balanceText(previous),
-      document: lira(document),
-      paid: paid === 0 ? null : lira(paid),
-      total: balanceText(previous + document - paid),
-    };
-  };
-
   /** The statement's printout and Excel file (`account-statement`) for a range. */
   const statementOf = (
     accountId: string,
@@ -914,44 +857,17 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     };
   };
 
-  /** A work order's printout's account line: the customer's debt of it is the document's. */
-  const orderLine = (order: WorkOrder): AccountLine =>
-    // The engine's orders have their customer (the record requires the account).
-    accountLine(order.customerAccountId as string, orderDebt(order).amount, [
-      order.id,
-    ]);
-
-  /**
-   * An invoice's line: its work orders' debt (or its own, a sale's) on its account; none on one made
-   * out to somebody who owes nothing for it.
-   */
-  const invoiceLine = (invoice: {
-    id: string;
-    accountId: string;
-    payable: number;
-  }): AccountLine | null =>
-    payerOf(invoice) === invoice.accountId
-      ? accountLine(invoice.accountId, invoice.payable, [
-          invoice.id,
-          ...invoiceOrders(invoice.id),
-        ])
-      : null;
-
   return {
     payableOf: (order, plan) => payableOf(order, plan),
     invoicesOf,
     partOf,
-    accountLine,
-    orderLine,
-    invoiceLine,
     statementData,
     statementTable,
     sync,
     orderDebt,
     settleOwn,
-    customerAmount: (order, isVatIncluded) =>
-      amountsOf(order, isVatIncluded).get(order.customerAccountId as string) ??
-      0,
+    discountOn: (order, plan) => discountOnPlan(order, plan),
+    discountTo,
     setDue,
     invoiceOpen,
     payerOf,

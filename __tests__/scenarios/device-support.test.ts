@@ -711,6 +711,8 @@ describe("the pure helpers of quality classes, models and words", () => {
     expect(termGaps(PHONE_TERMS)).toEqual([]);
     const texts = serviceTexts({}, termOf(PHONE_TERMS));
     expect(texts.invoiceExists).toBe("Bu onarımın faturası zaten hazırlandı.");
-    expect(texts.typeFixed).toBe("Onarım türü açıldıktan sonra değişmez.");
+    expect(texts.jobLocked).toBe(
+      "Onarım teslim edilmiş. Değiştirmek için önce “Yeniden aç”ı seçin."
+    );
   });
 });

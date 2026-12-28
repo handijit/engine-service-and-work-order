@@ -7,7 +7,7 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 
 import { sayError, useLoad, useService } from "../kit";
-import type { Load } from "../kit";
+import type { Load, OutputItem } from "../kit";
 import { CustomerField } from "./customer-field";
 
 /** Who a payer's invoice is made out to, as the operations take it. */
@@ -120,7 +120,8 @@ const InvoiceDialog = ({
 }: {
   readonly workOrder: string;
   readonly onClose: () => void;
-  readonly onIssued: () => void;
+  /** The invoices made, to be shown. */
+  readonly onIssued: (prints: readonly OutputItem[]) => void;
 }): ReactElement => {
   const { call } = useService();
   const asked = useInvoiceQuestions(workOrder, true);
@@ -130,7 +131,7 @@ const InvoiceDialog = ({
     if (!asked.check()) return;
     setSaving(true);
     try {
-      const made = await call<readonly { number: string | null }[]>(
+      const made = await call<readonly { id: string; number: string | null }[]>(
         "billing.invoice.issueWorkOrder",
         { workOrder, ...asked.answers }
       );
@@ -140,7 +141,7 @@ const InvoiceDialog = ({
           .filter(Boolean)
           .join(", ")}.`
       );
-      onIssued();
+      onIssued(made.map(({ id }) => ({ output: "invoice", record: id })));
     } catch (cause) {
       setError(sayError(cause));
       setSaving(false);

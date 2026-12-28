@@ -3,6 +3,7 @@ import {
   RecordPage,
   TableCard,
   useNavigation,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
 import {
   createAttachmentClient,
@@ -14,21 +15,16 @@ import {
 } from "@handijitcom/domain-attachment/react";
 import {
   COVERAGE_TYPE_OPTIONS,
-  invoiceStatus,
   objectIdentity,
   workOrderStatus,
 } from "@handijitcom/engine-service-and-work-order";
 import {
-  Button,
+  Alert,
   ConfirmDialog,
   DataTable,
   formatDate,
   formatDateTime,
   formatMoney,
-  FormGrid,
-  FormGridItem,
-  PromptDialog,
-  ReadOnlyValue,
   StatusBadge,
   Timeline,
   toast,
@@ -58,15 +54,18 @@ import { WarrantyDialog } from "./brand-claims";
 import { ExternalReturnDialog, ExternalSendDialog } from "./external";
 import type { External } from "./external";
 import { WorkOrderFault } from "./faults";
+import { invoiceBadge } from "./invoice-badge";
 import { InvoiceDialog } from "./invoice-recipients";
 import { MeasurementsTab, useMeasurementFormCount } from "./measurements";
-import type { AccountStateRow } from "./account";
+import { DeliveryDialog, PlanDialog } from "./work-order-dialogs";
+import { JobCard } from "./job-card";
+import type { JobHead } from "./job-card";
 import {
-  DeliveryDialog,
-  PlanDialog,
-  SummaryDialog,
-} from "./work-order-dialogs";
-import { CancelInvoicedDialog } from "./cancel-invoiced";
+  CancelJobDialog,
+  eDocumentNote,
+  RefundDialog,
+  RestoreJobDialog,
+} from "./job-money-dialogs";
 import { PapersDialog } from "./papers-dialog";
 import type { Paper } from "./papers-dialog";
 import type { Delivery } from "./work-order-dialogs";
@@ -87,23 +86,13 @@ type Order = {
   readonly planned_start: string | null;
 };
 
-type Head = {
-  readonly customer: {
-    readonly id: string;
-    readonly name: string;
-    readonly phone: string | null;
-  };
-  readonly object: {
-    readonly id: string;
-    readonly code: string;
-    readonly name: string;
-  } | null;
+type Head = JobHead & {
+  readonly customer: { readonly phone: string | null };
   readonly vehicle: {
     readonly make: string;
     readonly model: string;
     readonly year: number | null;
   } | null;
-  readonly meter: { readonly value: number; readonly unit: string } | null;
   /** A job entered on a later day than it came in (Kabul tarihi); null for any other. */
   readonly past: {
     readonly receivedOn: string;
@@ -173,17 +162,36 @@ const OVER = ["delivered", "closed"];
 const isIssued = (invoice: Invoice): boolean =>
   invoice.status !== "draft" && invoice.status !== "cancelled";
 
-/** "48.250 km". */
-const meterText = (meter: Head["meter"]): string =>
-  meter === null
-    ? "–"
-    : `${new Intl.NumberFormat("tr-TR").format(meter.value)} ${meter.unit === "hour" ? "saat" : "km"}`;
+/** What was given back of a cancelled job, and what was taken for it with its receipts. */
+type JobPayments = {
+  readonly refunded: number;
+  readonly payments: readonly {
+    readonly id: string;
+    readonly date: string;
+    readonly amount: number;
+  }[];
+};
+
+/** The delivery's papers by name. */
+const PAPER_NAMES: Readonly<Record<string, string>> = {
+  "delivery-receipt": "Teslim fişi",
+  receipt: "Tahsilat makbuzu",
+  invoice: "Fatura",
+  "installation-report": "Kurulum tutanağı",
+};
+
+/** "Para geri ver", in sight while there is money to give back. */
+const refundAction = (onSelect: () => Promise<void>): RecordAction => ({
+  id: "refund",
+  label: "Para geri ver",
+  onSelect,
+});
 
 /**
  * A work order (RecordPage): its two stages, the one step that ends it (Teslim et, "İşi bitir" at
- * the customer's), every other step in Diğer işlemler, and its two tabs: İş, its parts, its services, its labour
- * and its total, and Bilgiler, everything told of it (the vehicle, the photos, the invoices, its
- * past).
+ * the customer's), İptal et beside it, every other step in Diğer işlemler, and its two tabs: İş,
+ * whose it is and on what, its parts, its services, its labour and its money, each put right where
+ * it stands; and Bilgiler, what is kept of it (the photos, the invoices, its past).
  */
 const WorkOrderPage = ({
   id,
@@ -193,7 +201,7 @@ const WorkOrderPage = ({
   readonly tab?: string;
 }): ReactElement => {
   const service = useService();
-  const { call, bridge, term, lower, profile, has } = service;
+  const { call, bridge, term, profile, has } = service;
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(
@@ -208,9 +216,12 @@ const WorkOrderPage = ({
     | { kind: "waiting" }
     | { kind: "delivery"; delivery: Delivery }
     | { kind: "plan" }
-    | { kind: "summary" }
     | { kind: "papers" }
-    | { kind: "reason"; transition: "reopen" | "cancel" }
+    | { kind: "delivered"; prints: readonly OutputItem[] }
+    | { kind: "cancel" }
+    | { kind: "restore" }
+    | { kind: "refund" }
+    | { kind: "renew" }
     | { kind: "external-send" }
     | { kind: "warranty" }
     | { kind: "external-return"; job: External }
@@ -222,34 +233,54 @@ const WorkOrderPage = ({
   const [hasPairs, setHasPairs] = useState<boolean | null>(null);
   const load = useLoad(async () => {
     const order = await call<Order>("workorder.work-order:get", id);
-    const [head, timeline, invoices, type, proformas, papers, pairs, payers] =
-      await Promise.all([
-        call<Head>("workorder.head", { id }),
-        call<{ history: readonly Step[] }>("workorder.timeline", { id }),
-        call<Page<Invoice>>("billing.invoice:list", {
-          filters: { "work-order": [id] },
-          limit: 20,
-        }),
-        call<{ name: string; flow: string }>(
-          "workorder.type:get",
-          order.type
-        ).catch(() => ({ name: "", flow: "workshop" })),
-        call<readonly Proforma[]>("billing.proforma.list", {
-          workOrder: id,
-        }).catch(() => [] as readonly Proforma[]),
-        // A field job's form and an installation's report (the field module's; none without it).
-        call<{ fieldForm: boolean; installationReport: boolean }>(
-          "field.papers",
-          { workOrder: id }
-        ).catch(() => ({ fieldForm: false, installationReport: false })),
-        call<readonly PhotoPair[]>("attachments.compare", {
-          entity: { type: "workorder.work_order", id },
-        }).catch(() => [] as readonly PhotoPair[]),
-        // Whose part of the job has no invoice yet.
-        call<readonly unknown[]>("billing.invoice.payers", {
-          workOrder: id,
-        }).catch(() => [] as readonly unknown[]),
-      ]);
+    const [
+      head,
+      timeline,
+      invoices,
+      type,
+      proformas,
+      papers,
+      pairs,
+      payers,
+      types,
+      payments,
+    ] = await Promise.all([
+      call<Head>("workorder.head", { id }),
+      call<{ history: readonly Step[] }>("workorder.timeline", { id }),
+      call<Page<Invoice>>("billing.invoice:list", {
+        filters: { "work-order": [id] },
+        limit: 20,
+      }),
+      call<{ name: string; flow: string }>(
+        "workorder.type:get",
+        order.type
+      ).catch(() => ({ name: "", flow: "workshop" })),
+      call<readonly Proforma[]>("billing.proforma.list", {
+        workOrder: id,
+      }).catch(() => [] as readonly Proforma[]),
+      // A field job's form and an installation's report (the field module's; none without it).
+      call<{ fieldForm: boolean; installationReport: boolean }>(
+        "field.papers",
+        { workOrder: id }
+      ).catch(() => ({ fieldForm: false, installationReport: false })),
+      call<readonly PhotoPair[]>("attachments.compare", {
+        entity: { type: "workorder.work_order", id },
+      }).catch(() => [] as readonly PhotoPair[]),
+      // Whose part of the job has no invoice yet.
+      call<readonly unknown[]>("billing.invoice.payers", {
+        workOrder: id,
+      }).catch(() => [] as readonly unknown[]),
+      call<Page<{ id: string; name: string }>>("workorder.type:list", {
+        limit: 200,
+      }),
+      call<JobPayments>("workorder.money", { workOrder: id }),
+    ]);
+    // An issued invoice that no longer says what the job comes to.
+    const oldInvoice =
+      OVER.includes(order.status) && invoices.rows.some(isIssued)
+        ? (await call<Delivery>("workorder.delivery", { workOrder: id }))
+            .oldInvoice
+        : null;
     // The program's own intake fields (a phone's screen lock), shown on Özet.
     const fields =
       (profile.intake?.fields ?? []).length === 0
@@ -257,20 +288,15 @@ const WorkOrderPage = ({
         : await call<Readonly<Record<string, string>>>("workorder.fields.get", {
             workOrder: id,
           });
-    // The customer's Güncel borç (ORTAK §17): the side card's and the collection's.
-    const account =
-      head.customer.id === ""
-        ? null
-        : await call<AccountStateRow>("billing.account.state", {
-            account: head.customer.id,
-          }).catch(() => null);
     return {
       order,
       head,
       timeline,
       invoices: invoices.rows,
       type,
-      account,
+      types: types.rows,
+      payments,
+      oldInvoice,
       proformas,
       papers,
       isCompared: isCompared(pairs),
@@ -298,42 +324,42 @@ const WorkOrderPage = ({
     : null;
   const isFree = free !== null;
   const isOver = order !== null && OVER.includes(order.status);
+  const isCancelled = order?.status === "cancelled";
   // An earlier version's job whose work ended: handed over as it is, changed once opened again.
   const isReady = order?.status === "completed";
   const issued = (data?.invoices ?? []).filter(isIssued);
-  // What a cancelled job would leave standing (`rejected` is no longer valid by itself).
-  const standing = issued.filter(({ status }) => status !== "rejected");
   // A cancelled invoice stays in the list; its part can be invoiced again.
   const listed = (data?.invoices ?? []).filter(
     ({ status }) => status !== "draft"
   );
   const proformas = data?.proformas ?? [];
 
-  /** A step of the flow; a refusal is said, the page is read again either way. */
+  /** A step of the flow; what is refused is answered in the user's words, the page is read again. */
   const transit = async (
     transition: string,
-    reason?: string,
-    more: { readonly cancelInvoices?: boolean } = {}
-  ): Promise<void> => {
-    if (order === null) return;
+    more: Readonly<Record<string, unknown>> = {}
+  ): Promise<string | null> => {
     setBusy(true);
     try {
-      const done = await call<{ warnings?: { message: string }[] }>(
-        "workorder.transition",
-        {
-          id: order.id,
-          version: order.version,
-          transition,
-          ...(reason === undefined ? {} : { reason }),
-          ...more,
-        }
-      );
-      for (const warning of done.warnings ?? []) toast.warning(warning.message);
+      const { version } = await call<Order>("workorder.work-order:get", id);
+      await service.ask("workorder.transition", {
+        id,
+        version,
+        transition,
+        ...more,
+      });
     } catch (error) {
-      toast.error(sayError(error));
+      setBusy(false);
+      return sayError(error);
     }
     setBusy(false);
     reload();
+    return null;
+  };
+  /** One pressed on the page itself: a refusal is a notice. */
+  const step = async (transition: string): Promise<void> => {
+    const problem = await transit(transition);
+    if (problem !== null) toast.error(problem);
   };
 
   /**
@@ -345,6 +371,15 @@ const WorkOrderPage = ({
     if (problem !== null) toast.error(problem);
     return problem === null;
   };
+  /**
+   * The papers of a delivery: the one slip opens by itself; several are listed in one window. A
+   * payment's receipt alone opens nothing: the slip says it, Belgeler has it.
+   */
+  const showPapers = async (prints: readonly OutputItem[]): Promise<void> => {
+    const slips = prints.filter(({ output }) => output !== "receipt");
+    if (slips.length > 1) setDialog({ kind: "delivered", prints });
+    else await service.open(slips);
+  };
   /** Every paper opened from the page: of the job as it is saved. */
   const openPaper = async (item: OutputItem): Promise<boolean> =>
     (await isSaved()) && service.open([item]);
@@ -353,7 +388,7 @@ const WorkOrderPage = ({
   };
   /** A window that says what the job comes to, or writes of it: once it is saved. */
   const openSaved = async (
-    kind: "collect" | "invoice" | "message"
+    kind: "collect" | "invoice" | "message" | "cancel" | "refund"
   ): Promise<void> => {
     if (await isSaved()) setDialog({ kind });
   };
@@ -414,7 +449,7 @@ const WorkOrderPage = ({
 
   const nextStep = ((): RecordNextStep | undefined => {
     if (order === null) return undefined;
-    const step = (
+    const next = (
       label: string,
       onClick: RecordNextStep["onClick"]
     ): RecordNextStep => ({
@@ -426,23 +461,29 @@ const WorkOrderPage = ({
       case "open":
       case "in_progress":
       case "completed":
-        return step(
+        return next(
           isField ? "İşi bitir" : "Teslim et",
           () => void openDelivery()
         );
       case "awaiting_parts":
-        return step(isField ? "İşi bitir" : "Teslim et", () =>
+        return next(isField ? "İşi bitir" : "Teslim et", () =>
           setDialog({ kind: "waiting" })
         );
       // S37: the device comes back with its return and its day.
       case "at_external_service":
-        return step("Dış servisten döndü", () => void bringBack());
+        return next("Dış servisten döndü", () => void bringBack());
       case "delivered":
       case "closed":
-        // Of what this job left unpaid; another debt of the customer's is in Diğer işlemler.
-        return (work.data?.due ?? 0) > 0
-          ? step("Tahsil et", () => void openSaved("collect"))
+        // Of what this job left unpaid; another debt of the customer's is on their page.
+        return (work.data?.money.remaining ?? 0) > 0
+          ? next("Tahsil et", () => void openSaved("collect"))
           : undefined;
+      case "cancelled":
+        return next("İptali geri al", () =>
+          (data?.payments.refunded ?? 0) > 0
+            ? setDialog({ kind: "restore" })
+            : void step("restore")
+        );
       default:
         return undefined;
     }
@@ -520,7 +561,6 @@ const WorkOrderPage = ({
             open: () => openPaper({ output, record: order.id }),
           },
         ];
-  const isCancelled = order?.status === "cancelled";
   // The intake's slip and label and the delivery's slip are the intake module's: a program without
   // it (kombi) has none.
   const hasIntake = profile.intake !== undefined;
@@ -570,6 +610,16 @@ const WorkOrderPage = ({
             "Kurulum tutanağı",
             data?.papers.installationReport === true && isOver
           ),
+          ...issued.map((invoice) => ({
+            id: `invoice:${invoice.id}`,
+            label: `Fatura ${invoice.number ?? ""}`,
+            open: () => openPaper({ output: "invoice", record: invoice.id }),
+          })),
+          ...(data?.payments.payments ?? []).map((payment) => ({
+            id: `receipt:${payment.id}`,
+            label: `Tahsilat makbuzu · ${formatMoney(payment.amount)}`,
+            open: () => openPaper({ output: "receipt", record: payment.id }),
+          })),
           // ux/oto-servis.md 1.10: a vehicle's periodic maintenance job handed over.
           ...(maintained === null
             ? []
@@ -585,6 +635,31 @@ const WorkOrderPage = ({
             "Öncesi ve sonrası",
             (hasPairs ?? data?.isCompared) === true
           ),
+        ];
+
+  const { received = 0, toReturn = 0 } = work.data?.money ?? {};
+  /** Beside the totals: a part of the money before the job is handed over, or what is given back. */
+  const moneyAction: RecordAction | null =
+    toReturn > 0
+      ? refundAction(() => openSaved("refund"))
+      : order === null || isCancelled || isOver || isFree
+        ? null
+        : {
+            id: "collect",
+            label: "Tahsil et",
+            onSelect: () => openSaved("collect"),
+          };
+  /** Beside the next step, in sight. */
+  const besides: RecordAction[] =
+    order === null || isCancelled
+      ? []
+      : [
+          {
+            id: "cancel",
+            label: "İptal et",
+            isDanger: true,
+            onSelect: () => openSaved("cancel"),
+          },
         ];
 
   const actions: RecordAction[] =
@@ -612,14 +687,18 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          // Tahsil et from the page too (UX.md item 8), while the customer owes.
-          ...((data?.account?.balance ?? 0) > 0 &&
-          nextStep?.label !== "Tahsil et"
+          // The mark on a job that waits for its part, put and taken by the same step.
+          ...(["open", "in_progress", "awaiting_parts"].includes(order.status)
             ? [
                 {
-                  id: "collect",
-                  label: "Tahsil et",
-                  onSelect: () => openSaved("collect"),
+                  id: "waiting",
+                  label:
+                    order.status === "awaiting_parts"
+                      ? "Parça geldi"
+                      : "Parça bekliyor",
+                  onSelect: async () => {
+                    await setWaiting(order.status !== "awaiting_parts");
+                  },
                 },
               ]
             : []),
@@ -679,22 +758,10 @@ const WorkOrderPage = ({
                 {
                   id: "reopen",
                   label: "Yeniden aç",
-                  onSelect: () =>
-                    setDialog({ kind: "reason", transition: "reopen" }),
+                  onSelect: () => step("reopen"),
                 },
               ]
             : []),
-          ...(isOver || isReady || order.status === "cancelled"
-            ? []
-            : [
-                {
-                  id: "cancel",
-                  label: `${term("workOrder")} iptal et`,
-                  isDanger: true,
-                  onSelect: () =>
-                    setDialog({ kind: "reason", transition: "cancel" }),
-                },
-              ]),
         ];
 
   const title =
@@ -703,10 +770,6 @@ const WorkOrderPage = ({
       : [head?.object?.code ?? "", objectName]
           .filter((part) => part !== "")
           .join(" · ") || order.code;
-  const isCancellingInvoiced =
-    dialog?.kind === "reason" &&
-    dialog.transition === "cancel" &&
-    standing.length > 0;
   // A past day's job entered as handed over takes its lines afterwards, until its invoice.
   const isPastOpen =
     (head?.past?.deliveredOn ?? null) !== null && isOver && issued.length === 0;
@@ -736,12 +799,7 @@ const WorkOrderPage = ({
       key: "status",
       label: "Durum",
       render: (row) => {
-        const status =
-          row.open_amount > 0 && row.open_amount < row.payable
-            ? { label: "Kısmen ödendi", tone: "warning" as const }
-            : row.open_amount === 0 && isIssued(row)
-              ? { label: "Ödendi", tone: "success" as const }
-              : invoiceStatus(row.status);
+        const status = invoiceBadge(row);
         return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
       },
     },
@@ -789,7 +847,20 @@ const WorkOrderPage = ({
                       {" · "}
                     </>
                   )}
+                  {head.object === null ? null : (
+                    <>
+                      <Reference
+                        text={`${term("object")} kartı`}
+                        onOpen={open("object", head.object.id)}
+                      />
+                      {" · "}
+                    </>
+                  )}
                   {`Açılış ${formatDate(order.opened_on)}`}
+                  {free === null ? "" : ` · ${free}`}
+                  {order.planned_start === null || isOver || isCancelled
+                    ? ""
+                    : ` · Plan ${wallText(order.planned_start)}`}
                   {head.past === null
                     ? ""
                     : ` · ${formatDate(head.past.enteredOn)} tarihinde girildi`}
@@ -817,6 +888,7 @@ const WorkOrderPage = ({
         }}
         {...(nextStep === undefined ? {} : { nextStep })}
         actions={actions}
+        secondaryActions={besides}
         activeTabId={tab}
         onTabChange={setTab}
         isLoading={load.isLoading && data === null}
@@ -830,25 +902,61 @@ const WorkOrderPage = ({
             count: parts.length + services.length,
             frame: "cards",
             content:
-              order === null || work.data === null ? null : (
-                <WorkOrderLines
-                  workOrder={order.id}
-                  workDone={order.work_done ?? ""}
-                  device={objectName}
-                  work={work}
-                  isLocked={isLocked}
-                  isWaiting={order.status === "awaiting_parts"}
-                  // A device that is out at another service waits for its return.
-                  {...(isOver ||
-                  isReady ||
-                  order.status === "at_external_service"
-                    ? {}
-                    : {
-                        onWaiting: async (waiting: boolean) => {
-                          await setWaiting(waiting);
-                        },
-                      })}
-                />
+              order === null || head === null || work.data === null ? null : (
+                <>
+                  {data?.oldInvoice === null ||
+                  data?.oldInvoice === undefined ? null : (
+                    <Alert
+                      tone="warning"
+                      action={
+                        <WriteButton
+                          type="button"
+                          variant={UIVariant.SECONDARY}
+                          onClick={() => setDialog({ kind: "renew" })}
+                        >
+                          Yenisini kes
+                        </WriteButton>
+                      }
+                    >
+                      {`Kesilen fatura ${formatMoney(data.oldInvoice.payable)}, iş şimdi ${formatMoney(work.data.amount.gross)}.`}
+                    </Alert>
+                  )}
+                  <JobCard
+                    order={order}
+                    head={head}
+                    objectName={objectName}
+                    types={data?.types ?? []}
+                    fields={data?.fields ?? {}}
+                    work={work}
+                    isLocked={isLocked}
+                  >
+                    {/* The fault code library on the job (the `faults` module). */}
+                    {has("faults") ? (
+                      <WorkOrderFault
+                        workOrder={order.id}
+                        isLocked={isCancelled}
+                      />
+                    ) : null}
+                  </JobCard>
+                  <WorkOrderLines
+                    workOrder={order.id}
+                    workDone={order.work_done ?? ""}
+                    device={objectName}
+                    work={work}
+                    isLocked={isLocked}
+                    moneyAction={
+                      moneyAction === null ? null : (
+                        <WriteButton
+                          type="button"
+                          variant={UIVariant.SECONDARY}
+                          onClick={() => moneyAction.onSelect()}
+                        >
+                          {moneyAction.label}
+                        </WriteButton>
+                      )
+                    }
+                  />
+                </>
               ),
           },
           {
@@ -859,103 +967,6 @@ const WorkOrderPage = ({
               order === null || head === null ? null : (
                 <div className="hd-service-info">
                   <div className="hd-service-info__column">
-                    <ContentCard
-                      title={`${term("object")} ve iş`}
-                      {...(order.status === "cancelled"
-                        ? {}
-                        : {
-                            actions: (
-                              <Button
-                                type="button"
-                                variant={UIVariant.SECONDARY}
-                                aria-label="Şikâyeti ve tespiti düzenle"
-                                onClick={() => setDialog({ kind: "summary" })}
-                              >
-                                Düzenle
-                              </Button>
-                            ),
-                          })}
-                    >
-                      <FormGrid>
-                        <FormGridItem span={4}>
-                          <ReadOnlyValue
-                            label={term("object")}
-                            value={
-                              [head.object?.code, objectName]
-                                .filter(Boolean)
-                                .join(" · ") || "–"
-                            }
-                            onOpen={open("object", head.object?.id)}
-                          />
-                        </FormGridItem>
-                        {profile.intake?.isVehicle === true ? (
-                          <FormGridItem span={4}>
-                            <ReadOnlyValue
-                              label="Kilometre"
-                              value={meterText(head.meter)}
-                            />
-                          </FormGridItem>
-                        ) : null}
-                        <FormGridItem span={4}>
-                          <ReadOnlyValue
-                            label="İş türü"
-                            value={data?.type.name || "–"}
-                          />
-                        </FormGridItem>
-                        <FormGridItem span={4}>
-                          <ReadOnlyValue
-                            label="Ödeme şekli"
-                            value={
-                              COVERAGE_TYPE_OPTIONS.find(
-                                (each) => each.value === order.coverage_type
-                              )?.label ?? "Ücretli"
-                            }
-                          />
-                        </FormGridItem>
-                        <FormGridItem span={4}>
-                          <ReadOnlyValue
-                            label="Plan"
-                            value={
-                              order.planned_start === null
-                                ? "Planlanmadı"
-                                : wallText(order.planned_start)
-                            }
-                          />
-                        </FormGridItem>
-                        {(profile.intake?.fields ?? []).map((each) => (
-                          <FormGridItem key={each.key} span={4}>
-                            <ReadOnlyValue
-                              label={each.label}
-                              value={data?.fields[each.key] ?? "–"}
-                            />
-                          </FormGridItem>
-                        ))}
-                        <FormGridItem span={12}>
-                          <ReadOnlyValue
-                            label="Şikâyet"
-                            value={order.complaint ?? "Yazılmadı."}
-                          />
-                        </FormGridItem>
-                        <FormGridItem span={12}>
-                          <ReadOnlyValue
-                            label="Tespit"
-                            value={order.finding ?? "Yazılmadı."}
-                          />
-                        </FormGridItem>
-                        {order.note === null ? null : (
-                          <FormGridItem span={12}>
-                            <ReadOnlyValue label="İş notu" value={order.note} />
-                          </FormGridItem>
-                        )}
-                        {/* The fault code library on the job (the `faults` module). */}
-                        {has("faults") ? (
-                          <WorkOrderFault
-                            workOrder={order.id}
-                            isLocked={order.status === "cancelled"}
-                          />
-                        ) : null}
-                      </FormGrid>
-                    </ContentCard>
                     {measurementForms > 0 ? (
                       <MeasurementsTab
                         workOrder={order.id}
@@ -1079,7 +1090,7 @@ const WorkOrderPage = ({
           {dialog?.kind === "collect" && head !== null ? (
             <CollectFor
               target={{ workOrder: order.id }}
-              suggested={data?.account?.balance ?? 0}
+              suggested={work.data?.money.remaining ?? 0}
               title={`Tahsil et · ${head.customer.name}`}
               onClose={() => setDialog(null)}
               onCollected={reload}
@@ -1089,10 +1100,9 @@ const WorkOrderPage = ({
             <InvoiceDialog
               workOrder={order.id}
               onClose={() => setDialog(null)}
-              onIssued={() => {
-                setDialog(null);
-                setTab("info");
+              onIssued={(prints) => {
                 reload();
+                void service.open(prints);
               }}
             />
           ) : null}
@@ -1104,7 +1114,10 @@ const WorkOrderPage = ({
               free={free}
               isInvoiced={issued.length > 0}
               onClose={() => setDialog(null)}
-              onDelivered={reload}
+              onDelivered={(prints) => {
+                reload();
+                void showPapers(prints);
+              }}
             />
           ) : null}
           {dialog?.kind === "plan" ? (
@@ -1147,22 +1160,70 @@ const WorkOrderPage = ({
             />
           ) : null}
           <PapersDialog
-            isOpen={dialog?.kind === "papers"}
-            papers={papers}
+            isOpen={dialog?.kind === "papers" || dialog?.kind === "delivered"}
+            papers={
+              dialog?.kind === "delivered"
+                ? dialog.prints.map((item) => ({
+                    id: `${item.output}:${item.record ?? ""}`,
+                    label: PAPER_NAMES[item.output] ?? "Belge",
+                    open: () => service.open([item]),
+                  }))
+                : papers
+            }
             onClose={() => {
               setUndrawn(null);
               setDialog(null);
             }}
           />
-          {dialog?.kind === "summary" ? (
-            <SummaryDialog
-              order={order}
-              fields={profile.intake?.fields ?? []}
-              values={data?.fields ?? {}}
+          {dialog?.kind === "cancel" ? (
+            <CancelJobDialog
+              workOrder={order.id}
+              received={received}
+              // `rejected` is no longer valid by itself.
+              invoices={issued.filter(({ status }) => status !== "rejected")}
               onClose={() => setDialog(null)}
-              onSaved={reload}
+              onDone={reload}
             />
           ) : null}
+          {dialog?.kind === "restore" ? (
+            <RestoreJobDialog
+              refunded={data?.payments.refunded ?? 0}
+              onClose={() => setDialog(null)}
+              onRestore={(money) => transit("restore", { money })}
+            />
+          ) : null}
+          {dialog?.kind === "refund" ? (
+            <RefundDialog
+              workOrder={order.id}
+              toReturn={toReturn}
+              onClose={() => setDialog(null)}
+              onDone={reload}
+            />
+          ) : null}
+          <ConfirmDialog
+            isOpen={dialog?.kind === "renew"}
+            title="Eski fatura iptal edilip yenisi kesilsin mi?"
+            description={
+              eDocumentNote(issued) ??
+              "Yeni fatura işin şimdiki tutarıyla, aynı alıcıya kesilir."
+            }
+            confirmLabel="Yenisini kes"
+            onClose={() => setDialog(null)}
+            onConfirm={async () => {
+              try {
+                const made = await call<readonly string[]>(
+                  "workorder.invoice.renew",
+                  { workOrder: id }
+                );
+                reload();
+                await service.open(
+                  made.map((record) => ({ output: "invoice", record }))
+                );
+              } catch (cause) {
+                toast.error(sayError(cause));
+              }
+            }}
+          />
           <ConfirmDialog
             isOpen={dialog?.kind === "waiting"}
             title={
@@ -1176,45 +1237,6 @@ const WorkOrderPage = ({
             onClose={() => setDialog(null)}
             onConfirm={async () => {
               if (await setWaiting(false)) await openDelivery();
-            }}
-          />
-          {isCancellingInvoiced ? (
-            <CancelInvoicedDialog
-              title={`${term("workOrder")} iptal edilsin mi?`}
-              invoices={standing}
-              onClose={() => setDialog(null)}
-              onSubmit={(reason, cancelInvoices) =>
-                transit("cancel", reason, { cancelInvoices })
-              }
-            />
-          ) : null}
-          <PromptDialog
-            isOpen={dialog?.kind === "reason" && !isCancellingInvoiced}
-            title={
-              dialog?.kind === "reason" && dialog.transition === "cancel"
-                ? `${term("workOrder")} iptal edilsin mi?`
-                : `${term("workOrder")} yeniden açılsın mı?`
-            }
-            label="Neden"
-            submitLabel={
-              dialog?.kind === "reason" && dialog.transition === "cancel"
-                ? "İptal et"
-                : "Yeniden aç"
-            }
-            cancelLabel="Vazgeç"
-            isRequired
-            inputMode="multiline"
-            {...(dialog?.kind === "reason" &&
-            dialog.transition === "reopen" &&
-            issued.length > 0
-              ? {
-                  description: `Bu ${lower("workOrder")} için kesilmiş fatura var. Parçaları, hizmetleri ya da işçiliği değiştirirseniz faturayı iptal edip yeniden kesin.`,
-                }
-              : {})}
-            onClose={() => setDialog(null)}
-            onSubmit={async (reason) => {
-              if (dialog?.kind === "reason")
-                await transit(dialog.transition, reason);
             }}
           />
         </>

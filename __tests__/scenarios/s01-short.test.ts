@@ -15,7 +15,10 @@ import {
   writer,
 } from "../support/world";
 
-type Lines = { lines: { net: number; kind: string }[]; total: number };
+type Lines = {
+  lines: { net: number; kind: string }[];
+  amount: { before: number };
+};
 type Printed = { html: string; paper: string; missing: string[] };
 
 // S01-kısa (engine document section 9) up to printing: a plate typed at the counter → a work order
@@ -78,9 +81,9 @@ describe("S01-kısa: plate → work order → invoice → collection → printou
           world.call("workorder.line.list", { workOrder: order.id })
         );
         expect(lines.lines.reduce((sum, line) => sum + line.net, 0)).toBe(
-          lines.total
+          lines.amount.before
         );
-        expect(lines.total).toBe(87_000);
+        expect(lines.amount.before).toBe(87_000);
 
         // Teslim et with the VAT on top: the parts, the collection, the invoice and the end of the
         // job in one step; §3.4.2: a part with no card moves no stock.

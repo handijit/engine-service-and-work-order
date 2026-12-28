@@ -315,7 +315,7 @@ describe("the order rules (a card, print in sight) in the engine's screens", () 
     expect(card).toContain("<DataTable");
     expect(screen("pages/work-order-lines.tsx")).toContain("useDraftRows");
     // While the job is in the workshop: Parça bekliyor (ux/oto-servis.md 1.7).
-    expect(screen("pages/work-order-lines.tsx")).toContain("Parça bekliyor");
+    expect(screen("pages/work-order.tsx")).toContain("Parça bekliyor");
   });
 
   it("puts every small list of a page in a TableCard, its add button in the top bar", () => {

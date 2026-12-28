@@ -24,7 +24,9 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import type { Debts } from "../debt";
+import { CANCEL_MONEY, cancelJob, RESTORE_MONEY } from "../cancel-job";
+import { lira } from "../debt";
+import { jobMoney } from "../job-money";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import {
@@ -34,7 +36,8 @@ import {
   searchClause,
 } from "@handijitcom/engine-kit/sqlite";
 import { fieldOf, textOf } from "../values";
-import { shownCode } from "../object-card";
+import { jobMeter } from "../job-meter";
+import { objectCard, shownCode } from "../object-card";
 import { jobAddress } from "../job-address";
 import { labourOf, placeOf } from "../labour";
 import { orderAmounts } from "../order-amount";
@@ -44,6 +47,7 @@ import { pastJobs } from "../past-jobs";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import { formAnswers } from "./intake-data";
 import type { PackagePort } from "./packages";
+import { jobChangeOperations } from "./job-change";
 import { viewsOperations } from "./views";
 import type {
   ServiceWorld,
@@ -63,7 +67,13 @@ const USUAL_DAYS = 90;
  * The transitions a user takes by their own name. The work starts at the intake, is over with
  * `workorder.deliver` and waits for its parts by `workorder.partsWaiting.set`.
  */
-const USER_TRANSITIONS = ["start", "resume", "reopen", "cancel"] as const;
+const USER_TRANSITIONS = [
+  "start",
+  "resume",
+  "reopen",
+  "cancel",
+  "restore",
+] as const;
 
 /** A line's fields as the operations take them (section 4.2, Kalem). */
 /** One of something (`Qty4`). */
@@ -105,6 +115,9 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
   const flow = orderFlow(world);
   const labour = labourOf(world);
   const amounts = orderAmounts(world);
+  const money = jobMoney(world);
+  const meter = jobMeter(world);
+  const ending = cancelJob(world, { past, money });
   world.registry.settle.order = (orderId) => {
     amounts.write(orderId);
     world.registry.debts.port?.sync(orderId);
@@ -256,11 +269,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       flow.begin(opened.id);
       return opened.id;
     }
-    if (value("type") !== previous.type)
-      throw serviceError("INVALID", world.texts.typeFixed, {
-        fields: [{ field: "type", message: world.texts.typeFixed }],
-        details: { reason: "typeFixed" },
-      });
     past.change(previous.id, () => {
       workOrders.updateWorkOrder({
         id: previous.id,
@@ -269,6 +277,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           stored === previous.version
             ? requiredOrder(previous.id).version
             : (stored as number),
+        typeId: value("type") as string,
         ...fieldsOf(value),
       });
     });
@@ -408,12 +417,22 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       });
   };
   /** Section 4.2: a new line needs its unit price (given, or the card's). */
-  const requirePrice = (fields: { unitPrice?: number | undefined }): void => {
-    if (fields.unitPrice === undefined)
-      throw serviceError("INVALID", world.texts.linePrice, {
-        fields: [{ field: "unitPrice", message: world.texts.linePrice }],
-        details: { reason: "required" },
-      });
+  const requirePrice = (fields: {
+    unitPrice?: number | undefined;
+    description?: string | undefined;
+  }): void => {
+    if (fields.unitPrice !== undefined) return;
+    const message =
+      (fields.description ?? "").trim() === ""
+        ? world.texts.linePrice
+        : world.texts.linePriceOf.replace(
+            "{line}",
+            fields.description as string
+          );
+    throw serviceError("INVALID", message, {
+      fields: [{ field: "unitPrice", message }],
+      details: { reason: "required" },
+    });
   };
 
   /** The work orders another module shows (an account's open ones, an object's history). */
@@ -448,6 +467,33 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
          WHERE ${where.sql} ORDER BY w.opened_on DESC, w.code_key DESC LIMIT 200`
       )
       .all(...where.params) as WorkOrderSummary[];
+  };
+
+  /** Why a job asks nothing of its customer; null for one somebody else pays. */
+  const freeOfCharge = (type: string): string | null =>
+    type === "warranty"
+      ? world.texts.freeWarranty
+      : type === "contract"
+        ? world.texts.freeContract
+        : type === "free_revisit"
+          ? world.texts.freeRevisit
+          : null;
+  /** The job's own money on its papers; none while nothing was done on it. */
+  const paperMoney = (order: WorkOrder, gross: number) => {
+    const own = money.of(order);
+    const { type } = coverageOf(order.id);
+    return {
+      own: own.total,
+      received: own.received,
+      remaining: own.remaining,
+      toReturn: own.toReturn,
+      isOwed: own.received > 0 || own.remaining > 0,
+      isShared: own.total > 0 && own.total !== gross,
+      note:
+        own.total === 0 && order.status !== "cancelled"
+          ? freeOfCharge(type)
+          : null,
+    };
   };
 
   /** The work order's data for its printout and its messages (without the company). */
@@ -509,9 +555,16 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           unitPrice: line.unitPrice,
           net: line.net,
         })),
-      totals: { net: total.net, vat: total.vat, gross: total.gross },
+      totals: {
+        before: total.before,
+        discount: total.discount,
+        net: total.net,
+        vat: total.vat,
+        gross: total.gross,
+      },
       // The VAT is written apart only where it comes on top of the prices.
       isVatOnTop: !amounts.isVatIncluded(order.id),
+      money: paperMoney(order, total.gross),
     };
   };
   if (world.isModuleOn("workorder")) {
@@ -523,8 +576,6 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       data: (orderId, company) => ({
         company,
         ...orderData(orderId),
-        // Önceki borcunuz + Bu belge = Toplam borcunuz (ORTAK §17), with `billing` on.
-        account: world.registry.debts.port?.orderLine(requiredOrder(orderId)),
       }),
     });
     world.registry.outputs.set("service-report", {
@@ -646,32 +697,97 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         id,
         version,
         transition: z.enum(USER_TRANSITIONS),
+        /** Why, when the user says it: a job is cancelled or opened again without a word too. */
         reason: z.string().optional(),
-        // With `cancel`: the issued invoices of a job opened again are taken back with it.
-        cancelInvoices: z.boolean().optional(),
+        /** What became of the money taken for a cancelled job, or given back of a restored one. */
+        money: z.enum([...CANCEL_MONEY, ...RESTORE_MONEY]).optional(),
       }),
       write: true,
-      run: ({
-        id: subjectId,
-        version: seen,
-        transition,
-        reason,
-        cancelInvoices = false,
-      }) => {
-        if (transition === "cancel" && cancelInvoices)
-          world.registry.invoices.cancel?.(subjectId);
-        const result = workflow.transition(actor(), {
-          subjectType: WORK_ORDER_TYPE,
-          subjectId,
-          transition,
-          version: seen,
-          ...(reason === undefined ? {} : { reason }),
-        });
+      run: ({ id: subjectId, version: seen, transition, reason, money }) => {
+        const order = requiredOrder(subjectId);
+        if (transition === "restore") {
+          if (order.status !== "cancelled" || order.version !== seen)
+            throw serviceError("CONFLICT", world.texts.workOrderChanged, {
+              details: { reason: "workOrderChanged" },
+            });
+          ending.restore(
+            order,
+            money === "refunded" || money === "kept" ? undefined : money
+          );
+        } else {
+          const said = reason?.trim() ?? "";
+          const move = (): void => {
+            workflow.transition(actor(), {
+              subjectType: WORK_ORDER_TYPE,
+              subjectId,
+              transition,
+              version: seen,
+              ...(said !== ""
+                ? { reason: said }
+                : transition === "cancel"
+                  ? { reason: world.texts.jobCancelReason }
+                  : transition === "reopen"
+                    ? { reason: world.texts.jobReopenReason }
+                    : {}),
+            });
+          };
+          if (transition === "cancel")
+            ending.cancel(
+              order,
+              money === "given" || money === "here" ? undefined : money,
+              move
+            );
+          else move();
+        }
         syncParts(subjectId);
+        const { status, version: now } = requiredOrder(subjectId);
+        return { status, version: now };
+      },
+    }),
+    // The job's money as the windows ask of it: taken, left, to be given back; and what was given
+    // back as the job was cancelled.
+    "workorder.money": operation({
+      input: z.object({ workOrder: id }),
+      run: ({ workOrder }) => {
+        const order = requiredOrder(workOrder);
         return {
-          status: result.state,
-          version: result.version,
+          ...money.of(order),
+          refunded: ending.refunded(order),
+          // What was taken for the job itself, each with its receipt.
+          payments: money
+            .credits(order)
+            .filter(({ isOwn }) => isOwn)
+            .map(({ movement, date, amount }) => ({
+              id: movement,
+              date,
+              amount,
+            })),
         };
+      },
+    }),
+    // "Para geri ver": what was taken for the job over what it comes to, back out of where it was
+    // taken into.
+    "workorder.refund": operation({
+      input: z.object({
+        workOrder: id,
+        amount: z.number().int().positive(),
+      }),
+      write: true,
+      run: ({ workOrder, amount }) => {
+        const order = requiredOrder(workOrder);
+        const { toReturn } = money.of(order);
+        if (amount > toReturn) {
+          const message = world.texts.refundTooMuch.replace(
+            "{amount}",
+            lira(toReturn)
+          );
+          throw serviceError("INVALID", message, {
+            fields: [{ field: "amount", message }],
+            details: { reason: "refundTooMuch", refundable: toReturn },
+          });
+        }
+        money.refund(order, amount, money.credits(order));
+        return money.of(order);
       },
     }),
     // Parça bekliyor: a mark on the job, never a stage of it (engine document section 5.2).
@@ -725,10 +841,9 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           objectId === null || !world.isModuleOn("vehicle")
             ? null
             : world.services.vehicles.byObject(objectId as never);
-        const reading =
-          objectId === null
-            ? null
-            : world.services.asset.meters.last(objectId as never);
+        const card =
+          objectId === null ? null : objectCard(world, objectId, orderId);
+        const own = meter.of(order);
         const entered = past.of(orderId);
         return {
           customer,
@@ -767,10 +882,10 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
                   model: vehicle.model,
                   year: vehicle.modelYear,
                 },
-          meter:
-            reading === null
-              ? null
-              : { value: reading.value, unit: reading.unit, day: reading.day },
+          // The kilometres written on this job; an object without a meter (a phone) has no label.
+          meter: own === null ? null : { value: own.value, day: own.day },
+          meterLabel: card?.meterLabel ?? null,
+          meterUnit: card?.meterUnit ?? null,
         };
       },
     }),
@@ -814,16 +929,14 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
             .list()
             .filter((row) => row.code !== "EMANET")
             .map((row) => ({ id: row.id as string, name: row.name })),
-          // The one Toplam under the job: its prices as they are typed.
-          total: listed.reduce((sum, line) => sum + line.net, 0),
-          // An earlier version's job, whose prices are typed without their VAT.
+          // Whether the prices have their VAT in them ("KDV dahil"), and what the job comes to: its
+          // lines as they are typed, what the customer is let off, the VAT, the whole.
+          isVatIncluded: amounts.isVatIncluded(workOrder),
+          // An earlier version's job: a card's price comes to it without its VAT.
           isPricedNet: amounts.isPricedNet(workOrder),
-          // The VAT that came on top of them at Teslim et; 0 while it is in them.
-          vatOnTop: amounts.isVatIncluded(workOrder)
-            ? 0
-            : amounts.of(workOrder).vat,
-          // What the customer still owes of this job.
-          due: (world.registry.debts.port as Debts).orderDebt(order).open,
+          amount: amounts.of(workOrder),
+          // What was taken of it, what is left and what is to be given back.
+          money: money.of(order),
         };
       },
     }),
@@ -1096,21 +1209,33 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({ id }),
       run: ({ id: subjectId }) => {
         const { typeId } = requiredOrder(subjectId);
+        const steps = workflow.history(actor(), {
+          subjectType: WORK_ORDER_TYPE,
+          subjectId,
+        });
+        // A job brought back goes through its steps again, each at its own moment: told once.
+        const isAgain = (row: (typeof steps)[number]): boolean => {
+          const back = steps
+            .slice(0, steps.indexOf(row))
+            .findLast(({ transition }) =>
+              ["restore", "restore_open"].includes(transition ?? "")
+            );
+          return back !== undefined && row.occurredAt < back.occurredAt;
+        };
+        // The words the engine itself writes for a step taken without a reason say nothing.
+        const ownWords: readonly string[] = [
+          world.texts.jobCancelReason,
+          world.texts.jobReopenReason,
+        ];
         // The steps the engine takes itself are not told: a workshop's job is under way as it is
         // opened, a field job is open until it is done, and what ends a job is its handing over.
-        const isUnseen = (row: {
-          transition: string | null;
-          toState: string;
-        }) =>
+        const isUnseen = (row: (typeof steps)[number]) =>
+          isAgain(row) ||
           row.transition === "complete" ||
           row.transition === "close" ||
           (workOrders.getType({ id: typeId })?.workshop === true
             ? row.toState === "open"
             : row.transition === "start");
-        const steps = workflow.history(actor(), {
-          subjectType: WORK_ORDER_TYPE,
-          subjectId,
-        });
         // A past job is opened and delivered again by each of its changes: told once.
         const history = steps.filter(
           (row, index) =>
@@ -1135,7 +1260,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
               to: row.toState,
               at: row.occurredAt,
               actor: row.actorId,
-              reason: row.reason,
+              reason: ownWords.includes(row.reason ?? "") ? null : row.reason,
             })),
         };
       },
@@ -1146,6 +1271,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     ...typeOps,
     ...orderOps,
     ...handwritten,
+    ...jobChangeOperations(world),
     ...viewsOperations(world),
   };
 };

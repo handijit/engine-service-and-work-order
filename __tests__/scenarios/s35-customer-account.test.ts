@@ -121,7 +121,15 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
       // At the delivery: 900,00 of this job is unpaid; left on credit ten days, with its invoice.
       expect(
         valueOf(world.call("workorder.delivery", { workOrder: order.id }))
-      ).toMatchObject({ vatIncluded: { due: 90_000 }, dueOn: null });
+      ).toMatchObject({
+        money: {
+          total: 90_000,
+          received: 0,
+          remaining: 90_000,
+          balance: 100_000,
+        },
+        dueOn: null,
+      });
       const delivered = deliver(world, order.id, {
         dueOn: "2026-11-22",
         invoice: true,
@@ -142,25 +150,19 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
       const slip = valueOf<Printed>(
         world.call("outputs.render", delivered.prints[0])
       ).html;
-      // The devir before the work, the work, the 400,00 paid since: 1.000,00 still owed.
-      expect(slip).toContain(
-        "Önceki borcunuz + Bu belge − Ödenen = Toplam borcunuz"
-      );
-      expect(slip).toContain(
-        '<tr><td>Önceki borcunuz</td><td class="num">500,00 TL borçlu</td></tr>'
-      );
-      expect(slip).toContain(
-        '<tr><td>Ödenen</td><td class="num">400,00 TL</td></tr>'
-      );
-      expect(slip).toContain("1.000,00 TL borçlu");
-      expect(
-        valueOf<Printed>(
-          world.call("outputs.render", {
-            output: "work-order",
-            record: order.id,
-          })
-        ).html
-      ).toContain("Toplam borcunuz");
+      // The job's own 900,00 alone; the devir and what was paid of it are on the statement.
+      const job = valueOf<Printed>(
+        world.call("outputs.render", {
+          output: "work-order",
+          record: order.id,
+        })
+      ).html;
+      for (const paper of [slip, job]) {
+        expect(paper).toContain(
+          '<tr><td>Kalan</td><td class="num">900,00 TL</td></tr>'
+        );
+        expect(paper).not.toContain("borcunuz");
+      }
       // Eleven days later: one day overdue, among the debtors and Bugün's receivables.
       now += 11 * DAY;
       expect(stateOf(customer.id)).toMatchObject({ overdueDays: 1 });
@@ -307,17 +309,11 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
           })
         )
       ).toMatchObject({ code: "NOT_FOUND", reason: "accountNotFound" });
-      // The invoice ends with the account: the devir before the work, its 900,00, the 400,00
-      // paid since, 1.000,00 owed in all.
+      // The invoice says its own work alone.
       const printedInvoice = valueOf<Printed>(
         world.call("outputs.render", { output: "invoice", record: invoice.id })
       ).html;
-      expect(printedInvoice).toContain(
-        '<tr><td>Önceki borcunuz</td><td class="num">500,00 TL borçlu</td></tr>'
-      );
-      expect(printedInvoice).toContain(
-        '<tr><td>Toplam borcunuz</td><td class="num">1.000,00 TL borçlu</td></tr>'
-      );
+      expect(printedInvoice).not.toContain("borcunuz");
       // Paid in full from the work order: the account is closed.
       valueOf(
         world.call("billing.payment.collect", {

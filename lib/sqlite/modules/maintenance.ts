@@ -410,6 +410,20 @@ const maintenanceOperations = (
     };
   };
 
+  /** A job cancelled after its maintenance was done: the object is due again, as it was. */
+  const undone = (orderId: string): void => {
+    const { object } = db
+      .prepare(
+        "SELECT object_id AS object FROM workorder_work_order WHERE id = ?"
+      )
+      .get(orderId) as { object: string | null };
+    const plan = object === null ? null : planOf(object);
+    if (plan === null) return;
+    for (const each of asset.plans.completions(plan as never))
+      if (!each.voided && each.source?.id === orderId)
+        asset.plans.voidCompletion(each.id, world.texts.jobCancelReason);
+  };
+
   // A periodic maintenance job completes the object's plan: the next day and kilometres count
   // from it and the object leaves the reminders. A workshop job counts when it is handed over (or
   // closed); a field job when it is done on site (Saha dönüşü's Tamamlandı), once.
@@ -421,6 +435,7 @@ const maintenanceOperations = (
           WorkOrderEvent,
           { type: "workorder.work_order.transitioned" }
         >;
+        if (event.to === "cancelled") undone(event.workOrderId);
         if (!["completed", "delivered", "closed"].includes(event.to)) return;
         const order = db
           .prepare(

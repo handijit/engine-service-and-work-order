@@ -53,14 +53,15 @@ const jobOf = (gross: number, deposit = 0): string => {
 };
 /** What the job itself still asks, as its page and its Teslim et window say. */
 const dueOf = (job: string): number => {
-  const { due } = valueOf<{ due: number }>(
+  type Told = { money: { remaining: number } };
+  const { money } = valueOf<Told>(
     world.call("workorder.line.list", { workOrder: job })
   );
-  const asked = valueOf<{ vatIncluded: { due: number } }>(
+  const asked = valueOf<Told>(
     world.call("workorder.delivery", { workOrder: job })
   );
-  expect(asked.vatIncluded.due).toBe(due);
-  return due;
+  expect(asked.money.remaining).toBe(money.remaining);
+  return money.remaining;
 };
 const balance = (): number =>
   rowOf(world.call("party.account:get", account.id)).balance as number;

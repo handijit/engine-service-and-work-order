@@ -19,13 +19,9 @@ type Amount = {
   net: number;
   vat: number;
   gross: number;
-  due: number;
+  before: number;
 };
-type Delivery = {
-  isVatIncluded: boolean;
-  vatIncluded: Amount;
-  vatOnTop: Amount;
-};
+type Delivery = { isVatIncluded: boolean; amount: Amount };
 
 let world: TestWorld;
 let type: Row;
@@ -70,12 +66,18 @@ const part = (
 };
 const asked = (job: string): Delivery =>
   valueOf<Delivery>(world.call("workorder.delivery", { workOrder: job }));
+/** "KDV hariç" picked at the top of the job. */
+const vatOnTop = (job: string): void => {
+  valueOf(
+    world.call("workorder.change", { workOrder: job, vatIncluded: false })
+  );
+};
 const balance = (): number =>
   rowOf(world.call("party.account:get", account.id)).balance as number;
 
-// Teslim et's "KDV dahil": one box for the debt, the collection and the invoice; the three always
+// "KDV dahil" at the top of the job: one choice for its lines, the debt, the collection and the invoice; the three always
 // come to the same kuruş.
-describe("the VAT of a job, asked once at Teslim et", () => {
+describe("the VAT of a job, chosen once at its top", () => {
   it(
     "is in the prices or on top of them: 4.500 is 3.750 and 750, or 5.400",
     () => {
@@ -83,8 +85,7 @@ describe("the VAT of a job, asked once at Teslim et", () => {
       setLabour(world, inside, { unitPrice: 45_000_000 });
       expect(asked(inside)).toMatchObject({
         isVatIncluded: true,
-        vatIncluded: { net: 375_000, vat: 75_000, gross: 450_000 },
-        vatOnTop: { net: 450_000, vat: 90_000, gross: 540_000 },
+        amount: { net: 375_000, vat: 75_000, gross: 450_000 },
       });
       const first = deliver(world, inside, {
         invoice: true,
@@ -102,8 +103,12 @@ describe("the VAT of a job, asked once at Teslim et", () => {
 
       const onTop = order();
       setLabour(world, onTop, { unitPrice: 45_000_000 });
+      vatOnTop(onTop);
+      expect(asked(onTop)).toMatchObject({
+        isVatIncluded: false,
+        amount: { net: 450_000, vat: 90_000, gross: 540_000 },
+      });
       const second = deliver(world, onTop, {
-        vatIncluded: false,
         invoice: true,
         payment: { amount: 540_000, method: "cash" },
       });
@@ -139,18 +144,13 @@ describe("the VAT of a job, asked once at Teslim et", () => {
           part(job, `A${at}`, 2000, prices[1] as number, 30_000);
           part(job, `B${at}`, 1000, prices[2] as number, 15_000);
           part(job, `C${at}`, 100, prices[1] as number);
-          const window = asked(job)[vatIncluded ? "vatIncluded" : "vatOnTop"];
+          if (!vatIncluded) vatOnTop(job);
+          const window = asked(job).amount;
           expect(window.net + window.vat).toBe(window.gross);
           expect(window.labour + window.part).toBe(window.net);
           // With the VAT in the prices the customer pays the Toplam that is under the job.
-          if (vatIncluded)
-            expect(window.gross).toBe(
-              valueOf<{ total: number }>(
-                world.call("workorder.line.list", { workOrder: job })
-              ).total
-            );
+          expect(vatIncluded ? window.gross : window.net).toBe(window.before);
           const { invoices } = deliver(world, job, {
-            vatIncluded,
             invoice: true,
             dueOn: "2027-01-15",
           });
@@ -187,7 +187,11 @@ describe("the VAT of a job, asked once at Teslim et", () => {
       // The page: its prices as typed, the VAT on top, and nothing left to collect of it.
       expect(
         valueOf(world.call("workorder.line.list", { workOrder: job }))
-      ).toMatchObject({ total: 645_000, vatOnTop: 129_000, due: 0 });
+      ).toMatchObject({
+        isVatIncluded: false,
+        amount: { before: 645_000, vat: 129_000, gross: 774_000 },
+        money: { received: 774_000, remaining: 0 },
+      });
       expect(
         valueOf<{ rows: { id: string; total: number }[] }>(
           world.call("workorder.view.list", {})
@@ -218,7 +222,10 @@ describe("the VAT of a job, asked once at Teslim et", () => {
       // The older one, not paid for, still asks its own.
       expect(
         valueOf(world.call("workorder.line.list", { workOrder: older }))
-      ).toMatchObject({ total: 180_000, vatOnTop: 0, due: 180_000 });
+      ).toMatchObject({
+        isVatIncluded: true,
+        money: { total: 180_000, received: 0, remaining: 180_000 },
+      });
     },
     SLOW
   );

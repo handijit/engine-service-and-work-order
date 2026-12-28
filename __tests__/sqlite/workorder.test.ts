@@ -167,15 +167,20 @@ describe("workorder: types and orders as records", () => {
         code: "DIGER",
         name: "Diğer",
       });
+      // A type picked wrong at the intake is put right on the job.
       expect(
-        refusalOf(
-          world.call("workorder.work-order:save", {
-            id: again.id,
-            version: again.version,
-            type: other.id,
-          })
-        )
-      ).toMatchObject({ code: "INVALID", reason: "typeFixed" });
+        save(world, "workorder.work-order", {
+          id: again.id,
+          version: again.version,
+          type: other.id,
+        }).type
+      ).toBe(other.id);
+      save(world, "workorder.work-order", {
+        id: again.id,
+        version: rowOf(world.call("workorder.work-order:get", again.id))
+          .version,
+        type: order.type,
+      });
       const second = save(world, "workorder.work-order", {
         type: other.id,
         account: account.id,
@@ -562,9 +567,13 @@ describe("workorder: parts, labour and the flow", () => {
         "resume",
         "deliver",
       ]);
-      // Reopening needs a reason; with users off anyone may.
-      expect(refusalOf(move(order.id, "reopen")).code).toBe("INVALID");
-      valueOf(move(order.id, "reopen", "Eksik iş"));
+      // Opened again without a word; with users off anyone may.
+      valueOf(move(order.id, "reopen"));
+      expect(
+        valueOf<{ history: { transition: string; reason: string | null }[] }>(
+          world.call("workorder.timeline", { id: order.id })
+        ).history.at(-1)
+      ).toMatchObject({ transition: "reopen", reason: null });
       expect(
         refusalOf(world.call("workorder.timeline", { id: GONE })).code
       ).toBe("NOT_FOUND");
