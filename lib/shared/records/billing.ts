@@ -70,7 +70,7 @@ const INVOICE = defineRecord({
     },
     subtotal: {
       kind: "number",
-      label: "Matrah",
+      label: "KDV hariç",
       scale: "kurus",
       readOnly: true,
     },

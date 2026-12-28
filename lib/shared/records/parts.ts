@@ -123,7 +123,7 @@ const PURCHASE_ORDER = defineRecord({
     },
     subtotal: {
       kind: "number",
-      label: "Matrah",
+      label: "KDV hariç",
       scale: "kurus",
       readOnly: true,
     },

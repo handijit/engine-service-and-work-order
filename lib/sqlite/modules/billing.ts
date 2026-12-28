@@ -275,7 +275,7 @@ const PERIOD_REPORT = defineReport({
       total: "sum",
     },
     { key: "part_net", label: "Parça", kind: "money", total: "sum" },
-    { key: "net", label: "Matrah", kind: "money", total: "sum" },
+    { key: "net", label: "KDV hariç", kind: "money", total: "sum" },
     { key: "vat", label: "KDV", kind: "money", total: "sum" },
     { key: "gross", label: "Toplam", kind: "money", total: "sum" },
   ],
@@ -358,7 +358,20 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   };
 
   // --- Records: invoices, series, tills --------------------------------------------------------
+  const jobObject = db.prepare(
+    `SELECT o.id AS id, service_object_code(o.id, o.code) AS code
+       FROM workorder_work_order w JOIN asset_object o ON o.id = w.object_id WHERE w.id = ?`
+  );
+  /** The vehicle or the device of a job, as a document's row names it. */
+  const objectOf = (jobId: string | null) => {
+    const found = jobObject.get(jobId) as
+      { id: string; code: string } | undefined;
+    return { object: found?.code ?? "", objectId: found?.id ?? null };
+  };
   const invoiceRow = documentRow((invoice) => ({
+    ...objectOf(
+      invoice.origin?.type === WORK_ORDER_TYPE ? invoice.origin.id : null
+    ),
     due_date: invoice.dueDate,
     e_document_number: invoice.eDocumentNumber,
     e_document_uuid: invoice.eDocumentUuid,
@@ -591,6 +604,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           ...commercialDocumentPrintData(proforma, { company }),
           workOrder: { code: order.code, term: world.term("workOrder") },
           object: object === null ? null : { id: object.id, code: object.code },
+          skipsEmpty: true,
         };
       },
     });
@@ -1000,7 +1014,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   /** The jobs handed over without an invoice whose customer still owes, the newest first. */
   const unpaidJobs = (search: string | undefined) => {
     const found = searchClause(
-      "customfield_fold(w.code || ' ' || c.name)",
+      `customfield_fold(w.code || ' ' || c.name || ' ' || COALESCE(j.code, '') || ' '
+        || COALESCE(service_object_code(j.id, j.code), ''))`,
       search ?? ""
     );
     return db
@@ -1010,11 +1025,13 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             COALESCE((SELECT MAX(f.delivered_on) FROM service_job_finish f
               WHERE f.work_order_id = w.id AND f.deleted_at IS NULL), w.opened_on) AS date,
             m.account_id AS account, m.account_id AS payer, c.name AS party_name,
+            COALESCE(service_object_code(j.id, j.code), '') AS object, j.id AS objectId,
             SUM(m.amount) AS payable, SUM(o.open_amount) AS open_amount
           FROM party_open_item o CROSS JOIN party_movement m ON m.id = o.movement_id
           JOIN workorder_work_order w ON w.id = m.source_id
           JOIN party_account a ON a.id = m.account_id
           JOIN party_contact c ON c.id = a.contact_id
+          LEFT JOIN asset_object j ON j.id = w.object_id
          WHERE m.side = 'debit' AND o.open_amount > 0 AND m.source_type = '${WORK_ORDER_TYPE}'
            AND w.deleted_at IS NULL AND w.status IN ('delivered', 'closed')
            AND NOT EXISTS (SELECT 1 FROM commercialdocument_document d

@@ -32,6 +32,9 @@ type Board = {
     readonly id: string;
     readonly code: string;
     readonly account: string;
+    /** The plate (a device's number) and the make and model; null for a job of no object. */
+    readonly object: string | null;
+    readonly objectName: string;
   }[];
 };
 
@@ -203,8 +206,14 @@ const usePlanCalendar = ({
       })),
       pool: (plan.data?.pool ?? []).map((card) => ({
         id: card.id,
-        title: card.code,
-        detail: card.account,
+        // The vehicle is known by its plate, then by whose it is.
+        title:
+          [card.object, card.objectName].filter(Boolean).join(" · ") ||
+          card.account,
+        detail: [
+          ...(card.object === null ? [] : [card.account]),
+          card.code,
+        ].join(" · "),
       })),
       onPoolDrop: (id, slot) => void assign(id, slot),
       onEventChange: (change) =>

@@ -151,7 +151,6 @@ type Debtor = {
   readonly overdueDays: number;
 };
 
-const ACCOUNT_FIELDS = ["name", "phone", "email", "tax_number"] as const;
 /**
  * Fatura bilgileri (ORTAK §13): what an invoice's e-document needs of the customer, edited in
  * its own dialog (a form of at most seven fields, TASARIM §4).
@@ -164,8 +163,16 @@ const INVOICE_FIELDS = [
   "city",
   "e_invoice",
 ] as const;
-/** A new customer: "Önceki borcu" too, the account's devir (ORTAK §17). */
-const NEW_ACCOUNT_FIELDS = [...ACCOUNT_FIELDS, "opening_balance"] as const;
+/** A new customer: "Önceki borcu" too, the account's devir (ORTAK §17), and what an invoice asks. */
+const NEW_ACCOUNT_FIELDS = [
+  "name",
+  "phone",
+  "opening_balance",
+  "email",
+  ...INVOICE_FIELDS,
+] as const;
+/** Asked under "Diğer bilgiler". */
+const MORE_ACCOUNT_FIELDS = ["email", ...INVOICE_FIELDS] as const;
 
 /** A customer's work orders. */
 const useOrderColumns = (): DataTableColumn<WorkOrderRow>[] => {
@@ -903,6 +910,7 @@ const CustomersPage = ({
         <ServiceRecordDialog
           record="account"
           fields={NEW_ACCOUNT_FIELDS}
+          more={MORE_ACCOUNT_FIELDS}
           title="Yeni müşteri"
           initial={{ kind: "individual" }}
           onClose={() => setAdding(false)}
@@ -1013,13 +1021,10 @@ const CustomerPage = ({
       },
       { label: "Teslim edilmiş", amount: state?.delivered ?? 0 },
       // A contract's fee charged and still open (ORTAK §17).
-      ...((state?.contracts ?? 0) > 0
-        ? [{ label: "Sözleşme bedelleri", amount: state?.contracts ?? 0 }]
-        : []),
-      ...((state?.opening ?? 0) > 0
-        ? [{ label: "Devir", amount: state?.opening ?? 0 }]
-        : []),
-    ],
+      { label: "Sözleşme bedelleri", amount: state?.contracts ?? 0 },
+      { label: "Devir", amount: state?.opening ?? 0 },
+      // Only what it is made of is said.
+    ].filter(({ amount }) => amount !== 0),
   };
   const status = useAccountStatus(balance);
   const owes = balance.balance > 0;
@@ -1050,18 +1055,15 @@ const CustomerPage = ({
         line.document === "workOrder"
           ? () =>
               navigation.navigate({ view: "work-order", id: line.documentId })
-          : line.document === "invoice"
-            ? () =>
-                navigation.navigate({ view: "invoice", id: line.documentId })
-            : line.document === "collection"
-              ? () => print({ output: "receipt", record: line.documentId })
-              : line.document === "contract"
-                ? () =>
-                    navigation.navigate({
-                      view: "contract",
-                      id: line.documentId,
-                    })
-                : () => setDialog("edit"),
+          : line.document === "collection"
+            ? () => print({ output: "receipt", record: line.documentId })
+            : line.document === "contract"
+              ? () =>
+                  navigation.navigate({
+                    view: "contract",
+                    id: line.documentId,
+                  })
+              : () => setDialog("edit"),
     },
     debit: line.debit,
     credit: line.credit,
@@ -1208,12 +1210,6 @@ const CustomerPage = ({
                               ? "e-Fatura mükellefi"
                               : "e-Arşiv (mükellef değil)"
                           }
-                        />
-                      </FormGridItem>
-                      <FormGridItem span={4}>
-                        <ReadOnlyValue
-                          label="Borç"
-                          value={formatBalance(balance.balance)}
                         />
                       </FormGridItem>
                     </FormGrid>

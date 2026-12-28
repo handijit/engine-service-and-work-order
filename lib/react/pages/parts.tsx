@@ -130,6 +130,7 @@ const PRODUCT_FIELDS = [
   "unit",
   "purchase_price",
   "sale_price",
+  "min_stock",
   "barcode",
   "vat_rate",
   "exemption",

@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   DataTable,
+  Disclosure,
   Field,
   FormGrid,
   FormGridItem,
@@ -356,14 +357,62 @@ const useEInvoice = (
         onSelect: () => setRecording("file"),
       },
     ],
+    // Closed for a business that sends none; its number recorded, it is read at once.
     card: (
-      <ContentCard
-        title="e-Belge"
-        {...(state.kind === "earsiv"
-          ? {
-              // GİB's free e-Arşiv portal takes no file: its form, field by field (TASARIM §6:
-              // what is looked for stands in view).
-              actions: (
+      <ContentCard>
+        <Disclosure
+          variant="plain"
+          summary="e-Fatura ve e-Arşiv"
+          {...(state.eDocumentNumber === null ? {} : { isOpen: true })}
+        >
+          <FormGrid>
+            <FormGridItem span={4}>
+              <ReadOnlyValue
+                label="e-Belge türü"
+                value={state.kind === "efatura" ? "e-Fatura" : "e-Arşiv fatura"}
+              />
+            </FormGridItem>
+            {state.eDocumentNumber === null ? null : (
+              <>
+                <FormGridItem span={4}>
+                  <ReadOnlyValue
+                    label="e-Belge no"
+                    value={state.eDocumentNumber}
+                  />
+                </FormGridItem>
+                <FormGridItem span={4}>
+                  <ReadOnlyValue
+                    label="ETTN"
+                    value={state.eDocumentUuid ?? "–"}
+                  />
+                </FormGridItem>
+              </>
+            )}
+            {state.issues.length === 0 ? null : (
+              <FormGridItem span={12}>
+                <Alert
+                  tone="warning"
+                  title="e-Fatura dosyası için düzeltin"
+                  testId="e-invoice-issues"
+                >
+                  <ul>
+                    {state.issues.map((issue) => (
+                      <li key={`${issue.field}:${issue.message}`}>
+                        {issue.message}
+                      </li>
+                    ))}
+                  </ul>
+                </Alert>
+              </FormGridItem>
+            )}
+            <FormGridItem span={12}>
+              <Alert tone="info" variant="inline" testId="e-invoice-help">
+                {E_INVOICE_HELP}
+              </Alert>
+            </FormGridItem>
+            {/* GİB's free e-Arşiv portal takes no file: its form, field by field. */}
+            {state.kind === "earsiv" ? (
+              <FormGridItem span={12}>
                 <Button
                   type="button"
                   variant={UIVariant.SECONDARY}
@@ -373,49 +422,10 @@ const useEInvoice = (
                 >
                   e-Arşiv portalına aktar
                 </Button>
-              ),
-            }
-          : {})}
-      >
-        <FormGrid>
-          <FormGridItem span={4}>
-            <ReadOnlyValue
-              label="e-Belge türü"
-              value={state.kind === "efatura" ? "e-Fatura" : "e-Arşiv fatura"}
-            />
-          </FormGridItem>
-          <FormGridItem span={4}>
-            <ReadOnlyValue
-              label="e-Belge no"
-              value={state.eDocumentNumber ?? "–"}
-            />
-          </FormGridItem>
-          <FormGridItem span={4}>
-            <ReadOnlyValue label="ETTN" value={state.eDocumentUuid ?? "–"} />
-          </FormGridItem>
-          {state.issues.length === 0 ? null : (
-            <FormGridItem span={12}>
-              <Alert
-                tone="warning"
-                title="e-Fatura dosyası için düzeltin"
-                testId="e-invoice-issues"
-              >
-                <ul>
-                  {state.issues.map((issue) => (
-                    <li key={`${issue.field}:${issue.message}`}>
-                      {issue.message}
-                    </li>
-                  ))}
-                </ul>
-              </Alert>
-            </FormGridItem>
-          )}
-          <FormGridItem span={12}>
-            <Alert tone="info" variant="inline" testId="e-invoice-help">
-              {E_INVOICE_HELP}
-            </Alert>
-          </FormGridItem>
-        </FormGrid>
+              </FormGridItem>
+            ) : null}
+          </FormGrid>
+        </Disclosure>
       </ContentCard>
     ),
     dialog: isPortal ? (

@@ -549,7 +549,7 @@ const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         `SELECT w.id AS id, w.version AS version, w.code AS code, w.status AS status,
            y.workshop AS workshop,
            c.name AS account, service_object_code(o.id, o.code) AS object, o.id AS objectId,
-           w.planned_start AS plannedStart,
+           COALESCE(o.name, '') AS objectName, w.planned_start AS plannedStart,
            (SELECT MAX(t.occurred_at) FROM workflow_transition t
              WHERE t.subject_type = ? AND t.subject_id = w.id) AS since
          FROM workorder_work_order w
@@ -570,6 +570,7 @@ const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       account: string;
       object: string | null;
       objectId: string | null;
+      objectName: string;
       plannedStart: string | null;
       since: string;
     }[];

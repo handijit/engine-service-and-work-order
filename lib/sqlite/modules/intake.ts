@@ -166,7 +166,6 @@ const intakeOperations = (
           subtitle: requiredOrder(orderId).code,
         },
         issuedOn: issuedOn(requiredOrder(orderId)),
-        hasNoCategory: true,
         declaration: world.texts.intakeDeclaration,
       }),
       slip: () => ({ kind: "", given: "" }),

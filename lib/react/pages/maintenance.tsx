@@ -256,14 +256,7 @@ const MaintenancePage = (): ReactElement => {
             {
               key: "km",
               label: "Bakım km",
-              render: (row) => (
-                <span className="hd-service-vehicle">
-                  {kmText(row.nextKm)}
-                  {row.dailyKm === null ? null : (
-                    <span>günde ~{row.dailyKm.toLocaleString("tr-TR")} km</span>
-                  )}
-                </span>
-              ),
+              render: (row) => kmText(row.nextKm),
             },
             {
               key: "called",

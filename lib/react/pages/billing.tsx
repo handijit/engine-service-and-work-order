@@ -72,6 +72,9 @@ type Invoice = {
   readonly vat_total?: number;
   /** The e-document recorded for it (ORTAK §13). */
   readonly e_document_number?: string | null;
+  /** The job's plate or device, as people read it; empty for a job of none. */
+  readonly object?: string;
+  readonly objectId?: string | null;
 };
 
 /** What is owed of a job that is over: its invoice, or the job itself while it has none. */
@@ -196,7 +199,7 @@ const BillingPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, print, has, lower, profile } = useService();
+  const { call, print, has, lower, term, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "invoices");
@@ -297,7 +300,7 @@ const BillingPage = ({
         search={{
           value: search,
           onChange: setSearch,
-          placeholder: "Fatura no ya da müşteri",
+          placeholder: `Fatura no, müşteri ya da ${lower("object")}`,
         }}
         isLoading={current.isLoading && current.data === null}
         {...("foot" in current ? current.foot : {})}
@@ -539,11 +542,16 @@ const BillingPage = ({
                 isAlwaysVisible: true,
                 render: (row) => row.code ?? row.number ?? "Taslak",
               },
-              {
-                key: "e_document",
-                label: "e-Belge no",
-                render: (row) => row.e_document_number ?? "–",
-              },
+              // A business without e-documents has no column of them.
+              ...(rows.some((row) => (row.e_document_number ?? null) !== null)
+                ? [
+                    {
+                      key: "e_document",
+                      label: "e-Belge no",
+                      render: (row: Unpaid) => row.e_document_number ?? "–",
+                    },
+                  ]
+                : []),
               {
                 key: "date",
                 label: "Tarih",
@@ -556,6 +564,17 @@ const BillingPage = ({
                   <Reference
                     text={row.party_name}
                     onOpen={open("customer", row.account)}
+                  />
+                ),
+              },
+              {
+                key: "object",
+                label: term("object"),
+                className: "hd-service-nowrap",
+                render: (row) => (
+                  <Reference
+                    text={row.object ?? ""}
+                    onOpen={open("object", row.objectId ?? null)}
                   />
                 ),
               },

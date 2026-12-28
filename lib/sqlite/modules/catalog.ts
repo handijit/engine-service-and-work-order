@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 
 import { refuseInUse } from "../in-use";
+import { partPolicy } from "../part-policy";
 import { fieldOf, textOf as text } from "../values";
 import type {
   RecordServiceRow,
@@ -100,6 +101,15 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
   const isCostMissing = db.prepare(
     `SELECT ${costMissing("p")} AS missing FROM product_product p WHERE p.id = ?`
   );
+  // The parts' own warehouse; without stock (`parts` off) a card has no level to keep.
+  const { policyOf, savePolicy } = partPolicy(
+    world.services,
+    () => world.registry.stock.defaultWarehouse?.() as string
+  );
+  const keepsLevel = (card: ProductDetail): boolean =>
+    card.trackStock && world.registry.stock.defaultWarehouse !== null;
+  const variantOf = (card: ProductDetail): string =>
+    (card.variants[0] as { id: string }).id;
   const productRow = (card: ProductDetail): RecordServiceRow => {
     const variant = card.variants[0];
     return {
@@ -126,6 +136,9 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       oem_code: card.codes.find((each) => each.kind === "oem")?.code ?? null,
       equivalent_code:
         card.codes.find((each) => each.kind === "equivalent")?.code ?? null,
+      min_stock: keepsLevel(card)
+        ? (policyOf(variantOf(card))?.minQty ?? null)
+        : null,
       cost_missing:
         (isCostMissing.get(card.id) as { missing: number }).missing === 1,
     };
@@ -213,7 +226,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       .get() as { last: number | null };
     return `P-${String((row.last ?? 0) + 1).padStart(6, "0")}`;
   };
-  const saveProduct = (
+  const saveCard = (
     { values, version }: RecordServiceSave,
     previous: RecordServiceRow | null
   ): string => {
@@ -279,6 +292,18 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       ),
       codes: codesOf(card, value),
     });
+  };
+  const saveProduct = (
+    change: RecordServiceSave,
+    previous: RecordServiceRow | null
+  ): string => {
+    const id = saveCard(change, previous);
+    const least = (fieldOf(change.values, previous)("min_stock") ?? null) as
+      number | null;
+    const card = product.products.get(id) as ProductDetail;
+    if (keepsLevel(card) && least !== (previous?.min_stock ?? null))
+      savePolicy(variantOf(card), { minQty: least });
+    return id;
   };
   const productOps = world.bridge(PRODUCT, {
     list: ({ search, filters, offset, limit }) => {

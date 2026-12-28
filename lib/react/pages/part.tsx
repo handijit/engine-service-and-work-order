@@ -160,6 +160,7 @@ const PART_FIELDS = [
   "unit",
   "purchase_price",
   "sale_price",
+  "min_stock",
   "barcode",
   "oem_code",
   "equivalent_code",
@@ -273,7 +274,7 @@ const PartPage = ({
               meta: [
                 part.brand,
                 part.belowCritical && part.critical !== null
-                  ? `Kritik seviye ${quantityText(part.critical, part.unit)}`
+                  ? `En az stok ${quantityText(part.critical, part.unit)}`
                   : null,
                 `Stok kodu ${part.code}`,
               ]
@@ -619,7 +620,7 @@ const PartSummary = ({
         </FormGridItem>
         <FormGridItem span={4}>
           <ReadOnlyValue
-            label="Kritik seviye"
+            label="En az stok"
             value={
               part.critical === null
                 ? "–"
@@ -990,7 +991,7 @@ const PartSettingsDialog = ({
   const submit = async (): Promise<void> => {
     const level = critical.trim() === "" ? null : parseQuantity(critical);
     if (critical.trim() !== "" && (level === null || level < 0)) {
-      setError("Kritik seviyeyi sayı olarak yazın.");
+      setError("En az stoğu sayı olarak yazın.");
       return;
     }
     setSaving(true);
@@ -1035,7 +1036,7 @@ const PartSettingsDialog = ({
         </FormGridItem>
         <FormGridItem span={12}>
           <Field
-            label={`Kritik seviye (${part.unit})`}
+            label={`En az stok (${part.unit})`}
             hint="Stok bunun altına inince parça amber görünür."
           >
             {(props) => (

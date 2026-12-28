@@ -7,6 +7,7 @@ import type {
 import { zonedTimeToInstant } from "@handijitcom/date";
 import { PARTY_TEXTS } from "@handijitcom/domain-party";
 import type { AccountId, MovementId } from "@handijitcom/domain-party";
+import { TREASURY_TEXTS } from "@handijitcom/domain-treasury";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
@@ -14,6 +15,7 @@ import { formatLira } from "@handijitcom/tr";
 
 import { discountOn } from "./order-amount";
 import type { JobDiscount } from "./order-amount";
+import { STANDS_SQL } from "./documents";
 import type { DraftPlan, PlanLine } from "./payer-split";
 import type { ServiceWorld } from "./world";
 
@@ -77,14 +79,13 @@ type StatementLine = {
   readonly id: string;
   readonly date: string;
   /**
-   * The document it opens: a work order, an invoice, a collection (its receipt), the devir, a
-   * contract (its fee's accrual line).
+   * The document it opens: a work order, a collection (its receipt), the devir, a contract (its
+   * fee's accrual line).
    */
-  readonly document:
-    "workOrder" | "invoice" | "collection" | "opening" | "contract";
+  readonly document: "workOrder" | "collection" | "opening" | "contract";
   /** The document's id (the account's own for the devir). */
   readonly documentId: string;
-  /** The document's own number as its page names it (`IE000041`, `SFT…`), "Devir" for the devir. */
+  /** The document as its row names it ("IE000041 · Fatura SFT…", "Tahsilat · Nakit · TH-…", "Devir"). */
   readonly number: string;
   /** The document in words, for the printout ("İş emri IE000041", "Tahsilat TH-…"). */
   readonly label: string;
@@ -653,14 +654,64 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     };
   };
 
+  const methodOf = db.prepare(
+    "SELECT method FROM treasury_movement WHERE id = ?"
+  );
+  /**
+   * What an account's jobs were invoiced with up to a day, by the job: " · Fatura SFT…" with the
+   * e-document recorded for it (ORTAK §13), so the two are matched on paper too. An invoice is a
+   * document of the work and owes nothing itself (§17), so it has no row of its own.
+   */
+  const invoicesOn = (
+    accountId: string,
+    to = "9999-12-31"
+  ): ReadonlyMap<string, string> => {
+    const found = new Map<string, string>();
+    for (const { job, number, eDocument } of db
+      .prepare(
+        `WITH issued AS (SELECT d.* FROM commercialdocument_document d
+            WHERE d.type = '${SALES_INVOICE}' AND d.account_id = ? AND d.date <= ? AND ${STANDS_SQL})
+         SELECT o.job AS job, i.number AS number, i.edocument_number AS eDocument
+           FROM (SELECT id, origin_id AS job FROM issued WHERE origin_type = '${WORK_ORDER_TYPE}'
+             UNION SELECT i.id, l.origin_id FROM issued i
+               JOIN commercialdocument_line l ON l.document_id = i.id AND l.deleted_at IS NULL
+              WHERE l.origin_type = '${WORK_ORDER_TYPE}'
+             UNION SELECT i.id, w.work_order_id FROM issued i
+               JOIN commercialdocument_line l ON l.document_id = i.id AND l.deleted_at IS NULL
+               JOIN workorder_line w ON w.id = l.origin_id
+              WHERE l.origin_type = 'workorder.line') o
+           JOIN issued i ON i.id = o.id
+          ORDER BY i.date, i.number`
+      )
+      .all(accountId, to) as {
+      job: string;
+      number: string;
+      eDocument: string | null;
+    }[])
+      found.set(
+        job,
+        `${found.get(job) ?? ""} · ${world.texts.statementInvoice} ${number}${
+          eDocument === null
+            ? ""
+            : ` · ${world.texts.statementEDocument} ${eDocument}`
+        }`
+      );
+    return found;
+  };
+
   /** A ledger row's document and its words on the statement. */
-  const documentOf = (row: {
-    kind: string;
-    documentType: string;
-    documentId: string;
-    documentLabel: string;
-    isReversal?: true;
-  }): Pick<StatementLine, "document" | "documentId" | "number" | "label"> => {
+  const documentOf = (
+    row: {
+      kind: string;
+      documentType: string;
+      documentId: string;
+      documentLabel: string;
+      isReversal?: true;
+    },
+    invoices: ReadonlyMap<string, string>
+  ): Pick<StatementLine, "document" | "documentId" | "number" | "label"> & {
+    readonly note?: string;
+  } => {
     if (row.kind === "opening")
       return {
         document: "opening",
@@ -674,6 +725,7 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         documentId: row.documentId,
         number: row.documentLabel,
         label: `${world.term("workOrder")} ${row.documentLabel}`,
+        note: invoices.get(row.documentId) ?? "",
       };
     // A debt of another module's source (a contract's fee) is named by that module.
     const source =
@@ -702,18 +754,33 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         label,
       };
     }
+    const { method } = methodOf.get(row.documentId) as {
+      method: string | null;
+    };
+    // How it was paid is what the customer remembers; its receipt's number follows.
+    const label = [
+      world.texts.statementCollection,
+      ...(method === null
+        ? []
+        : [
+            TREASURY_TEXTS.methods[
+              method as keyof typeof TREASURY_TEXTS.methods
+            ],
+          ]),
+      row.documentLabel,
+    ].join(" · ");
     return {
       document: "collection",
       documentId: row.documentId,
-      number: row.documentLabel,
-      label: `${world.texts.statementCollection} ${row.documentLabel}`,
+      number: label,
+      label,
     };
   };
 
   /**
    * The customer's statement (Hesap, `account-statement`): the balance before `from`, every live
-   * movement (the work orders, the collections, the devir) and the issued invoices as rows of no
-   * amount (a document of the work, ORTAK §17), in their order, each with what is owed after it.
+   * movement (the work orders with the invoices they were given, the collections, the devir) in
+   * their order, each with what is owed after it.
    */
   const statement = (
     accountId: string,
@@ -724,74 +791,20 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       ...(range.from === undefined ? {} : { from: range.from }),
       ...(range.to === undefined ? {} : { to: range.to }),
     });
-    // Each movement's moment: its source's first posting, the ledger's own order (by age).
-    const moment = db.prepare(
-      `SELECT COALESCE((SELECT MIN(f.created_at) FROM party_movement f
-         WHERE f.source_type = m.source_type AND f.source_id = m.source_id
-           AND f.account_id = m.account_id AND f.reversal_of IS NULL), m.created_at) AS at
-       FROM party_movement m WHERE m.id = ?`
-    );
-    const moves = read.rows.map((row) => ({
-      at: `${row.date}|${(moment.get(row.id) as { at: string }).at}`,
-      line: {
+    const invoices = invoicesOn(accountId, range.to);
+    const rows = read.rows.map((row): StatementLine => {
+      const { note = "", ...document } = documentOf(row, invoices);
+      return {
         id: row.id,
         date: row.date,
-        ...documentOf(row),
+        ...document,
+        number: `${document.number}${note}`,
+        label: `${document.label}${note}`,
         debit: row.debit,
         credit: row.credit,
         balance: row.runningBalance,
-      } as StatementLine,
-    }));
-    const invoices = documents
-      .list({ types: [SALES_INVOICE], accountIds: [accountId], limit: 2000 })
-      .rows.filter(
-        (invoice) =>
-          invoice.number !== null &&
-          invoice.status !== "cancelled" &&
-          invoice.status !== "rejected" &&
-          (range.from === undefined || invoice.date >= range.from) &&
-          (range.to === undefined || invoice.date <= range.to)
-      )
-      .map((invoice) => ({
-        at: `${invoice.date}|${invoice.finalizedAt as string}`,
-        invoice,
-      }))
-      .sort((a, b) => a.at.localeCompare(b.at));
-    const rows: StatementLine[] = [];
-    let balance: number = read.opening;
-    let next = 0;
-    // An invoice comes where it was issued among the day's movements (by its moment).
-    const invoicesBefore = (at: string | null): void => {
-      for (
-        let entry = invoices[next];
-        entry !== undefined && (at === null || entry.at < at);
-        entry = invoices[next]
-      ) {
-        rows.push({
-          id: entry.invoice.id,
-          date: entry.invoice.date,
-          document: "invoice",
-          documentId: entry.invoice.id,
-          number: entry.invoice.number as string,
-          // The e-document recorded for it (ORTAK §13), so the two are matched on paper too.
-          label: `${world.texts.statementInvoice} ${entry.invoice.number as string}${
-            entry.invoice.eDocumentNumber === null
-              ? ""
-              : ` · ${world.texts.statementEDocument} ${entry.invoice.eDocumentNumber}`
-          }`,
-          debit: 0,
-          credit: 0,
-          balance,
-        });
-        next += 1;
-      }
-    };
-    for (const move of moves) {
-      invoicesBefore(move.at);
-      rows.push(move.line);
-      balance = move.line.balance;
-    }
-    invoicesBefore(null);
+      };
+    });
     return { opening: read.opening, rows, closing: read.closing };
   };
 

@@ -563,6 +563,9 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         vat: total.vat,
         gross: total.gross,
       },
+      // A paper of today leaves out what is empty; a slip an earlier version kept has no such word.
+      skipsEmpty: true,
+      hasTexts: [order.complaint, order.finding, order.workDone].some(Boolean),
       // The VAT is written apart only where it comes on top of the prices.
       isVatOnTop: !amounts.isVatIncluded(order.id),
       money: paperMoney(order, total.gross),

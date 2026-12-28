@@ -195,8 +195,8 @@ const DOCUMENT_RULES: Readonly<
  * row), and its make and model in one box.
  */
 const objectBoxes = (more = ""): string => `<div class="hd-boxes">
-<div class="hd-field hd-field--accent"><div class="hd-field__label">{{object.codeLabel | default:"Kimlik no"}}</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>${more}
-{{#if object.meterLabel}}<div class="hd-field"><div class="hd-field__label">{{object.meterLabel}}</div><div class="hd-field__value">{{#if object.meter}}{{object.meter.value | number}} {{object.meter.unit}}{{else}}–{{/if}}</div></div>{{/if}}
+<div class="hd-field hd-field--accent{{#if object.meterLabel}}{{#if skipsEmpty}}{{#if object.meter}}{{else}} hd-field--2{{/if}}{{/if}}{{else}}{{#if object.kind}}{{else}} hd-field--2{{/if}}{{/if}}"><div class="hd-field__label">{{object.codeLabel | default:"Kimlik no"}}</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>${more}
+{{#if object.meterLabel}}{{#if object.meter}}<div class="hd-field"><div class="hd-field__label">{{object.meterLabel}}</div><div class="hd-field__value">{{object.meter.value | number}} {{object.meter.unit}}</div></div>{{else}}{{#if skipsEmpty}}{{else}}<div class="hd-field"><div class="hd-field__label">{{object.meterLabel}}</div><div class="hd-field__value">–</div></div>{{/if}}{{/if}}{{/if}}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Marka ve model</div><div class="hd-field__value">{{object.name | default:"–"}}</div></div>
 </div>`;
 const OBJECT_BOXES = objectBoxes();
@@ -274,6 +274,18 @@ const SIGNATURE_BOXES = `<div class="hd-signs">
 <div><span class="hd-sign__title">Teslim alan</span></div>
 </div>`;
 
+/** What was told, found and done of a job, each only when it is written. */
+const JOB_TEXTS = [
+  ["complaint", "Şikâyet"],
+  ["finding", "Tespit"],
+  ["workDone", "Yapılan işler"],
+]
+  .map(
+    ([field, label]) => `
+{{#if workOrder.${field as string}}}<div class="hd-field hd-field--4"><div class="hd-field__label">${label as string}</div><div class="hd-field__value hd-text">{{workOrder.${field as string}}}</div></div>{{/if}}`
+  )
+  .join("");
+
 /**
  * İş emri (`work-order`, A4): the engine's own template in `@handijitcom/document-theme`'s look
  * (its letterhead, section bars, field boxes, line table and totals; the shop's own paper, not
@@ -292,19 +304,16 @@ const WORK_ORDER_TEMPLATE: TemplateDefinition = Object.freeze({
 <div class="hd-field"><div class="hd-field__label">Tarih</div><div class="hd-field__value">{{workOrder.openedOn | day}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Tür</div><div class="hd-field__value">{{workOrder.type}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{customer.name}}</div></div>
-<div class="hd-field"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{customer.phone | phone}}</div></div>
+{{#if customer.phone}}<div class="hd-field"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{customer.phone | phone}}</div></div>{{/if}}
 </div>
 {{#if object}}
 <div class="hd-section">02 · {{terms.object | upper}}</div>
 ${OBJECT_BOXES}
 {{/if}}
-<div class="hd-section">{{#if object}}03{{else}}02{{/if}} · ŞİKÂYET VE YAPILAN İŞLER</div>
-<div class="hd-boxes">
-<div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Tespit</div><div class="hd-field__value hd-text">{{workOrder.finding | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işler</div><div class="hd-field__value hd-text">{{workOrder.workDone | default:"–"}}</div></div>
-</div>
-<div class="hd-section">{{#if object}}04{{else}}03{{/if}} · KALEMLER</div>
+{{#if hasTexts}}<div class="hd-section">{{#if object}}03{{else}}02{{/if}} · ŞİKÂYET VE YAPILAN İŞLER</div>
+<div class="hd-boxes">${JOB_TEXTS}
+</div>{{/if}}
+<div class="hd-section">{{#if hasTexts}}{{#if object}}04{{else}}03{{/if}}{{else}}{{#if object}}03{{else}}02{{/if}}{{/if}} · KALEMLER</div>
 <table class="hd-table">
 <thead><tr><th>#</th><th>Açıklama</th><th class="num">Miktar</th><th class="num">Fiyat</th><th class="num">Tutar</th></tr></thead>
 <tbody>
@@ -399,9 +408,9 @@ const INTAKE_RECEIPT_TEMPLATES = onPapers(
 ${customerBoxes(ISSUED_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE_WITHOUT_ADDRESS)}
 <div class="hd-section">ŞİKÂYET VE KABUL</div>
 <div class="hd-boxes">
-<div class="hd-field hd-field--{{#if hasNoCategory}}4{{else}}2{{/if}}"><div class="hd-field__label">İş türü</div><div class="hd-field__value">{{workOrder.type | default:"–"}}</div></div>{{#if hasNoCategory}}{{else}}
+<div class="hd-field hd-field--{{#if skipsEmpty}}4{{else}}2{{/if}}"><div class="hd-field__label">İş türü</div><div class="hd-field__value">{{workOrder.type | default:"–"}}</div></div>{{#if skipsEmpty}}{{else}}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Şikâyet kategorisi</div><div class="hd-field__value">{{complaintCategory | default:"–"}}</div></div>{{/if}}
-<div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
+{{#if workOrder.complaint}}<div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint}}</div></div>{{else}}{{#if skipsEmpty}}{{else}}<div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">–</div></div>{{/if}}{{/if}}
 </div>
 ${PHOTOS}
 <div class="hd-keep">
@@ -475,8 +484,8 @@ ${JOB_TOTAL}
 ${JOB_MONEY}
 </table>
 <div class="hd-boxes">
-<div class="hd-field hd-field--2"><div class="hd-field__label">Teslim tarihi</div><div class="hd-field__value">{{deliveredAt | datetime | default:"–"}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">Teslim alan</div><div class="hd-field__value">{{handedTo | default:"–"}}</div></div>
+<div class="hd-field {{#if skipsEmpty}}{{#if handedTo}}hd-field--2{{else}}hd-field--4{{/if}}{{else}}hd-field--2{{/if}}"><div class="hd-field__label">Teslim tarihi</div><div class="hd-field__value">{{deliveredAt | datetime | default:"–"}}</div></div>
+{{#if handedTo}}<div class="hd-field hd-field--2"><div class="hd-field__label">Teslim alan</div><div class="hd-field__value">{{handedTo}}</div></div>{{else}}{{#if skipsEmpty}}{{else}}<div class="hd-field hd-field--2"><div class="hd-field__label">Teslim alan</div><div class="hd-field__value">–</div></div>{{/if}}{{/if}}
 </div>
 ${ACCOUNT_LINE}
 ${SIGNATURE_BOXES}
@@ -513,12 +522,9 @@ const SERVICE_REPORT_TEMPLATE: TemplateDefinition = Object.freeze({
   css: TOTALS_CSS,
   source: `{{> letterhead}}
 ${customerBoxes(ADDRESS_BOX)}
-<div class="hd-section">TESPİT VE YAPILAN İŞLER</div>
-<div class="hd-boxes">
-<div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Tespit</div><div class="hd-field__value hd-text">{{workOrder.finding | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işler</div><div class="hd-field__value hd-text">{{workOrder.workDone | default:"–"}}</div></div>
-</div>
+{{#if hasTexts}}<div class="hd-section">TESPİT VE YAPILAN İŞLER</div>
+<div class="hd-boxes">${JOB_TEXTS}
+</div>{{/if}}
 <div class="hd-section">PARÇA, HİZMET VE İŞÇİLİK</div>
 <table class="hd-table">
 <thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Tutar</th></tr></thead>
@@ -534,14 +540,12 @@ ${customerBoxes(ADDRESS_BOX)}
 <table class="hd-totals">
 ${JOB_TOTAL}
 </table>
-<div class="hd-section">ÖLÇÜMLER</div>
+{{#if answers}}<div class="hd-section">ÖLÇÜMLER</div>
 <div class="hd-boxes">
 {{#each answers as answer}}
 <div class="hd-field"><div class="hd-field__label">{{answer.label}}</div><div class="hd-field__value">{{answer.value}}</div></div>
-{{else}}
-<p class="hd-muted">Ölçüm yok.</p>
 {{/each}}
-</div>
+</div>{{/if}}
 ${SIGNATURE_BOXES}
 </div>
 {{> footer}}`,
@@ -625,9 +629,9 @@ const STAFF_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
 <tr><td>Hak edilen</td><td class="num">{{totals.entitlement | money}}</td></tr>
 <tr><td>Ödenen</td><td class="num">{{totals.paid | money}}</td></tr>
 <tr><td>{{remainingLabel}}</td><td class="num">{{remainingAmount | money}}</td></tr>
-<tr><td>İşletmenin personel masrafı</td><td class="num">{{totals.businessExpenses | money}}</td></tr>
+{{#if totals.businessExpenses}}<tr><td>İşletmenin personel masrafı</td><td class="num">{{totals.businessExpenses | money}}</td></tr>{{/if}}
 </table>
-<p class="hd-note">İşletmenin personel için yaptığı masraf kalan alacağı değiştirmez. Bordro, SGK ve brütten nete hesaplama bu dökümde yoktur.</p>
+{{#if totals.businessExpenses}}<p class="hd-note">İşletmenin personel için yaptığı masraf kalan alacağı değiştirmez.</p>{{/if}}
 {{> footer}}`,
 });
 
@@ -666,7 +670,6 @@ const ACCOUNT_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
 <tr><td>Ödenen toplamı</td><td class="num">{{totals.credit | money}}</td></tr>
 <tr><td>Toplam borcunuz</td><td class="num">{{closing}}</td></tr>
 </table>
-<p class="hd-note">Fatura işin belgesidir; borç iş emrinin kalemlerinden doğar, fatura ikinci kez borç yazmaz.</p>
 {{> footer}}`,
 });
 
@@ -710,7 +713,7 @@ ${OBJECT_BOXES}
 <tr><td>KDV</td><td class="num">{{totals.vatTotal | money}}</td></tr>
 <tr><td>Genel toplam (KDV dahil)</td><td class="num">{{totals.grandTotal | money}}</td></tr>
 </table>
-<p class="hd-note">Bu belge fatura değildir. {{facts.validUntil | day}} tarihine kadar geçerlidir; borç yazmaz.</p>
+<p class="hd-note">Bu belge fatura değildir. {{facts.validUntil | day}} tarihine kadar geçerlidir.</p>
 {{> footer}}`,
 });
 

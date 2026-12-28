@@ -399,7 +399,7 @@ const FINISH_JOINS = `JOIN workorder_work_order w ON w.id = f.work_order_id
 const FINISH_COLUMNS = ORDER_COLUMNS.replace("w.type_id", "f.type_id");
 const FINISH_LIVE = "f.deleted_at IS NULL AND w.deleted_at IS NULL";
 /** What a report of ended jobs says of one opened again. */
-const REOPENED_NOTE = ` Yeniden açılan ${WORK_ORDER_LOWER} açıldığı gün eksi satırla düşer.`;
+const REOPENED_NOTE = ` Teslimden sonra yeniden açılan iş, açıldığı günün toplamından düşülür.`;
 const ORDER_VIEW = [
   code("code", WORK_ORDER),
   text("account", "Müşteri", 28),
@@ -849,7 +849,7 @@ const serviceReports = ({
     }),
     report("workorder", "R16", {
       title: `${WORK_ORDER} kârlılığı`,
-      description: `Tamamlanan işlerin işçilik ve parça matrahı, parça maliyeti ve kalan.${REOPENED_NOTE}`,
+      description: `Tamamlanan işlerde işçilik ve parçadan alınan, parçanın maliyeti ve size kalan (KDV'siz).${REOPENED_NOTE}`,
       keywords: "kâr maliyet marj",
       source: (values) => {
         const resource = finishResourceOf(values);
@@ -870,7 +870,7 @@ const serviceReports = ({
         day("completed_on", "Tamamlanma"),
         money("labour_net", "Hizmet ve işçilik"),
         money("part_net", "Parça"),
-        money("net", "Matrah"),
+        money("net", "Tutar (KDV hariç)"),
         money("cost", "Maliyet"),
         money("margin", "Kalan"),
         COUNT,
@@ -905,7 +905,7 @@ const serviceReports = ({
         ...ORDER_VIEW,
         text("payer", "Ödeyen", 24),
         day("completed_on", "Tamamlanma"),
-        money("net", "Matrah"),
+        money("net", "Tutar (KDV hariç)"),
         money("gross", "Toplam"),
         COUNT,
       ],
@@ -1236,7 +1236,7 @@ const serviceReports = ({
     report("billing", "R31", {
       title: "Gün sonu kasa özeti",
       description:
-        "Kasaya ve bankaya giren tahsilat ve kaporalar, ödeme türüne göre; sonradan iptal edilen tahsilat iptal edildiği gün düşer.",
+        "Kasaya ve bankaya giren tahsilat ve kaporalar, ödeme türüne göre; sonradan iptal edilen tahsilat, iptal edildiği günün toplamından düşülür.",
       keywords: "kasa nakit kart havale gün sonu",
       source: `SELECT m.id AS id, m.date AS day, acc.name AS till, m.method AS method,
           ${labelSql("COALESCE(m.method, 'other')", METHOD_OPTIONS)} AS method_label,
@@ -1286,7 +1286,7 @@ const serviceReports = ({
     report("billing", "R33", {
       title: "Hizmet ve ürün bazında ciro",
       description:
-        "Kesilen satış faturalarının kalemleri; hizmet ve ürüne göre miktar ve matrah. Sonradan iptal edilen fatura, iptal edildiği gün eksi satırla düşer.",
+        "Kesilen faturalarda hangi hizmet ve parçadan ne kadar satıldığı (KDV'siz). Sonradan iptal edilen fatura, iptal edildiği günün toplamından düşülür.",
       keywords: "ciro satış hizmet ürün",
       source: `SELECT l.id || CASE WHEN e.step = 1 THEN '' ELSE ':iptal' END AS id, e.day AS day,
           COALESCE(d.number, '') || CASE WHEN e.step = 1 THEN '' ELSE ' (iptal)' END AS number,
@@ -1321,7 +1321,7 @@ const serviceReports = ({
           decimals: 2,
           total: "sum",
         },
-        money("net", "Matrah"),
+        money("net", "Tutar (KDV hariç)"),
         money("vat", "KDV"),
       ],
       // Opens on this month, as R16 (S28).
@@ -1339,7 +1339,7 @@ const serviceReports = ({
     }),
     report("parts", "R37", {
       title: `Stok düzeltmesi, eksi stok ve eksik parçayla ${WORK_ORDERS_LOWER}`,
-      description: `Dönemin stok düzeltmeleri; şu an eksiye düşmüş kalemler ve bu kalemlerin çıktığı ${WORK_ORDERS_LOWER}. Sonraki bir gün geri alınan düzeltme kendi gününde kalır, geri alındığı güne ters işaretle yazılır.`,
+      description: `Dönemin stok düzeltmeleri; şu an eksiye düşmüş kalemler ve bu kalemlerin çıktığı ${WORK_ORDERS_LOWER}. Sonradan geri alınan düzeltme kendi gününde kalır, geri alındığı gün toplamdan düşülür.`,
       keywords: "düzeltme sayım eksi stok eksik parça",
       source: `SELECT 'c:' || m.id AS id, 'correction' AS kind,
           '${STOCK_ROW_OPTIONS[0].label}' || CASE WHEN m.reverses_id IS NULL THEN '' ELSE ' iptali' END
@@ -1616,6 +1616,33 @@ const request = z
   })
   .optional();
 
+/** The reports' subjects in the order they are asked for: the money, the jobs, the parts, the people. */
+const SUBJECTS = [
+  "billing",
+  "workorder",
+  "parts",
+  "planning",
+  "personnel",
+  "recall",
+];
+const modulesInOrder = (): readonly (typeof SERVICE_MODULE_LIST)[number][] => {
+  const placeOf = (code: string): number => {
+    const place = SUBJECTS.indexOf(code);
+    return place === -1 ? SUBJECTS.length : place;
+  };
+  return [...SERVICE_MODULE_LIST].sort(
+    (one, two) => placeOf(one.code) - placeOf(two.code)
+  );
+};
+
+/** The reports listed once the file has a row for them: most businesses never measure or tie a repeat. */
+const SHOWN_WITH: Readonly<Record<string, string>> = {
+  "service.r08":
+    "SELECT 1 FROM workorder_work_order WHERE repeat_of_id IS NOT NULL AND deleted_at IS NULL LIMIT 1",
+  "service.r39":
+    "SELECT 1 FROM dynamicform_answer WHERE kind = 'measurement' AND deleted_at IS NULL LIMIT 1",
+};
+
 /**
  * The Reports screen's work (section 6.5, the `dashboard` module's report registry): the reports
  * of the modules that are on, grouped by module, each guarded by its module's read key; a page
@@ -1845,8 +1872,15 @@ const reportOperations = (
         const keys = granted();
         const shown = registry()
           .catalogue(input?.query ?? "", keys)
-          .flatMap((group) => group.reports);
-        return SERVICE_MODULE_LIST.flatMap((module) => {
+          .flatMap((group) => group.reports)
+          .filter(({ id }) => {
+            const rows = SHOWN_WITH[id];
+            return (
+              rows === undefined ||
+              world.engine.context.db.prepare(rows).get() !== undefined
+            );
+          });
+        return modulesInOrder().flatMap((module) => {
           const reports = shown.filter((each) => each.group === module.code);
           return reports.length === 0
             ? []

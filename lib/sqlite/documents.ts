@@ -127,7 +127,7 @@ const documentRecordOps = (
       const origins = (filters["work-order"] ?? []) as readonly string[];
       const page = documents.list({
         types: [type],
-        ...(search === "" ? {} : { search }),
+        ...(search === "" ? {} : { search: spacedPlate(search) }),
         ...(Array.isArray(filters.status)
           ? { status: filters.status as never }
           : {}),
@@ -161,6 +161,14 @@ const documentRecordOps = (
   });
 };
 
+/** A plate typed without its spaces as the documents have it ("34abc123" is "34 abc 123"). */
+const spacedPlate = (search: string): string =>
+  search.replace(
+    /^\s*(\d{2})([a-zçğıöşü]{1,3})(\d{0,5})\s*$/iu,
+    (_all, province: string, letters: string, digits: string) =>
+      `${province} ${letters} ${digits}`.trim()
+  );
+
 /** The package's own search as a condition on the documents `d` of a query; "" asks nothing. */
 const searchedDocuments = (
   db: ServiceWorld["engine"]["context"]["db"],
@@ -171,7 +179,7 @@ const searchedDocuments = (
       all: <T>(sql: string, ...params: SqlValue[]) =>
         db.prepare(sql).all(...params) as T[],
     },
-    search,
+    spacedPlate(search),
     "d"
   );
   return found === null

@@ -197,31 +197,43 @@ const ServicesPage = (): ReactElement => {
               isAlwaysVisible: true,
               render: (row) => row.name,
             },
-            {
-              key: "type",
-              label: "İş türü",
-              render: (row) => row.workTypeName,
-              edit: selectCell<Service, string>({
-                options: types,
-                placeholder: "Seçin",
-                value: (row) => row.workType,
-                onSave: (row, workType) => save(row, { workType }),
-              }),
-            },
-            {
-              key: "hours",
-              label: "Süre",
-              render: (row) =>
-                row.workHours === null ? null : `${String(row.workHours)} saat`,
-              edit: numberCell<Service>({
-                min: 1,
-                max: 999,
-                suffix: "saat",
-                placeholder: "Süre yazın",
-                value: (row) => row.workHours,
-                onSave: (row, workHours) => save(row, { workHours }),
-              }),
-            },
+            // Drawn once a service has one; until then the form asks it.
+            ...(rows.some((row) => row.workType !== null)
+              ? [
+                  {
+                    key: "type",
+                    label: "İş türü",
+                    render: (row: Service) => row.workTypeName,
+                    edit: selectCell<Service, string>({
+                      options: types,
+                      placeholder: "Seçin",
+                      value: (row) => row.workType,
+                      onSave: (row, workType) => save(row, { workType }),
+                    }),
+                  },
+                ]
+              : []),
+            // Drawn once a service has one; until then the form asks it.
+            ...(rows.some((row) => row.workHours !== null)
+              ? [
+                  {
+                    key: "hours",
+                    label: "Süre",
+                    render: (row: Service) =>
+                      row.workHours === null
+                        ? null
+                        : `${String(row.workHours)} saat`,
+                    edit: numberCell<Service>({
+                      min: 1,
+                      max: 999,
+                      suffix: "saat",
+                      placeholder: "Süre yazın",
+                      value: (row) => row.workHours,
+                      onSave: (row, workHours) => save(row, { workHours }),
+                    }),
+                  },
+                ]
+              : []),
             {
               key: "parts",
               label: "Parça",

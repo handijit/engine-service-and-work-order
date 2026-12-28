@@ -11,6 +11,7 @@ import { CORRECTION_SOURCE } from "../stock-kinds";
 import type { OperationSpec } from "../operation";
 import { readPage } from "@handijitcom/engine-kit/sqlite";
 import { notFound } from "../world";
+import { partPolicy } from "../part-policy";
 import type { ServiceWorld } from "../world";
 
 const id = z.string().min(1);
@@ -88,33 +89,7 @@ const partPageOperations = (
       });
     return head;
   };
-  const policyOf = (variantId: string) =>
-    stock.policies.get(variantId as never, mainWarehouse() as never);
-  /** The part's policy in the main warehouse changed in the given parts, the others kept. */
-  const savePolicy = (
-    variantId: string,
-    patch: {
-      readonly minQty?: number | null;
-      readonly supplierId?: string | null;
-      readonly defaultLocationId: string | null;
-    }
-  ): void => {
-    const policy = policyOf(variantId);
-    stock.policies.save({
-      variantId: variantId as never,
-      warehouseId: mainWarehouse() as never,
-      minQty: (patch.minQty === undefined
-        ? (policy?.minQty ?? null)
-        : patch.minQty) as never,
-      maxQty: policy?.maxQty ?? null,
-      orderMultiple: policy?.orderMultiple ?? null,
-      leadDays: policy?.leadDays ?? null,
-      supplierId: (patch.supplierId === undefined
-        ? (policy?.supplierId ?? null)
-        : patch.supplierId) as never,
-      defaultLocationId: patch.defaultLocationId as never,
-    });
-  };
+  const { policyOf, savePolicy } = partPolicy(world.services, mainWarehouse);
   /** A shelf of the main warehouse by its code, made when it is new. */
   const shelfNamed = (code: string): string => {
     const warehouseId = mainWarehouse();
