@@ -157,6 +157,7 @@ describe("deleting a customer or a vehicle", () => {
           account: ayse,
           amount: 600_000,
           method: "cash",
+          accept: ["over_debt"],
         })
       ).id;
       const day = valueOf<{ session: { id: string }; expected: number }>(

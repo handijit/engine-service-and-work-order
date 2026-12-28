@@ -25,6 +25,7 @@ it(
           amount,
           method: "cash",
           ...(till === undefined ? {} : { till }),
+          accept: ["over_debt"],
         })
       );
     collect(10_000);

@@ -107,6 +107,7 @@ describe("a renamed customer", () => {
           account: account.id,
           amount: 10_000,
           method: "cash",
+          accept: ["over_debt"],
         })
       ).id;
     collect();

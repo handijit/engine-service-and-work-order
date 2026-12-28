@@ -291,6 +291,7 @@ it(
           account: id,
           amount: 10_000,
           method: "cash",
+          accept: ["over_debt"],
         })
       );
       const { version } = world.call<{ row: { version: number } }>(
@@ -359,6 +360,7 @@ it(
             account,
             amount: 10_000,
             method: "cash",
+            accept: ["over_debt"],
           })
         );
       };

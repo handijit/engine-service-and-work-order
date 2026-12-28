@@ -386,6 +386,7 @@ const BillingPage = ({
               },
               {
                 key: "status",
+                className: "hd-service-nowrap",
                 label: "Durum",
                 render: (row) =>
                   row.isCancelled === 1 ? (

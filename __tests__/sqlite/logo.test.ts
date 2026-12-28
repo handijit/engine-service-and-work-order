@@ -90,6 +90,7 @@ describe("the company's logo", () => {
             account: account.id,
             amount: 1_000,
             method: "cash",
+            accept: ["over_debt"],
           })
         );
         expect(

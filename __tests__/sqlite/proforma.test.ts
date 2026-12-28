@@ -57,7 +57,7 @@ const openOrder = (): { owner: Row; order: Row; line: string } => {
   const line = valueOf<string>(
     world.call("workorder.line.add", {
       workOrder: order.id,
-      kind: "labour",
+      kind: "service",
       description: "Periyodik bakım",
       quantity: 10_000,
       unitPrice: 1_000_000,

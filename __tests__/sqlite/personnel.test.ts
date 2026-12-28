@@ -117,6 +117,7 @@ describe("personnel: the staff ledger (tek hesap)", () => {
             account: customer.id,
             amount: tl(10_000),
             method: "cash",
+            accept: ["over_debt"],
           })
         );
         valueOf(
@@ -197,6 +198,7 @@ describe("personnel: the staff ledger (tek hesap)", () => {
             account: customer.id,
             amount: tl(10_000),
             method: "cash",
+            accept: ["over_debt"],
           })
         );
         on("2026-12-10");
@@ -933,6 +935,7 @@ describe("personnel: the staff ledger (tek hesap)", () => {
               account: save(world, "party.account", { name: method }).id,
               amount: tl(5_000),
               method,
+              accept: ["over_debt"],
             })
           );
         const pay = (
