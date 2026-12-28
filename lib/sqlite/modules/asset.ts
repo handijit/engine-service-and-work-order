@@ -68,6 +68,8 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
   const { asset } = world.services;
   const db = world.engine.context.db;
 
+  // A device whose number is gone is still taken in; a vehicle always has its plate.
+  const isCodeOptional = !world.isModuleOn("vehicle");
   // Object types: few rows, listed by the service.
   const typeRow = (
     type: NonNullable<ReturnType<typeof asset.objectTypes.get>>
@@ -101,7 +103,10 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
         code: text(value("code")),
         name: text(value("name")),
         identity: {
-          code: { label: text(value("identity_label")) },
+          code: {
+            label: text(value("identity_label")),
+            ...(previous === null ? { optional: isCodeOptional } : {}),
+          },
           second: second === "" ? null : { label: second },
         },
         meterUnit: (value("meter_unit") ?? null) as never,
@@ -134,24 +139,16 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
   const warranties = objectWarranties(world);
 
   /**
-   * An object's code under its type's IMEI rule (`asset.imeiTypes`: a phone, a tablet): a code of
-   * digits, spaces and hyphens only is an IMEI, kept as its 15 bare digits once its check digit
-   * holds, refused otherwise; a code with letters is a serial number and stays as typed.
+   * An object's code under its type's IMEI rule (`asset.imeiTypes`: a phone, a tablet): an IMEI is
+   * kept as its 15 bare digits, whatever it was typed with. Any other code stays as typed: the
+   * counter's screen says an IMEI looks wrong, and takes the device in all the same.
    */
-  const imeiChecked = (typeId: string, code: string): string => {
+  const imeiKept = (typeId: string, code: string): string => {
     const types = world.setting("asset.imeiTypes") as readonly string[];
     const type = asset.objectTypes.get(typeId as never);
-    if (type === null || !types.includes(type.code) || !/^[\d\s-]+$/.test(code))
-      return code;
-    return (
-      normalizeImei(code) ??
-      (() => {
-        throw serviceError("INVALID", world.texts.imeiInvalid, {
-          fields: [{ field: "code", message: world.texts.imeiInvalid }],
-          details: { reason: "imeiInvalid" },
-        });
-      })()
-    );
+    return type === null || !types.includes(type.code)
+      ? code
+      : (normalizeImei(code) ?? code);
   };
 
   const objectOps = world.bridge(ASSET_OBJECT, {
@@ -181,7 +178,7 @@ const assetOperations = (world: ServiceWorld): ModuleOps => {
         id: previous === null ? null : previous.id,
         ...(previous === null ? {} : { version: version as number }),
         typeId,
-        code: imeiChecked(typeId, text(values.code ?? previous?.code)),
+        code: imeiKept(typeId, text(values.code ?? previous?.code)),
         ...(has("second_code")
           ? { secondCode: values.second_code as string | null }
           : {}),

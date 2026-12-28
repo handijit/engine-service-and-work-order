@@ -12,7 +12,6 @@ import {
   qualityClassesOf,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
-import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-order";
 import { isImei, normalizeImei } from "@handijitcom/tr";
 import { z } from "zod";
 
@@ -25,22 +24,13 @@ import { pastJobs } from "../past-jobs";
 import { labelFonts } from "../label-fonts";
 import { angleLabels, imagesOf } from "./intake-data";
 import { objectCard, shownCode } from "../object-card";
+import { callOf } from "../typed-customer";
+import { registerObject, TYPED_OBJECT } from "../typed-object";
 import type { SupportPeriod } from "./warranty-support";
 
 const id = z.string().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const wall = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
-
-/** An operation's answer: a record's row or a hand-written operation's value, or its refusal. */
-type Answer = {
-  ok: boolean;
-  row?: unknown;
-  value?: unknown;
-  code?: ServiceRefusalCode;
-  message?: string;
-  fields?: { field: string; message: string }[];
-  details?: Record<string, unknown>;
-};
 
 /**
  * The intake module (`intake`, section 5.2): the wizard's steps at the counter, written through
@@ -61,20 +51,7 @@ const intakeOperations = (
   const meter = jobMeter(world);
   const { workOrders, workflow, asset } = world.services;
 
-  /** Another module's operation: its row or value, or its refusal thrown as it was. */
-  const call = <T>(channel: string, input?: unknown): T => {
-    const answer = (ops[channel] as (input?: unknown) => Answer)(input);
-    if (!answer.ok)
-      throw serviceError(
-        answer.code as ServiceRefusalCode,
-        answer.message as string,
-        {
-          fields: answer.fields as { field: string; message: string }[],
-          details: answer.details as never,
-        }
-      );
-    return (answer.row ?? answer.value) as T;
-  };
+  const call = callOf(ops as ModuleOps);
   const requiredOrder = (orderId: string): WorkOrder =>
     workOrders.getWorkOrder({ id: orderId }) ??
     notFound(world, "workOrder", "workOrderNotFound");
@@ -332,13 +309,25 @@ const intakeOperations = (
 
   return operationTable(world, "intake", {
     "intake.start": operation({
-      input: z.object({ code: z.string().trim().min(1) }),
-      run: ({ code }) => {
+      input: z.object({
+        code: z.string().trim().min(1),
+        /** The one meant, from its own page: a device without a number is not found by it. */
+        object: id.optional(),
+      }),
+      run: ({ code, object: meant }) => {
         // An IMEI typed with its groups ("35 209900 176148 1") is looked up by its bare digits.
-        const objects = call<{ id: string; owner: string | null }[]>(
-          "asset.object.lookup",
-          { code: normalizeImei(code) ?? code }
-        );
+        const objects =
+          meant === undefined
+            ? call<{ id: string; owner: string | null }[]>(
+                "asset.object.lookup",
+                { code: normalizeImei(code) ?? code }
+              )
+            : [
+                call<{ id: string; owner: string | null }>(
+                  "asset.object:get",
+                  meant
+                ),
+              ];
         // The owner's name (none for an object without one), so the counter sees whose it is
         // before going on.
         const ownerName = world.engine.context.db.prepare(
@@ -376,6 +365,17 @@ const intakeOperations = (
                 type: OBJECT_ENTITY,
                 id: object.id,
               }) ?? [],
+            // What its owner owes today: said before another job is opened.
+            debt:
+              object.owner === null
+                ? 0
+                : Math.max(
+                    0,
+                    world.services.party.ledger.accountSummary(
+                      object.owner as never,
+                      { today: world.today() }
+                    ).balance
+                  ),
             // Its last repair's support period (`warranty`): the counter is told while it holds.
             support: supportOf(object.id),
           })),
@@ -384,7 +384,9 @@ const intakeOperations = (
     }),
     "intake.finish": operation({
       input: z.object({
-        object: id,
+        /** The object on record; without it the one typed (`card`) is registered with its owner. */
+        object: id.optional(),
+        card: TYPED_OBJECT.optional(),
         account: id.optional(),
         type: id,
         complaint: z.string().optional(),
@@ -426,7 +428,12 @@ const intakeOperations = (
           id: string;
           owner: string | null;
           type: string;
-        }>("asset.object:get", input.object);
+        }>(
+          "asset.object:get",
+          input.card === undefined
+            ? (input.object ?? notFound(world, "object", "objectNotFound"))
+            : registerObject(world, call, input.card, input.accept).object
+        );
         const take = () => {
           // A device back within its support period may come in as its last repair's free return.
           const support =

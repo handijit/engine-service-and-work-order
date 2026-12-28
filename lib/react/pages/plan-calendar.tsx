@@ -18,10 +18,15 @@ type Board = {
     /** What holds the time: a work order's plan entry or an appointment. */
     readonly ownerType: string;
     readonly workOrder: string | null;
-    readonly resourceId: string;
+    /** Null: an appointment nobody was chosen for yet. */
+    readonly resourceId: string | null;
     readonly startsAt: string;
     readonly endsAt: string;
     readonly title: string | null;
+    readonly isDone: boolean;
+    readonly customer: string;
+    readonly plate: string;
+    readonly address: string;
   }[];
   readonly pool: readonly {
     readonly id: string;
@@ -44,6 +49,9 @@ type PlanCalendar = {
 /** domain-scheduling's holding of an appointment on the plan. */
 const APPOINTMENT_HOLDING = "scheduling.appointment";
 
+/** The column of what nobody was chosen for yet. */
+const NOBODY = "";
+
 /** Minutes between two wall-clock times. */
 const minutesOf = (start: string, end: string): number =>
   Math.max(
@@ -63,6 +71,7 @@ const usePlanCalendar = ({
   round,
   onChanged,
   onAppointmentOpen,
+  onSlot,
 }: {
   readonly flow?: "workshop" | "field";
   /** Read again when it changes (the page saved something). */
@@ -71,8 +80,13 @@ const usePlanCalendar = ({
   readonly onChanged: () => void;
   /** An appointment opened on the calendar (Atölye's dialog); none, it does not open. */
   readonly onAppointmentOpen?: (id: string) => void;
+  /** An empty hour pressed (Atölye's new appointment starts there). */
+  readonly onSlot?: (slot: {
+    readonly startsAt: string;
+    readonly resource?: string | null;
+  }) => void;
 }): PlanCalendar => {
-  const { call, lower } = useService();
+  const { ask, call, lower, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [date, setDate] = useState(todayIso);
   const [view, setView] = useState<"day" | "week" | "month">("day");
@@ -102,7 +116,7 @@ const usePlanCalendar = ({
     const resources = movedResources(
       (plan.data?.items ?? [])
         .filter((item) => item.workOrder === workOrder)
-        .map((item) => item.resourceId),
+        .flatMap((item) => (item.resourceId === null ? [] : [item.resourceId])),
       slot
     );
     if (resources.length === 0) {
@@ -112,18 +126,49 @@ const usePlanCalendar = ({
       return;
     }
     try {
-      await call("planning.assign", {
+      const planned = await ask("planning.assign", {
         workOrder,
         resources,
         startsAt: slot.start,
         durationMin: minutesOf(slot.start, slot.end),
       });
-      toast.success("Planlandı.");
+      if (planned !== undefined) toast.success("Planlandı.");
     } catch (error) {
       toast.error(sayError(error));
     }
     onChanged();
   };
+  const place = (resourceId: string | undefined): string | null =>
+    resourceId === undefined || resourceId === NOBODY ? null : resourceId;
+  const moveAppointment = async (
+    id: string,
+    slot: {
+      start: string;
+      end: string;
+      resourceId?: string;
+      fromResourceId?: string;
+    }
+  ): Promise<void> => {
+    try {
+      await ask("planning.appointment.move", {
+        id,
+        startsAt: slot.start,
+        endsAt: slot.end,
+        ...(slot.resourceId === undefined
+          ? {}
+          : {
+              resource: place(slot.resourceId),
+              from: place(slot.fromResourceId),
+            }),
+      });
+    } catch (error) {
+      toast.error(sayError(error));
+    }
+    onChanged();
+  };
+  const items = plan.data?.items ?? [];
+  const itemOf = (id: string) =>
+    items.find((each) => (each.workOrder ?? each.ownerId) === id);
   return {
     plan,
     board: {
@@ -134,17 +179,27 @@ const usePlanCalendar = ({
       date,
       onDateChange: setDate,
       today: todayIso(),
-      resources: (plan.data?.resources ?? []).map((resource) => ({
-        id: resource.id,
-        label: resource.name,
-      })),
-      events: (plan.data?.items ?? []).map((item) => ({
+      resources: [
+        ...(plan.data?.resources ?? []).map((resource) => ({
+          id: resource.id,
+          label: resource.name,
+        })),
+        ...(items.some((item) => item.resourceId === null)
+          ? [{ id: NOBODY, label: `${term("resource")} seçilmedi` }]
+          : []),
+      ],
+      events: items.map((item) => ({
         id: item.workOrder ?? item.ownerId,
-        title: item.title ?? "",
+        title:
+          [item.plate, item.customer, item.title, item.address]
+            .filter(Boolean)
+            .join(" · ") || "Randevu",
         start: item.startsAt,
         end: item.endsAt,
-        resourceId: item.resourceId,
-        isLocked: item.workOrder === null,
+        resourceId: item.resourceId ?? NOBODY,
+        // A job done or handed over stays where it was, in a quieter tone.
+        isLocked: item.isDone,
+        ...(item.isDone ? { tone: "neutral" as const } : {}),
       })),
       pool: (plan.data?.pool ?? []).map((card) => ({
         id: card.id,
@@ -152,11 +207,23 @@ const usePlanCalendar = ({
         detail: card.account,
       })),
       onPoolDrop: (id, slot) => void assign(id, slot),
-      onEventChange: (change) => void assign(change.id, change),
+      onEventChange: (change) =>
+        void (itemOf(change.id)?.workOrder === null
+          ? moveAppointment(change.id, change)
+          : assign(change.id, change)),
+      ...(onSlot === undefined
+        ? {}
+        : {
+            onSlotSelect: (slot: { start: string; resourceId?: string }) =>
+              onSlot({
+                startsAt: slot.start,
+                ...(slot.resourceId === undefined
+                  ? {}
+                  : { resource: place(slot.resourceId) }),
+              }),
+          }),
       onEventOpen: (id) => {
-        const item = plan.data?.items.find(
-          (each) => (each.workOrder ?? each.ownerId) === id
-        );
+        const item = itemOf(id);
         if (item?.workOrder != null)
           navigation.navigate({ view: "work-order", id });
         else if (item?.ownerType === APPOINTMENT_HOLDING)

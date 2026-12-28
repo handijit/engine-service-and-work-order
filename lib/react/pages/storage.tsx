@@ -27,6 +27,7 @@ import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
 
 import {
+  minutesBetween,
   Reference,
   sayError,
   todayIso,
@@ -37,7 +38,7 @@ import {
   useService,
 } from "../kit";
 import type { Page } from "../kit";
-import { ServiceRecordDialog } from "../record-dialog";
+import { AppointmentDialog } from "./appointment-dialog";
 import { customerPhoneColumn, RowActions } from "../row-parts";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
@@ -640,36 +641,35 @@ const StoragePage = ({
         />
       )}
       {booking === null ? null : (
-        <ServiceRecordDialog
-          record="appointment"
-          fields={[
-            "starts_at",
-            "ends_at",
-            "resources",
-            "account",
-            "object",
-            "title",
-          ]}
-          initial={{
-            starts_at: booking.startsAt,
-            ends_at: booking.endsAt,
-            ...(usta === null ? {} : { resources: [usta] }),
-            account: booking.row.account,
-            ...(booking.row.object === null
-              ? {}
-              : { object: booking.row.object }),
+        <AppointmentDialog
+          start={{
+            startsAt: booking.startsAt,
+            minutes: minutesBetween(booking.startsAt, booking.endsAt),
+            ...(usta === null ? {} : { resource: usta }),
+            whose:
+              booking.row.object === null
+                ? {
+                    kind: "customer",
+                    id: booking.row.account,
+                    label: booking.row.customer,
+                  }
+                : {
+                    kind: "object",
+                    id: booking.row.object,
+                    account: booking.row.account,
+                    label: booking.row.plate || booking.row.customer,
+                  },
             title: "Sezon değişimi",
           }}
           title={`Randevu ver · ${booking.row.customer}`}
-          submitLabel="Randevu ver"
           onClose={() => setBooking(null)}
-          onSaved={(saved) => {
+          onSaved={(appointment) => {
             const row = booking.row;
             setBooking(null);
             void call("recall.markBooked", {
               id: row.id,
               version: row.version,
-              appointment: saved.id,
+              appointment,
             }).then(
               () => {
                 toast.success("Randevu verildi; takım o gün çıkacaklarda.");

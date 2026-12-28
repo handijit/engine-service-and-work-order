@@ -342,7 +342,11 @@ describe("staff and planning: people, resources, the day plan and the board", ()
       expect(
         list("planning.appointment", { filters: { status: ["cancelled"] } })
           .total
-      ).toBe(2);
+      ).toBe(1);
+      // One deleted is gone; one cancelled stays.
+      expect(world.call("planning.appointment:get", first.id)).toMatchObject({
+        ok: false,
+      });
     },
     SLOW
   );
@@ -449,7 +453,11 @@ describe("staff and planning: people, resources, the day plan and the board", ()
         })
       );
       // Guard (7.0): the suggestion is the ustas only, no lift.
-      expect(Object.keys(suggested)).toEqual(["technicians"]);
+      expect(Object.keys(suggested).sort()).toEqual([
+        "current",
+        "startsAt",
+        "technicians",
+      ]);
       const technicians = suggested.technicians as {
         resource: { id: string };
         openJobs: number;

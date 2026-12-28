@@ -239,13 +239,9 @@ describe("the works an earlier version deferred, in a program without reminders"
         })
       );
       const dialog = await screen.findByRole("dialog");
-      for (const [name, at] of [
-        [/Başlangıç/u, "2026-12-24T10:00"],
-        [/Bitiş/u, "2026-12-24T11:00"],
-      ] as const)
-        fireEvent.change(within(dialog).getByLabelText(name), {
-          target: { value: at },
-        });
+      fireEvent.change(within(dialog).getByLabelText(/Gün ve saat/u), {
+        target: { value: "2026-12-24T10:00" },
+      });
       await press(within(dialog).getByRole("button", { name: "Randevu ver" }));
       await waitFor(() =>
         expect(rowOfWork(/Rot değişimi/u).textContent).toMatch(

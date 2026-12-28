@@ -1,19 +1,29 @@
 import { DuplicateNotice, useNavigation } from "@handijitcom/app-kit/react";
-import { inSentence } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceIntake } from "@handijitcom/engine-service-and-work-order";
 import { isImei, isLicensePlate } from "@handijitcom/tr";
 import {
   Alert,
+  Button,
   Field,
   formatDate,
+  formatMoney,
   formatPhone,
   Input,
   Select,
+  UISize,
+  UIVariant,
 } from "@handijitcom/ui";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
-import { fieldError, readSetting, sayError, useLoad, useService } from "../kit";
+import {
+  fieldError,
+  readSetting,
+  sayError,
+  sentenceOf,
+  useLoad,
+  useService,
+} from "../kit";
 import type { Load, Page } from "../kit";
 import { typedPlate } from "../plate";
 import type { ServiceRoute } from "../routes";
@@ -32,12 +42,36 @@ type FoundObject = {
   readonly ownerName: string | null;
   /** The day of its last job; null for one never taken in. */
   readonly lastVisitOn: string | null;
-  readonly openWorkOrders: readonly unknown[];
+  readonly openWorkOrders: readonly {
+    readonly id: string;
+    readonly code: string;
+  }[];
+  /** What its owner owes today, in kuruş. */
+  readonly debt: number;
   /** Its longest-running support period (a program with `warranty`); null without one. */
   readonly support?: IntakeSupport | null;
 };
 
-/** The object of an intake: found by its code, or registered with its owner. */
+/** What the write takes in: an object on record, or the one typed with its owner. */
+type TakenObject =
+  | { readonly object: string; readonly found: FoundObject }
+  | {
+      readonly card: {
+        readonly code: string;
+        readonly isVehicle: boolean;
+        readonly make: string;
+        readonly model: string;
+        readonly name: string;
+        readonly type?: string;
+        readonly owner: {
+          readonly name: string;
+          readonly phone: string;
+          readonly account?: string;
+        };
+      };
+    };
+
+/** The object of an intake: found by its code, or typed with its owner. */
 type IntakeObject = {
   readonly found: FoundObject | null;
   /** Something was typed here. */
@@ -47,10 +81,12 @@ type IntakeObject = {
   /** What was found, said under the form's cells; null while nothing is. */
   readonly notices: ReactNode;
   /**
-   * The object to take in, a new one registered first; or the sentence that says what is missing.
-   * Asked again after a cut save it answers the same object: nothing is registered twice.
+   * The object to take in, or the sentence that says what is missing. Nothing is written here: a
+   * new object and its owner are registered by the write that takes the object in.
    */
-  readonly resolve: () => Promise<FoundObject | string>;
+  readonly resolve: () => Promise<TakenObject | string>;
+  /** The write's refusal, said on the field it belongs to. */
+  readonly refuse: (cause: unknown) => void;
   /** What the cells offer, for the page's `reads`. */
   readonly reads: readonly Load<unknown>[];
 };
@@ -70,14 +106,20 @@ type Missing = { readonly owner?: string; readonly type?: string };
 
 /**
  * An intake's object (Araç kabul, Cihaz kabul, Takım kabul; ux/oto-servis.md 1.5): the plate or code
- * typed or scanned finds the object as it is typed (`intake.start`); an unknown one is registered on
- * the same screen with its owner (a phone that finds a customer takes that customer), a vehicle with
- * its make and model, another object with its type. `notice` adds what a program says of the found
+ * typed or scanned finds the object as it is typed (`intake.start`) and takes the place of the fields
+ * of a new one, which stand on the screen from the start: its owner's name and phone, a vehicle's
+ * make and model, another object's type and name. A device whose number is gone is taken in without. `notice` adds what a program says of the found
  * object (a tyre hotel: the sets it keeps).
  */
 const useIntakeObject = (
   intake: ServiceIntake,
-  initialCode: string | undefined,
+  {
+    code: initialCode,
+    object: initialObject,
+  }: {
+    readonly code: string | undefined;
+    readonly object: string | undefined;
+  },
   {
     isLocked,
     notice,
@@ -91,7 +133,6 @@ const useIntakeObject = (
   const navigation = useNavigation<ServiceRoute>();
   const [code, setCode] = useState(initialCode ?? "");
   const [found, setFound] = useState<FoundObject | null>(null);
-  const [isUnknown, setUnknown] = useState(false);
   const [owner, setOwner] = useState({ name: "", phone: "" });
   /** A customer found while the owner is typed and taken instead of a new one. */
   const [taken, setTaken] = useState<{ id: string; name: string } | null>(null);
@@ -99,22 +140,24 @@ const useIntakeObject = (
   const [chosenType, setChosenType] = useState<string | null>(null);
   const [missing, setMissing] = useState<Missing>({});
   const [error, setError] = useState<unknown>(null);
-  // The customer registered for an owner whose object was then refused: taken, not opened again.
-  const registered = useRef<{ owner: string; account: string } | null>(null);
 
   const lookup = async (): Promise<FoundObject | undefined> =>
-    (await call<{ objects: FoundObject[] }>("intake.start", { code }))
-      .objects[0];
+    (
+      await call<{ objects: FoundObject[] }>("intake.start", {
+        code,
+        // Opened from its page: it is that one, whatever its number.
+        ...(initialObject === undefined || code !== initialCode
+          ? {}
+          : { object: initialObject }),
+      })
+    ).objects[0];
   const isWhole = (): boolean =>
     intake.isVehicle ? isLicensePlate(code) : code.trim().length > 3;
   /** The code last looked for: one typed over an unknown one is looked for again. */
-  const looked = useRef("");
+  const [looked, setLooked] = useState("");
   const take = (first: FoundObject | undefined): void => {
-    looked.current = code;
-    if (first !== undefined) {
-      setUnknown(false);
-      setFound(first);
-    } else if (isWhole()) setUnknown(true);
+    setLooked(code);
+    if (first !== undefined) setFound(first);
   };
 
   // Tab right after the code waits for what it finds: the next field is the owner's name of an
@@ -130,7 +173,7 @@ const useIntakeObject = (
       event.shiftKey ||
       isLocked ||
       found !== null ||
-      (isUnknown && looked.current === code) ||
+      looked === code ||
       !isWhole()
     )
       return;
@@ -140,7 +183,7 @@ const useIntakeObject = (
       .finally(() => setLeft((value) => value + 1));
   };
 
-  // The object named while its code is typed; a whole code nobody has opens the owner's fields.
+  // The object named while its code is typed.
   useEffect(() => {
     if (isLocked || found !== null || code.trim() === "") return;
     let isCurrent = true;
@@ -160,7 +203,7 @@ const useIntakeObject = (
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per code typed
   }, [code]);
 
-  const isTypeAsked = !intake.isVehicle && isUnknown;
+  const isTypeAsked = !intake.isVehicle;
   const typesRead = useLoad(
     () =>
       isTypeAsked
@@ -191,86 +234,57 @@ const useIntakeObject = (
     )?.id ??
     null;
 
-  /** The owner's account: the one the phone finds, else a new one. */
-  const accountOf = async (): Promise<string> => {
-    if (taken !== null) return taken.id;
-    const phone = owner.phone.trim();
-    const key = `${owner.name.trim()}\n${phone}`;
-    if (registered.current?.owner === key) return registered.current.account;
-    const known =
-      phone === ""
-        ? []
-        : await call<{ account?: string }[]>("party.caller.lookup", { phone });
-    const account =
-      known.find((caller) => caller.account !== undefined)?.account ??
-      (
-        await call<{ id: string }>("party.account:save", {
-          name: owner.name.trim() === "" ? phone : owner.name.trim(),
-          kind: "individual",
-          ...(phone === "" ? {} : { phone }),
-        })
-      ).id;
-    registered.current = { owner: key, account };
-    return account;
-  };
-  /** A new object and, unless its phone finds one, its owner. */
-  const register = async (): Promise<void> => {
-    const account = await accountOf();
-    const typed = Object.fromEntries(
-      Object.entries(
-        intake.isVehicle
-          ? { make: card.make, model: card.model }
-          : { name: card.name }
-      ).filter(([, value]) => value.trim() !== "")
-    );
-    await (intake.isVehicle
-      ? call("vehicle.profile:save", { plate: code, ...typed, owner: account })
-      : call("asset.object:save", {
-          type,
-          code,
-          ...typed,
-          status: "active",
-          owner: account,
-        }));
-  };
+  /** An IMEI that does not add up is said at once and taken all the same. */
+  const digits = code.replace(/[\s-]/g, "");
+  const typeCode = types.find((row) => row.id === type)?.code;
+  const isImeiDoubted =
+    found === null &&
+    /^\d{14,17}$/.test(digits) &&
+    !isImei(digits) &&
+    (typeCode === undefined
+      ? imeiTypes.length > 0
+      : imeiTypes.includes(typeCode));
 
-  const resolve = async (): Promise<FoundObject | string> => {
-    if (found !== null) return found;
+  const resolve = async (): Promise<TakenObject | string> => {
+    if (found !== null) return { object: found.object.id, found };
     setError(null);
     setMissing({});
-    if (code.trim() === "") return `${intake.codeLabel} yazın ya da okutun.`;
+    if (intake.isVehicle && code.trim() === "")
+      return `${intake.codeLabel} yazın ya da okutun.`;
     try {
-      const known = await lookup();
+      const known = code.trim() === "" ? undefined : await lookup();
       if (known !== undefined) {
-        setUnknown(false);
         setFound(known);
         // Accepted before it was seen: what waits for an answer is shown first.
         return known.support?.isActive === true
           ? `${term("object")} kayıtlı: destek süresine bakıp yeniden onaylayın.`
-          : known;
+          : { object: known.object.id, found: known };
       }
-      setUnknown(true);
-      if (
-        taken === null &&
-        owner.name.trim() === "" &&
-        owner.phone.trim() === ""
-      ) {
-        setMissing({ owner: "Ad ya da telefon yazın." });
-        return `Bu ${inSentence(intake.codeLabel)} kayıtlı değil. Müşterinin adını ya da telefonunu yazın.`;
-      }
-      if (!intake.isVehicle && type === null) {
-        setMissing({ type: "Seçin." });
-        return `${term("objectType")} seçin.`;
-      }
-      await register();
-      const saved = (await lookup()) as FoundObject;
-      setUnknown(false);
-      setFound(saved);
-      return saved;
     } catch (cause) {
       setError(cause);
       return sayError(cause);
     }
+    if (
+      taken === null &&
+      owner.name.trim() === "" &&
+      owner.phone.trim() === ""
+    ) {
+      setMissing({ owner: "Ad ya da telefon yazın." });
+      return "Müşterinin adını ya da telefonunu yazın.";
+    }
+    if (!intake.isVehicle && type === null) {
+      setMissing({ type: "Seçin." });
+      return `${term("objectType")} seçin.`;
+    }
+    return {
+      card: {
+        code,
+        isVehicle: intake.isVehicle,
+        ...card,
+        ...(type === null ? {} : { type }),
+        owner: { ...owner, ...(taken === null ? {} : { account: taken.id }) },
+      },
+    };
   };
 
   const text = (
@@ -288,6 +302,7 @@ const useIntakeObject = (
             {...field}
             {...props}
             value={value}
+            readOnly={isLocked}
             onChange={(event) => {
               setMissing({});
               onChange(event.target.value);
@@ -298,7 +313,10 @@ const useIntakeObject = (
     ),
   });
 
-  const isNew = isUnknown && found === null;
+  // A code the screen was opened with is looked for before a new object's fields are offered.
+  const isNew =
+    found === null &&
+    (code === "" || code !== initialCode || looked === initialCode);
   const twins = useDuplicates(owner.name, owner.phone, isNew && taken === null);
   /** Typed anew, the owner is somebody else's again. */
   const typeOwner = (next: typeof owner): void => {
@@ -313,8 +331,13 @@ const useIntakeObject = (
       node: (
         <Field
           label={intake.codeLabel}
-          isRequired
+          isRequired={intake.isVehicle}
           error={fieldError(error, "code") ?? fieldError(error, "plate")}
+          {...(isImeiDoubted
+            ? {
+                hint: "Bu IMEI yanlış görünüyor; *#06# ile bakın. Böyle de kaydedebilirsiniz.",
+              }
+            : {})}
         >
           {(props) => (
             <Input
@@ -359,7 +382,8 @@ const useIntakeObject = (
             "Telefon",
             owner.phone,
             (phone) => typeOwner({ ...owner, phone }),
-            { type: "tel", placeholder: "0532 123 45 67" }
+            { type: "tel", placeholder: "0532 123 45 67" },
+            fieldError(error, "phone")
           ),
           ...(intake.isVehicle
             ? [
@@ -389,6 +413,7 @@ const useIntakeObject = (
                             label: row.name,
                           }))}
                           value={type}
+                          isDisabled={isLocked}
                           onChange={(next) => {
                             setMissing({});
                             setChosenType(next);
@@ -441,12 +466,27 @@ const useIntakeObject = (
               found.lastVisitOn === null
                 ? null
                 : `son geliş ${formatDate(found.lastVisitOn)}`,
-              found.openWorkOrders.length > 0
-                ? `açık ${lower("workOrder")} var (${String(found.openWorkOrders.length)})`
-                : null,
+              found.debt > 0 ? `borcu ${formatMoney(found.debt)}` : null,
             ]
               .filter(Boolean)
               .join(" · ")}
+            {isLocked
+              ? null
+              : found.openWorkOrders.map(({ id, code: jobCode }) => (
+                  <div key={id}>
+                    {`Bitmemiş ${lower("workOrder")} var: ${jobCode} `}
+                    <Button
+                      type="button"
+                      variant={UIVariant.SECONDARY}
+                      size={UISize.SMALL}
+                      onClick={() =>
+                        navigation.navigate({ view: "work-order", id })
+                      }
+                    >
+                      {`${sentenceOf(lower("workOrder.acc"))} aç`}
+                    </Button>
+                  </div>
+                ))}
           </Alert>
         </div>
         {notice?.(found)}
@@ -461,8 +501,9 @@ const useIntakeObject = (
     notices,
     reads: [typesRead],
     resolve,
+    refuse: setError,
   };
 };
 
-export type { FoundObject, IntakeObject };
+export type { FoundObject, IntakeObject, TakenObject };
 export { useIntakeObject };

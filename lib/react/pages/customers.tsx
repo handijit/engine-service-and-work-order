@@ -1438,7 +1438,7 @@ const ObjectPage = ({
     identity.isVehicle && profile.menu.includes("maintenance");
   // A tyre hotel takes a set in with its wizard (Takım kabul), the vehicle's plate filled in.
   const store = (code: string): void =>
-    navigation.navigate({ view: "intake", code });
+    navigation.navigate({ view: "intake", code, object: id });
   // A program without an intake keeps its devices' cards here: their type and own fields.
   const isDevice = profile.intake === undefined;
   const device = useDevice(isDevice ? id : null, round);
@@ -1505,8 +1505,7 @@ const ObjectPage = ({
             : {
                 nextStep: {
                   label: profile.intake.title,
-                  onClick: () =>
-                    navigation.navigate({ view: "intake", code: object.code }),
+                  onClick: () => store(object.code),
                 },
               })}
         actions={[

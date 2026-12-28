@@ -33,6 +33,8 @@ import { orderFlow } from "../order-flow";
 import { pastDay, pastJobs } from "../past-jobs";
 import { notFound } from "../world";
 import { shownCode } from "../object-card";
+import { callOf } from "../typed-customer";
+import { registerObject, TYPED_OBJECT } from "../typed-object";
 import type { SafekeepingPort, ServiceWorld } from "../world";
 
 const id = z.string().min(1);
@@ -64,7 +66,10 @@ const tire = z.object({
 const ITEM_TYPE = "safekeeping.item";
 const UNCOLLECTED_KIND = "safekeeping.uncollected";
 
-const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
+const safekeepingOperations = (
+  world: ServiceWorld,
+  ops: ModuleOps
+): ModuleOps => {
   const { safekeeping, stock } = world.services;
   const flow = orderFlow(world);
   const db = world.engine.context.db;
@@ -406,6 +411,8 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
         workOrder: id.optional(),
         account: id.optional(),
         object: id.optional(),
+        /** A vehicle not on record yet, registered with its owner in the same write. */
+        card: TYPED_OBJECT.optional(),
         type: z.string().min(1),
         label: z.string().min(1).optional(),
         description: z.string().optional(),
@@ -414,10 +421,17 @@ const safekeepingOperations = (world: ServiceWorld): ModuleOps => {
         bin: id.optional(),
         // A set brought in on a past day ("Kabul tarihi").
         receivedOn: pastDay.optional(),
+        /** What was asked and answered (`details.accept`, `details.refuse`). */
+        accept: z.array(z.string()).default([]),
       }),
       undo: undo.receive,
-      run: ({ receivedOn, ...input }) => {
-        const take = () => receive(input as Parameters<typeof receive>[0]);
+      run: ({ receivedOn, card, accept, ...input }) => {
+        const typed =
+          card === undefined
+            ? {}
+            : registerObject(world, callOf(ops), card, accept);
+        const take = () =>
+          receive({ ...input, ...typed } as Parameters<typeof receive>[0]);
         const past = pastJobs(world);
         const { receivedOn: day } = past.daysOf({ receivedOn });
         if (day === world.today()) return take();

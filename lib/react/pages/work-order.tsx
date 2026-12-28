@@ -25,6 +25,7 @@ import {
   formatDate,
   formatDateTime,
   formatMoney,
+  formatPhone,
   StatusBadge,
   Timeline,
   toast,
@@ -89,6 +90,8 @@ type Order = {
 
 type Head = JobHead & {
   readonly customer: { readonly phone: string | null };
+  /** Where the customer is; empty when it is not known. */
+  readonly address: string;
   readonly vehicle: {
     readonly make: string;
     readonly model: string;
@@ -836,6 +839,12 @@ const WorkOrderPage = ({
                         onOpen={open("customer", head.customer.id)}
                       />
                       {" · "}
+                      {head.customer.phone === null
+                        ? ""
+                        : `${formatPhone(head.customer.phone)} · `}
+                      {isField && head.address !== ""
+                        ? `${head.address} · `
+                        : ""}
                     </>
                   )}
                   {head.object === null ? null : (

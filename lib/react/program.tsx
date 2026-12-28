@@ -93,13 +93,15 @@ const screenOf = (
       if (profile.intake === undefined) return <TodayPage />;
       return profile.intake.receives === "tyre-set" ? (
         <TyreIntakeWizard
-          key={route.code ?? "new"}
+          key={route.object ?? route.code ?? "new"}
           {...(route.code === undefined ? {} : { code: route.code })}
+          {...(route.object === undefined ? {} : { object: route.object })}
         />
       ) : (
         <IntakeWizard
-          key={route.code ?? "new"}
+          key={route.object ?? route.code ?? "new"}
           {...(route.code === undefined ? {} : { code: route.code })}
+          {...(route.object === undefined ? {} : { object: route.object })}
         />
       );
     case "work-order-intake":

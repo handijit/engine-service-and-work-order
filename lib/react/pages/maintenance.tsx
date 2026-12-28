@@ -28,7 +28,7 @@ import {
 } from "../kit";
 import type { Page } from "../kit";
 import { MessageDialog, objectValues } from "../messages";
-import { ServiceRecordDialog } from "../record-dialog";
+import { AppointmentDialog } from "./appointment-dialog";
 import { customerPhoneColumn, RowActions } from "../row-parts";
 
 /** A row of Bakımı gelenler (`maintenance.due`). */
@@ -387,36 +387,19 @@ const BookingDialog = ({
   readonly label: string;
   readonly onClose: () => void;
   readonly onBooked: (appointment: string) => void;
-}): ReactElement | null => {
-  const { call } = useService();
-  // An appointment books an usta: the first one is offered (the user changes it).
-  const ustas = useLoad(
-    () =>
-      call<{ rows: { id: string }[] }>("planning.resource:list", {
-        filters: { status: ["in_service"] },
-        limit: 1,
-      }).then(
-        (page) => page.rows.map((row) => row.id),
-        () => []
-      ),
-    []
-  );
-  return ustas.data === null ? null : (
-    <ServiceRecordDialog
-      record="appointment"
-      fields={[
-        "starts_at",
-        "ends_at",
-        "resources",
-        "account",
-        "object",
-        "title",
-      ]}
-      initial={{ resources: ustas.data, account, object, title }}
+}): ReactElement => {
+  return (
+    <AppointmentDialog
+      start={{
+        whose:
+          object === null
+            ? { kind: "customer", id: account, label }
+            : { kind: "object", id: object, account, label },
+        title,
+      }}
       title={`Randevu ver · ${label}`}
-      submitLabel="Randevu ver"
       onClose={onClose}
-      onSaved={(saved) => onBooked(saved.id)}
+      onSaved={onBooked}
     />
   );
 };

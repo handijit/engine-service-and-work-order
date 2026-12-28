@@ -496,6 +496,25 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
     }),
   });
 
+  // An appointment moved takes the set's day with it; one deleted leaves its reminder waiting again.
+  world.registry.appointmentFollowers.push((appointment, day) => {
+    for (const { id: rowId } of db
+      .prepare(
+        `SELECT id FROM service_recall
+          WHERE appointment_id = ? AND status = 'booked' AND deleted_at IS NULL`
+      )
+      .all(appointment) as { id: string }[]) {
+      const raw = requiredRow(rowId);
+      if (raw.source_type === ITEM_SOURCE)
+        world.registry.safekeeping?.planOut(raw.source_id, day);
+      if (day === null)
+        rows.update(raw.id, raw.version, {
+          status: raw.invited_at === null ? "listed" : "invited",
+          appointment_id: null,
+        });
+    }
+  });
+
   const deferredOps = operationTable(world, "workorder", {
     "workorder.deferred.list": operation({
       input: z.object({

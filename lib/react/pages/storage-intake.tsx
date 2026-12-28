@@ -51,10 +51,12 @@ const KeptNotice = ({ object }: { readonly object: string }): ReactNode => {
  */
 const TyreIntakeWizard = ({
   code: initialCode,
+  object: initialObject,
 }: {
   readonly code?: string;
+  readonly object?: string;
 }): ReactElement => {
-  const { call, term, profile, print } = useService();
+  const { ask, call, term, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const intake = intakeOf(profile);
@@ -84,9 +86,9 @@ const TyreIntakeWizard = ({
   // The first free bin in pick order, until another is chosen.
   const bin = picked === undefined ? (bins[0]?.id ?? null) : picked.bin;
   const photos = useIntakePhotos("safekeeping.item", "tyre-photos");
-  const { isTouched, cells, notices, reads, resolve } = useIntakeObject(
+  const { isTouched, cells, notices, reads, resolve, refuse } = useIntakeObject(
     intake,
-    initialCode,
+    { code: initialCode, object: initialObject },
     {
       isLocked: received !== null,
       notice: (found) => (
@@ -105,14 +107,15 @@ const TyreIntakeWizard = ({
       if (received === null) {
         const found = await resolve();
         if (typeof found === "string") return found;
-        const owner = found.object.owner;
+        const owner = "card" in found ? undefined : found.found.object.owner;
         if (owner === null)
           return `${term("object")} kaydının sahibi yok; önce müşterisini seçin.`;
-        const taken = await call<{ id: string; label: string }>(
+        const taken = await ask<{ id: string; label: string }>(
           "safekeeping.item.receive",
           {
-            account: owner,
-            object: found.object.id,
+            ...("card" in found
+              ? { card: found.card }
+              : { account: owner, object: found.object }),
             type: "tire_set",
             pieces: Number(fields.pieces),
             description: [tire.size, tire.brand].filter(Boolean).join(" "),
@@ -121,6 +124,8 @@ const TyreIntakeWizard = ({
             ...past.days,
           }
         );
+        if (taken === undefined)
+          return "Kaydedilmedi. Düzeltip yeniden deneyin.";
         setReceived(taken);
         written.current = taken;
         setKept(fields);
@@ -146,6 +151,7 @@ const TyreIntakeWizard = ({
       return await photos.save(received.id);
     } catch (cause) {
       setError(cause);
+      refuse(cause);
       return sayError(cause);
     }
   };

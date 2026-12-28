@@ -20,6 +20,17 @@ const SERVICE_TEXTS = Object.freeze({
     "Görevi biten ilgili kişi silinmez; geçmiş kayıtlarda adı görünmeye devam eder.",
   mergeSameCard: "İki ayrı müşteri seçin.",
   phoneUnreadable: "Bu telefon numarası okunamadı.",
+  /** A name typed with a phone another customer has, or a name already on record. */
+  phoneOfAnother: "Bu numara kayıtlı: {name}. Aynı kişi mi?",
+  nameOnRecord: "Kayıtlı bir {name}{phone} var. Aynı kişi mi?",
+  ownerRequired: "Müşterinin adını ya da telefonunu yazın.",
+  /** Why the plan holds an hour that may be another's too. */
+  planBack: "İptal geri alındı",
+  planDone: "İş bitti",
+  busyAccepted: "Dolu olduğu bilinerek yazıldı",
+  busyAsked: "Yine de yazılsın mı?",
+  pastDayAsked: "Yazdığınız gün geçti: {day}. Doğru mu?",
+  lostWithoutReason: "Neden yazılmadı",
   formTemplateUnknown: "Bu kayıt için uygun form şablonu yok.",
   causeTooMany: "En çok 50 olası neden yazılabilir.",
   serviceIncomplete: "Hizmetin adını ve fiyatını yazın.",
@@ -111,7 +122,7 @@ const SERVICE_TEXTS = Object.freeze({
   sampleRefused: "Örnek veri yüklenemedi; hiçbir satır eklenmedi.",
   noResource:
     "Bu personel planda {lower:resource} olarak yok; önce Personel sayfasında onu plana ekleyin.",
-  appointmentRemoved: "Randevu silindi.",
+  appointmentNotFound: "Randevu bulunamadı; silinmiş olabilir.",
   uncollectedItem:
     "{label} etiketli emanet {days} gündür teslim alınmadı: sahibine haber verin",
   itemRemoved: "{term:custody} kaydı silindi.",
@@ -228,8 +239,6 @@ const SERVICE_TEXTS = Object.freeze({
   pastWorkDay: "İşin tarihi {date}",
   supportOver:
     "Bu {term:object} için destek süresi sürmüyor; ücretli olarak kabul edin.",
-  imeiInvalid:
-    "IMEI 15 haneli olmalı ve son hanesi tutmalı. IMEI'yi kutusundan ya da *#06# ile yeniden okuyun.",
   measurementObject:
     "Ölçüm girmek için iş emrine önce {term:object.acc} ekleyin.",
   measurementFields: "Bir ölçüm formu en çok yedi alan alır.",

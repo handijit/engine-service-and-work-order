@@ -94,6 +94,15 @@ const deviceOperations = (
 ): ModuleOps => {
   const { asset, party } = world.services;
   for (const type of types) asset.objectTypes.define(type.code, type.schema);
+  // A device whose number is gone is still taken in; a vehicle always has its plate. A type that
+  // has its answer keeps it.
+  if (world.isModuleOn("asset") && !world.isModuleOn("vehicle"))
+    for (const { code, name, identity } of asset.objectTypes.list())
+      if (identity.code.optional === undefined)
+        asset.objectTypes.define(code, {
+          name,
+          identity: { code: { label: identity.code.label, optional: true } },
+        });
   const setOwner = ownerSetter(world);
   const warranties = objectWarranties(world);
   const db = world.engine.context.db;
@@ -260,7 +269,7 @@ const deviceOperations = (
         version: z.number().int().min(1).optional(),
         type: id,
         owner: id.optional(),
-        code: z.string().trim().min(1),
+        code: z.string().trim(),
         name: z.string().trim().max(200).optional(),
         inServiceOn: day.nullable().optional(),
         warrantyEndsOn: day.nullable().optional(),

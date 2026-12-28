@@ -446,7 +446,7 @@ const PlanDialog = ({
   readonly onClose: () => void;
   readonly onPlanned: () => void;
 }): ReactElement => {
-  const { call, term } = useService();
+  const { ask, call, term } = useService();
   const [picked, setPicked] = useState<string | null>(null);
   const [typedStart, setTypedStart] = useState<string | null>(null);
   const [typedHours, setTypedHours] = useState<string | null>(null);
@@ -460,18 +460,35 @@ const PlanDialog = ({
   );
   const free = useLoad(
     () =>
-      call<{ technicians: Free[] }>("planning.suggestResource", { workOrder }),
+      call<{
+        technicians: Free[];
+        /** The job's own person and hour, when it is planned already. */
+        current: {
+          resource: string | null;
+          startsAt: string;
+          minutes: number;
+        } | null;
+      }>("planning.suggestResource", { workOrder }),
     [workOrder]
   );
   const technicians = free.data?.technicians ?? [];
-  // The first usta to come free, from then, until something else is chosen.
-  const technician = picked ?? technicians[0]?.resource.id ?? null;
+  const current = free.data?.current ?? null;
+  // A planned job keeps its person and hour; a new one is offered the first to come free.
+  const technician =
+    picked ?? current?.resource ?? technicians[0]?.resource.id ?? null;
   const startsAt =
     typedStart ??
+    current?.startsAt.slice(0, 16) ??
     onTheHour(
       technicians.find((row) => row.resource.id === technician)?.freeAt ?? ""
     );
-  const hours = typedHours ?? String(Math.max(1, planned.data ?? 1));
+  const hours =
+    typedHours ??
+    String(
+      current === null
+        ? Math.max(1, planned.data ?? 1)
+        : Math.ceil(current.minutes / 60)
+    );
   const submit = async (): Promise<void> => {
     const wholeHours = Number(hours.trim());
     if (technician === null) {
@@ -488,12 +505,16 @@ const PlanDialog = ({
     }
     setSaving(true);
     try {
-      await call("planning.assign", {
+      const done = await ask("planning.assign", {
         workOrder,
         resources: [technician],
         startsAt,
         durationMin: wholeHours * 60,
       });
+      if (done === undefined) {
+        setSaving(false);
+        return;
+      }
       toast.success(`İş planlandı: ${wallText(startsAt)}.`);
       onPlanned();
     } catch (cause) {

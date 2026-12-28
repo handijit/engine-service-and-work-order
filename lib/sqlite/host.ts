@@ -76,11 +76,14 @@ import { warrantySupportOperations } from "./modules/warranty-support";
 import { workOrderFieldOperations } from "./modules/work-order-fields";
 import { registerObjectCode } from "./object-card";
 import { createServiceWorld } from "./world";
+import type { ModuleOps } from "./operation";
 import type { ServiceWorld } from "./world";
 
 /** A module's operations over one open file. */
 type ModuleOperations = (
-  world: ServiceWorld
+  world: ServiceWorld,
+  /** Every module's channels, filled as the modules are built: called only when a channel runs. */
+  ops: ModuleOps
 ) => Readonly<Record<string, (input?: unknown) => unknown>>;
 
 /** What the data process takes of a program's sector package. */
@@ -255,14 +258,17 @@ const createServiceDataHost = ({
       });
       registerObjectCode(world);
       registerPackages(world);
-      const ops: Record<string, (input?: unknown) => unknown> = Object.assign(
-        {},
+      const ops: Record<string, (input?: unknown) => unknown> = {};
+      Object.assign(
+        ops,
         coreOperations(world, {
           settings: { ...SERVICE_SETTINGS, ...sector.settings },
           terms: sector.terms ?? {},
           earlierFile: () => earlierFile(dataDirectory(), databaseFile),
         }),
-        ...Object.values(BUILT_MODULES).map((operations) => operations(world))
+        ...Object.values(BUILT_MODULES).map((operations) =>
+          operations(world, ops)
+        )
       );
       // The modules that work through the others' operations: intake writes through the
       // owners', transfer reads the records' lists, the sample script writes through them, the

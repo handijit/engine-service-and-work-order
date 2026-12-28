@@ -1,4 +1,5 @@
 import { uniqueKey } from "@handijitcom/data";
+import { instantToZonedTime } from "@handijitcom/date";
 import { normalizePhone } from "@handijitcom/tr";
 import { createSequences, createStore } from "@handijitcom/data/sqlite";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
@@ -17,7 +18,6 @@ import {
 import type {
   PriorityRuleSpec,
   RequestGrade,
-  ServiceRefusalCode,
   TriageField,
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
@@ -30,11 +30,19 @@ import {
   readPage,
   searchClause,
 } from "@handijitcom/engine-kit/sqlite";
+import { shownCode } from "../object-card";
 import { SERVICE_TABLE } from "../schema";
 import { pastDay, pastJobs } from "../past-jobs";
+import { askBusy, askPastDay } from "../plan-questions";
+import {
+  callOf,
+  isNewCustomer,
+  knownCustomer,
+  typedCustomer,
+} from "../typed-customer";
 import { fieldOf } from "../values";
 import { notFound } from "../world";
-import type { ServiceWorld } from "../world";
+import type { JobMove, ServiceWorld } from "../world";
 import { SHOWN_GRADE_SQL } from "./request-today";
 
 type RequestRaw = {
@@ -126,6 +134,15 @@ const version = z.number().int().min(1);
 const instant = z.iso.datetime({ offset: true });
 const triage = z.record(z.string(), z.union([z.string(), z.boolean()]));
 const window = z.enum(["", "morning", "noon", "evening"]);
+/** What was asked and answered (`details.accept`, `details.refuse`). */
+const ACCEPT = z.array(z.string()).default([]);
+
+/** Who called, as written down; `account` once one on record is picked. */
+type CallerSaid = {
+  readonly name: string;
+  readonly phone: string;
+  readonly account?: string | undefined;
+};
 
 /** The sequence a call's number comes from: `TL-000001` (section 3.1, the call's number). */
 const REQUEST_SERIES = { key: "service.request", prefix: "TL-", width: 6 };
@@ -176,22 +193,7 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const sla = createSlaService(context.data);
   const sequences = createSequences(context.data);
 
-  /** Another module's channel: its row or value, its refusal thrown. */
-  const call = <T>(channel: string, input?: unknown): T => {
-    const answer = (
-      ops[channel] as (input?: unknown) => Record<string, unknown>
-    )(input);
-    if (answer.ok !== true)
-      throw serviceError(
-        answer.code as ServiceRefusalCode,
-        answer.message as string,
-        {
-          fields: answer.fields as { field: string; message: string }[],
-          details: answer.details as never,
-        }
-      );
-    return ("row" in answer ? answer.row : answer.value) as T;
-  };
+  const call = callOf(ops);
 
   if (world.isModuleOn("request"))
     // The program's rules over its triage (section 8 `priorityRules`), once per condition.
@@ -276,18 +278,22 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     ).name;
 
   const objectCodeOf = (objectId: string): string =>
-    (
-      db
-        .prepare("SELECT code FROM asset_object WHERE id = ?")
-        .get(objectId) as {
-        code: string;
-      }
-    ).code;
+    shownCode(
+      world,
+      objectId,
+      (
+        db
+          .prepare("SELECT code FROM asset_object WHERE id = ?")
+          .get(objectId) as { code: string }
+      ).code
+    );
 
   const workOrderOf = (
     raw: RequestRaw
   ): { readonly id: string; readonly code: string } | null =>
-    raw.converted_type === WORK_ORDER_TYPE && raw.converted_id !== null
+    raw.status === "converted" &&
+    raw.converted_type === WORK_ORDER_TYPE &&
+    raw.converted_id !== null
       ? {
           id: raw.converted_id,
           code: (
@@ -301,7 +307,9 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const quoteOf = (
     raw: RequestRaw
   ): { readonly id: string; readonly number: string | null } | null =>
-    raw.converted_type === QUOTE_RECORD && raw.converted_id !== null
+    raw.status === "converted" &&
+    raw.converted_type === QUOTE_RECORD &&
+    raw.converted_id !== null
       ? {
           id: raw.converted_id,
           number: (
@@ -357,10 +365,20 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
 
   const past = pastJobs(world);
 
-  /** A call that is still to be handled, else the refusal (a converted or lost call stays). */
-  const openRow = (rowId: string, stored: number): RequestRaw => {
+  /**
+   * A call that is still to be handled, else the refusal: a converted call stays. A customer who
+   * gave up may call again (`orLost`).
+   */
+  const openRow = (
+    rowId: string,
+    stored: number,
+    orLost = false
+  ): RequestRaw => {
     const raw = requiredRow(rowId);
-    if (!(OPEN_REQUEST_STATUSES as readonly string[]).includes(raw.status))
+    if (
+      !(OPEN_REQUEST_STATUSES as readonly string[]).includes(raw.status) &&
+      !(orLost && raw.status === "lost")
+    )
       throw serviceError("WRONG_STATUS", world.texts.requestClosed, {
         details: { reason: "requestClosed" },
       });
@@ -382,22 +400,97 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     return normalized;
   };
 
-  /** The customer a phone belongs to: the one account it names, else none. */
-  const accountByPhone = (phone: string): string | null => {
-    const found = world.services.party.contacts
-      .findByPhone(phone)
-      .map(
-        ({ contact }) =>
-          (
-            db
-              .prepare(
-                "SELECT id FROM party_account WHERE contact_id = ? AND deleted_at IS NULL"
-              )
-              .get(contact.id) as { id: string } | undefined
-          )?.id
+  /** The customer of what the caller said: the one on record, a new one at once if that was the answer. */
+  const callerOf = (
+    said: CallerSaid,
+    accept: readonly string[]
+  ): string | null => {
+    const typed = { ...said, account: said.account ?? undefined };
+    return isNewCustomer(accept)
+      ? typedCustomer(world, call, typed, accept)
+      : knownCustomer(world, call, typed, accept);
+  };
+
+  /** The customer's devices, the ones they own today. */
+  const ownedBy = (
+    account: string
+  ): readonly { readonly id: string; readonly name: string }[] =>
+    db
+      .prepare(
+        `SELECT o.id AS id, o.name AS name FROM asset_object o
+          WHERE o.deleted_at IS NULL AND (SELECT s.party_id FROM asset_ownership s
+            WHERE s.object_id = o.id AND s.role = 'owner' AND s.deleted_at IS NULL
+              AND s.to_date IS NULL ORDER BY s.from_date DESC LIMIT 1) = ?`
       )
-      .filter((account): account is string => account !== undefined);
-    return new Set(found).size === 1 ? (found[0] as string) : null;
+      .all(account) as { id: string; name: string }[];
+  /**
+   * The device on record a call is about: the customer's only one when none was said, and the one
+   * the words name. Any other words are another device's.
+   */
+  const deviceOnRecord = (
+    account: string | null,
+    device: string
+  ): string | null => {
+    const owned = account === null ? [] : ownedBy(account);
+    const said = device.toLocaleLowerCase("tr-TR");
+    const named =
+      said === ""
+        ? owned
+        : owned.filter(({ name }) => {
+            const known = name.toLocaleLowerCase("tr-TR");
+            return (
+              known !== "" && (known.includes(said) || said.includes(known))
+            );
+          });
+    return named.length === 1 ? (named[0] as { id: string }).id : null;
+  };
+  /** The kind of device the words name ("bosch buzdolabı"); null when they do not say. */
+  const typeSaid = (device: string): string | null => {
+    const said = device.toLocaleLowerCase("tr-TR");
+    // A vehicle is taken in by its plate, never from words.
+    const types = world.services.asset.objectTypes
+      .list()
+      .filter((type) => type.identity.code.optional === true)
+      .map(({ id: typeId, name }) => ({
+        typeId,
+        name: name.toLocaleLowerCase("tr-TR"),
+      }));
+    return (
+      (
+        types.find(({ name }) => said.includes(name)) ??
+        types.find(({ name }) => said.includes(name.split(" ")[0] as string)) ??
+        (types.length === 1 ? types[0] : undefined)
+      )?.typeId ?? null
+    );
+  };
+  /** The device of the call's job: the one on record, else the one said, registered. */
+  const deviceOf = (raw: RequestRaw, account: string): string | null => {
+    if (raw.object_id !== null || raw.device === "") return raw.object_id;
+    const known = deviceOnRecord(account, raw.device);
+    const type = known === null ? typeSaid(raw.device) : null;
+    return type === null
+      ? known
+      : call<{ id: string }>("asset.object:save", {
+          type,
+          code: "",
+          name: raw.device,
+          status: "active",
+          owner: account,
+        }).id;
+  };
+  /** The address said goes to the card of a customer who has none. */
+  const keepAddress = (account: string, address: string): void => {
+    if (address === "") return;
+    const card = call<{ version: number; address: string | null }>(
+      "party.account:get",
+      account
+    );
+    if ((card.address ?? "") === "")
+      call("party.account:save", {
+        id: account,
+        version: card.version,
+        address,
+      });
   };
 
   const requestOps = world.bridge(REQUEST as never, {
@@ -481,14 +574,17 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     };
   }
 
-  /** The customer of a call: its own, else a new customer from the caller. */
-  const customerOf = (raw: RequestRaw): string => {
-    if (raw.account_id !== null) return raw.account_id;
-    const account = call<{ id: string }>("party.account:save", {
-      name: raw.caller_name,
-      kind: "individual",
-      ...(raw.phone_e164 === "" ? {} : { phone: raw.phone_e164 }),
-    }).id;
+  /** The customer of a call: its own, else the one on record or a new one from the caller. */
+  const customerOf = (raw: RequestRaw, accept: readonly string[]): string => {
+    const account =
+      raw.account_id ??
+      typedCustomer(
+        world,
+        call,
+        { name: raw.caller_name, phone: raw.phone_e164 },
+        accept
+      );
+    keepAddress(account, raw.address);
     return account;
   };
 
@@ -496,15 +592,17 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   const openOrder = (
     raw: RequestRaw,
     type: string,
-    account: string
+    account: string,
+    object: string | null
   ): { readonly id: string; readonly code: string } => {
     const order = call<{ id: string; code: string }>(
       "workorder.work-order:save",
       {
         type,
         account,
-        ...(raw.object_id === null ? {} : { object: raw.object_id }),
-        complaint: [raw.device, raw.description]
+        ...(object === null ? {} : { object }),
+        // The device said that is no record of the program stays in the job's words.
+        complaint: [object === null ? raw.device : "", raw.description]
           .filter((part) => part !== "")
           .join(" · "),
       }
@@ -519,15 +617,38 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     raw: RequestRaw,
     type: string,
     account: string,
+    object: string | null,
     order: string
   ): RequestRaw =>
     rows.update(raw.id, raw.version, {
       account_id: account,
+      object_type: object === null ? null : OBJECT_ENTITY,
+      object_id: object,
       status: "converted",
       work_order_type_id: type,
       converted_type: WORK_ORDER_TYPE,
       converted_id: order,
       callback_due_at: null,
+    });
+
+  if (world.isModuleOn("request"))
+    // The call of a cancelled job waits for its job again; the job brought back takes it back.
+    world.registry.followers.push(({ workOrder, from, to }: JobMove) => {
+      if (to !== "cancelled" && from !== "cancelled") return;
+      const [raw] = rows.list({
+        where: "converted_type = ? AND converted_id = ?",
+        params: [WORK_ORDER_TYPE, workOrder],
+      });
+      if (raw === undefined) return;
+      if (to === "cancelled")
+        score([rows.update(raw.id, raw.version, { status: "new" })]);
+      else if (
+        (OPEN_REQUEST_STATUSES as readonly string[]).includes(raw.status)
+      )
+        rows.update(raw.id, raw.version, {
+          status: "converted",
+          callback_due_at: null,
+        });
     });
 
   return Object.assign(
@@ -553,6 +674,7 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           receivedOn: pastDay.optional(),
           deliveredOn: pastDay.optional(),
           type: id.optional(),
+          accept: ACCEPT,
         }),
         undo: "Çağrı kaydedildi",
         run: (input) => {
@@ -567,24 +689,9 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             });
           const today = world.today();
           const phone = input.phone === "" ? "" : phoneOf(input.phone);
-          const account =
-            input.account ?? (phone === "" ? null : accountByPhone(phone));
-          // A known customer's only device is the call's (its job, its measurements, its
-          // history); with several, the call names it in words and the job takes it later.
-          const owned =
-            account === null
-              ? []
-              : (db
-                  .prepare(
-                    `SELECT o.id AS id FROM asset_object o
-                      WHERE o.deleted_at IS NULL AND (SELECT s.party_id FROM asset_ownership s
-                        WHERE s.object_id = o.id AND s.role = 'owner' AND s.deleted_at IS NULL
-                          AND s.to_date IS NULL ORDER BY s.from_date DESC LIMIT 1) = ?`
-                  )
-                  .all(account) as { id: string }[]);
+          const account = callerOf({ ...input, phone }, input.accept);
           const object =
-            input.object ??
-            (owned.length === 1 ? (owned[0] as { id: string }).id : undefined);
+            input.object ?? deviceOnRecord(account, input.device) ?? undefined;
           const number = sequences.next(REQUEST_SERIES.key, {
             prefix: REQUEST_SERIES.prefix,
             width: REQUEST_SERIES.width,
@@ -637,12 +744,57 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             return { id: saved.id, code: saved.code, workOrder: null };
           // The customer is made (or read) as of today, before the work of the past day.
           const type = input.type as string;
-          const customer = customerOf(saved);
+          const customer = customerOf(saved, input.accept);
+          const device = deviceOf(saved, customer);
           const order = past.enter(days, () =>
-            openOrder(saved, type, customer)
+            openOrder(saved, type, customer, device)
           );
-          turnInto(saved, type, customer, order.id);
+          turnInto(saved, type, customer, device, order.id);
           return { id: saved.id, code: saved.code, workOrder: order.id };
+        },
+      }),
+      // What was written down is put right, as one form: another name or phone is another caller.
+      "request.edit": operation({
+        input: z.object({
+          id,
+          version,
+          account: id.optional(),
+          name: z.string().trim().min(1).max(200),
+          phone: z.string().trim().default(""),
+          address: z.string().trim().max(500).default(""),
+          device: z.string().trim().max(200).default(""),
+          description: z.string().trim().min(1).max(2000),
+          window: window.default(""),
+          accept: ACCEPT,
+        }),
+        undo: "Çağrı düzeltildi",
+        run: ({ id: rowId, version: stored, accept, ...input }) => {
+          const raw = openRow(rowId, stored);
+          const phone = input.phone === "" ? "" : phoneOf(input.phone);
+          const isSameCaller =
+            input.account === undefined &&
+            input.name === raw.caller_name &&
+            phone === raw.phone_e164;
+          const account = isSameCaller
+            ? raw.account_id
+            : callerOf({ ...input, phone }, accept);
+          const object =
+            account === raw.account_id && input.device === raw.device
+              ? raw.object_id
+              : deviceOnRecord(account, input.device);
+          return {
+            version: rows.update(raw.id, raw.version, {
+              account_id: account,
+              caller_name: input.name,
+              phone_e164: phone,
+              address: input.address,
+              device: input.device,
+              object_type: object === null ? null : OBJECT_ENTITY,
+              object_id: object,
+              description: input.description,
+              requested_window: input.window,
+            }).version,
+          };
         },
       }),
       "request.queue": operation({
@@ -762,10 +914,16 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         },
       }),
       "request.callback.add": operation({
-        input: z.object({ id, version, dueAt: instant }),
+        input: z.object({ id, version, dueAt: instant, accept: ACCEPT }),
         undo: "Geri aranacak",
-        run: ({ id: rowId, version: stored, dueAt }) => {
+        run: ({ id: rowId, version: stored, dueAt, accept }) => {
           const raw = openRow(rowId, stored);
+          askPastDay(
+            world,
+            instantToZonedTime(Date.parse(dueAt), { timeZone: world.timeZone })
+              .date,
+            accept
+          );
           return {
             version: rows.update(raw.id, raw.version, {
               status: "callback",
@@ -791,18 +949,32 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         input: z.object({
           id,
           version,
-          reason: z.string().trim().min(1).max(500),
+          reason: z.string().trim().max(500).default(""),
         }),
-        undo: "Çağrı kaybedildi",
+        undo: "Müşteri vazgeçti",
         run: ({ id: rowId, version: stored, reason }) => {
           const raw = openRow(rowId, stored);
           return {
             version: rows.update(raw.id, raw.version, {
               status: "lost",
-              lost_reason: reason,
+              lost_reason:
+                reason === "" ? world.texts.lostWithoutReason : reason,
               callback_due_at: null,
             }).version,
           };
+        },
+      }),
+      "request.reopen": operation({
+        input: z.object({ id, version }),
+        undo: "Çağrı yeniden açıldı",
+        run: ({ id: rowId, version: stored }) => {
+          const raw = openRow(rowId, stored, true);
+          const saved = rows.update(raw.id, raw.version, {
+            status: "new",
+            lost_reason: "",
+          });
+          score([saved]);
+          return { version: saved.version };
         },
       }),
       "request.convert": operation({
@@ -812,7 +984,8 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           type: id,
           plan: z
             .object({
-              resource: id,
+              /** Without one the job waits on the plan's list for its person. */
+              resource: id.nullable().default(null),
               startsAt: z
                 .string()
                 .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/),
@@ -823,26 +996,33 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
                 .max(24 * 60),
             })
             .optional(),
+          accept: ACCEPT,
         }),
         undo: "Çağrı servis fişine döndü",
-        run: ({ id: rowId, version: stored, type, plan }) => {
-          const raw = openRow(rowId, stored);
-          const account = customerOf(raw);
-          const order = openOrder(raw, type, account);
+        run: ({ id: rowId, version: stored, type, plan, accept }) => {
+          const raw = openRow(rowId, stored, true);
+          if (plan !== undefined)
+            askPastDay(world, plan.startsAt.slice(0, 10), accept);
+          const account = customerOf(raw, accept);
+          const device = deviceOf(raw, account);
+          const order = openOrder(raw, type, account, device);
           const planned =
             plan === undefined
               ? null
-              : (
-                  world.registry.planning.assign as NonNullable<
-                    typeof world.registry.planning.assign
-                  >
-                )({
-                  workOrder: order.id,
-                  resources: [plan.resource],
-                  startsAt: plan.startsAt,
-                  durationMin: plan.durationMin,
-                });
-          const saved = turnInto(raw, type, account, order.id);
+              : askBusy(world, accept, (override) =>
+                  (
+                    world.registry.planning.assign as NonNullable<
+                      typeof world.registry.planning.assign
+                    >
+                  )({
+                    workOrder: order.id,
+                    resources: plan.resource === null ? [] : [plan.resource],
+                    startsAt: plan.startsAt,
+                    durationMin: plan.durationMin,
+                    ...(override === undefined ? {} : { override }),
+                  })
+                );
+          const saved = turnInto(raw, type, account, device, order.id);
           return {
             version: saved.version,
             workOrder: { id: order.id, code: order.code },
@@ -853,11 +1033,11 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       // A call that asks for a price first (a klima montajı, a replacement): its quote, the
       // call's customer (made from the caller when new) and what was said as its subject.
       "request.quote": operation({
-        input: z.object({ id, version }),
+        input: z.object({ id, version, accept: ACCEPT }),
         undo: "Çağrı teklife döndü",
-        run: ({ id: rowId, version: stored }) => {
-          const raw = openRow(rowId, stored);
-          const account = customerOf(raw);
+        run: ({ id: rowId, version: stored, accept }) => {
+          const raw = openRow(rowId, stored, true);
+          const account = customerOf(raw, accept);
           const quote = call<{ id: string }>("sales.quote.create", {
             account,
             subject: [raw.device, raw.description]

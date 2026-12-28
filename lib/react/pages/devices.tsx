@@ -164,7 +164,6 @@ const DeviceDialog = ({
     if (type === undefined) return;
     const found: Record<string, string> = {};
     if (owner === null) found.owner = "Müşteriyi seçin.";
-    if (code.trim() === "") found.code = `${type.identityLabel} yazın.`;
     const values: Record<string, unknown> = {};
     for (const field of type.fields) {
       const text = (custom[field.key] ?? "").trim();
@@ -262,8 +261,7 @@ const DeviceDialog = ({
         <FormGridItem span={6}>
           <Field
             label={type?.identityLabel ?? "Seri no"}
-            isRequired
-            {...(errors.code === undefined ? {} : { error: errors.code })}
+            hint="Yoksa boş bırakın."
           >
             {(props) => (
               <Input

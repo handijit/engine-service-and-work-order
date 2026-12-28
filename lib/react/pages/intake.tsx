@@ -41,7 +41,7 @@ type Finished = {
   }[];
 };
 const TYPE_PROBLEM = "İş türünü seçin.";
-const METER_PROBLEM = "Kilometreyi düzeltin.";
+const ANSWER_PROBLEM = "Kaydedilmedi. Düzeltip yeniden deneyin.";
 
 /** A complaint category of the setting's list (`intake.complaintCategories`). */
 type Category = { readonly code: string; readonly label: string };
@@ -60,9 +60,11 @@ type WorkType = {
  */
 const IntakeWizard = ({
   code: initialCode,
+  object: initialObject,
   intake: given,
 }: {
   readonly code?: string;
+  readonly object?: string;
   /** The intake drawn (İş emirleri's "Yeni …" of a tyre hotel); default the profile's. */
   readonly intake?: ServiceIntake;
 }): ReactElement => {
@@ -132,22 +134,23 @@ const IntakeWizard = ({
   });
   // Save was pressed: a work type still missing is said on its field too.
   const [isTypeAsked, setTypeAsked] = useState(false);
-  const { found, isTouched, cells, notices, reads, resolve } = useIntakeObject(
-    intake,
-    initialCode,
-    {
-      isLocked: isOpen,
-      // A device back within its last repair's support period (a program with `warranty`).
-      notice: (object) =>
-        object.support?.isActive === true ? (
-          <div className="hd-service-wide">
-            <Alert tone="info" testId="intake-support">
-              {`Destek süresi sürüyor: ${supportText(object.support)}. Aynı arıza için geldiyse Garantili dönüş'ü işaretleyin; ücret alınmaz.`}
-            </Alert>
-          </div>
-        ) : null,
-    }
-  );
+  const { found, isTouched, cells, notices, reads, resolve, refuse } =
+    useIntakeObject(
+      intake,
+      { code: initialCode, object: initialObject },
+      {
+        isLocked: isOpen,
+        // A device back within its last repair's support period (a program with `warranty`).
+        notice: (object) =>
+          object.support?.isActive === true ? (
+            <div className="hd-service-wide">
+              <Alert tone="info" testId="intake-support">
+                {`Destek süresi sürüyor: ${supportText(object.support)}. Aynı arıza için geldiyse Garantili dönüş'ü işaretleyin; ücret alınmaz.`}
+              </Alert>
+            </div>
+          ) : null,
+      }
+    );
 
   const support = found?.support?.isActive === true ? found.support : null;
   const isSupportReturn = support !== null && returnOf === support.workOrder.id;
@@ -155,8 +158,8 @@ const IntakeWizard = ({
   const type = isSupportReturn ? support.workOrder.type : picked;
   const fields = intake.fields ?? [];
   /**
-   * The check of the button: the object found or registered, the work order opened, its photos
-   * attached. Each is done once: after a cut save it goes on from where it stopped.
+   * The check of the button: the work order opened in one write with its object and customer (new
+   * ones registered by it), then its photos. After a cut save only the photos are tried again.
    */
   const accept = async (): Promise<string | null> => {
     if (finished !== null) return photos.save(finished.workOrder.id);
@@ -173,7 +176,9 @@ const IntakeWizard = ({
     if (typeof object === "string") return object;
     try {
       const opened = await ask<Finished>("intake.finish", {
-        object: object.object.id,
+        ...("card" in object
+          ? { card: object.card }
+          : { object: object.object }),
         type,
         ...(complaint.trim() === "" ? {} : { complaint: complaint.trim() }),
         ...(category === null ? {} : { complaintCategory: category }),
@@ -184,13 +189,14 @@ const IntakeWizard = ({
         ...(isSupportReturn ? { supportReturn: true } : {}),
         ...past.days,
       });
-      // The kilometres asked about are to be written again.
-      if (opened === undefined) return METER_PROBLEM;
+      // Answered "Düzelt": what was asked about is to be written again.
+      if (opened === undefined) return ANSWER_PROBLEM;
       setFinished(opened);
       written.current = opened;
       return await photos.save(opened.workOrder.id);
     } catch (cause) {
       setError(cause);
+      refuse(cause);
       return sayError(cause);
     }
   };

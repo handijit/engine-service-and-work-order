@@ -65,9 +65,12 @@ const plateOf = (world: ServiceWorld, objectId: string): string | undefined => {
   return (read.get(objectId) as { code: string } | undefined)?.code;
 };
 
+/** A device taken in without its number (domain-asset reads the words back as none). */
+const NO_CODE = "Seri no yok";
+
 /**
  * An object's identity as it is shown: a vehicle's plate as its card shows it, any other code as
- * kept. Every screen and document that names an object takes it from here.
+ * kept, and that there is none of a device without one. Every screen and document that names an object takes it from here.
  */
 const shownCode = (
   world: ServiceWorld,
@@ -75,7 +78,7 @@ const shownCode = (
   code: string
 ): string => {
   const plate = plateOf(world, objectId);
-  return plate === undefined ? code : formatPlate(plate);
+  return plate === undefined ? code || NO_CODE : formatPlate(plate);
 };
 
 /** The object's card (see `ObjectCard`); null for an object that is not there. */

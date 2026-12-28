@@ -21,9 +21,12 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { fieldOf, textOf } from "../values";
 import { orderStatusSql } from "../order-flow";
+import { askBusy, askPastDay } from "../plan-questions";
+import { callOf, TYPED_CUSTOMER, typedCustomer } from "../typed-customer";
 import { plannedLoad } from "../planned-load";
 import { notFound } from "../world";
-import type { PlanAssignment, ServiceWorld } from "../world";
+import type { JobMove, PlanAssignment, ServiceWorld } from "../world";
+import { jobAddress } from "../job-address";
 import { shownCode } from "../object-card";
 import { PERSON } from "./staff";
 
@@ -60,6 +63,31 @@ const inFormNames = <T>(work: () => T): T => {
   }
 };
 
+/** The least a done job shows on the plan, when it ended before its hour. */
+const LEAST_MINUTES = 15;
+
+/** The hours a job that can wait is offered in. */
+const DAY_STARTS = "09:00";
+const DAY_ENDS = "18:00";
+
+const minutesBetween = (from: string, to: string): number =>
+  (Date.parse(`${to}Z`) - Date.parse(`${from}Z`)) / 60_000;
+
+/**
+ * The first whole hour on or after a wall-clock time a job may be offered at: any for an urgent
+ * one, the working day's for the rest.
+ */
+const workingHour = (wallTime: string, isUrgent: boolean): string => {
+  const hour = wallTime.endsWith(":00")
+    ? wallTime
+    : `${addMinutes(wallTime, 60).slice(0, 13)}:00`;
+  if (isUrgent) return hour;
+  const day = hour.slice(0, 10);
+  const time = hour.slice(11);
+  if (time >= DAY_ENDS) return `${addDays(day, 1)}T${DAY_STARTS}`;
+  return time < DAY_STARTS ? `${day}T${DAY_STARTS}` : hour;
+};
+
 /** The states of a job that is over: it leaves the plan. */
 const OVER: readonly string[] = ["delivered", "closed", "cancelled"];
 
@@ -75,7 +103,8 @@ const APPOINTMENT_TYPE = "scheduling.appointment";
  * (its plan entry, its planned times), the ustas who come
  * free first (a broken one never) and the candidates for the work of someone who could not come.
  */
-const planningOperations = (world: ServiceWorld): ModuleOps => {
+const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
+  const call = callOf(ops);
   const { scheduling, employees, workOrders } = world.services;
   const db = world.engine.context.db;
   const load = plannedLoad(world);
@@ -208,6 +237,14 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       return null;
     }
   };
+  /** What an appointment was given for follows it to its new day, or waits again (null). */
+  const appointmentMoved = (
+    appointmentId: string,
+    startsAt: string | null
+  ): void => {
+    for (const follow of world.registry.appointmentFollowers)
+      follow(appointmentId, startsAt === null ? null : startsAt.slice(0, 10));
+  };
   const appointmentOps = world.bridge(APPOINTMENT as never, {
     list: ({ search, filters, offset, limit }) => {
       const resource = Array.isArray(filters.resource)
@@ -222,14 +259,19 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
       const found = (
         db
           .prepare(
-            `SELECT id, title FROM scheduling_appointment
-             WHERE deleted_at IS NULL
-               AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(resources)
+            `SELECT v.id AS id, v.title AS title, c.name AS customer, c.phone_e164 AS phone,
+               service_object_code(o.id, o.code) AS object
+             FROM scheduling_appointment v
+             LEFT JOIN party_account a ON a.id = v.account_id
+             LEFT JOIN party_contact c ON c.id = a.contact_id
+             LEFT JOIN asset_object o ON o.id = v.subject_id
+             WHERE v.deleted_at IS NULL
+               AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(v.resources)
                  WHERE json_extract(value, '$.resourceId') = ?))
-               ${statuses.length === 0 ? "" : `AND status IN (${statuses.map(() => "?").join(", ")})`}
+               ${statuses.length === 0 ? "" : `AND v.status IN (${statuses.map(() => "?").join(", ")})`}
                ${filters.today === true ? `AND ${TODAYS_APPOINTMENTS_SQL}` : ""}
-             ORDER BY ends_at < ?, CASE WHEN ends_at < ? THEN '' ELSE starts_at END,
-               starts_at DESC, id`
+             ORDER BY v.ends_at < ?, CASE WHEN v.ends_at < ? THEN '' ELSE v.starts_at END,
+               v.starts_at DESC, v.id`
           )
           .all(
             resource ?? null,
@@ -238,8 +280,16 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
             ...(filters.today === true ? [today] : []),
             today,
             today
-          ) as { id: string; title: string | null }[]
-      ).filter((row) => findsText([row.title], search));
+          ) as {
+          id: string;
+          title: string | null;
+          customer: string | null;
+          phone: string | null;
+          object: string | null;
+        }[]
+      ).filter((row) =>
+        findsText([row.title, row.customer, row.object, row.phone], search)
+      );
       return {
         rows: found
           .slice(offset, offset + limit)
@@ -266,6 +316,8 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
             resources: ((value("resources") as string[] | null) ?? []).map(
               (resourceId) => ({ resourceId })
             ),
+            // Who does it may be chosen later.
+            unassigned: true,
             title: textOf(value("title")) || null,
             accountId: value("account") as string | null,
             subjectType: object === null ? null : "asset.object",
@@ -279,6 +331,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
           ? save()
           : load.change({ type: APPOINTMENT_TYPE, id: previous.id }, save)
       );
+      if (previous !== null) appointmentMoved(saved.id, saved.startsAt);
       const workOrder = value("work_order") as string | null;
       if (workOrder !== null && workOrder !== saved.linkId)
         scheduling.appointments.link(
@@ -289,20 +342,66 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
         );
       return saved.id;
     },
-    // An appointment is never deleted: it is cancelled and stays in the day's history.
-    remove: ({ id: appointmentId }) => {
+    // One written by mistake leaves the plan; what it answered (a reminder) waits again.
+    remove: ({ id: appointmentId, version }) => {
       load.change({ type: APPOINTMENT_TYPE, id: appointmentId }, () =>
-        scheduling.appointments.cancel(
-          appointmentId,
-          world.texts.appointmentRemoved
-        )
+        scheduling.appointments.remove(appointmentId, version)
       );
+      appointmentMoved(appointmentId, null);
     },
   });
+
+  /** Whose an appointment or a job is and what it is about, as a list and the calendar read them. */
+  const namesOf = (
+    account: string | null,
+    object: string | null
+  ): {
+    readonly customer: string;
+    readonly phone: string;
+    readonly plate: string;
+  } => {
+    const who =
+      account === null
+        ? undefined
+        : (db
+            .prepare(
+              `SELECT c.name AS name, c.phone_e164 AS phone FROM party_account a
+                 JOIN party_contact c ON c.id = a.contact_id WHERE a.id = ?`
+            )
+            .get(account) as { name: string; phone: string });
+    return {
+      customer: who?.name ?? "",
+      phone: who?.phone ?? "",
+      plate:
+        object === null
+          ? ""
+          : shownCode(
+              world,
+              object,
+              (
+                db
+                  .prepare("SELECT code FROM asset_object WHERE id = ?")
+                  .get(object) as { code: string }
+              ).code
+            ),
+    };
+  };
+  const ownerOf = (object: string): string | null =>
+    call<{ rows: readonly { ownerId: string | null }[] }>(
+      "workorder.view.objects",
+      { id: object }
+    ).rows[0]?.ownerId ?? null;
 
   const requiredOrder = (orderId: string): WorkOrder =>
     workOrders.getWorkOrder({ id: orderId }) ??
     notFound(world, "workOrder", "workOrderNotFound");
+  const addressOf = (order: WorkOrder): string =>
+    jobAddress(world, {
+      locationId: order.locationId,
+      originType: order.originType,
+      originId: order.originId,
+      account: order.customerAccountId as string,
+    });
   const planOf = (orderId: string) =>
     scheduling.plan.list({ ownerType: WORK_ORDER_TYPE, ownerId: orderId })[0];
 
@@ -313,7 +412,7 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
     startsAt,
     durationMin,
     override,
-  }: PlanAssignment): string => {
+  }: PlanAssignment): string | null => {
     const order = requiredOrder(workOrder);
     const endsAt = addMinutes(startsAt, durationMin);
     const previous = planOf(order.id);
@@ -332,20 +431,80 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
         },
         override === undefined ? {} : { override: { reason: override } }
       );
+    // A job without its person yet keeps its day and waits in the pool.
     const entry =
-      previous === undefined
-        ? save()
-        : load.change({ type: PLAN_TYPE, id: previous.id }, save);
+      resources.length === 0
+        ? null
+        : previous === undefined
+          ? save()
+          : load.change({ type: PLAN_TYPE, id: previous.id }, save);
     workOrders.updateWorkOrder({
       id: order.id,
       version: order.version,
       plannedStart: startsAt,
       plannedEnd: endsAt,
     });
-    return entry.id;
+    return entry?.id ?? null;
+  };
+  /** The entry a cancelled job left the plan with. */
+  const leftPlan = db.prepare(
+    `SELECT starts_at AS startsAt, ends_at AS endsAt, title, resources FROM scheduling_plan
+      WHERE owner_type = ? AND owner_id = ? AND deleted_at IS NOT NULL
+      ORDER BY deleted_at DESC, id DESC LIMIT 1`
+  );
+  /** A job's hours follow it: a cancelled one frees them, one brought back has them again, a done one keeps none ahead. */
+  const follow = ({ workOrder, from, to }: JobMove): void => {
+    const entry = planOf(workOrder);
+    if (to === "cancelled") {
+      if (entry !== undefined)
+        load.change({ type: PLAN_TYPE, id: entry.id }, () => {
+          scheduling.plan.remove(entry.id, entry.version);
+        });
+    } else if (from === "cancelled") {
+      const left = leftPlan.get(WORK_ORDER_TYPE, workOrder) as
+        | { startsAt: string; endsAt: string; title: string; resources: string }
+        | undefined;
+      // An earlier version left a cancelled job on the plan.
+      if (entry === undefined && left !== undefined)
+        scheduling.plan.save(
+          {
+            ownerType: WORK_ORDER_TYPE,
+            ownerId: workOrder,
+            title: left.title,
+            startsAt: left.startsAt,
+            endsAt: left.endsAt,
+            resources: JSON.parse(left.resources) as { resourceId: string }[],
+          },
+          { override: { reason: world.texts.planBack } }
+        );
+    } else if (
+      to === "completed" &&
+      entry !== undefined &&
+      entry.endsAt > now() &&
+      !world.isPastDelivered()
+    ) {
+      const endsAt = now();
+      const latest = addMinutes(endsAt, -LEAST_MINUTES);
+      load.change({ type: PLAN_TYPE, id: entry.id }, () =>
+        scheduling.plan.save(
+          {
+            id: entry.id,
+            version: entry.version,
+            ownerType: WORK_ORDER_TYPE,
+            ownerId: workOrder,
+            title: entry.title,
+            startsAt: entry.startsAt < latest ? entry.startsAt : latest,
+            endsAt,
+            resources: entry.resources,
+          },
+          { override: { reason: world.texts.planDone } }
+        )
+      );
+    }
   };
   if (world.isModuleOn("planning")) {
     world.registry.planning.assign = assign;
+    world.registry.followers.push(follow);
     world.registry.tiles.push({
       id: "planning.today",
       module: "planning",
@@ -453,13 +612,52 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
           (isWorkshop.get(orderId) as { workshop: number }).workshop === 1
             ? "workshop"
             : "field";
-        const items = board.items.map((item) => ({
-          ...item,
-          workOrder:
-            item.ownerType === PLAN_TYPE
-              ? scheduling.plan.get(item.ownerId).ownerId
-              : null,
-        }));
+        const items = [
+          ...board.items.map((item) => {
+            const order =
+              item.ownerType === PLAN_TYPE
+                ? requiredOrder(scheduling.plan.get(item.ownerId).ownerId)
+                : null;
+            const visit = order === null ? appointmentOf(item.ownerId) : null;
+            return {
+              ...item,
+              workOrder: order?.id ?? null,
+              // A job is told by its state; one done or handed over is not moved any more.
+              isDone:
+                order !== null &&
+                (order.status === "completed" || OVER.includes(order.status)),
+              ...namesOf(
+                order?.customerAccountId ?? visit?.accountId ?? null,
+                order?.objectId ?? visit?.subjectId ?? null
+              ),
+              address: order === null ? "" : addressOf(order),
+            };
+          }),
+          // An appointment nobody was chosen for yet holds no one's hours: it has its own column.
+          ...(resources === undefined
+            ? scheduling.appointments
+                .list({
+                  from: `${from}T00:00`,
+                  to: `${addDays(to, 1)}T00:00`,
+                })
+                .filter(
+                  (visit) =>
+                    visit.resources.length === 0 && visit.status !== "cancelled"
+                )
+                .map((visit) => ({
+                  ownerType: APPOINTMENT_TYPE,
+                  ownerId: visit.id as string,
+                  resourceId: null,
+                  startsAt: visit.startsAt,
+                  endsAt: visit.endsAt,
+                  title: visit.title,
+                  workOrder: null,
+                  isDone: false,
+                  ...namesOf(visit.accountId, visit.subjectId),
+                  address: "",
+                }))
+            : []),
+        ];
         return {
           resources: board.resources.map(resourceRow),
           // A plan entry's holding names its work order; an appointment's is the appointment
@@ -483,6 +681,176 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
         };
       },
     }),
+    /** The appointments as their list shows them: whose, which object, who does it. */
+    "planning.appointments": operation({
+      input: z.object({
+        /** One alone (opened on the calendar). */
+        id: id.optional(),
+        search: z.string().default(""),
+        today: z.boolean().default(false),
+        offset: z.number().int().min(0).default(0),
+        limit: z.number().int().min(1).default(100),
+      }),
+      run: ({ id: appointmentId, today, ...asked }) => {
+        const page =
+          appointmentId === undefined
+            ? call<{ rows: readonly RecordServiceRow[]; total: number }>(
+                "planning.appointment:list",
+                { ...asked, ...(today ? { filters: { today: true } } : {}) }
+              )
+            : {
+                rows: [
+                  call<RecordServiceRow>(
+                    "planning.appointment:get",
+                    appointmentId
+                  ),
+                ],
+                total: 1,
+              };
+        return {
+          rows: page.rows.map((row) => ({
+            ...row,
+            ...namesOf(
+              row.account as string | null,
+              row.object as string | null
+            ),
+            resourceNames: (row.resources as string[])
+              .map((resourceId) => resourceOf(resourceId)?.name)
+              .filter(Boolean)
+              .join(", "),
+          })),
+          total: page.total,
+        };
+      },
+    }),
+    /**
+     * An appointment as one form: the customer on record or typed (as at intake), the object, the
+     * hours and who does it, or nobody yet.
+     */
+    "planning.appointment.write": operation({
+      input: z.object({
+        id: id.optional(),
+        version: z.number().int().optional(),
+        startsAt: wall,
+        durationMin: z
+          .number()
+          .int()
+          .min(1)
+          .max(24 * 60),
+        resource: id.nullable(),
+        customer: TYPED_CUSTOMER.nullable().default(null),
+        object: id.nullable().default(null),
+        title: z.string().trim().max(200).default(""),
+        note: z.string().trim().max(2000).default(""),
+        accept: z.array(z.string()).default([]),
+      }),
+      undo: "Randevu yazıldı",
+      run: ({
+        id: appointmentId,
+        version,
+        startsAt,
+        durationMin,
+        resource,
+        customer,
+        object,
+        title,
+        note,
+        accept,
+      }) => {
+        const before =
+          appointmentId === undefined
+            ? null
+            : (appointmentOf(appointmentId) ??
+              notFound(world, "appointment", "appointmentNotFound"));
+        if (before?.startsAt.slice(0, 10) !== startsAt.slice(0, 10))
+          askPastDay(world, startsAt.slice(0, 10), accept);
+        const account =
+          customer === null
+            ? object === null
+              ? null
+              : ownerOf(object)
+            : typedCustomer(world, call, customer, accept);
+        // Who else was given to it stays while the first is not changed.
+        const kept = before?.resources.map((use) => use.resourceId) ?? [];
+        const resources =
+          resource === null ? [] : kept[0] === resource ? kept : [resource];
+        return {
+          id: askBusy(
+            world,
+            accept,
+            (override) =>
+              call<{ id: string }>("planning.appointment:save", {
+                ...(before === null
+                  ? {}
+                  : { id: before.id, version: version ?? before.version }),
+                starts_at: startsAt,
+                ends_at: addMinutes(startsAt, durationMin),
+                resources,
+                account,
+                object,
+                title,
+                note,
+                ...(override === undefined
+                  ? {}
+                  : { override_reason: override }),
+              }).id
+          ),
+        };
+      },
+    }),
+    /** Another hour, or another person's column: as long as it was. */
+    "planning.appointment.move": operation({
+      input: z.object({
+        id,
+        startsAt: wall,
+        endsAt: wall.optional(),
+        /** The one it goes to, and the one it is taken from when it holds several. */
+        resource: id.nullable().optional(),
+        from: id.nullable().optional(),
+        accept: z.array(z.string()).default([]),
+      }),
+      undo: "Randevu taşındı",
+      run: ({
+        id: appointmentId,
+        startsAt,
+        endsAt,
+        resource,
+        from,
+        accept,
+      }) => {
+        const before =
+          appointmentOf(appointmentId) ??
+          notFound(world, "appointment", "appointmentNotFound");
+        if (before.startsAt.slice(0, 10) !== startsAt.slice(0, 10))
+          askPastDay(world, startsAt.slice(0, 10), accept);
+        const held = before.resources.map((use) => use.resourceId as string);
+        const resources =
+          resource === undefined
+            ? held
+            : [
+                ...new Set(
+                  [...held.filter((each) => each !== from), resource].filter(
+                    (each) => each !== null
+                  )
+                ),
+              ];
+        return askBusy(world, accept, (override) => ({
+          id: call<{ id: string }>("planning.appointment:save", {
+            id: before.id,
+            version: before.version,
+            starts_at: startsAt,
+            ends_at:
+              endsAt ??
+              addMinutes(
+                startsAt,
+                minutesBetween(before.startsAt, before.endsAt)
+              ),
+            resources,
+            ...(override === undefined ? {} : { override_reason: override }),
+          }).id,
+        }));
+      },
+    }),
     "planning.appointment.cancel": operation({
       input: z.object({ id, reason: z.string().trim().min(1) }),
       undo: "Randevu iptal edildi",
@@ -504,30 +872,55 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
           .min(1)
           .max(24 * 60 * 14),
         override: z.string().trim().min(1).optional(),
+        /** What was asked and answered yes (`details.accept`). */
+        accept: z.array(z.string()).default([]),
       }),
       undo: "İş emri planlandı",
-      run: (input) => ({ plan: assign(input) }),
+      run: ({ accept, ...input }) => {
+        askPastDay(world, input.startsAt.slice(0, 10), accept);
+        return {
+          plan: askBusy(world, accept, (override = input.override) =>
+            assign({
+              ...input,
+              ...(override === undefined ? {} : { override }),
+            })
+          ),
+        };
+      },
     }),
     "planning.suggestResource": operation({
       input: z.object({
-        workOrder: id,
+        /** A job planned already keeps its own person and hour (`current`). */
+        workOrder: id.optional(),
         at: wall.optional(),
         durationMin: z.number().int().min(1).optional(),
+        /** Work that does not wait for the morning. */
+        isUrgent: z.boolean().default(false),
         skills: z.array(id).optional(),
       }),
-      run: ({ workOrder, at, durationMin, skills }) => {
-        requiredOrder(workOrder);
-        const query = {
-          at: at ?? now(),
-          ...(durationMin === undefined ? {} : { durationMin }),
+      run: ({ workOrder, at, durationMin, isUrgent, skills }) => {
+        const planned =
+          workOrder === undefined
+            ? undefined
+            : planOf(requiredOrder(workOrder).id);
+        const offered = (wallTime: string): string =>
+          at === undefined ? workingHour(wallTime, isUrgent) : wallTime;
+        const free = (from: string) =>
+          scheduling.resources.firstFree({
+            at: from,
+            kind: PERSON,
+            ...(durationMin === undefined ? {} : { durationMin }),
+            ...(skills === undefined ? {} : { skills: codesOf(skills) }),
+          });
+        /** A person's first whole hour free from then on. */
+        const freeHour = (resourceId: string, from: string): string => {
+          const hour = offered(from);
+          if (hour === from) return hour;
+          const found = free(hour).find(
+            (row) => row.resource.id === resourceId
+          ) as { freeAt: string };
+          return freeHour(resourceId, found.freeAt);
         };
-        const free = (
-          found: ReturnType<typeof scheduling.resources.firstFree>
-        ) =>
-          found.map((row) => ({
-            resource: { id: row.resource.id, name: row.resource.name },
-            freeAt: row.freeAt,
-          }));
         // The technicians whose skills fit, the one with the fewest open jobs first.
         const openJobs = db.prepare(
           `SELECT COUNT(DISTINCT w.id) AS n FROM scheduling_allocation a
@@ -536,21 +929,28 @@ const planningOperations = (world: ServiceWorld): ModuleOps => {
             WHERE a.resource_id = ?
               AND w.status NOT IN ('completed', 'delivered', 'closed', 'cancelled')`
         );
-        const technicians = free(
-          scheduling.resources.firstFree({
-            ...query,
-            kind: PERSON,
-            ...(skills === undefined ? {} : { skills: codesOf(skills) }),
-          })
-        )
-          .map((row) => ({
-            ...row,
+        const technicians = free(offered(at ?? now()))
+          .map(({ resource, freeAt }) => ({
+            resource: { id: resource.id, name: resource.name },
+            freeAt: freeHour(resource.id, freeAt),
             openJobs: (
-              openJobs.get(WORK_ORDER_TYPE, row.resource.id) as { n: number }
+              openJobs.get(WORK_ORDER_TYPE, resource.id) as { n: number }
             ).n,
           }))
           .sort((a, b) => a.openJobs - b.openJobs);
-        return { technicians };
+        return {
+          technicians,
+          /** When nobody is asked for. */
+          startsAt: offered(at ?? now()),
+          current:
+            planned === undefined
+              ? null
+              : {
+                  resource: planned.resources[0]?.resourceId ?? null,
+                  startsAt: planned.startsAt,
+                  minutes: minutesBetween(planned.startsAt, planned.endsAt),
+                },
+        };
       },
     }),
     "planning.reschedule.suggest": operation({

@@ -172,6 +172,13 @@ type WorkOrderSummaryQuery = {
 /** Who a payer's invoice of a job is made out to, when it is not the payer. */
 type InvoiceRecipient = { readonly payer: string; readonly account: string };
 
+/** A job's step from one state to another. */
+type JobMove = {
+  readonly workOrder: string;
+  readonly from: string | null;
+  readonly to: string;
+};
+
 type ServiceRegistry = {
   readonly outputs: Map<string, OutputProvider>;
   /** A record's data for a message (`messaging.compose`), by its polymorphic type. */
@@ -257,9 +264,19 @@ type ServiceRegistry = {
    * label template (ux/oto-servis.md 1.10: the vehicle intake label): its whole document.
    */
   readonly labelDocuments: Map<string, (id: string) => PrintedDocument>;
+  /**
+   * What follows a job from state to state in the same write: its hours in the plan (`planning`),
+   * the call it came from (`request`).
+   */
+  readonly followers: ((move: JobMove) => void)[];
+  /** What an appointment was given for (`recall`, `maintenance`) follows its day; null, it is gone. */
+  readonly appointmentFollowers: ((
+    appointment: string,
+    day: string | null
+  ) => void)[];
   /** A work order's resource plan (`planning` registers it): intake's plan step. */
   readonly planning: {
-    assign: ((input: PlanAssignment) => string) | null;
+    assign: ((input: PlanAssignment) => string | null) | null;
   };
   /**
    * The dashboard's tiles (section 2: each module registers its own; `dashboard` lays them out):
@@ -533,6 +550,8 @@ const createServiceWorld = (
     safekeeping: null,
     labels: new Map(),
     labelDocuments: new Map(),
+    followers: [],
+    appointmentFollowers: [],
     planning: { assign: null },
     tiles: [],
     scans: [],
@@ -778,6 +797,13 @@ const createServiceWorld = (
       )
         registry.settle.order?.(event.workOrderId);
       registry.settle.finish?.(event.workOrderId);
+      if (event.type === "workorder.work_order.transitioned")
+        for (const follow of registry.followers)
+          follow({
+            workOrder: event.workOrderId,
+            from: event.from,
+            to: event.to,
+          });
       // The whole event goes on (a transition's states, which the triggers read), with the record's id as every event's.
       emit({
         ...event,
@@ -964,6 +990,7 @@ const notFound = (
 
 export type {
   CommissionPosting,
+  JobMove,
   StatementSource,
   StaffCommission,
   ServiceTile,

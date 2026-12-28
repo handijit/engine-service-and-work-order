@@ -45,7 +45,6 @@ import {
   Reference,
   sayError,
   sentenceOf,
-  todayIso,
   useCellSave,
   useLoad,
   useOpen,
@@ -134,11 +133,11 @@ const CALL_PANELS: readonly PagePanel[] = [
   { id: "rules", label: "Kurallar", content: <PriorityRulesSection /> },
 ];
 
-/** Why a call is lost, offered as chips; "Diğer" asks for the reason. */
+/** Why a customer gave up, offered as chips; "Diğer" asks for the reason. */
 const LOST_REASONS = [
   "Fiyatı yüksek buldu",
   "Başka servise gitti",
-  "Vazgeçti",
+  "Gerek kalmadı",
   "Ulaşılamadı",
   "Diğer",
 ] as const;
@@ -373,11 +372,11 @@ const CallsPage = ({
         />
       </ListPage>
       {isNew ? (
-        <NewCallDialog
+        <CallFormDialog
           onClose={() => setNew(false)}
-          onSaved={({ code, workOrder }) => {
+          onSaved={({ workOrder }) => {
             setNew(false);
-            toast.success(`${code} kaydedildi.`);
+            toast.success("Çağrı kaydedildi.");
             // A job already over goes on to its work order, where its lines are written.
             if (workOrder !== null) {
               land({ view: "work-order", id: workOrder });
@@ -393,27 +392,38 @@ const CallsPage = ({
 };
 
 /**
- * Yeni çağrı (FormDialog 640, ux/service-and-work-order.md section 2): the phone first (a known
- * customer is found by it), the name, the address, the device, what is wrong, the program's triage
+ * Yeni çağrı and Çağrıyı düzelt (FormDialog 640, ux/service-and-work-order.md section 2): the phone
+ * first (a known customer is found by it; another name typed over it is asked about), the name, the address, the device, what is wrong, the program's triage
  * as chips and flags (a warning said while it holds) and when a visit suits. A call of a past day
  * whose job is over is saved with its finished work order, so its work type is asked too.
  */
-const NewCallDialog = ({
+const CallFormDialog = ({
+  request,
   onClose,
   onSaved,
 }: {
+  /** The call put right; a new one without it. */
+  readonly request?: Call;
   readonly onClose: () => void;
   readonly onSaved: (saved: SavedCall) => void;
 }): ReactElement => {
-  const { call, term } = useService();
-  const [phone, setPhone] = useState("");
-  const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
-  const [device, setDevice] = useState("");
-  const [description, setDescription] = useState("");
+  const { ask, call, term } = useService();
+  const first = {
+    phone: request === undefined ? "" : formatPhone(request.phone),
+    name: request?.callerName ?? "",
+    address: request?.address ?? "",
+    device: request?.device ?? "",
+    description: request?.description ?? "",
+    window: request?.window ?? "",
+  };
+  const [phone, setPhone] = useState(first.phone);
+  const [name, setName] = useState(first.name);
+  const [address, setAddress] = useState(first.address);
+  const [device, setDevice] = useState(first.device);
+  const [description, setDescription] = useState(first.description);
   // What was answered; a choice nobody touched is on its first option (the calmest: "Normal").
   const [answers, setAnswers] = useState<Record<string, string | boolean>>({});
-  const [window, setWindow] = useState("");
+  const [window, setWindow] = useState(first.window);
   const [caller, setCaller] = useState<Caller | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [isSaving, setSaving] = useState(false);
@@ -471,9 +481,11 @@ const NewCallDialog = ({
     setCaller(found ?? null);
     setName((typed) => taken(typed, before.name, next.name));
     setAddress((typed) => taken(typed, before.address, next.address));
+    const kept = taken(name, before.name, next.name);
     return {
-      account: found?.account,
-      name: taken(name, before.name, next.name),
+      // Another name over a known phone is not that customer: the save asks who it is.
+      account: kept === next.name ? found?.account : undefined,
+      name: kept,
       address: taken(address, before.address, next.address),
     };
   };
@@ -493,19 +505,30 @@ const NewCallDialog = ({
         setSaving(false);
         return;
       }
-      const saved = await call<SavedCall>("request.create", {
+      const said = {
         phone,
         name: known.name,
         ...(known.account === undefined ? {} : { account: known.account }),
         address: known.address,
         device,
         description,
-        triage,
         window,
-        ...past.days,
-        ...(isOver && type !== null ? { type } : {}),
-      });
-      onSaved(saved);
+      };
+      const saved =
+        request === undefined
+          ? await ask<SavedCall>("request.create", {
+              ...said,
+              triage,
+              ...past.days,
+              ...(isOver && type !== null ? { type } : {}),
+            })
+          : await ask<SavedCall>("request.edit", {
+              ...said,
+              id: request.id,
+              version: request.version,
+            });
+      if (saved === undefined) setSaving(false);
+      else onSaved(saved);
     } catch (cause) {
       setError(cause);
       setSaving(false);
@@ -516,29 +539,23 @@ const NewCallDialog = ({
     <WriteFormDialog
       isOpen
       onClose={onClose}
-      title="Yeni çağrı"
-      submitLabel="Çağrıyı kaydet"
+      title={request === undefined ? "Yeni çağrı" : "Çağrıyı düzelt"}
+      submitLabel={request === undefined ? "Çağrıyı kaydet" : "Kaydet"}
       onSubmit={submit}
       isSubmitting={isSaving}
       isDirty={
-        phone !== "" || name !== "" || description !== "" || past.isTouched
+        phone !== first.phone ||
+        name !== first.name ||
+        address !== first.address ||
+        device !== first.device ||
+        description !== first.description ||
+        past.isTouched
       }
       error={fieldError(error, "") === null ? message : null}
       reads={[triageRead, typesRead]}
       testId="new-call"
     >
       <FormGrid>
-        <FormGridItem span={12}>{past.fields}</FormGridItem>
-        {isOver ? (
-          <FormGridItem span={12}>
-            <WorkTypeField
-              types={types}
-              value={type}
-              onChange={setType}
-              error={fieldError(error, "type")}
-            />
-          </FormGridItem>
-        ) : null}
         <FormGridItem span={6}>
           <Field label="Telefon" error={fieldError(error, "phone")}>
             {(props) => (
@@ -618,7 +635,7 @@ const NewCallDialog = ({
           </Field>
         </FormGridItem>
         {/* A job already over needs no urgency and no time to come. */}
-        {(isOver ? [] : triageFields).map((field) => (
+        {(isOver || request !== undefined ? [] : triageFields).map((field) => (
           <FormGridItem key={field.key} span={field.kind === "flag" ? 6 : 12}>
             {field.kind === "flag" ? (
               <Checkbox
@@ -654,7 +671,7 @@ const NewCallDialog = ({
             )}
           </FormGridItem>
         ))}
-        {(isOver ? [] : warnings).map((warning) => (
+        {(isOver || request !== undefined ? [] : warnings).map((warning) => (
           <FormGridItem key={warning} span={12}>
             <Alert tone="danger">{warning}</Alert>
           </FormGridItem>
@@ -677,6 +694,21 @@ const NewCallDialog = ({
             </Field>
           </FormGridItem>
         )}
+        {request === undefined ? (
+          <>
+            <FormGridItem span={12}>{past.fields}</FormGridItem>
+            {isOver ? (
+              <FormGridItem span={12}>
+                <WorkTypeField
+                  types={types}
+                  value={type}
+                  onChange={setType}
+                  error={fieldError(error, "type")}
+                />
+              </FormGridItem>
+            ) : null}
+          </>
+        ) : null}
       </FormGrid>
     </WriteFormDialog>
   );
@@ -744,20 +776,21 @@ const WorkTypeField = ({
   </Field>
 );
 
-/** A technician the plan may take (`planning.resource:list`). */
-type Technician = { readonly id: string; readonly name: string };
-
-/** Tomorrow at ten on the wall clock: a field job's first offer. */
-const tomorrowAtTen = (): string => {
-  const today = todayIso();
-  const next = new Date(`${today}T12:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  return `${next.toISOString().slice(0, 10)}T10:00`;
+/** Who is free and when (`planning.suggestResource`). */
+type Free = {
+  readonly technicians: readonly {
+    readonly resource: { readonly id: string; readonly name: string };
+    readonly freeAt: string;
+  }[];
+  readonly startsAt: string;
 };
+/** "Later": the job waits on the plan's list for its person. */
+const NOBODY = "";
 
 /**
- * Servis fişine çevir (FormDialog): the work type, and for a field job the technician, the start
- * and the hours; the service slip opens planned.
+ * Servis fişine çevir (FormDialog): the work type, and for a field job the technician (or nobody
+ * yet), the start (their first free hour: an urgent call's today) and the hours; the service slip
+ * opens planned.
  */
 const ConvertDialog = ({
   request,
@@ -768,24 +801,31 @@ const ConvertDialog = ({
   readonly onClose: () => void;
   readonly onConverted: (workOrder: string) => void;
 }): ReactElement => {
-  const { call, term, lower } = useService();
+  const { ask, call, term, lower } = useService();
   const [picked, setPicked] = useState<string | null>(null);
-  const [startsAt, setStartsAt] = useState(tomorrowAtTen);
+  const [typedStart, setTypedStart] = useState<string | null>(null);
   const [hours, setHours] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const { types, type, setType, load: typesRead } = useWorkTypes();
-  const people = useLoad(
+  const free = useLoad(
     () =>
-      call<Page<Technician>>("planning.resource:list", {
-        filters: { status: ["in_service"] },
-        limit: 200,
+      call<Free>("planning.suggestResource", {
+        durationMin: 60,
+        isUrgent: request.grade === "urgent",
       }),
     []
   );
-  const technicians = people.data?.rows ?? [];
-  // The first one is offered until another is picked.
-  const technician = picked ?? technicians[0]?.id ?? null;
+  const technicians = free.data?.technicians ?? [];
+  // The least busy one is offered until another is picked.
+  const technician = picked ?? technicians[0]?.resource.id ?? NOBODY;
+  const startsAt =
+    typedStart ??
+    (
+      technicians.find((row) => row.resource.id === technician)?.freeAt ??
+      free.data?.startsAt ??
+      ""
+    ).slice(0, 16);
   const chosen = types.find((each) => each.id === type);
   const isField = chosen?.flow === "field";
   const technicianWord = term("resource");
@@ -796,10 +836,6 @@ const ConvertDialog = ({
     }
     const wholeHours = Number(hours);
     if (isField) {
-      if (technician === null) {
-        setError(`Bir ${technicianWord.toLocaleLowerCase("tr-TR")} seçin.`);
-        return;
-      }
       if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(startsAt)) {
         setError("Gidilecek günü ve saati seçin.");
         return;
@@ -811,16 +847,16 @@ const ConvertDialog = ({
     }
     setSaving(true);
     try {
-      const done = await call<{ workOrder: { id: string; code: string } }>(
+      const done = await ask<{ workOrder: { id: string; code: string } }>(
         "request.convert",
         {
           id: request.id,
           version: request.version,
           type,
-          ...(isField && technician !== null
+          ...(isField
             ? {
                 plan: {
-                  resource: technician,
+                  resource: technician === NOBODY ? null : technician,
                   startsAt,
                   durationMin: wholeHours * 60,
                 },
@@ -828,6 +864,10 @@ const ConvertDialog = ({
             : {}),
         }
       );
+      if (done === undefined) {
+        setSaving(false);
+        return;
+      }
       toast.success(`${done.workOrder.code} açıldı.`);
       onConverted(done.workOrder.id);
     } catch (cause) {
@@ -844,7 +884,7 @@ const ConvertDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
-      reads={[typesRead, people]}
+      reads={[typesRead, free]}
       testId="convert-call"
     >
       <FormGrid>
@@ -854,18 +894,21 @@ const ConvertDialog = ({
         {isField ? (
           <>
             <FormGridItem span={12}>
-              <Field label={technicianWord} isRequired>
+              <Field label={technicianWord}>
                 {(props) => (
                   <Select<string>
                     id={props.id}
                     label={technicianWord}
                     placeholder="Seçin"
-                    options={technicians.map((each) => ({
-                      value: each.id,
-                      label: each.name,
-                    }))}
+                    options={[
+                      ...technicians.map(({ resource }) => ({
+                        value: resource.id,
+                        label: resource.name,
+                      })),
+                      { value: NOBODY, label: "Sonra seçilecek" },
+                    ]}
                     value={technician}
-                    onChange={setPicked}
+                    onChange={(value) => setPicked(value ?? NOBODY)}
                   />
                 )}
               </Field>
@@ -879,14 +922,14 @@ const ConvertDialog = ({
                     step={3600}
                     value={startsAt}
                     onChange={(event) =>
-                      setStartsAt(event.target.value.slice(0, 16))
+                      setTypedStart(event.target.value.slice(0, 16))
                     }
                   />
                 )}
               </Field>
             </FormGridItem>
             <FormGridItem span={6}>
-              <Field label="Süre (saat)" isRequired>
+              <Field label="Süre (saat)">
                 {(props) => (
                   <Input
                     {...props}
@@ -916,7 +959,7 @@ const CallbackDialog = ({
   readonly onClose: () => void;
   readonly onDone: () => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { ask } = useService();
   const [at, setAt] = useState(inTwoHours);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -927,11 +970,15 @@ const CallbackDialog = ({
     }
     setSaving(true);
     try {
-      await call("request.callback.add", {
+      const added = await ask("request.callback.add", {
         id: request.id,
         version: request.version,
         dueAt: new Date(instantOf(at)).toISOString(),
       });
+      if (added === undefined) {
+        setSaving(false);
+        return;
+      }
       toast.success("Geri aranacaklara eklendi.");
       onDone();
     } catch (cause) {
@@ -968,7 +1015,7 @@ const CallbackDialog = ({
   );
 };
 
-/** Kaybedildi (FormDialog 480): why, from the usual reasons or in the user's words. */
+/** Müşteri vazgeçti (FormDialog 480): why, when it is known, from the usual reasons or in the user's words. */
 const LostDialog = ({
   request,
   onClose,
@@ -979,16 +1026,12 @@ const LostDialog = ({
   readonly onDone: () => void;
 }): ReactElement => {
   const { call } = useService();
-  const [reason, setReason] = useState<string>(LOST_REASONS[0]);
+  const [reason, setReason] = useState<string | null>(null);
   const [other, setOther] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const submit = async (): Promise<void> => {
-    const said = reason === "Diğer" ? other.trim() : reason;
-    if (said === "") {
-      setError("Nedenini yazın.");
-      return;
-    }
+    const said = reason === "Diğer" ? other.trim() : (reason ?? "");
     setSaving(true);
     try {
       await call("request.markLost", {
@@ -996,7 +1039,7 @@ const LostDialog = ({
         version: request.version,
         reason: said,
       });
-      toast.success("Çağrı kaybedildi olarak kapatıldı.");
+      toast.success("Çağrı kapatıldı.");
       onDone();
     } catch (cause) {
       setError(sayError(cause));
@@ -1007,8 +1050,8 @@ const LostDialog = ({
     <WriteFormDialog
       isOpen
       onClose={onClose}
-      title="Çağrı kaybedildi"
-      submitLabel="Kaybedildi olarak kapat"
+      title="Müşteri vazgeçti"
+      submitLabel="Çağrıyı kapat"
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
@@ -1016,7 +1059,7 @@ const LostDialog = ({
     >
       <FormGrid>
         <FormGridItem span={12}>
-          <Field label="Neden" isRequired>
+          <Field label="Neden (isteğe bağlı)">
             {(props) => (
               <ChipGroup
                 id={props.id}
@@ -1026,14 +1069,14 @@ const LostDialog = ({
                   label: each,
                 }))}
                 value={reason}
-                onChange={(value) => setReason(value ?? LOST_REASONS[0])}
+                onChange={setReason}
               />
             )}
           </Field>
         </FormGridItem>
         {reason === "Diğer" ? (
           <FormGridItem span={12}>
-            <Field label="Nedeni" isRequired>
+            <Field label="Nedeni">
               {(props) => (
                 <Input
                   {...props}
@@ -1147,16 +1190,16 @@ const PriorityDialog = ({
 };
 
 type CallDialog =
-  "convert" | "callback" | "lost" | "priority" | "remove" | null;
+  "convert" | "edit" | "callback" | "lost" | "priority" | "remove" | null;
 
 /**
  * A call's page (RecordPage): who called, where, which device, what is wrong, when a visit suits;
  * its priority explained. The next step is "Servis fişine çevir" (its service slip once converted);
- * Geri aranacak beside it; Randevu bekliyor, Önceliği değiştir, Kaybedildi and Sil under Diğer
- * işlemler.
+ * Düzelt and Geri aranacak beside it; Randevu bekliyor, Önceliği değiştir, Müşteri vazgeçti and Sil
+ * under Diğer işlemler. A call the customer gave up is opened again, or turned into its job at once.
  */
 const CallPage = ({ id }: { readonly id: string }): ReactElement => {
-  const { call, term, profile } = useService();
+  const { ask, call, term, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
@@ -1188,15 +1231,29 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
       toast.error(sayError(cause));
     }
   };
+  const reopen = async (): Promise<void> => {
+    if (request === null) return;
+    try {
+      await call("request.reopen", {
+        id: request.id,
+        version: request.version,
+      });
+      toast.success("Çağrı yeniden açıldı.");
+      reload();
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+  };
   // A call that asks for a price first becomes a quote (the sales module's).
   const hasQuotes = profile.customerTabs.includes("quotes");
   const toQuote = async (): Promise<void> => {
     if (request === null) return;
     try {
-      const made = await call<{ quote: string }>("request.quote", {
+      const made = await ask<{ quote: string }>("request.quote", {
         id: request.id,
         version: request.version,
       });
+      if (made === undefined) return;
       toast.success("Teklif hazırlandı; kalemlerini ekleyin.");
       land({ view: "quote", id: made.quote });
     } catch (cause) {
@@ -1282,7 +1339,7 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
             {request.lostReason === "" ? null : (
               <FormGridItem span={6}>
                 <ReadOnlyValue
-                  label="Kayıp nedeni"
+                  label="Vazgeçme nedeni"
                   value={request.lostReason}
                 />
               </FormGridItem>
@@ -1397,13 +1454,16 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
                     : {
                         label: `${workOrderWord}ne çevir`,
                         onClick: () => setDialog("convert"),
-                        isDisabled: !active,
-                        disabledReason: `Kaybedilen çağrı ${workOrderWord.toLocaleLowerCase("tr-TR")}ne çevrilmez.`,
                       },
             })}
         secondaryActions={
           active
             ? [
+                {
+                  id: "edit",
+                  label: "Düzelt",
+                  onSelect: () => setDialog("edit"),
+                },
                 {
                   id: "callback",
                   label: "Geri aranacak",
@@ -1436,8 +1496,17 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
                 },
                 {
                   id: "lost",
-                  label: "Kaybedildi",
+                  label: "Müşteri vazgeçti",
                   onSelect: () => setDialog("lost"),
+                },
+              ]
+            : []),
+          ...(request?.status === "lost"
+            ? [
+                {
+                  id: "reopen",
+                  label: "Çağrıyı yeniden aç",
+                  onSelect: () => reopen(),
                 },
               ]
             : []),
@@ -1463,6 +1532,16 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
           onConverted={(workOrder) =>
             land({ view: "work-order", id: workOrder })
           }
+        />
+      ) : null}
+      {request !== null && dialog === "edit" ? (
+        <CallFormDialog
+          request={request}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            toast.success("Çağrı düzeltildi.");
+            reload();
+          }}
         />
       ) : null}
       {request !== null && dialog === "callback" ? (

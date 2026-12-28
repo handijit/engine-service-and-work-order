@@ -7,23 +7,36 @@ import {
   appointmentStatus,
   findsText,
 } from "@handijitcom/engine-service-and-work-order";
-import { DataTable, StatusBadge, toast } from "@handijitcom/ui";
+import {
+  ConfirmDialog,
+  DataTable,
+  formatPhone,
+  StatusBadge,
+  toast,
+} from "@handijitcom/ui";
 import { dateCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useCellSave, useRows, useService, wallText } from "../kit";
+import {
+  minutesBetween,
+  Reference,
+  sayError,
+  useCellSave,
+  useOpen,
+  useRows,
+  useService,
+  wallText,
+} from "../kit";
+import type { Page } from "../kit";
 import { ListFilter } from "../list-filter";
 import { MessageButton, MessageDialog, momentValues } from "../messages";
 import type { MessageRecipient } from "../messages";
-import { ServiceRecordDialog } from "../record-dialog";
 import type { ServiceRoute } from "../routes";
+import { RowActions } from "../row-parts";
+import { AppointmentDialog } from "./appointment-dialog";
+import type { AppointmentStart } from "./appointment-dialog";
 import { usePlanCalendar } from "./plan-calendar";
-
-/** A wall time (`2027-01-05T09:30`) moved by minutes. */
-const minutesOf = (time: string): number => Date.parse(`${time}Z`) / 60_000;
-const movedBy = (time: string, minutes: number): string =>
-  new Date((minutesOf(time) + minutes) * 60_000).toISOString().slice(0, 16);
 
 type Appointment = {
   readonly id: string;
@@ -34,24 +47,36 @@ type Appointment = {
   readonly status: string;
   /** The customer the appointment is given to, or null. */
   readonly account: string | null;
+  readonly object: string | null;
+  readonly resources: readonly string[];
+  readonly note: string | null;
+  readonly customer: string;
+  readonly phone: string;
+  readonly plate: string;
+  readonly resourceNames: string;
 };
 
-/** An appointment's record as its dialog edits it. */
-type AppointmentRow = Readonly<Record<string, unknown>> & {
-  readonly id: string;
-  readonly version: number;
-  readonly title?: string | null;
-};
-
-const APPOINTMENT_FIELDS = [
-  "starts_at",
-  "ends_at",
-  // An appointment books an usta (domain-scheduling refuses one without a resource).
-  "resources",
-  "account",
-  "title",
-  "note",
-] as const;
+/** An appointment as its dialog starts with it. */
+const startOf = (row: Appointment): AppointmentStart => ({
+  id: row.id,
+  version: row.version,
+  startsAt: row.starts_at,
+  minutes: minutesBetween(row.starts_at, row.ends_at),
+  resource: row.resources[0] ?? null,
+  whose:
+    row.object !== null
+      ? {
+          kind: "object",
+          id: row.object,
+          account: row.account,
+          label: row.plate,
+        }
+      : row.account !== null
+        ? { kind: "customer", id: row.account, label: row.customer }
+        : null,
+  title: row.title ?? "",
+  note: row.note ?? "",
+});
 
 const TABS = [
   { id: "calendar", label: "Takvim" },
@@ -70,12 +95,13 @@ const WorkshopPage = ({
   /** Today's appointments only, until the filter is taken off. */
   readonly isToday?: boolean;
 }): ReactElement => {
-  const { call } = useService();
+  const { ask, call, term } = useService();
+  const openRecord = useOpen();
   const navigation = useNavigation<ServiceRoute>();
   const [tab, setTab] = useState(initial ?? "calendar");
   const [search, setSearch] = useState("");
-  const [isBooking, setBooking] = useState(false);
-  const [opened, setOpened] = useState<AppointmentRow | null>(null);
+  const [booking, setBooking] = useState<AppointmentStart | null>(null);
+  const [removing, setRemoving] = useState<Appointment | null>(null);
   const [round, setRound] = useState(0);
   // An appointment's confirmation and reminder (WhatsApp'ı metinle aç, ORTAK §13).
   const [writing, setWriting] = useState<{
@@ -92,8 +118,10 @@ const WorkshopPage = ({
   };
   // An appointment opens in its own dialog (its day, hour, usta and note), never as a work order.
   const openAppointment = (id: string): void => {
-    call<AppointmentRow>("planning.appointment:get", id).then(
-      setOpened,
+    call<Page<Appointment>>("planning.appointments", { id }).then(
+      ({ rows: [row] }) => {
+        if (row !== undefined) setBooking(startOf(row));
+      },
       (cause: unknown) => toast.error(sayError(cause))
     );
   };
@@ -101,11 +129,12 @@ const WorkshopPage = ({
     round,
     onChanged: () => setRound((value) => value + 1),
     onAppointmentOpen: openAppointment,
+    onSlot: (slot) => setBooking(slot),
   });
   const plan = calendar.plan;
   const appointments = useRows<Appointment>(
-    "planning.appointment:list",
-    { search, ...(isToday ? { filters: { today: true } } : {}) },
+    "planning.appointments",
+    { search, ...(isToday ? { today: true } : {}) },
     [round]
   );
   const counts: Readonly<Record<string, number | null | undefined>> = {
@@ -118,12 +147,31 @@ const WorkshopPage = ({
     setRound((value) => value + 1)
   );
   /** An appointment moved to another time keeps how long it takes. */
-  const move = (row: Appointment, startsAt: string): Promise<string | null> => {
-    const minutes = minutesOf(startsAt) - minutesOf(row.starts_at);
-    return save(row, {
-      starts_at: startsAt,
-      ends_at: movedBy(row.ends_at, minutes),
-    });
+  const move = async (
+    row: Appointment,
+    startsAt: string
+  ): Promise<string | null> => {
+    try {
+      await ask("planning.appointment.move", { id: row.id, startsAt });
+      return null;
+    } catch (cause) {
+      return sayError(cause);
+    } finally {
+      setRound((value) => value + 1);
+    }
+  };
+  const remove = async (row: Appointment): Promise<void> => {
+    try {
+      await call("planning.appointment:remove", {
+        id: row.id,
+        version: row.version,
+      });
+      toast.success("Randevu silindi.");
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    setRemoving(null);
+    setRound((value) => value + 1);
   };
   return (
     <>
@@ -131,7 +179,7 @@ const WorkshopPage = ({
         title="Atölye"
         primaryAction={{
           label: "Yeni randevu",
-          onClick: () => setBooking(true),
+          onClick: () => setBooking({}),
         }}
         tabs={{
           items: TABS.map((each) => ({
@@ -163,7 +211,7 @@ const WorkshopPage = ({
         empty={{
           title: "Randevu yok.",
           description: "Yeni randevu ile müşteriye gün ve saat verin.",
-          action: { label: "Yeni randevu", onClick: () => setBooking(true) },
+          action: { label: "Yeni randevu", onClick: () => setBooking({}) },
         }}
         testId="workshop"
       >
@@ -204,15 +252,46 @@ const WorkshopPage = ({
                   }),
                 },
                 {
+                  key: "customer",
+                  label: term("account"),
+                  render: (row) =>
+                    row.account === null ? (
+                      "–"
+                    ) : (
+                      <Reference
+                        text={row.customer}
+                        onOpen={openRecord("customer", row.account)}
+                      />
+                    ),
+                },
+                {
+                  key: "object",
+                  label: term("object"),
+                  className: "hd-service-nowrap",
+                  render: (row) => row.plate || "–",
+                },
+                {
+                  key: "phone",
+                  label: "Telefon",
+                  className: "hd-service-nowrap",
+                  render: (row) =>
+                    row.phone === "" ? "–" : formatPhone(row.phone),
+                },
+                {
                   key: "title",
-                  label: "Konu",
+                  label: "Ne için",
                   render: (row) => row.title,
                   edit: textCell({
-                    placeholder: "Konu yazın",
+                    placeholder: "Ne için geleceğini yazın",
                     value: (row) => row.title ?? "",
                     canEdit: (row) => row.status === "booked",
                     onSave: (row, title) => save(row, { title: title || null }),
                   }),
+                },
+                {
+                  key: "resource",
+                  label: term("resource"),
+                  render: (row) => row.resourceNames || "Seçilmedi",
                 },
                 {
                   key: "status",
@@ -227,35 +306,33 @@ const WorkshopPage = ({
                   },
                 },
                 {
-                  key: "message",
-                  label: "Mesaj",
+                  key: "actions",
+                  srLabel: "İşlemler",
                   isPrintHidden: true,
-                  render: (row) =>
-                    row.account === null ? (
-                      "–"
-                    ) : (
-                      <MessageButton onClick={() => write(row)} />
-                    ),
+                  render: (row) => (
+                    <div className="hd-service-actions hd-service-nowrap">
+                      {row.account === null ? null : (
+                        <MessageButton onClick={() => write(row)} />
+                      )}
+                      <RowActions
+                        of={row.customer || (row.title ?? "Randevu")}
+                        actions={[]}
+                        more={[
+                          {
+                            label: "Düzelt",
+                            onPress: () => setBooking(startOf(row)),
+                          },
+                          { label: "Sil", onPress: () => setRemoving(row) },
+                        ]}
+                      />
+                    </div>
+                  ),
                 },
               ]}
             />
           </>
         )}
       </ListPage>
-      {opened === null ? null : (
-        <ServiceRecordDialog
-          record="appointment"
-          fields={APPOINTMENT_FIELDS}
-          row={opened}
-          title={opened.title ?? "Randevu"}
-          submitLabel="Kaydet"
-          onClose={() => setOpened(null)}
-          onSaved={() => {
-            setOpened(null);
-            setRound((value) => value + 1);
-          }}
-        />
-      )}
       {writing === null ? null : (
         <MessageDialog
           recipient={writing.recipient}
@@ -265,20 +342,29 @@ const WorkshopPage = ({
           onClose={() => setWriting(null)}
         />
       )}
-      {isBooking ? (
-        <ServiceRecordDialog
-          record="appointment"
-          fields={APPOINTMENT_FIELDS}
-          title="Yeni randevu"
-          submitLabel="Randevu ver"
-          onClose={() => setBooking(false)}
+      {booking === null ? null : (
+        <AppointmentDialog
+          start={booking}
+          title={booking.id === undefined ? "Yeni randevu" : "Randevuyu düzelt"}
+          submitLabel={booking.id === undefined ? "Randevu ver" : "Kaydet"}
+          onClose={() => setBooking(null)}
           onSaved={() => {
-            setBooking(false);
-            setTab("appointments");
+            setBooking(null);
             setRound((value) => value + 1);
           }}
         />
-      ) : null}
+      )}
+      {removing === null ? null : (
+        <ConfirmDialog
+          isOpen
+          variant="destructive"
+          title="Randevu silinsin mi?"
+          description={`${wallText(removing.starts_at)} ${removing.customer}`.trim()}
+          confirmLabel="Sil"
+          onConfirm={() => remove(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </>
   );
 };

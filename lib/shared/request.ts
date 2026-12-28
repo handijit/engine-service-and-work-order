@@ -23,7 +23,7 @@ const REQUEST_STATUSES: Readonly<
   awaiting_appointment: { label: "Randevu bekliyor", tone: "warning" },
   callback: { label: "Geri aranacak", tone: "warning" },
   converted: { label: "İşe döndü", tone: "success" },
-  lost: { label: "Kaybedildi", tone: "neutral" },
+  lost: { label: "Müşteri vazgeçti", tone: "neutral" },
 });
 
 /** The statuses of a call still to be handled: the queue's. */

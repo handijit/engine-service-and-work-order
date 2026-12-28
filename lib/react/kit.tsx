@@ -16,12 +16,12 @@ import type {
 } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
-  Modal,
   DateField,
   Field,
   formatDate,
   formatPhone,
   Input,
+  Modal,
   RecordLink,
   ScaledInput,
   toast,
@@ -59,7 +59,8 @@ type Service = {
   readonly call: <T>(channel: string, input?: unknown) => Promise<T>;
   /**
    * As `call`, and asks what the data process asks ("Önceki gelişte 70.800 km. Yazdığınız 12 km. Doğru mu?"): on
-   * yes the same input goes again with that answer. `undefined` when the user says no.
+   * yes the same input goes again with that answer, and so it does on a no the write has a word for
+   * ("Hayır, yeni müşteri"). `undefined` when the user says no, or closes the question.
    */
   readonly ask: <T>(
     channel: string,
@@ -91,12 +92,16 @@ type Service = {
   readonly show: (document: ShownDocument) => void;
 };
 
-/** The word that answers a refusal which is a question; undefined for one that is final. */
-const answerOf = (error: unknown): string | undefined =>
-  error instanceof ProgramRefusalError &&
-  typeof error.details.accept === "string"
-    ? error.details.accept
+/** The words that answer a refusal which is a question; undefined for one that is final. */
+const answersOf = (
+  error: unknown
+): { readonly yes: string; readonly no: string | null } | undefined => {
+  if (!(error instanceof ProgramRefusalError)) return undefined;
+  const { accept, refuse } = error.details;
+  return typeof accept === "string"
+    ? { yes: accept, no: typeof refuse === "string" ? refuse : null }
     : undefined;
+};
 
 type QuestionWords = {
   readonly yes: string;
@@ -112,6 +117,9 @@ const ANSWERS: Readonly<Record<string, QuestionWords>> = {
     no: "Tutarı düzelt",
     field: "Tutar",
   },
+  same_customer: { yes: "Evet, aynı kişi", no: "Hayır, yeni müşteri" },
+  past_day: { yes: "Evet, doğru", no: "Günü düzelt" },
+  busy: { yes: "Yine de yaz", no: "Saati değiştir" },
 };
 const YES_NO: QuestionWords = { yes: "Evet", no: "Hayır" };
 
@@ -149,7 +157,8 @@ const ServiceProvider = ({
   const [question, setQuestion] = useState<{
     readonly text: string;
     readonly words: QuestionWords;
-    readonly answer: (isYes: boolean) => void;
+    /** Null when it was closed without an answer. */
+    readonly answer: (isYes: boolean | null) => void;
   } | null>(null);
   const enqueue = useCallback(
     (document: ShownDocument, item: OutputItem | null): void => {
@@ -203,18 +212,19 @@ const ServiceProvider = ({
               ...(accept.length === 0 ? {} : { accept }),
             });
           } catch (error) {
-            const word = answerOf(error);
-            if (word === undefined || accept.includes(word)) throw error;
-            const isYes = await new Promise<boolean>((resolve) => {
+            const words = answersOf(error);
+            if (words === undefined || accept.includes(words.yes)) throw error;
+            const isYes = await new Promise<boolean | null>((resolve) => {
               setQuestion({
                 text: sayError(error),
-                words: ANSWERS[word] ?? YES_NO,
+                words: ANSWERS[words.yes] ?? YES_NO,
                 answer: resolve,
               });
             });
             setQuestion(null);
-            if (!isYes) {
-              const { field } = ANSWERS[word] ?? YES_NO;
+            const word = isYes === true ? words.yes : words.no;
+            if (isYes === null || word === null) {
+              const { field } = ANSWERS[words.yes] ?? YES_NO;
               // After the question has given the focus back.
               if (field !== undefined) setTimeout(() => correct(field), 50);
               return undefined;
@@ -250,7 +260,7 @@ const ServiceProvider = ({
     };
   }, [bridge, program, profile, render, enqueue]);
   const { words } = question ?? { words: YES_NO };
-  const answer = (isYes: boolean): void => {
+  const answer = (isYes: boolean | null): void => {
     question?.answer(isYes);
   };
   return (
@@ -269,7 +279,7 @@ const ServiceProvider = ({
       {/* It asks about a slip of the hand: the button pressed without reading puts it right. */}
       <Modal
         isOpen={question !== null}
-        onClose={() => answer(false)}
+        onClose={() => answer(null)}
         title={question?.text ?? ""}
         testId="question"
         footer={
@@ -340,6 +350,10 @@ const instantOf = (wall: string): number => {
   const asUtc = Date.parse(`${wall.slice(0, 16)}Z`);
   return 2 * asUtc - Date.parse(`${wallOf(asUtc)}Z`);
 };
+
+/** Minutes from one wall time (`2027-01-05T09:30`) to another. */
+const minutesBetween = (from: string, to: string): number =>
+  (Date.parse(`${to}Z`) - Date.parse(`${from}Z`)) / 60_000;
 
 /** A moment of the company's wall clock as people read it: "26.12.2026 10:00". */
 const wallText = (wall: string): string =>
@@ -620,6 +634,7 @@ export {
   instantOf,
   todayIso,
   wallOf,
+  minutesBetween,
   wallText,
   useCellSave,
   useLoad,

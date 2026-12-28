@@ -2,6 +2,7 @@ import {
   ContentCard,
   LeaveQuestion,
   WriteFormDialog,
+  WriteButton,
 } from "@handijitcom/app-kit/react";
 import {
   COVERAGE_TYPE_OPTIONS,
@@ -30,6 +31,7 @@ import { sayError, useOpen, useService, WholeNumberInput } from "../kit";
 import type { Page } from "../kit";
 import { useSearch } from "../use-search";
 import { CustomerField } from "./customer-field";
+import { DeviceDialog } from "./devices";
 import { VehicleHistoryDialog } from "./vehicle-history";
 import { useTyped } from "./use-typed";
 import type { Typed } from "./use-typed";
@@ -133,6 +135,7 @@ const JobCard = ({
     write(() => ask("workorder.change", { workOrder: order.id, ...input }));
   const [moving, setMoving] = useState<string | null>(null);
   const [isHistory, setHistory] = useState(false);
+  const [isNewDevice, setNewDevice] = useState(false);
   const meter = useTyped<string>(
     head.meter === null ? "" : String(head.meter.value),
     (text) => change({ meter: text === "" ? null : Number(text) })
@@ -177,7 +180,20 @@ const JobCard = ({
     <ContentCard
       title={`${term("object")} ve iş`}
       {...(object === null
-        ? {}
+        ? identity.isVehicle || isLocked
+          ? {}
+          : {
+              actions: (
+                <WriteButton
+                  type="button"
+                  variant={UIVariant.SECONDARY}
+                  size={UISize.SMALL}
+                  onClick={() => setNewDevice(true)}
+                >
+                  {`Yeni ${lower("object")}`}
+                </WriteButton>
+              ),
+            }
         : {
             actions: (
               <Button
@@ -394,6 +410,16 @@ const JobCard = ({
           }}
         />
       )}
+      {isNewDevice ? (
+        <DeviceDialog
+          account={head.customer.id}
+          onClose={() => setNewDevice(false)}
+          onSaved={(id) => {
+            setNewDevice(false);
+            void say(change({ object: id }));
+          }}
+        />
+      ) : null}
       {isHistory && object !== null ? (
         <VehicleHistoryDialog
           object={object.id}

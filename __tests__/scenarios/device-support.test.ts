@@ -121,18 +121,14 @@ describe("a phone repair's device, model prices and support periods", () => {
       expect(rowOf(world.call("asset.object:get", device)).code).toBe(
         "352099001761481"
       );
-      const wrong = refusalOf(
-        world.call("asset.object:save", {
+      // A wrong one is kept as it was typed: the counter is told, never stopped.
+      expect(
+        save(world, "asset.object", {
           type,
           code: "35-209900-176148-0",
           status: "active",
-        })
-      );
-      expect(wrong).toMatchObject({
-        code: "INVALID",
-        reason: "imeiInvalid",
-        fields: ["code"],
-      });
+        }).code
+      ).toBe("35-209900-176148-0");
       expect(
         rowOf(
           world.call(

@@ -823,6 +823,12 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         const entered = past.of(orderId);
         return {
           customer,
+          address: jobAddress(world, {
+            locationId: order.locationId,
+            originType: order.originType,
+            originId: order.originId,
+            account: customer.id,
+          }),
           // A job entered after its day; its parts that left on another day (the shelf was counted
           // since) are said.
           past:

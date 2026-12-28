@@ -75,7 +75,7 @@ const ASSET_OBJECT = defineRecord({
       table: "asset_type",
       required: true,
     },
-    code: { kind: "text", label: "Kimlik no", required: true, search: true },
+    code: { kind: "text", label: "Kimlik no", search: true },
     second_code: { kind: "text", label: "İkinci kimlik", search: true },
     name: { kind: "text", label: "Ad", search: true },
     status: {

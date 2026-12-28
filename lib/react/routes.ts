@@ -8,7 +8,12 @@ type ServiceRoute =
   | { readonly view: "service"; readonly id: string }
   /** A montaj paketi's page (Parça ve stok › Montaj paketleri). */
   | { readonly view: "package"; readonly id: string }
-  | { readonly view: "intake"; readonly code?: string }
+  | {
+      readonly view: "intake";
+      readonly code?: string;
+      /** The vehicle or device itself, from its page: one without a number is not found by it. */
+      readonly object?: string;
+    }
   /** İş emirleri's "Yeni …" when the intake takes in a tyre set (lastik oteli's Araç kabul). */
   | { readonly view: "work-order-intake"; readonly code?: string }
   | {

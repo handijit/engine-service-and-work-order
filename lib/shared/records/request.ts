@@ -89,7 +89,7 @@ const REQUEST = defineRecord({
       options: REQUEST_STATUS_OPTIONS,
     },
     callback_due_at: { kind: "instant", label: "Geri arama", readOnly: true },
-    lost_reason: { kind: "text", label: "Kayıp nedeni", readOnly: true },
+    lost_reason: { kind: "text", label: "Vazgeçme nedeni", readOnly: true },
   },
   title: "code",
   list: {
