@@ -83,11 +83,6 @@ td:last-child > .hd-service-actions {
   gap: var(--hd-space-4) var(--hd-space-3);
 }
 
-/* The same in a dialog's width. */
-.hd-service-fields--close {
-  grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-}
-
 /* A field as wide as its form (the complaint, the photos). */
 .hd-service-wide {
   grid-column: 1 / -1;
@@ -97,6 +92,13 @@ td:last-child > .hd-service-actions {
 .hd-service-tick {
   align-self: end;
   padding-bottom: calc(var(--hd-space-2) + 2px);
+}
+
+/* A day, and what a past one asks under it. */
+.hd-service-past {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-2);
 }
 
 /* The intake's fields: `data-of` of them share a row and fill it; a narrow window wraps them. */

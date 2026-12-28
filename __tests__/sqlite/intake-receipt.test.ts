@@ -18,21 +18,14 @@ const textOf = (html: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-// ux/oto-servis.md 1.5: the intake slip prints the work type, the complaint's category (its
-// label from the sector's list) and the complaint; a job's own forms (a check list, measurements)
+// ux/oto-servis.md 1.5: the intake slip prints the work type and the complaint; a job's own forms (a check list, measurements)
 // still print on its service report.
 describe("the intake slip and the service report", () => {
   it(
-    "prints the complaint's category by its label, refuses a wrong type, prints a job's form answers",
+    "prints no category of the complaint, refuses a wrong type, prints a job's form answers",
     () => {
       const world = createTestWorld({
         now: () => Date.parse("2026-12-18T09:00:00.000Z"),
-        sector: {
-          terms: {},
-          settings: {
-            "intake.complaintCategories": [{ code: "brake", label: "Fren" }],
-          },
-        },
       });
       try {
         const owner = save(world, "party.account", {
@@ -54,23 +47,18 @@ describe("the intake slip and the service report", () => {
             .code
         ).toBe("INVALID");
         const order = valueOf<{ workOrder: { id: string } }>(
-          finish({ complaint: "Fren sesi", complaintCategory: "brake" })
+          finish({ complaint: "Fren sesi" })
         ).workOrder.id;
-        const other = valueOf<{ workOrder: { id: string } }>(
-          finish({ complaintCategory: "bilinmeyen" })
-        ).workOrder.id;
+        const other = valueOf<{ workOrder: { id: string } }>(finish({}))
+          .workOrder.id;
         const render = (output: string, record: string): string =>
           textOf(
             valueOf<{ html: string }>(
               world.call("outputs.render", { output, record })
             ).html
           );
-        expect(render("intake-receipt", order)).toContain(
-          "Şikâyet kategorisi Fren"
-        );
-        expect(render("intake-receipt", other)).toContain(
-          "Şikâyet kategorisi bilinmeyen"
-        );
+        expect(render("intake-receipt", order)).toContain("Şikâyet Fren sesi");
+        expect(render("intake-receipt", order)).not.toContain("kategori");
         expect(render("intake-receipt", other)).toContain(
           "İş türü Periyodik bakım"
         );

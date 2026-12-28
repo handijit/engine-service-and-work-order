@@ -29,13 +29,17 @@ type Slips = {
   ) => string;
 };
 
-/** What a slip says of the paper, its choices, the money and the day: never a correction of the job. */
+/**
+ * What a slip says of the paper, its choices, the money and the day, and the complaint's category an
+ * earlier version printed: never a correction of the job.
+ */
 const PASSING = new Set([
   "company",
   "document",
   "documentChoices",
   "account",
   "issuedOn",
+  "complaintCategory",
 ]);
 
 const isFields = (value: unknown): value is Record<string, unknown> =>

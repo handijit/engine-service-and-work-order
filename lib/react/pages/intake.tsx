@@ -18,7 +18,6 @@ import { useRef, useState } from "react";
 
 import {
   fieldError,
-  readSetting,
   sayError,
   useLoad,
   useService,
@@ -42,9 +41,6 @@ type Finished = {
 };
 const TYPE_PROBLEM = "İş türünü seçin.";
 const ANSWER_PROBLEM = "Kaydedilmedi. Düzeltip yeniden deneyin.";
-
-/** A complaint category of the setting's list (`intake.complaintCategories`). */
-type Category = { readonly code: string; readonly label: string };
 
 type WorkType = {
   readonly id: string;
@@ -94,12 +90,6 @@ const IntakeWizard = ({
   const [extra, setExtra] = useState<Readonly<Record<string, string>>>({});
   // Taken in as the free return of this earlier repair, within its support period.
   const [returnOf, setReturnOf] = useState<string | null>(null);
-  const categoriesRead = useLoad(
-    () => readSetting<readonly Category[]>(call, "intake.complaintCategories"),
-    []
-  );
-  const categories = categoriesRead.data ?? [];
-  const [category, setCategory] = useState<string | null>(null);
   const [finished, setFinished] = useState<Finished | null>(null);
   // The finish runs right after the write, before the page is drawn with it.
   const written = useRef<Finished | null>(null);
@@ -108,25 +98,6 @@ const IntakeWizard = ({
   const isOpen = finished !== null;
   const past = usePastDays({
     label: "Kabul tarihi",
-    lead:
-      categories.length === 0 ? null : (
-        <Field label="Şikâyet kategorisi">
-          {(props) => (
-            <Select<string>
-              {...props}
-              label="Şikâyet kategorisi"
-              placeholder="Seçin"
-              options={categories.map((each) => ({
-                value: each.code,
-                label: each.label,
-              }))}
-              value={category}
-              onChange={setCategory}
-              isDisabled={isOpen}
-            />
-          )}
-        </Field>
-      ),
     overLabel: "Bu iş teslim edildi",
     overDayLabel: "Teslim tarihi",
     isReadOnly: isOpen,
@@ -181,7 +152,6 @@ const IntakeWizard = ({
           : { object: object.object }),
         type,
         ...(complaint.trim() === "" ? {} : { complaint: complaint.trim() }),
-        ...(category === null ? {} : { complaintCategory: category }),
         ...(!intake.isVehicle || meter === ""
           ? {}
           : { meter: Number(meter.replace(/\./g, "")) }),
@@ -228,13 +198,9 @@ const IntakeWizard = ({
         photos.isUnsaved ||
         (!isOpen &&
           (isTouched ||
-            [
-              meter,
-              complaint,
-              category,
-              past.isTouched,
-              ...Object.values(extra),
-            ].some(Boolean)))
+            [meter, complaint, past.isTouched, ...Object.values(extra)].some(
+              Boolean
+            )))
       }
       onSave={done}
       onCancel={() =>
@@ -245,14 +211,8 @@ const IntakeWizard = ({
               id: finished.workOrder.id,
             })
       }
-      reads={[typesRead, categoriesRead, ...reads]}
+      reads={[typesRead, ...reads]}
       testId="intake"
-      more={past.fields}
-      hasMoreProblem={
-        past.problem !== null ||
-        fieldError(error, "receivedOn") !== undefined ||
-        fieldError(error, "deliveredOn") !== undefined
-      }
     >
       <div className="hd-service-fields">
         <IntakeCells
@@ -340,6 +300,8 @@ const IntakeWizard = ({
                 </Field>
               ),
             })),
+            // The last: what a past day asks opens under it, nothing beside it moves.
+            { key: "received", node: past.field },
           ]}
         />
         {notices}

@@ -125,7 +125,6 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             account: owner.id,
             type: type.id,
             complaint: "Bakım",
-            complaintCategory: "periyodik",
             safekeeping: { type: "tire_set", tire: { size: "205/55 r16" } },
             plan: {
               resources: [usta],
@@ -159,17 +158,10 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             world.call("outputs.render", { output, record: order, params })
           ).html;
         const slip = render("intake-receipt", { images });
-        // ux/oto-servis.md 1.5: the work type, the complaint's category and the complaint; no fuel,
-        // no checks.
-        for (const text of [
-          "İş türü",
-          "Şikâyet kategorisi",
-          "periyodik",
-          "Ön",
-          "roof",
-          "Hasar",
-        ])
+        // ux/oto-servis.md 1.5: the work type and the complaint; no category, no fuel, no checks.
+        for (const text of ["İş türü", "Bakım", "Ön", "roof", "Hasar"])
           expect(slip).toContain(text);
+        expect(slip).not.toContain("Şikâyet kategorisi");
         // Each photo whole in document-theme's photo block, never the ID card's box (N16).
         expect(slip).toContain('class="hd-photo__image"');
         expect(slip).not.toContain("hd-card__photo");

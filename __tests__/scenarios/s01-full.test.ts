@@ -131,7 +131,7 @@ describe("S01: the workshop end to end", () => {
           })
         );
 
-        // Intake by the plate: the car found, the km, the complaint's category and the complaint
+        // Intake by the plate: the car found, the km, the complaint
         // (no fuel, no pre-checks: ux/oto-servis.md 1.5).
         const found = valueOf<{ objects: { object: { id: string } }[] }>(
           world.call("intake.start", { code: "34abc123" })
@@ -147,7 +147,6 @@ describe("S01: the workshop end to end", () => {
             object: car.object,
             type: type.id,
             complaint: "Frenden ses geliyor",
-            complaintCategory: "brake",
             meter: 120_000,
           })
         );
@@ -173,7 +172,6 @@ describe("S01: the workshop end to end", () => {
         );
         expect(slip.html).toContain(intake.workOrder.code);
         expect(slip.html).toContain("Kilometre");
-        expect(slip.html).toContain("Şikâyet kategorisi");
         expect(slip.html).toContain("Arka");
         expect(slip.html).not.toContain("Yakıt");
         expect(

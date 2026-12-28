@@ -1,5 +1,5 @@
 import { Checkbox } from "@handijitcom/ui";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import { useState } from "react";
 
 import { DayField, fieldError, todayIso } from "./kit";
@@ -12,30 +12,24 @@ type PastDays = {
 
 /**
  * "Kabul tarihi" (ux/oto-servis.md 1.5): today, or a day before it; on a past day the job may be over
- * already, with the day it was handed over. The three stand in a row of their own, so nothing
- * else moves as they come.
+ * already, with the day it was handed over: both asked right under the day.
  */
 const usePastDays = ({
   label,
-  lead,
   overLabel,
   overDayLabel,
   isReadOnly = false,
-  isClose = false,
   error = null,
 }: {
   readonly label: string;
-  /** A field that stands before the day, in its row. */
-  readonly lead?: ReactNode;
   /** The tick of a job already over; none where a past day only dates the record. */
   readonly overLabel?: string;
   readonly overDayLabel?: string;
   readonly isReadOnly?: boolean;
-  /** Narrower columns, in a dialog. */
-  readonly isClose?: boolean;
   readonly error?: unknown;
 }): {
-  readonly fields: ReactElement;
+  /** One field: the day, and what a past day asks under it. */
+  readonly field: ReactElement;
   /** What the operation takes: nothing for a job of today. */
   readonly days: PastDays;
   readonly isTouched: boolean;
@@ -57,11 +51,8 @@ const usePastDays = ({
       receivedOn === "" || (isOver && deliveredOn === "")
         ? "Tarihi seçin."
         : null,
-    fields: (
-      <div
-        className={`hd-service-wide hd-service-fields${isClose ? " hd-service-fields--close" : ""}`}
-      >
-        {lead}
+    field: (
+      <div className="hd-service-past">
         <DayField
           label={label}
           value={receivedOn}
@@ -71,17 +62,15 @@ const usePastDays = ({
           onChange={setReceivedOn}
         />
         {isPast && overLabel !== undefined ? (
-          <div className="hd-service-tick">
-            <Checkbox
-              label={overLabel}
-              checked={isOver}
-              onChange={(event) =>
-                setDeliveredOn(event.target.checked ? receivedOn : null)
-              }
-              disabled={isReadOnly}
-              testId="past-over"
-            />
-          </div>
+          <Checkbox
+            label={overLabel}
+            checked={isOver}
+            onChange={(event) =>
+              setDeliveredOn(event.target.checked ? receivedOn : null)
+            }
+            disabled={isReadOnly}
+            testId="past-over"
+          />
         ) : null}
         {isOver ? (
           <DayField

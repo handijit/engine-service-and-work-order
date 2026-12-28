@@ -403,7 +403,6 @@ describe("a phone repair's device, model prices and support periods", () => {
           object: device,
           type: work,
           complaint: "Ekranda çizgi",
-          complaintCategory: "ekran",
           supportReturn: true,
         })
       ).workOrder.id;
@@ -411,10 +410,9 @@ describe("a phone repair's device, model prices and support periods", () => {
       expect(returned).toMatchObject({
         type: work,
         complaint: "Ekranda çizgi",
-        complaint_category: "ekran",
         coverage_type: "free_revisit",
       });
-      // A second return of the same repair with nothing written: no complaint, no category.
+      // A second return of the same repair with nothing written: no complaint.
       const bare = valueOf<{ workOrder: { id: string } }>(
         world.call("intake.finish", {
           object: device,
@@ -425,7 +423,6 @@ describe("a phone repair's device, model prices and support periods", () => {
       expect(rowOf(world.call("workorder.work-order:get", bare))).toMatchObject(
         {
           complaint: null,
-          complaint_category: null,
           coverage_type: "free_revisit",
         }
       );

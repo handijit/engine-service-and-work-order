@@ -386,8 +386,8 @@ const onPapers = (
 
 /**
  * Kabul fişi (`intake-receipt`, A4, A5, 80 mm): the order, the customer, the object with its
- * kilometre, the work type, the complaint's category and the complaint (ux/oto-servis.md 1.5: no
- * fuel, no pre-checks), the photos, the declaration with the signature boxes
+ * kilometre, the work type and the complaint (ux/oto-servis.md 1.5: no fuel, no pre-checks; the
+ * complaint's category is only on a slip an earlier version gave), the photos, the declaration with the signature boxes
  * and the order's number as a QR code.
  */
 const INTAKE_RECEIPT_TEMPLATES = onPapers(
@@ -399,8 +399,8 @@ const INTAKE_RECEIPT_TEMPLATES = onPapers(
 ${customerBoxes(ISSUED_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE_WITHOUT_ADDRESS)}
 <div class="hd-section">ŞİKÂYET VE KABUL</div>
 <div class="hd-boxes">
-<div class="hd-field hd-field--2"><div class="hd-field__label">İş türü</div><div class="hd-field__value">{{workOrder.type | default:"–"}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">Şikâyet kategorisi</div><div class="hd-field__value">{{complaintCategory | default:"–"}}</div></div>
+<div class="hd-field hd-field--{{#if hasNoCategory}}4{{else}}2{{/if}}"><div class="hd-field__label">İş türü</div><div class="hd-field__value">{{workOrder.type | default:"–"}}</div></div>{{#if hasNoCategory}}{{else}}
+<div class="hd-field hd-field--2"><div class="hd-field__label">Şikâyet kategorisi</div><div class="hd-field__value">{{complaintCategory | default:"–"}}</div></div>{{/if}}
 <div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{workOrder.complaint | default:"–"}}</div></div>
 </div>
 ${PHOTOS}

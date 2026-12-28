@@ -37,7 +37,7 @@ const wall = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
  * The intake module (`intake`, section 5.2): the wizard's steps at the counter, written through
  * the owners' operations (rule 3 of section 2): the identity found (the object, its
  * open work orders and kept goods), the finish (the work order with its complaint and its
- * category, the meter reading, the goods kept with their bin, the
+ * the meter reading, the goods kept with their bin, the
  * plan; no intake form, no fuel or pre-checks, ux/oto-servis.md 1.5; signed on the paper only), the
  * delivery (the scanned label checked first: a wrong one is `BLOCKED` `labelMismatch` and writes
  * nothing; the goods handed back, the payment collected, the order delivered and closed when
@@ -58,15 +58,6 @@ const intakeOperations = (
     notFound(world, "workOrder", "workOrderNotFound");
   const angleLabel = (angle: string): string =>
     angleLabels(world.setting("intake.angles"))(angle);
-  /** A complaint category's label from the setting's list (`intake.complaintCategories`). */
-  const categoryLabel = (code: string | null): string | null => {
-    if (code === null || code === "") return null;
-    const options = world.setting("intake.complaintCategories") as {
-      code: string;
-      label: string;
-    }[];
-    return options.find((option) => option.code === code)?.label ?? code;
-  };
   /** The work order's data for its printouts (`workorder`'s), its company at the head. */
   const orderData = (orderId: string) =>
     (
@@ -143,7 +134,6 @@ const intakeOperations = (
       id: orderId,
       version: version(),
       complaint: fields.complaint ?? "",
-      complaint_category: fields.complaint_category ?? null,
     });
     call("workorder.repeat.link", {
       id: orderId,
@@ -176,9 +166,7 @@ const intakeOperations = (
           subtitle: requiredOrder(orderId).code,
         },
         issuedOn: issuedOn(requiredOrder(orderId)),
-        complaintCategory: categoryLabel(
-          requiredOrder(orderId).complaintCategory
-        ),
+        hasNoCategory: true,
         declaration: world.texts.intakeDeclaration,
       }),
       slip: () => ({ kind: "", given: "" }),
@@ -397,7 +385,6 @@ const intakeOperations = (
         account: id.optional(),
         type: id,
         complaint: z.string().optional(),
-        complaintCategory: z.string().optional(),
         meter: z.number().int().min(0).optional(),
         safekeeping: z
           .object({
@@ -456,9 +443,6 @@ const intakeOperations = (
             ...(input.complaint === undefined
               ? {}
               : { complaint: input.complaint }),
-            ...(input.complaintCategory === undefined
-              ? {}
-              : { complaint_category: input.complaintCategory }),
           };
           const order =
             support === null

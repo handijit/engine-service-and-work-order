@@ -33,8 +33,6 @@ import { DEFAULT_QUALITY_CLASSES } from "./quality";
  *   refill of a klima within 365 days is "Kaçak şüphesi"); none by default.
  * - `intake.angles`: the tags a photo may carry (ux/oto-servis.md 1.5: Ön, Arka, Sol, Sağ, İç,
  *   Hasar; none required), a sector's list over them.
- * - `intake.complaintCategories`: Araç kabul's "Şikâyet kategorisi" choices (ux/oto-servis.md 1.5)
- *   as `{ code, label }`; none by default (the field is not shown), a sector gives its own.
  * - `intake.workType`: the work type code the intake's "İş türü" starts with, whatever
  *   the last jobs were (`workorder.type.usual`; teknik servis: its workshop repair): the plain job,
  *   never an insured or a warranty one; empty, none (the counter chooses it).
@@ -90,7 +88,6 @@ const SERVICE_SETTINGS: Readonly<Record<string, JsonValue>> = Object.freeze({
     { code: "inside", label: "İç" },
     { code: "damage", label: "Hasar" },
   ],
-  "intake.complaintCategories": [],
   "intake.workType": "",
   "maintenance.dueWithinDays": 30,
   "maintenance.workTypes": [],

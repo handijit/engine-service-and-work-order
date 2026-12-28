@@ -434,21 +434,14 @@ describe("leaving an intake", () => {
     SLOW
   );
 
-  it(
-    "asks the complaint's category in the closed section",
-    async () => {
-      world.call("core.settings.save", {
-        key: "intake.complaintCategories",
-        value: [{ code: "FREN", label: "Fren" }],
-      });
-      await show("work-order");
-      await settle(() => fireEvent.click(screen.getByText("Diğer bilgiler")));
-      const category = await screen.findByRole("combobox", {
-        name: /^Şikâyet kategorisi/,
-      });
-      // With the day, not among the fields every intake asks.
-      expect(category.closest(".hd-service-cells")).toBeNull();
-      screen.getByLabelText(/^Kabul tarihi/);
+  it.each(["work-order", "tyre-set"] as const)(
+    "shows the intake's day among the fields, today in it, and hides nothing (%s)",
+    async (kind) => {
+      await show(kind);
+      const received = screen.getByLabelText<HTMLInputElement>(/^Kabul tarihi/);
+      expect(received.closest(".hd-service-cells")).not.toBeNull();
+      expect(received.value).not.toBe("");
+      expect(screen.queryByText("Diğer bilgiler")).toBeNull();
     },
     SLOW
   );

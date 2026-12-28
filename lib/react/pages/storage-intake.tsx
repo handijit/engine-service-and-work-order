@@ -8,7 +8,7 @@ import { Alert, Field, Combobox, toast } from "@handijitcom/ui";
 import type { ReactElement, ReactNode } from "react";
 import { useRef, useState } from "react";
 
-import { fieldError, sayError, useLoad, useService } from "../kit";
+import { sayError, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { IntakeCells } from "./intake-cells";
@@ -193,10 +193,6 @@ const TyreIntakeWizard = ({
       // Unread, the set would be kept off the shelves as if no bin were free.
       reads={[free, ...reads]}
       testId="tyre-intake"
-      more={past.fields}
-      hasMoreProblem={
-        past.problem !== null || fieldError(error, "receivedOn") !== undefined
-      }
     >
       <div className="hd-service-fields">
         <IntakeCells
@@ -237,6 +233,7 @@ const TyreIntakeWizard = ({
                 </Field>
               ),
             },
+            { key: "received", node: past.field },
           ]}
         />
         {notices}

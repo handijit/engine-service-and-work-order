@@ -431,7 +431,6 @@ const CallFormDialog = ({
     label: "Çağrı tarihi",
     overLabel: "Bu iş tamamlandı",
     overDayLabel: "Tamamlanma tarihi",
-    isClose: true,
     error,
   });
   const isOver = past.days.deliveredOn !== undefined;
@@ -696,7 +695,7 @@ const CallFormDialog = ({
         )}
         {request === undefined ? (
           <>
-            <FormGridItem span={12}>{past.fields}</FormGridItem>
+            <FormGridItem span={6}>{past.field}</FormGridItem>
             {isOver ? (
               <FormGridItem span={12}>
                 <WorkTypeField
