@@ -179,6 +179,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
       "service.billing.issue"
     ),
     "billing.invoice.payers": op("billing", "read"),
+    "billing.invoice.untaxed": op("billing", "read"),
     "billing.invoice.issueWorkOrder": op(
       "billing",
       "write",

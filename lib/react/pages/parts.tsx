@@ -132,6 +132,7 @@ const PRODUCT_FIELDS = [
   "sale_price",
   "barcode",
   "vat_rate",
+  "exemption",
 ] as const;
 
 type Movement = {
@@ -794,7 +795,7 @@ const PartsPage = ({
           fields={
             hasQuality ? [...PRODUCT_FIELDS, ...QUALITY_FIELDS] : PRODUCT_FIELDS
           }
-          more={["vat_rate"]}
+          more={["vat_rate", "exemption"]}
           hints={{ vat_rate: vatHint }}
           title={`Yeni ${term("part").toLocaleLowerCase("tr-TR")}`}
           onClose={() => setDialog(null)}

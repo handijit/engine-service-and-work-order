@@ -29,6 +29,8 @@ type ServiceView = {
   readonly price: number;
   /** The card's own rate (`Pct2`); null takes the company's. */
   readonly vatRate: number | null;
+  /** Why its own rate is 0 % (GİB's code). */
+  readonly exemption: string | null;
   /** The rate it sells with and where that comes from. */
   readonly vat: ProductVat;
   /** "Yapılan işler": what a job says of the work done once it is picked; empty for nothing. */
@@ -104,6 +106,7 @@ const serviceOperations = (
     // A service's one variant always carries its price (`catalog.service.save`).
     price: (card.variants[0] as { salePrice: number }).salePrice,
     vatRate: card.vatRate,
+    exemption: card.exemptionCode,
     vat: card.vat.sale,
     description: card.description,
     workHours: card.workHours,
@@ -210,6 +213,7 @@ const serviceOperations = (
         workType: z.string().nullable().optional(),
         price: z.number().int().min(0).optional(),
         vatRate: z.number().int().min(0).max(10_000).nullable().optional(),
+        exemption: z.string().nullable().optional(),
         description: z.string().optional(),
         workHours: z.number().int().min(1).max(999).nullable().optional(),
         parts: z
@@ -230,9 +234,10 @@ const serviceOperations = (
       undo: "Hizmet kaydedildi",
       run: (input) => {
         const before = input.id === undefined ? null : serviceOf(input.id);
-        const { name, vatRate, price } = {
+        const { name, vatRate, exemption, price } = {
           name: before?.name,
           vatRate: before?.vatRate ?? null,
+          exemption: before?.exemptionCode ?? null,
           price: before?.variants[0]?.salePrice,
           ...input,
         };
@@ -273,6 +278,7 @@ const serviceOperations = (
           name,
           kind: "service" as const,
           vatRate: vatRate as never,
+          exemptionCode: vatRate === 0 ? exemption : null,
           priceIncludesVat: true,
           workType:
             input.workType === undefined

@@ -147,6 +147,7 @@ const ModelPriceDialog = ({
       ? ""
       : String(price.supportDays)
   );
+  const [exemption, setExemption] = useState(price?.exemption ?? null);
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -178,6 +179,7 @@ const ModelPriceDialog = ({
         supportDays: days.trim() === "" ? null : Number(days.trim()),
         price: toPrice4(amount as number),
         vatRate,
+        exemption,
         // A price keeps what the card had besides (its work type, hours, parts and words).
         ...(price === undefined
           ? {}
@@ -297,6 +299,8 @@ const ModelPriceDialog = ({
           <VatField
             value={vat}
             onChange={setVat}
+            exemption={exemption}
+            onExemption={setExemption}
             taken={price?.vat}
             error={errors.vat}
           />

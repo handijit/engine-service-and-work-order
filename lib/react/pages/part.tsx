@@ -164,6 +164,7 @@ const PART_FIELDS = [
   "oem_code",
   "equivalent_code",
   "vat_rate",
+  "exemption",
 ] as const;
 
 /** A part's quality class and its own support days (`profile.qualityClasses`). */
@@ -496,7 +497,7 @@ const EditPartDialog = ({
           ? [...PART_FIELDS, ...QUALITY_FIELDS]
           : PART_FIELDS
       }
-      more={["vat_rate"]}
+      more={["vat_rate", "exemption"]}
       hints={{ vat_rate: vatHint }}
       row={row}
       title={part.name}

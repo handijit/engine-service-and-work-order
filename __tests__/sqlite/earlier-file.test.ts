@@ -173,18 +173,24 @@ describe("the update of an earlier version's file", () => {
     };
     create(database, 3);
     const run = (): void => {
-      const module = withCheckedBackup(
-        defineEngineModule({
-          name: "service",
-          layer: "engine",
-          steps: ["CREATE TABLE moved (id INTEGER)"],
-        } as never),
+      const chain = withCheckedBackup(
+        [
+          // A package's own step, before the engine's, writes a record too.
+          "INSERT INTO data_journal VALUES (1)",
+          "CREATE TABLE moved (id INTEGER)",
+        ].map((step, at) =>
+          defineEngineModule({
+            name: `step${String(at)}`,
+            layer: "engine",
+            steps: [step],
+          } as never)
+        ),
         () => ({ database, backups }),
         "Yedek bütün değil."
       );
       const db = new DatabaseSync(database);
       try {
-        (module.steps[0] as (of: unknown) => void)(db);
+        for (const { steps } of chain) (steps[0] as (of: unknown) => void)(db);
       } finally {
         db.close();
       }

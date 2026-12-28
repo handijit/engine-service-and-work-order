@@ -1,6 +1,16 @@
 import { useVatRateHint } from "@handijitcom/app-kit/program-react";
 import type { ProductVat } from "@handijitcom/domain-product";
-import { Disclosure } from "@handijitcom/ui";
+import {
+  EXEMPTION_FIELD,
+  EXEMPTION_OPTIONS,
+} from "@handijitcom/domain-commercial-document";
+import {
+  Combobox,
+  Disclosure,
+  Field,
+  FormGrid,
+  FormGridItem,
+} from "@handijitcom/ui";
 import type { ReactElement } from "react";
 
 import { DecimalField } from "../kit";
@@ -25,15 +35,23 @@ const rateOf = (text: string): number | null | undefined => {
 
 const VAT_PROBLEM = "KDV oranını 0 ile 100 arasında yazın.";
 
-/** "Diğer bilgiler" of a priced card's dialog, closed: the VAT rate, seldom its own (TASARIM §6). */
+/**
+ * "Diğer bilgiler" of a priced card's dialog, closed: the VAT rate, seldom its own (TASARIM §6),
+ * and why it is 0 % when it is.
+ */
 const VatField = ({
   value,
   onChange,
+  exemption,
+  onExemption,
   taken,
   error,
 }: {
   readonly value: string;
   readonly onChange: (value: string) => void;
+  /** GİB's exemption code of a card at 0 %. */
+  readonly exemption: string | null;
+  readonly onExemption: (code: string | null) => void;
   /** What the open card takes now. */
   readonly taken?: CardVat | undefined;
   readonly error?: string | undefined;
@@ -44,13 +62,37 @@ const VatField = ({
     // A problem in it opens it.
     {...(error === undefined ? {} : { isOpen: true })}
   >
-    <DecimalField
-      label="KDV oranı (%)"
-      hint={useVatRateHint(taken)}
-      error={error}
-      value={value}
-      onChange={onChange}
-    />
+    <FormGrid>
+      <FormGridItem span={12}>
+        <DecimalField
+          label="KDV oranı (%)"
+          hint={useVatRateHint(taken)}
+          error={error}
+          value={value}
+          onChange={onChange}
+        />
+      </FormGridItem>
+      {rateOf(value) === 0 ? (
+        <FormGridItem span={12}>
+          <Field label={EXEMPTION_FIELD.label} hint={EXEMPTION_FIELD.help}>
+            {(props) => (
+              <Combobox<string>
+                {...props}
+                label={EXEMPTION_FIELD.label}
+                options={[...EXEMPTION_OPTIONS]}
+                value={exemption}
+                onChange={onExemption}
+                labels={{
+                  placeholder: "Seçin",
+                  searchPlaceholder: "Kod ya da ad",
+                  emptyMessage: "Bu aramayla kod yok.",
+                }}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      ) : null}
+    </FormGrid>
   </Disclosure>
 );
 

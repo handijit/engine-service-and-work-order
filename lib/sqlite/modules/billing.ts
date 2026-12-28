@@ -6,6 +6,7 @@ import {
   commercialDocumentLiveData,
   commercialDocumentPrintData,
   commercialDocumentTemplates,
+  untaxedLines,
 } from "@handijitcom/domain-commercial-document";
 import type {
   CommercialDocument,
@@ -64,7 +65,7 @@ import {
 import { createDebts, SALES_INVOICE } from "../debt";
 import { doneWorkSql } from "../finished-jobs";
 import { namedAccount } from "../named-account";
-import { operation, operationTable, RECIPIENTS } from "../operation";
+import { EXEMPTION, operation, operationTable, RECIPIENTS } from "../operation";
 import { SERVICE_TABLE } from "../schema";
 import type { ModuleOps } from "../operation";
 import { placeOf } from "../labour";
@@ -762,6 +763,20 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           vatRate: line.vatRate as never,
           origin: { type: WORK_ORDER_TYPE, id: order.id },
         };
+  /**
+   * The planned line on the invoice itself, or on what is about to be one: at 0 % its card's (or
+   * its group's) reason goes with it.
+   */
+  const issuedLine = (order: WorkOrder, line: PlanLine): LineInput => {
+    const made = invoiceLine(order, line);
+    if ((made.vatRate as number) !== 0 || (made.item ?? null) === null)
+      return made;
+    const { products, variants } = world.services.product;
+    const variant = variants.get((made.item as { id: string }).id as never);
+    // A card removed since the work was done says nothing any more.
+    const card = variant === null ? null : products.get(variant.productId);
+    return { ...made, exemptionCode: card?.vat.sale.exemptionCode ?? null };
+  };
   /** The drafts of a work order by its coverage, each with the account it is issued to. */
   const plansOf = (
     order: WorkOrder
@@ -868,7 +883,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           ? `${orderNote(order)} · ${world.texts.invoicePayer.replace("{name}", customerOf(payer).name)}`
           : orderNote(order),
         pricesIncludeVat: amounts.isVatIncluded(order.id),
-        lines: plan.lines.map((line) => invoiceLine(order, line)),
+        lines: plan.lines.map((line) => issuedLine(order, line)),
       }).id;
       // The debt and what is paid stay with the payer: the invoice is a paper for the other.
       if (isOther) payers.insert({ document_id: draft, account_id: payer });
@@ -876,20 +891,29 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     });
   };
   /** e-Fatura or e-Arşiv by the customer, each from its own series (ORTAK §13). */
-  const issueDraft = (draft: { id: string; version: number }) => {
+  const issueDraft = (
+    draft: { id: string; version: number },
+    exemption: string | null
+  ) => {
     requiredInvoice(draft.id);
-    return documents.finalize(draft.id, numberLikeItsCustomer(world, draft));
+    return documents.finalize(draft.id, numberLikeItsCustomer(world, draft), {
+      exemption,
+    });
   };
   // Teslim et issues the job's invoice within its own transaction (`delivery.ts`).
   const issueOrder = (
     orderId: string,
-    recipients?: readonly InvoiceRecipient[]
+    recipients: readonly InvoiceRecipient[],
+    exemption: string | null
   ) =>
     draftInvoices(orderId, recipients).map((draft) =>
-      issueDraft({ id: draft, version: requiredInvoice(draft).version })
+      issueDraft(
+        { id: draft, version: requiredInvoice(draft).version },
+        exemption
+      )
     );
-  world.registry.invoices.issue = (orderId, recipients) =>
-    issueOrder(orderId, recipients).map((invoice) => invoice.id);
+  world.registry.invoices.issue = (orderId, recipients, exemption) =>
+    issueOrder(orderId, recipients, exemption).map((invoice) => invoice.id);
 
   /** Takes an issued invoice back; one dated ahead on its own day. */
   const cancelInvoice = (invoice: {
@@ -914,10 +938,14 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     // Fatura kes: the job's invoices, one a payer, made out to the payer or to who is chosen; all of
     // them or none.
     "billing.invoice.issueWorkOrder": operation({
-      input: z.object({ workOrder: id, recipients: RECIPIENTS }),
+      input: z.object({
+        workOrder: id,
+        recipients: RECIPIENTS,
+        exemption: EXEMPTION,
+      }),
       write: true,
-      run: ({ workOrder: orderId, recipients }) =>
-        issueOrder(orderId, recipients).map((invoice) => ({
+      run: ({ workOrder: orderId, recipients, exemption }) =>
+        issueOrder(orderId, recipients, exemption).map((invoice) => ({
           id: invoice.id,
           number: invoice.number,
         })),
@@ -933,6 +961,18 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           account,
           name: namedAccount(world, account).name,
         }));
+      },
+    }),
+    // The lines without VAT of the invoices still to be issued: whether their form asks why.
+    "billing.invoice.untaxed": operation({
+      input: z.object({ workOrder: id }),
+      run: ({ workOrder: orderId }) => {
+        const order = requiredOrder(orderId);
+        return untaxedLines(
+          uninvoiced(order).flatMap(({ plan }) =>
+            plan.lines.map((line) => issuedLine(order, line))
+          )
+        );
       },
     }),
     // Proforma yazdır (ux/oto-servis.md 1.2): the work order's counted lines as a proforma per
@@ -1010,11 +1050,12 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     "billing.invoice.issue": operation({
       input: z.object({
         invoices: z.array(z.object({ id, version })).min(1),
+        exemption: EXEMPTION,
       }),
       write: true,
-      run: ({ invoices }) =>
+      run: ({ invoices, exemption }) =>
         invoices.map((draft) => {
-          const invoice = issueDraft(draft);
+          const invoice = issueDraft(draft, exemption);
           return {
             id: invoice.id,
             number: invoice.number,

@@ -1,5 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 
+import { createDataContext, createStore } from "@handijitcom/data/sqlite";
+import { PARTY_TABLES } from "@handijitcom/domain-party/sqlite";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, describe, expect, it } from "vitest";
@@ -169,8 +171,23 @@ describe("a renamed customer", () => {
               (SELECT customer_account_id FROM workorder_work_order) ORDER BY id LIMIT 2`
           )
           .all() as [{ id: string }, { id: string }];
-        db.exec(`UPDATE party_account SET name = 'Eski Ad';
-          UPDATE party_account SET deleted_at = updated_at WHERE id = '${second.id}'`);
+        // Renamed as that version did: the card alone.
+        const cards = createStore<{
+          id: string;
+          version: number;
+          name: string;
+        }>(createDataContext(db as never), PARTY_TABLES.contact);
+        for (const { id } of [first, second]) {
+          const card = db
+            .prepare(
+              `SELECT c.id, c.version FROM party_account a JOIN party_contact c ON c.id = a.contact_id WHERE a.id = ?`
+            )
+            .get(id) as { id: string; version: number };
+          cards.update(card.id, card.version, { name: `Yeni ${id}` });
+        }
+        db.exec(
+          `UPDATE party_account SET deleted_at = updated_at WHERE id = '${second.id}'`
+        );
         db.close();
         world = createTestWorld({ now: () => EARLIER_NOW, file });
         return [first.id, second.id];
@@ -181,9 +198,9 @@ describe("a renamed customer", () => {
       const nameOf = (id: string) =>
         rows.find(({ customerId }) => customerId === id)?.customer;
       expect(nameOf(live)).toBe(cardOf(live).name);
-      expect(nameOf(live)).not.toBe("Eski Ad");
+      expect(nameOf(live)).toBe(`Yeni ${live}`);
       // What was removed is as it was left.
-      expect(nameOf(gone)).toBe("Eski Ad");
+      expect(nameOf(gone)).not.toBe(`Yeni ${gone}`);
     },
     SLOW
   );

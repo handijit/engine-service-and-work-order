@@ -23,6 +23,9 @@ const RECIPIENTS = z
   .array(z.object({ payer: z.string().min(1), account: z.string().min(1) }))
   .default([]);
 
+/** GİB's exemption code for the invoice's lines without VAT that do not say it themselves. */
+const EXEMPTION = z.string().nullable().default(null);
+
 /** The answer of every hand-written operation: its value, or the refusal. */
 type OperationAnswer<T = unknown> =
   { readonly ok: true; readonly value: T } | Refusal;
@@ -87,4 +90,4 @@ const operationTable = (
   );
 
 export type { ModuleOps, OperationAnswer, OperationSpec, OperationWorld };
-export { operation, operationTable, RECIPIENTS };
+export { operation, operationTable, EXEMPTION, RECIPIENTS };

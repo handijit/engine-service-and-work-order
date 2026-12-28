@@ -20,8 +20,9 @@ const BUDGETS = {
   // the migration steps, what a cleared sample leaves to the company, the jobs of a past day, the slips kept as
   // printed, the removal of a customer or an object, the ends of the jobs day by day that keep a past
   // day's reports, the stock correction, the month's prim before its approval and the move that opens
-  // the file of every published version in place (measured 237.9 kB; GitHub's gzip is a little larger).
-  "build/sqlite.mjs": 240_300,
+  // the file of every published version in place, what a record keeps of its customer's card (measured 240.8 kB;
+  // GitHub's gzip is a little larger).
+  "build/sqlite.mjs": 243_500,
   // The screens on app-kit's templates: work orders, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
   // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar, the contracts' list
@@ -34,8 +35,9 @@ const BUDGETS = {
   // sheet, the past days, the parts typed in their cells, the slips given, the removal dialog, the duplicate
   // customers' merge and its way back, who an invoice is made out to, the stock typed in its cell, the
   // month's prim on one screen, the measurement's forms in one window, the rows of Hizmetler and the
-  // question about an earlier file beside the open one (measured 179.9 kB; GitHub's gzip is a little larger).
-  "build/react.mjs": 181_700,
+  // question about an earlier file beside the open one, the exemption code of a sale without VAT (measured
+  // 182.2 kB; GitHub's gzip is a little larger).
+  "build/react.mjs": 184_500,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,

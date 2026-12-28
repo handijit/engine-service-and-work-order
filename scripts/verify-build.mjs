@@ -6,14 +6,15 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
-// The pure entry may load the pure entries of access, app-kit, domain-product, domain-work-order,
-// engine-kit and tr, never Node, React or a SQLite layer; the SQLite entry adds the SQLite layers
-// of the packages of the migration chain, the pure entries it needs and Zod, and reaches the pure
-// one by the package's published name, and Node's files, paths and SQLite by name, since it runs
-// in the data process only; the React entry only app-kit, ui and its table cells, engine-kit,
-// domain-dynamic-form's and domain-product's pure entries, domain-treasury's pure and React entries
-// (the day end's screen), report, program-identity's pure and React entries (the logo), tr and React; the testing entry Node,
-// data and the engine's own entries.
+// The pure entry may load the pure entries of access, app-kit, domain-commercial-document,
+// domain-product, domain-work-order, engine-kit and tr, never Node, React or a SQLite layer; the
+// SQLite entry adds the SQLite layers of the packages of the migration chain, the pure entries it
+// needs and Zod, and reaches the pure one by the package's published name, and Node's files, paths
+// and SQLite by name, since it runs in the data process only; the React entry only app-kit, ui and
+// its table cells, engine-kit, domain-dynamic-form's and domain-product's pure entries,
+// domain-commercial-document's (the exemption code) and domain-treasury's (the day end's screen)
+// pure and React entries, report, program-identity's pure and React entries (the logo), tr and
+// React; the testing entry Node, data and the engine's own entries.
 const SQLITE = [
   "access",
   "doc-template",
@@ -51,6 +52,8 @@ const ALLOWED = {
     "@handijitcom/access",
     // 15.1: the company's VAT rate, its setting (app-kit's pure entry, without React or Electron).
     "@handijitcom/app-kit",
+    // 16.0: a card's exemption code, its field (the pure entry, without React or Node).
+    "@handijitcom/domain-commercial-document",
     "@handijitcom/domain-product",
     "@handijitcom/domain-work-order",
     "@handijitcom/engine-kit",
@@ -112,6 +115,10 @@ const ALLOWED = {
     // 13.8: a record's files are its panel, over its client (both without Node).
     "@handijitcom/domain-attachment",
     "@handijitcom/domain-attachment/react",
+    // 16.0: GİB's exemption codes and which lines need one (the pure entry).
+    "@handijitcom/domain-commercial-document",
+    // 16.0: the one question for the code, shared by every program that invoices.
+    "@handijitcom/domain-commercial-document/react",
     // 15.1: a measurement with its unit in words (`withUnit`, the pure entry).
     "@handijitcom/domain-dynamic-form",
     // 15.1: a card's VAT rate in words, its own or its group's (the pure entry).

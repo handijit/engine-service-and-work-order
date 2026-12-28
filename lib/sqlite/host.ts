@@ -21,7 +21,7 @@ import type {
   ServiceTexts,
 } from "@handijitcom/engine-service-and-work-order";
 
-import { SERVICE_MIGRATION_CHAIN, SERVICE_MODULE } from "./chain";
+import { SERVICE_MIGRATION_CHAIN } from "./chain";
 import { withCheckedBackup } from "./checked-backup";
 import {
   earlierFile,
@@ -225,17 +225,13 @@ const createServiceDataHost = ({
   const clock = now ?? Date.now;
   const host = createEngineDataHost({
     engine: { name: "service", prefix: "service_" },
-    modules: SERVICE_MIGRATION_CHAIN.map((module) =>
-      module === SERVICE_MODULE
-        ? withCheckedBackup(
-            module,
-            () => ({
-              database: join(dataDirectory(), databaseFile),
-              backups: folders.backupDirectory,
-            }),
-            sentences.migrationBackup
-          )
-        : module
+    modules: withCheckedBackup(
+      SERVICE_MIGRATION_CHAIN,
+      () => ({
+        database: join(dataDirectory(), databaseFile),
+        backups: folders.backupDirectory,
+      }),
+      sentences.migrationBackup
     ),
     records: [],
     isModuleOn,

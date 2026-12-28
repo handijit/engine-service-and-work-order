@@ -1,4 +1,7 @@
 import { WriteFormDialog } from "@handijitcom/app-kit/react";
+import { untaxedLines } from "@handijitcom/domain-commercial-document";
+import type { UntaxedLines } from "@handijitcom/domain-commercial-document";
+import { ExemptionField } from "@handijitcom/domain-commercial-document/react";
 import { FormGrid, FormGridItem, toast } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
@@ -12,34 +15,55 @@ type Recipient = { readonly payer: string; readonly account: string };
 
 type Payer = { readonly account: string; readonly name: string };
 
+const NOTHING_UNTAXED = untaxedLines([]);
+
 /**
- * Who the job's invoices are made out to: the payer unless another customer is chosen. The debt and
- * what is paid stay with the payer.
+ * What a job's invoices ask before they are issued. Who they are made out to: the payer unless
+ * another customer is chosen; the debt and what is paid stay with the payer. And why a line has no
+ * VAT, once for them all, only when one does not say it.
  */
-const useInvoiceRecipients = (
+const useInvoiceQuestions = (
   workOrder: string,
   isAsked: boolean
 ): {
-  readonly recipients: readonly Recipient[];
+  /** The answers, as the operations take them. */
+  readonly answers: {
+    readonly recipients: readonly Recipient[];
+    readonly exemption: string | null;
+  };
+  /** Whether nothing is missing; what is missing is said on its field. */
+  readonly check: () => boolean;
   readonly load: Load<unknown>;
   readonly fields: ReactElement | null;
 } => {
   const { call } = useService();
   const [chosen, setChosen] = useState<Readonly<Record<string, string>>>({});
-  const payers = useLoad(
-    () =>
-      isAsked
-        ? call<readonly Payer[]>("billing.invoice.payers", { workOrder })
-        : Promise.resolve([] as readonly Payer[]),
-    [workOrder, isAsked]
-  );
-  const rows = payers.data ?? [];
+  const [exemption, setExemption] = useState<string | null>(null);
+  const [isChecked, setChecked] = useState(false);
+  const load = useLoad(async () => {
+    if (!isAsked) return null;
+    const [payers, untaxed] = await Promise.all([
+      call<readonly Payer[]>("billing.invoice.payers", { workOrder }),
+      call<UntaxedLines>("billing.invoice.untaxed", { workOrder }),
+    ]);
+    return { payers, untaxed };
+  }, [workOrder, isAsked]);
+  const rows = load.data?.payers ?? [];
+  const untaxed = load.data?.untaxed ?? NOTHING_UNTAXED;
+  const isUnsaid = isAsked && untaxed.unsaid > 0 && exemption === null;
   return {
-    recipients: rows.map(({ account }) => ({
-      payer: account,
-      account: chosen[account] ?? account,
-    })),
-    load: payers,
+    answers: {
+      recipients: rows.map(({ account }) => ({
+        payer: account,
+        account: chosen[account] ?? account,
+      })),
+      exemption,
+    },
+    check: () => {
+      setChecked(true);
+      return !isUnsaid;
+    },
+    load,
     fields: !isAsked ? null : (
       <>
         {rows.map((payer) => {
@@ -71,6 +95,18 @@ const useInvoiceRecipients = (
             </FormGridItem>
           );
         })}
+        {untaxed.unsaid === 0 ? null : (
+          <FormGridItem span={12}>
+            <ExemptionField
+              untaxed={untaxed}
+              value={exemption}
+              onChange={setExemption}
+              error={
+                isChecked && isUnsaid ? "KDV istisna kodunu seçin." : undefined
+              }
+            />
+          </FormGridItem>
+        )}
       </>
     ),
   };
@@ -87,15 +123,16 @@ const InvoiceDialog = ({
   readonly onIssued: () => void;
 }): ReactElement => {
   const { call } = useService();
-  const asked = useInvoiceRecipients(workOrder, true);
+  const asked = useInvoiceQuestions(workOrder, true);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const submit = async (): Promise<void> => {
+    if (!asked.check()) return;
     setSaving(true);
     try {
       const made = await call<readonly { number: string | null }[]>(
         "billing.invoice.issueWorkOrder",
-        { workOrder, recipients: asked.recipients }
+        { workOrder, ...asked.answers }
       );
       toast.success(
         `Fatura kesildi: ${made
@@ -127,4 +164,4 @@ const InvoiceDialog = ({
   );
 };
 
-export { InvoiceDialog, useInvoiceRecipients };
+export { InvoiceDialog, useInvoiceQuestions };

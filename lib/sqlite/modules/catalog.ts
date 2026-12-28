@@ -115,6 +115,7 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       sale_price: variant?.salePrice ?? null,
       purchase_price: variant?.purchasePrice ?? null,
       vat_rate: card.vatRate,
+      exemption: card.exemptionCode,
       vat: card.vat,
       brand: card.brand === "" ? null : card.brand,
       tracking: card.tracking,
@@ -233,6 +234,10 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
       kind: value("kind") as never,
       baseUnitId: systemUnitId(text(value("unit"))),
       vatRate: value("vat_rate") as never,
+      exemptionCode:
+        value("vat_rate") === 0
+          ? ((value("exemption") ?? null) as string | null)
+          : null,
       brand: text(value("brand")),
       tracking: value("tracking") as never,
       qualityClass: (value("quality_class") ?? null) as string | null,

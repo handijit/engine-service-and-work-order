@@ -53,6 +53,8 @@ type Service = {
   readonly price: number;
   /** Its own rate; null takes the company's (`vat`). */
   readonly vatRate: number | null;
+  /** Why its own rate is 0 % (GİB's code). */
+  readonly exemption: string | null;
   readonly vat: ProductVat;
   readonly description: string;
   readonly workHours: number | null;
@@ -475,6 +477,7 @@ const ServiceDialog = ({
     service === undefined ? null : toKurus(service.price)
   );
   const [vat, setVat] = useState(rateText(service?.vatRate));
+  const [exemption, setExemption] = useState(service?.exemption ?? null);
   const [description, setDescription] = useState(service?.description ?? "");
   const [hours, setHours] = useState(
     service?.workHours === null || service?.workHours === undefined
@@ -559,6 +562,7 @@ const ServiceDialog = ({
         workType,
         price: toPrice4(price as number),
         vatRate,
+        exemption,
         description: description.trim(),
         workHours,
         parts: rows.map((row) => ({
@@ -751,6 +755,8 @@ const ServiceDialog = ({
           <VatField
             value={vat}
             onChange={setVat}
+            exemption={exemption}
+            onExemption={setExemption}
             taken={service?.vat}
             error={errors.vat}
           />

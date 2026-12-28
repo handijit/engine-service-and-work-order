@@ -65,15 +65,16 @@ const isWhole = (path: string, db: SqlConnection, version: number): boolean => {
 };
 
 /**
- * A module whose steps change a file in use only after the copy the host took before them is
- * read back whole. The steps run in the one transaction of the whole chain, so a copy that is not
- * whole leaves the file as it was. A new file and a backup's own copy are not the file in use.
+ * The chain's modules, whose steps change a file in use only after the copy the host took before
+ * them is read back whole: before the first step of any of them, since a package's own step writes
+ * records too. The steps run in one transaction, so a copy that is not whole leaves the file as it
+ * was. A new file and a backup's own copy are not the file in use.
  */
 const withCheckedBackup = (
-  module: EngineModule,
+  chain: readonly EngineModule[],
   folders: () => Folders,
   refusal: string
-): EngineModule => {
+): EngineModule[] => {
   const check = (db: SqlConnection): void => {
     const version = numberOf(db, "PRAGMA user_version");
     const { database, backups } = folders();
@@ -88,16 +89,18 @@ const withCheckedBackup = (
       });
   };
   let checked: SqlConnection | null = null;
-  return defineEngineModule({
-    ...module,
-    steps: module.steps.map((step) => (db: SqlConnection): void => {
-      // Once for all the steps of one opening.
-      if (checked !== db) check(db);
-      checked = db;
-      if (typeof step === "string") db.exec(step);
-      else step(db);
-    }),
-  });
+  return chain.map((module) =>
+    defineEngineModule({
+      ...module,
+      steps: module.steps.map((step) => (db: SqlConnection): void => {
+        // Once for all the steps of one opening.
+        if (checked !== db) check(db);
+        checked = db;
+        if (typeof step === "string") db.exec(step);
+        else step(db);
+      }),
+    })
+  );
 };
 
 export { withCheckedBackup };

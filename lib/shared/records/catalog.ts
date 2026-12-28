@@ -1,3 +1,4 @@
+import { EXEMPTION_FIELD } from "@handijitcom/domain-commercial-document";
 import { defineRecord } from "@handijitcom/engine-kit";
 import { SYSTEM_UNITS } from "@handijitcom/domain-product";
 
@@ -91,6 +92,8 @@ const PRODUCT = defineRecord({
       min: 0,
       max: 10_000,
     },
+    // Why its own rate is 0 %, as an invoice has to say it.
+    exemption: EXEMPTION_FIELD,
     brand: { kind: "text", label: "Marka", search: true },
     tracking: {
       kind: "choice",
@@ -154,6 +157,7 @@ const PRODUCT = defineRecord({
       "sale_price",
       "purchase_price",
       "vat_rate",
+      "exemption",
       "brand",
       "tracking",
       "quality_class",

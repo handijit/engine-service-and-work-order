@@ -7,7 +7,7 @@ import { z } from "zod";
 import { lira, SALES_INVOICE } from "../debt";
 import type { Debts } from "../debt";
 import { STANDS_SQL } from "../documents";
-import { operation, operationTable, RECIPIENTS } from "../operation";
+import { operation, operationTable, EXEMPTION, RECIPIENTS } from "../operation";
 import type { ModuleOps } from "../operation";
 import { orderAmounts } from "../order-amount";
 import { orderFlow } from "../order-flow";
@@ -146,6 +146,7 @@ const deliveryOperations = (
         vatIncluded: z.boolean().default(true),
         invoice: z.boolean().default(false),
         recipients: RECIPIENTS,
+        exemption: EXEMPTION,
         handedTo: z.string().trim().min(1).optional(),
         /** The labels of the kept goods handed back with it. */
         labels: z.array(z.string().min(1)).default([]),
@@ -159,6 +160,7 @@ const deliveryOperations = (
         vatIncluded,
         invoice,
         recipients,
+        exemption,
         handedTo,
         labels,
       }) => {
@@ -186,7 +188,7 @@ const deliveryOperations = (
               world.registry.invoices.issue as NonNullable<
                 typeof world.registry.invoices.issue
               >
-            )(order.id, recipients)
+            )(order.id, recipients, exemption)
           : [];
         const receipt =
           payment === undefined

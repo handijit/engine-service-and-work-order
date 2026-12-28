@@ -83,6 +83,7 @@ import type { Debts } from "./debt";
 import type { PackagePort } from "./modules/packages";
 import type { SectorReport } from "./modules/reports";
 
+import { cardOf, COPY_TABLES, followCard } from "./card-copies";
 import { createCardMove } from "./merge";
 import type { CardMovers, SubjectMover } from "./merge";
 import type { OperationWorld } from "./operation";
@@ -214,7 +215,9 @@ type ServiceRegistry = {
     issue:
       | ((
           orderId: string,
-          recipients?: readonly InvoiceRecipient[]
+          recipients: readonly InvoiceRecipient[],
+          /** Why its lines without VAT have none; null when nobody said. */
+          exemption: string | null
         ) => readonly string[])
       | null;
     /** Takes an order's issued invoices back, as `billing.invoice.cancel` does each. */
@@ -628,7 +631,14 @@ const createServiceWorld = (
       },
     },
     isContactInUse: (contactId) => safekeeping().contactInUse(contactId),
-    onContactMerge: (from, to) => moveCard("party.contact", from, to),
+    tables: COPY_TABLES,
+    onContactMerge: (from, to) => {
+      followCard(data, from, {
+        from: cardOf(data, from),
+        to: cardOf(data, to),
+      });
+      moveCard("party.contact", from, to);
+    },
     onAccountMerge: (from, to) => moveCard("party.account", from, to),
     onContactUnmerge: () => {
       for (const scan of registry.scans) scan();

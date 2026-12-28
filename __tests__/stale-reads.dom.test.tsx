@@ -21,6 +21,7 @@ import { InvoiceDialog } from "../lib/react/pages/invoice-recipients";
 import { PersonnelPage } from "../lib/react/pages/personnel";
 import { QuotePage } from "../lib/react/pages/quotes";
 import { ServiceSettingsPage } from "../lib/react/pages/settings";
+import { DeliveryDialog } from "../lib/react/pages/work-order-dialogs";
 import { deliver, save, setLabour, SLOW, valueOf } from "./support/world";
 
 /**
@@ -614,6 +615,94 @@ describe("a form whose read is on its way or failed", () => {
       });
       await act(() => new Promise((done) => setTimeout(done, 600)));
       expect(field().textContent).toContain("Burak Demir");
+    },
+    SLOW
+  );
+
+  const CODE = /^KDV istisna kodu/u;
+  /** A job whose one labour is at the company's rate. */
+  const jobAtRate = (rate: number): string => {
+    valueOf(
+      world.call("core.settings.save", {
+        key: "company.vat_rate",
+        value: rate,
+      })
+    );
+    const order = jobOf(customer("Ayşe Yılmaz"));
+    setLabour(world, order, { unitPrice: 10_000_000 });
+    return order;
+  };
+  const showDelivery = async (order: string): Promise<void> => {
+    const delivery = valueOf<never>(
+      world.call("workorder.delivery", { workOrder: order })
+    );
+    await show(
+      <DeliveryDialog
+        workOrder={order}
+        delivery={delivery}
+        isField={false}
+        free={null}
+        isInvoiced={false}
+        onClose={vi.fn()}
+        onDelivered={vi.fn()}
+      />
+    );
+  };
+
+  it(
+    "asks in the delivery itself why a line has no VAT, and only when it is invoiced",
+    async () => {
+      await showDelivery(jobAtRate(0));
+      expect(screen.queryByRole("combobox", { name: CODE })).toBeNull();
+      await click(screen.getByRole("checkbox", { name: "Fatura kes" }));
+      await rest();
+      const code = screen.getByRole("combobox", { name: CODE });
+      // None is suggested.
+      expect(code.textContent).toContain("Seçin");
+      await enter();
+      expect(sent("workorder.deliver")).toEqual([]);
+      expect(within(dialog()).getByText(/istisna kodunu seçin/u)).toBeTruthy();
+      await pick(CODE, /^350/u);
+      // Cut there: what is printed after it is another test's.
+      fails("workorder.deliver");
+      await enter();
+      expect(sent("workorder.deliver")).toMatchObject([
+        { invoice: true, exemption: "350" },
+      ]);
+    },
+    SLOW
+  );
+
+  it(
+    "asks nothing of a delivery with VAT",
+    async () => {
+      await showDelivery(jobAtRate(2000));
+      await click(screen.getByRole("checkbox", { name: "Fatura kes" }));
+      await rest();
+      expect(
+        screen.getByRole("combobox", { name: /^Fatura alıcısı/u })
+      ).toBeTruthy();
+      expect(screen.queryByRole("combobox", { name: CODE })).toBeNull();
+    },
+    SLOW
+  );
+
+  it(
+    "asks it before a handed-over job is invoiced",
+    async () => {
+      const order = jobAtRate(0);
+      deliver(world, order);
+      await show(
+        <InvoiceDialog workOrder={order} onClose={vi.fn()} onIssued={vi.fn()} />
+      );
+      await rest();
+      await enter();
+      expect(sent("billing.invoice.issueWorkOrder")).toEqual([]);
+      await pick(CODE, /^350/u);
+      await enter();
+      expect(sent("billing.invoice.issueWorkOrder")).toMatchObject([
+        { workOrder: order, exemption: "350" },
+      ]);
     },
     SLOW
   );

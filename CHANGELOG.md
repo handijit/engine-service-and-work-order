@@ -9,8 +9,23 @@ All notable changes to this package are documented here. The format follows
 
 ## [16.0.3] - 2026-12-28
 
+### Added
+
+- "KDV istisna kodu", from `@handijitcom/domain-commercial-document` 2.28: Teslim et (with its invoice) and Fatura kes ask
+  it once, only when a line at 0 % does not say why; a part, a service or a model price at 0 % may keep it on its card.
+  None is suggested. `workorder.deliver`, `billing.invoice.issueWorkOrder` and `billing.invoice.issue` take `exemption`;
+  `billing.invoice.untaxed` says which lines need it.
+
 ### Fixed
 
+- An invoice with a line at 0 % was refused and nothing on the screen could give the code it lacked, so a job handed over
+  with its invoice stayed open.
+- A quote or an order not given yet, an open call and a vehicle's owner kept what the customer's card said before it was
+  changed, or before two cards were made one: the name, the phone, the e-mail, the tax number and office, a call's address.
+  They follow the card, and go back with their search text when a merge is taken back; a file of an earlier version is put
+  right as it opens, where its journal proves it. What was given, closed or written otherwise stays.
+- The copy taken before an update is read back before any package changes the file, not only before the engine does: a
+  package's own step that writes a record made every copy look short, and the file was refused.
 - Bakımı gelenler: a long make and model goes on to the next line under its plate, which stays on one line; it pushed the
   row's ⋯ out of the table in a window 1280 wide.
 - Ayın primini hesapla, Personel and the help named the person who does the work "usta" in every program; they take the

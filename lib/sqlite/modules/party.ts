@@ -11,6 +11,7 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { cardOf, followCard, followFormerCards } from "../card-copies";
 import { refuseInUse } from "../in-use";
 import { fieldOf, textOf } from "../values";
 import type {
@@ -141,7 +142,7 @@ const tagClause = (values: unknown): ReturnType<typeof inClause> => {
 /** The party module (`party`): accounts, locations, contact persons and section 5.2's work. */
 const partyOperations = (world: ServiceWorld): ModuleOps => {
   const { party } = world.services;
-  const db = world.engine.context.db;
+  const { data, db } = world.engine.context;
 
   const readAccount = (id: string): AccountRaw | null =>
     (db
@@ -182,6 +183,8 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     const { values } = save;
     const kind = (values.kind ?? previous?.kind) as KindValue;
     const has = (field: string): boolean => Object.hasOwn(values, field);
+    const before =
+      previous === null ? null : cardOf(data, previous.contact_id as string);
     const contact = party.contacts.save({
       ...(previous === null
         ? {}
@@ -234,38 +237,22 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     }
     const accountKind = ACCOUNT_KIND_OF[kind] ?? null;
     const account = party.accounts.get(accountId);
-    // The account follows its card: the jobs, the vehicles, the reminders and the reports say its
-    // name. One that was not called as the card was keeps its own.
-    const isRenamed =
-      account !== null &&
-      account.name !== contact.name &&
-      account.name === previous?.name;
-    if (account !== null && (account.kind !== accountKind || isRenamed))
+    if (account !== null && account.kind !== accountKind)
       party.accounts.save({
         id: account.id,
         version: account.version,
         contactId: contact.id,
         kind: accountKind as never,
-        ...(isRenamed ? { name: contact.name } : {}),
+      });
+    // The program's own writes: a card made one with this one still comes back after them.
+    if (before !== null)
+      party.contacts.derived(() => {
+        const to = cardOf(data, contact.id);
+        followCard(data, contact.id, { from: before, to });
       });
     return accountId;
   };
-  // An earlier version renamed the card and left its account with the old name; put right once, as
-  // the file opens. No version ever wrote an account's own name, on a screen or by an operation, so
-  // one that differs is the card's old name. What is removed or merged away stays as it was.
-  for (const { id, version, contactId, name } of db
-    .prepare(
-      `SELECT a.id AS id, a.version AS version, c.id AS contactId, c.name AS name
-         FROM party_account a JOIN party_contact c ON c.id = a.contact_id
-        WHERE a.deleted_at IS NULL AND c.deleted_at IS NULL AND a.name <> c.name`
-    )
-    .all() as {
-    id: string;
-    version: number;
-    contactId: string;
-    name: string;
-  }[])
-    party.accounts.save({ id, version, contactId, name } as never);
+  followFormerCards(world.engine.context.data);
 
   const accountOps = world.bridge(ACCOUNT, {
     list: ({ search, filters, offset, limit }) => {

@@ -26,7 +26,7 @@ import {
   useService,
   WholeNumberInput,
 } from "../kit";
-import { useInvoiceRecipients } from "./invoice-recipients";
+import { useInvoiceQuestions } from "./invoice-recipients";
 
 /** What a job comes to in one of its two ways (`workorder.delivery`), in kuruş. */
 type JobAmount = {
@@ -96,7 +96,7 @@ const DeliveryDialog = ({
   const [method, setMethod] = useState("cash");
   const [dueOn, setDueOn] = useState(delivery.dueOn ?? "");
   const [isInvoice, setInvoice] = useState(false);
-  const invoiced = useInvoiceRecipients(workOrder, isInvoice);
+  const invoiced = useInvoiceQuestions(workOrder, isInvoice);
   const [handedTo, setHandedTo] = useState("");
   const [label, setLabel] = useState("");
   const [missing, setMissing] = useState<{
@@ -120,7 +120,8 @@ const DeliveryDialog = ({
         : {}),
     };
     setMissing(problems);
-    if (Object.keys(problems).length > 0) return;
+    const isInvoiceReady = invoiced.check();
+    if (Object.keys(problems).length > 0 || !isInvoiceReady) return;
     setSaving(true);
     try {
       const done = await call<{
@@ -132,7 +133,7 @@ const DeliveryDialog = ({
         version: delivery.version,
         vatIncluded: isVatIncluded,
         invoice: isInvoice,
-        ...(isInvoice ? { recipients: invoiced.recipients } : {}),
+        ...(isInvoice ? invoiced.answers : {}),
         ...(isCollecting ? { payment: { amount: paid, method } } : {}),
         ...(isOnCredit ? { dueOn } : {}),
         ...(handedTo.trim() === "" ? {} : { handedTo: handedTo.trim() }),
