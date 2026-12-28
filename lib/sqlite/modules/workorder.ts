@@ -39,7 +39,7 @@ import { fieldOf, textOf } from "../values";
 import { jobMeter } from "../job-meter";
 import { objectCard, shownCode } from "../object-card";
 import { jobAddress } from "../job-address";
-import { labourOf, placeOf } from "../labour";
+import { isOnPaper, labourOf, placeOf } from "../labour";
 import { orderAmounts } from "../order-amount";
 import { orderFlow } from "../order-flow";
 import { doneWorkSql, finishedJobs } from "../finished-jobs";
@@ -547,7 +547,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       // alone has nothing to say on paper.
       lines: workOrders
         .listLines({ workOrderId: order.id })
-        .filter((line) => line.kind !== "labour" || line.net !== 0)
+        .filter((line) => isOnPaper(world, line))
         .sort((a, b) => placeOf(a) - placeOf(b))
         .map((line) => ({
           description: line.description,
@@ -783,6 +783,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({
         workOrder: id,
         unitPrice: z.number().int().min(0).optional(),
+        name: z.string().trim().max(200).optional(),
         employee: id.nullable().optional(),
         workDone: z.string().optional(),
       }),
@@ -793,6 +794,10 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           if (workDone !== undefined) setWorkDone(workOrder, workDone);
           return { labour: labour.set(workOrder, change) };
         }),
+    }),
+    "workorder.labour.names": operation({
+      input: z.object({}).optional(),
+      run: () => labour.names(),
     }),
     "workorder.head": operation({
       input: z.object({ id }),

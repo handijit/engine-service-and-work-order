@@ -1,5 +1,6 @@
 import { createStore } from "@handijitcom/data/sqlite";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
+import { SERVICE_TEXTS } from "@handijitcom/engine-service-and-work-order";
 
 import { lineBase, orderAmounts } from "./order-amount";
 import { SERVICE_TABLE } from "./schema";
@@ -83,7 +84,7 @@ const FINISH_LINE_NET_SQL = `COALESCE(l.net, CASE (SELECT v.is_priced_net FROM s
   ELSE service_line_base(l.quantity, l.unit_price, l.discount_rate, l.vat_rate, 1) END)`;
 
 /**
- * What was done on the job `alias`, in words: its services by name, then what is written. For the
+ * What was done on the job `alias`, in words: its services and its named labour, then what is written. For the
  * lists and the papers that have no table of its lines.
  */
 const doneWorkSql = (alias: string): string =>
@@ -91,7 +92,8 @@ const doneWorkSql = (alias: string): string =>
       || CASE WHEN COUNT(*) > 0 AND ${alias}.work_done <> '' THEN ', ' ELSE '' END
       || ${alias}.work_done)
      FROM (SELECT description FROM workorder_line WHERE work_order_id = ${alias}.id
-       AND kind = 'service' AND deleted_at IS NULL ORDER BY sort_order, id) s)`;
+       AND (kind = 'service' OR (kind = 'labour' AND description <> '${SERVICE_TEXTS.labour}'))
+       AND deleted_at IS NULL ORDER BY kind DESC, sort_order, id) s)`;
 
 type FinishedJobs = {
   /**

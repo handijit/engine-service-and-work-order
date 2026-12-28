@@ -136,7 +136,7 @@ const optionsOf = (quote: CommercialDocument): QuoteOptionInput[] =>
  * quote too (`request.quote`, the call's page).
  */
 const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
-  const { documents, party, product, workOrders } = world.services;
+  const { documents, party, product } = world.services;
   const db = world.engine.context.db;
   const amounts = orderAmounts(world);
   if (world.isModuleOn("sales"))
@@ -834,21 +834,17 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
           });
         }
         if (labour.length > 0) {
-          // The labours quoted in words are the job's one amount, their words are what
-          // is to be done.
-          const { workDone } = workOrders.getWorkOrder({
-            id: order.id as never,
-          }) as { workDone: string };
+          // The labours quoted are the job's one, by their names.
           call("workorder.labour.save", {
             workOrder: order.id,
+            name: [...new Set(labour.map((line) => line.description))].join(
+              ", "
+            ),
             unitPrice: labour.reduce(
               (sum, line) =>
                 sum + Math.round((line.unitPrice * line.quantity) / ONE),
               0
             ),
-            workDone: [workDone, ...labour.map((line) => line.description)]
-              .filter(Boolean)
-              .join("\n"),
           });
         }
         const taken =

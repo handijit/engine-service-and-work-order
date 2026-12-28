@@ -20,6 +20,7 @@ import type { ModuleOps } from "../operation";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import type { ServiceWorld } from "../world";
 import { jobMeter } from "../job-meter";
+import { isOnPaper } from "../labour";
 import { pastJobs } from "../past-jobs";
 import { labelFonts } from "../label-fonts";
 import { angleLabels, imagesOf } from "./intake-data";
@@ -199,6 +200,10 @@ const intakeOperations = (
         const services = lines
           .filter((line) => line.kind === "service")
           .map(supported);
+        // The labour is a row of its own, by the name it was given.
+        const labours = lines
+          .filter((line) => line.kind === "labour" && isOnPaper(world, line))
+          .map(supported);
         const delivered = deliveryOf(orderId);
         const sumOf = (kind: string): number =>
           lines.reduce(
@@ -220,6 +225,8 @@ const intakeOperations = (
           // The services done; a model price's has its quality class and its support period.
           services,
           hasServices: services.length > 0,
+          labours,
+          hasLabour: labours.length > 0,
           hasParts: parts.length > 0,
           showServiceQuality: services.some((line) => line.className !== null),
           showServiceSupport: services.some(

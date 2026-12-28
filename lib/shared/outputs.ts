@@ -412,6 +412,25 @@ ${SIGNATURE_BOXES}
 {{> footer}}`
 );
 
+/** The work done on a slip, a row each; the labour's is a list of its own beside the services'. */
+const workTable = (
+  section: string,
+  heading: string,
+  lists: readonly string[]
+): string => `<div class="hd-section">${section}</div>
+<table class="hd-table">
+<thead><tr><th>${heading}</th><th class="num">Miktar</th>{{#if showServiceQuality}}<th>Kalite</th>{{/if}}{{#if showServiceSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
+<tbody>
+${lists
+  .map(
+    (list) => `{{#each ${list} as service}}
+<tr><td>{{service.description}}</td><td class="num">{{service.quantity | quantity:2}}</td>{{#if showServiceQuality}}<td>{{service.className | default:"–"}}</td>{{/if}}{{#if showServiceSupport}}<td class="num">{{service.supportDays | default:"–"}}</td>{{/if}}{{#if amounts}}<td class="num">{{service.net | money}}</td>{{/if}}</tr>
+{{/each}}`
+  )
+  .join("\n")}
+</tbody>
+</table>`;
+
 /**
  * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the customer with the address, the complaint and
  * the finding and the work done (each only when written; `repair` is a slip's from before the
@@ -436,15 +455,7 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-boxes"><div class="hd-field hd-field--4"><div class="hd-field__value hd-text">{{workOrder.workDone}}</div></div>{{#if repair}}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Kalite</div><div class="hd-field__value">{{repair.className}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Destek (gün)</div><div class="hd-field__value">{{repair.supportDays | default:"–"}}</div></div>{{/if}}</div>{{/if}}
-{{#if hasServices}}<div class="hd-section">HİZMETLER</div>
-<table class="hd-table">
-<thead><tr><th>Hizmet</th><th class="num">Miktar</th>{{#if showServiceQuality}}<th>Kalite</th>{{/if}}{{#if showServiceSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
-<tbody>
-{{#each services as service}}
-<tr><td>{{service.description}}</td><td class="num">{{service.quantity | quantity:2}}</td>{{#if showServiceQuality}}<td>{{service.className | default:"–"}}</td>{{/if}}{{#if showServiceSupport}}<td class="num">{{service.supportDays | default:"–"}}</td>{{/if}}{{#if amounts}}<td class="num">{{service.net | money}}</td>{{/if}}</tr>
-{{/each}}
-</tbody>
-</table>{{/if}}
+{{#if hasLabour}}${workTable("HİZMETLER VE İŞÇİLİK", "Yapılan iş", ["services", "labours"])}{{else}}{{#if hasServices}}${workTable("HİZMETLER", "Hizmet", ["services"])}{{/if}}{{/if}}
 {{#if hasParts}}<div class="hd-section">DEĞİŞEN PARÇALAR</div>
 <table class="hd-table">
 <thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}{{#if showSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
@@ -695,7 +706,7 @@ ${OBJECT_BOXES}
 </tbody>
 </table>
 <table class="hd-totals">
-<tr><td>Ara toplam</td><td class="num">{{totals.subtotal | money}}</td></tr>
+<tr><td>Ara toplam (KDV hariç)</td><td class="num">{{totals.subtotal | money}}</td></tr>
 <tr><td>KDV</td><td class="num">{{totals.vatTotal | money}}</td></tr>
 <tr><td>Genel toplam (KDV dahil)</td><td class="num">{{totals.grandTotal | money}}</td></tr>
 </table>

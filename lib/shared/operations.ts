@@ -125,6 +125,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "workorder.line.update": op("workorder", "write"),
     "workorder.line.remove": op("workorder", "write"),
     "workorder.labour.save": op("workorder", "write"),
+    "workorder.labour.names": op("workorder", "read"),
     "workorder.partsWaiting.set": op("workorder", "write"),
     "workorder.delivery": op("workorder", "read"),
     "workorder.deliver": op("workorder", "write"),

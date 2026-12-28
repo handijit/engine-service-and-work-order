@@ -74,7 +74,7 @@ import {
 } from "../operation";
 import { SERVICE_TABLE } from "../schema";
 import type { ModuleOps } from "../operation";
-import { placeOf } from "../labour";
+import { isOnPaper, placeOf } from "../labour";
 import { discountRatesOf, orderAmounts } from "../order-amount";
 import { splitPayers } from "../payer-split";
 import type { DraftPlan, PlanLine } from "../payer-split";
@@ -805,7 +805,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     const lines = workOrders
       .listLines({ workOrderId: order.id })
       // A labour kept for its staff member alone is no work to charge.
-      .filter((line) => line.kind !== "labour" || line.net !== 0);
+      .filter((line) => isOnPaper(world, line));
     const places = new Map(lines.map((line) => [line.id, placeOf(line)]));
     const rank = (line: PlanLine): number =>
       line.kind === "line" ? (places.get(line.line.id) as number) : 0;

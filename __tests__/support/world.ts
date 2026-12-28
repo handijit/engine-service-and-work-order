@@ -75,6 +75,7 @@ const setLabour = (
   world: TestWorld,
   workOrder: string,
   change: {
+    name?: string;
     unitPrice?: number;
     employee?: string | null;
     workDone?: string;

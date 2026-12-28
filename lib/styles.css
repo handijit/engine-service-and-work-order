@@ -240,10 +240,10 @@ td:last-child > .hd-service-actions {
   align-items: center;
 }
 
-/* Under the parts of a job: its one labour, who did it and what was done. */
+/* Under the parts of a job: its one labour with its name, who did it and what was done. */
 .hd-service-labour {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
   gap: var(--hd-space-4);
   padding: var(--hd-space-4) var(--hd-space-5);

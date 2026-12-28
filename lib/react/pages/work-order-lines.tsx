@@ -12,6 +12,7 @@ import {
   DataTable,
   Field,
   formatMoney,
+  Input,
   Modal,
   MoneyInput,
   ReadOnlyValue,
@@ -37,7 +38,7 @@ import {
   useDraftRows,
 } from "@handijitcom/ui/table-cells";
 import type { ComponentProps, ReactElement, RefObject } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Reference, sayError, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
@@ -786,12 +787,14 @@ const useServiceRows = ({
   return { columns, drafts };
 };
 
+/** What a labour without a name is called. */
+const PLAIN_LABOUR = "İşçilik";
 /** The labour is nobody's yet. */
 const NOBODY = "";
 /** An earlier version's job: its rows are several staff members', each paid for their own. */
 const SEVERAL = "several";
 
-/** İşçilik, Usta and Yapılan işler: one of each for the job, saved as they are left. */
+/** İşçilik with its name, Usta and Yapılan işler: one of each for the job, saved as they are left. */
 const LabourFields = ({
   workOrder,
   workDone,
@@ -856,7 +859,7 @@ const LabourFields = ({
   ];
   const nameOf = (id: string | null): string =>
     staff.find((each) => each.value === id)?.label ?? "–";
-  const names = workers.map(nameOf).join(", ");
+  const workerNames = workers.map(nameOf).join(", ");
   const employee = useTyped<string | null>(
     workers.length > 1 ? SEVERAL : (workers[0] ?? null),
     (id) => save({ employee: id })
@@ -865,14 +868,32 @@ const LabourFields = ({
   const [asked, setAsked] = useState<{ readonly id: string | null } | null>(
     null
   );
+  const name = useTyped<string>(
+    labour === undefined || labour.description === PLAIN_LABOUR
+      ? ""
+      : labour.description,
+    (text) => save({ name: text })
+  );
+  const [names, setNames] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!isLocked)
+      void call<readonly string[]>("workorder.labour.names", {}).then(
+        setNames,
+        () => setNames([])
+      );
+  }, [call, isLocked]);
+  const namesId = useId();
   const done = useTyped<string>(workDone, (text) => save({ workDone: text }));
   if (isLocked)
     return (
       <div className="hd-service-labour">
-        <ReadOnlyValue label="İşçilik" value={formatMoney(amount.value ?? 0)} />
+        <ReadOnlyValue
+          label={name.value || PLAIN_LABOUR}
+          value={formatMoney(amount.value ?? 0)}
+        />
         <ReadOnlyValue
           label={term("resource")}
-          value={workers.length === 0 ? "–" : names}
+          value={workers.length === 0 ? "–" : workerNames}
         />
         <div className="hd-service-labour__done">
           <ReadOnlyValue label="Yapılan işler" value={workDone || "–"} />
@@ -881,6 +902,27 @@ const LabourFields = ({
     );
   return (
     <div className="hd-service-labour" ref={rootRef}>
+      <Field label="İşçilik adı" {...name.field}>
+        {(props) => (
+          <>
+            <Input
+              {...props}
+              list={namesId}
+              autoComplete="off"
+              placeholder="Örn. motor indirme"
+              value={name.value}
+              onChange={(event) => name.change(event.target.value)}
+              onBlur={name.leave}
+              data-testid="labour-name"
+            />
+            <datalist id={namesId}>
+              {names.map((each) => (
+                <option key={each} value={each} />
+              ))}
+            </datalist>
+          </>
+        )}
+      </Field>
       <Field label="İşçilik" {...amount.field}>
         {(props) => (
           <MoneyInput
@@ -904,7 +946,9 @@ const LabourFields = ({
             // "Seçilmedi" takes the choice back; who left stays only where they are written.
             options={[
               { value: NOBODY, label: "Seçilmedi" },
-              ...(workers.length > 1 ? [{ value: SEVERAL, label: names }] : []),
+              ...(workers.length > 1
+                ? [{ value: SEVERAL, label: workerNames }]
+                : []),
               ...staff
                 .filter(
                   (each) => each.isActive || each.value === employee.value
@@ -923,7 +967,7 @@ const LabourFields = ({
       <ConfirmDialog
         isOpen={asked !== null}
         title="Bütün satırlar tek kişiye geçsin mi?"
-        description={`Bu işin satırları ayrı kişilerde: ${names}. Devam ederseniz bütün hizmet ve işçilik satırları ${
+        description={`Bu işin satırları ayrı kişilerde: ${workerNames}. Devam ederseniz bütün hizmet ve işçilik satırları ${
           asked?.id == null
             ? "kimsenin olmaz ve bu işten prim yazılmaz"
             : `${nameOf(asked.id)} adına geçer ve primi yalnız ona yazılır`
