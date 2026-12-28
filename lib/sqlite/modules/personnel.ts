@@ -23,7 +23,7 @@ import {
 import type { StaffEntryKind } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { operation, operationTable } from "../operation";
+import { ACCEPT, operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
@@ -251,7 +251,10 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
    * The movement of money a payment or a business expense makes: out of the till (Nakit) or the
    * bank (Havale), in the category "Personel", named by the movement and the person.
    */
-  const postMovement = (entry: LedgerEntry): string => {
+  const postMovement = (
+    entry: LedgerEntry,
+    accept: readonly string[]
+  ): string => {
     const paid = entry.paymentMethod === "cash" ? "cash" : "wire_transfer";
     const label = STAFF_ENTRY_LABELS[kindOf(entry)];
     return treasury.recordMovement({
@@ -275,18 +278,22 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
         .join(" · "),
       sourceType: EMPLOYEE_RECORD_TYPES.ledgerEntry,
       sourceId: entry.id,
+      accept: accept as never,
     }).id;
   };
 
   /** Records an entry and, for money the business paid, its movement (kept on the entry). */
-  const record = (input: LedgerEntryInput): LedgerEntry => {
+  const record = (
+    input: LedgerEntryInput,
+    accept: readonly string[] = []
+  ): LedgerEntry => {
     requiredStaff(input.staffId);
     const entry = ledger.record(input);
     if (entry.paymentMethod === null) return entry;
     return ledger.update({
       id: entry.id,
       version: entry.version,
-      cashMovementId: postMovement(entry),
+      cashMovementId: postMovement(entry, accept),
     });
   };
 
@@ -596,19 +603,23 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
         date: day,
         method,
         description: text.optional(),
+        accept: ACCEPT,
       }),
       write: true,
-      run: (input) => {
-        const entry = record({
-          staffId: input.staff,
-          kind: input.kind,
-          date: input.date,
-          amount: input.amount,
-          paymentMethod: input.method,
-          ...(input.description === undefined
-            ? {}
-            : { description: input.description }),
-        });
+      run: ({ accept, ...input }) => {
+        const entry = record(
+          {
+            staffId: input.staff,
+            kind: input.kind,
+            date: input.date,
+            amount: input.amount,
+            paymentMethod: input.method,
+            ...(input.description === undefined
+              ? {}
+              : { description: input.description }),
+          },
+          accept
+        );
         return { id: entry.id, movement: entry.cashMovementId };
       },
     }),
@@ -624,6 +635,7 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
           date: day,
           method: method.optional(),
           description: text.optional(),
+          accept: ACCEPT,
         })
         .refine(
           (input) => input.paidBy === "staff" || input.method !== undefined,
@@ -633,21 +645,24 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
           }
         ),
       write: true,
-      run: (input) => {
-        const entry = record({
-          staffId: input.staff,
-          kind:
-            input.paidBy === "business" ? "business_expense" : "own_expense",
-          date: input.date,
-          amount: input.amount,
-          expenseType: input.expenseType,
-          ...(input.paidBy === "business" && input.method !== undefined
-            ? { paymentMethod: input.method }
-            : {}),
-          ...(input.description === undefined
-            ? {}
-            : { description: input.description }),
-        });
+      run: ({ accept, ...input }) => {
+        const entry = record(
+          {
+            staffId: input.staff,
+            kind:
+              input.paidBy === "business" ? "business_expense" : "own_expense",
+            date: input.date,
+            amount: input.amount,
+            expenseType: input.expenseType,
+            ...(input.paidBy === "business" && input.method !== undefined
+              ? { paymentMethod: input.method }
+              : {}),
+            ...(input.description === undefined
+              ? {}
+              : { description: input.description }),
+          },
+          accept
+        );
         return { id: entry.id, movement: entry.cashMovementId };
       },
     }),

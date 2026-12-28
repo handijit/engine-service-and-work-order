@@ -48,6 +48,7 @@ import type { SafekeepingService } from "@handijitcom/domain-safekeeping/sqlite"
 import { createSchedulingService } from "@handijitcom/domain-scheduling/sqlite";
 import { createStockService } from "@handijitcom/domain-stock/sqlite";
 import type { StockService } from "@handijitcom/domain-stock/sqlite";
+import type { Kurus } from "@handijitcom/decimal";
 import { createTreasuryService } from "@handijitcom/domain-treasury/sqlite";
 import type { TreasuryService } from "@handijitcom/domain-treasury/sqlite";
 import { createVehicleService } from "@handijitcom/domain-vehicle/sqlite";
@@ -407,6 +408,9 @@ type PlanAssignment = {
   readonly override?: string | undefined;
 };
 
+/** The day end's difference that is asked about before the day is closed: 1.000 TL. */
+const LARGE_DIFFERENCE = 100_000 as Kurus;
+
 /** What every module's operations are made over (one open file). */
 type ServiceWorld = OperationWorld & {
   readonly engine: EngineWorld;
@@ -651,7 +655,12 @@ const createServiceWorld = (
   });
   const link: { ledger?: LedgerService } = {};
   const ledger = (): LedgerService => link.ledger as LedgerService;
-  const treasury = createTreasuryService(data, { ledger, timeZone });
+  const treasury = createTreasuryService(data, {
+    ledger,
+    timeZone,
+    // A count far from what the till should hold is asked about; money is never dated ahead.
+    ask: { largeDifference: LARGE_DIFFERENCE, futureDate: true },
+  });
   const linked: { movers?: CardMovers } = {};
   const moveCard = createCardMove(
     data,

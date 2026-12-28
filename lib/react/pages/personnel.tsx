@@ -599,7 +599,7 @@ const PaymentDialog = ({
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { ask, call } = useService();
   const [staff, setStaff] = useState(fixed ?? "");
   const [kind, setKind] = useState<string>("advance");
   const [typed, setTyped] = useState<string | null>(null);
@@ -636,13 +636,17 @@ const PaymentDialog = ({
     }
     setSaving(true);
     try {
-      await call("personnel.payment.record", {
+      const paid = await ask("personnel.payment.record", {
         staff,
         kind,
         amount: kurus,
         date,
         method,
       });
+      if (paid === undefined) {
+        setSaving(false);
+        return;
+      }
       toast.success(
         `${formatMoney(kurus)} ödendi; ${method === "cash" ? "Kasa'dan" : "Banka'dan"} çıktı.`
       );
@@ -723,7 +727,7 @@ const ExpenseDialog = ({
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { ask } = useService();
   const [staff, setStaff] = useState(fixed ?? "");
   const [paidBy, setPaidBy] = useState<string>("business");
   const [type, setType] = useState<string>("meal");
@@ -747,7 +751,7 @@ const ExpenseDialog = ({
     }
     setSaving(true);
     try {
-      await call("personnel.expense.record", {
+      const spent = await ask("personnel.expense.record", {
         staff,
         paidBy,
         expenseType: type,
@@ -756,6 +760,10 @@ const ExpenseDialog = ({
         ...(isBusiness ? { method } : {}),
         ...(note.trim() === "" ? {} : { description: note.trim() }),
       });
+      if (spent === undefined) {
+        setSaving(false);
+        return;
+      }
       toast.success(
         isBusiness
           ? `${formatMoney(kurus)} masraf yazıldı; kalan alacak değişmedi.`

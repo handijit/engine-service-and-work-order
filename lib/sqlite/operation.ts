@@ -89,5 +89,8 @@ const operationTable = (
     ])
   );
 
+/** What was asked and answered (`details.accept`, `details.refuse`), sent again with the same input. */
+const ACCEPT = z.array(z.string()).default([]);
+
 export type { ModuleOps, OperationAnswer, OperationSpec, OperationWorld };
-export { operation, operationTable, EXEMPTION, RECIPIENTS };
+export { ACCEPT, operation, operationTable, EXEMPTION, RECIPIENTS };

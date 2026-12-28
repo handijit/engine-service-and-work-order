@@ -120,6 +120,11 @@ const ANSWERS: Readonly<Record<string, QuestionWords>> = {
   same_customer: { yes: "Evet, aynı kişi", no: "Hayır, yeni müşteri" },
   past_day: { yes: "Evet, doğru", no: "Günü düzelt" },
   busy: { yes: "Yine de yaz", no: "Saati değiştir" },
+  insufficient_balance: {
+    yes: "Yine de yaz",
+    no: "Tutarı düzelt",
+    field: "Tutar",
+  },
 };
 const YES_NO: QuestionWords = { yes: "Evet", no: "Hayır" };
 

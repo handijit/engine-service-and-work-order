@@ -122,6 +122,7 @@ const SERVICE_TEXTS = Object.freeze({
   sampleRefused: "Örnek veri yüklenemedi; hiçbir satır eklenmedi.",
   noResource:
     "Bu personel planda {lower:resource} olarak yok; önce Personel sayfasında onu plana ekleyin.",
+  notTillEntry: "Bu hareket kendi yerinden geri alınır (tahsilat, personel).",
   appointmentNotFound: "Randevu bulunamadı; silinmiş olabilir.",
   uncollectedItem:
     "{label} etiketli emanet {days} gündür teslim alınmadı: sahibine haber verin",

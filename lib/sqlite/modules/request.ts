@@ -22,7 +22,7 @@ import type {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { operation, operationTable } from "../operation";
+import { ACCEPT, operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import {
   allOf,
@@ -134,8 +134,6 @@ const version = z.number().int().min(1);
 const instant = z.iso.datetime({ offset: true });
 const triage = z.record(z.string(), z.union([z.string(), z.boolean()]));
 const window = z.enum(["", "morning", "noon", "evening"]);
-/** What was asked and answered (`details.accept`, `details.refuse`). */
-const ACCEPT = z.array(z.string()).default([]);
 
 /** Who called, as written down; `account` once one on record is picked. */
 type CallerSaid = {

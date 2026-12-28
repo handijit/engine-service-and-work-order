@@ -65,7 +65,13 @@ import { createDebts, SALES_INVOICE } from "../debt";
 import { doneWorkSql } from "../finished-jobs";
 import { jobMoney, openTill } from "../job-money";
 import { namedAccount } from "../named-account";
-import { EXEMPTION, operation, operationTable, RECIPIENTS } from "../operation";
+import {
+  ACCEPT,
+  EXEMPTION,
+  operation,
+  operationTable,
+  RECIPIENTS,
+} from "../operation";
 import { SERVICE_TABLE } from "../schema";
 import type { ModuleOps } from "../operation";
 import { placeOf } from "../labour";
@@ -145,6 +151,9 @@ type UnpaidInvoice = {
 
 /** The movements that are a customer's payment: a collection and a deposit. */
 const PAYMENT_KINDS = ["collection", "down_payment"] as const;
+
+/** Money in or out written by hand (Para girişi, Para çıkışı), taken back where it is listed. */
+const TILL_ENTRY = "service.till_entry";
 
 /**
  * The till money goes to or from when none is named: the oldest active one, made once. The list
@@ -1490,10 +1499,20 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           .optional(),
         note: z.string().nullable().optional(),
         handoverTill: id.optional(),
+        accept: ACCEPT,
       }),
       write: true,
-      run: ({ session, counted, expected, breakdown, note, handoverTill }) =>
+      run: ({
+        session,
+        counted,
+        expected,
+        breakdown,
+        note,
+        handoverTill,
+        accept,
+      }) =>
         treasury.closeSession({
+          accept,
           sessionId: session as never,
           date: world.today(),
           ...(counted === undefined ? {} : { counted: counted as never }),
@@ -1513,12 +1532,74 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         db
           .prepare(
             `SELECT s.id AS id, s.closing_date AS date, a.name AS account, s.counted AS counted,
-               s.difference AS difference, s.removed AS removed
+               s.difference AS difference, s.removed AS removed,
+               s.id = (SELECT l.id FROM treasury_session l
+                 WHERE l.account_id = s.account_id AND l.deleted_at IS NULL AND l.status = 'closed'
+                 ORDER BY l.closed_at DESC, l.id DESC LIMIT 1) AS isLast
              FROM treasury_session s JOIN treasury_account a ON a.id = s.account_id
              WHERE s.deleted_at IS NULL AND s.status = 'closed'
              ORDER BY s.closed_at DESC, s.id DESC LIMIT ?`
           )
           .all(limit),
+    }),
+    // A day closed by mistake is open again; its difference line goes with it.
+    "billing.cashSession.reopen": operation({
+      input: z.object({ session: id }),
+      undo: "Gün sonu geri alındı",
+      run: ({ session }) => {
+        treasury.reopenSession(session as never);
+        return {};
+      },
+    }),
+    // "Kasada X · Bankada Y": what the tills, the bank and the card machine hold now.
+    "billing.cash.balances": operation({
+      input: z.object({}).optional(),
+      run: () => {
+        const held = { cash: 0, bank: 0, pos: 0 };
+        for (const { kind, balance } of treasury.listAccounts({}))
+          if (kind in held) held[kind as keyof typeof held] += balance;
+        return held;
+      },
+    }),
+    // Para girişi / Para çıkışı: money that is no customer's and no staff member's (rent, power).
+    "billing.cash.record": operation({
+      input: z.object({
+        direction: z.enum(["in", "out"]),
+        amount: kurus.refine((value) => value > 0, "Tutarı yazın."),
+        description: z
+          .string()
+          .trim()
+          .min(1, "Ne için olduğunu yazın.")
+          .max(500),
+        date: day,
+        method: z.enum(["cash", "wire_transfer"]),
+        accept: ACCEPT,
+      }),
+      write: true,
+      run: ({ direction, amount, description, date, method, accept }) => ({
+        id: treasury.recordMovement({
+          accountId: accountFor(method, undefined),
+          kind: direction === "in" ? "income" : "expense",
+          amount: amount as never,
+          date,
+          method,
+          description,
+          sourceType: TILL_ENTRY,
+          accept: accept as never,
+        }).id,
+      }),
+    }),
+    "billing.cash.takeBack": operation({
+      input: z.object({ movement: id }),
+      write: true,
+      run: ({ movement }) => {
+        if (treasury.getMovement(movement as never).sourceType !== TILL_ENTRY)
+          throw serviceError("BLOCKED", world.texts.notTillEntry, {
+            details: { reason: "notTillEntry" },
+          });
+        treasury.takeBack(movement as never);
+        return {};
+      },
     }),
     // The money of the tills and the bank, newest first: collections and deposits in, the staff's
     // payments and the business's staff expenses out (Personel), reversals beside their lines.
@@ -1559,7 +1640,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
                COALESCE(m.party_name, '') AS party, COALESCE(m.description, '') AS description,
                COALESCE(m.category, '') AS category, m.reversal_of IS NOT NULL AS isReversal,
                m.document_ref_type IS 'treasury.movement' AS isPaymentCancel,
-               m.reversed_by IS NOT NULL AS isReversed
+               m.reversed_by IS NOT NULL AS isReversed,
+               m.source_type IS '${TILL_ENTRY}' AS isTillEntry
              FROM treasury_movement m JOIN treasury_account a ON a.id = m.account_id
              WHERE ${where}
              ORDER BY m.date DESC, m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`
@@ -1568,6 +1650,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           isReversal: number;
           isReversed: number;
           isPaymentCancel: number;
+          isTillEntry: number;
         }[];
         return {
           rows: rows.map((row) => ({
@@ -1576,6 +1659,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             isReversed: row.isReversed === 1,
             // A payment taken back after its till day closed is written as a refund.
             isPaymentCancel: row.isPaymentCancel === 1,
+            isTillEntry: row.isTillEntry === 1,
           })),
           total,
         };

@@ -1,9 +1,12 @@
+import { ProgramRefusalError } from "@handijitcom/app-kit";
 import {
   ContentCard,
   ListPage,
   RecordPage,
   useLanding,
   useNavigation,
+  WriteButton,
+  WriteFormDialog,
 } from "@handijitcom/app-kit/react";
 import type { Kurus } from "@handijitcom/decimal";
 import { formatCashDifference } from "@handijitcom/domain-treasury";
@@ -13,13 +16,17 @@ import type { CashClosePort } from "@handijitcom/domain-treasury/react";
 
 import {
   Button,
+  ChipGroup,
   ConfirmDialog,
   DataTable,
+  Field,
   FormGrid,
   FormGridItem,
   formatDate,
   formatMoney,
+  Input,
   Modal,
+  MoneyInput,
   ReadOnlyValue,
   StatusBadge,
   toast,
@@ -31,8 +38,10 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 
 import {
+  DayField,
   Reference,
   sayError,
+  todayIso,
   useLoad,
   useOpen,
   useRows,
@@ -101,6 +110,9 @@ type Money = {
   readonly isPaymentCancel: boolean;
   /** What a deleted customer or vehicle took out of it since, signed like the amount. */
   readonly removed: number;
+  /** Written by hand here (Para girişi, Para çıkışı), and whether it was taken back. */
+  readonly isTillEntry: boolean;
+  readonly isReversed: boolean;
 };
 
 /** A closed day of a till (`billing.cashSession.closed`). */
@@ -112,6 +124,8 @@ type ClosedDay = {
   readonly difference: number;
   /** What deleted customers and vehicles took out of the day after it closed. */
   readonly removed: number;
+  /** Its till's last closed day: the one that may be opened again. */
+  readonly isLast: number;
 };
 
 /** A movement's kind in words; the engine's `expense` is the staff's money (Personel). */
@@ -136,12 +150,24 @@ const TAKEN_BACK: Readonly<Record<string, string>> = {
 };
 
 /** What a movement of the till is called. */
-const moneyKind = ({ kind, isReversal, isPaymentCancel }: Money): string =>
-  isPaymentCancel
-    ? "Tahsilat iptali"
-    : isReversal
-      ? (TAKEN_BACK[kind] ?? "Ödeme iptali")
-      : (MONEY_KINDS[kind] ?? "Diğer");
+const moneyKind = ({
+  kind,
+  isReversal,
+  isPaymentCancel,
+  isTillEntry,
+  amount,
+}: Money): string =>
+  isTillEntry
+    ? isReversal
+      ? "Geri alındı"
+      : amount > 0
+        ? "Para girişi"
+        : "Para çıkışı"
+    : isPaymentCancel
+      ? "Tahsilat iptali"
+      : isReversal
+        ? (TAKEN_BACK[kind] ?? "Ödeme iptali")
+        : (MONEY_KINDS[kind] ?? "Diğer");
 
 const METHODS: Readonly<Record<string, string>> = {
   cash: "Nakit",
@@ -170,12 +196,14 @@ const BillingPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { print, has, lower, profile } = useService();
+  const { call, print, has, lower, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "invoices");
   const [isListingClosed, setListingClosed] = useState(false);
   const [cancelling, setCancelling] = useState<Collection | null>(null);
+  const [entering, setEntering] = useState<"in" | "out" | null>(null);
+  const [removing, setRemoving] = useState<Money | null>(null);
   const [search, setSearch] = useState("");
   const [round, setRound] = useState(0);
   const asked = { search };
@@ -185,6 +213,24 @@ const BillingPage = ({
     round,
   ]);
   const money = useRows<Money>("billing.movements", asked, [round]);
+  const held = useLoad(
+    () =>
+      call<{ cash: number; bank: number; pos: number }>(
+        "billing.cash.balances",
+        {}
+      ),
+    [round]
+  );
+  const takeBack = async (row: Money): Promise<void> => {
+    try {
+      await call("billing.cash.takeBack", { movement: row.id });
+      toast.success("Silindi; bakiye düzeldi.");
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    setRemoving(null);
+    setRound((value) => value + 1);
+  };
   // Marka hakedişi (the warranty module's): a month's claims by brand.
   const claims = useBrandClaims({
     isRead: has("warranty"),
@@ -219,6 +265,17 @@ const BillingPage = ({
     <>
       <ListPage
         title="Kasa ve faturalar"
+        {...(held.data === null
+          ? {}
+          : {
+              subtitle: [
+                `Kasada ${formatMoney(held.data.cash)}`,
+                `Bankada ${formatMoney(held.data.bank)}`,
+                ...(held.data.pos === 0
+                  ? []
+                  : [`Kart cihazında ${formatMoney(held.data.pos)}`]),
+              ].join(" · "),
+            })}
         primaryAction={{
           label: "Gün sonu",
           // A route of its own: the menu's "Kasa ve faturalar" leads back to the list.
@@ -267,7 +324,7 @@ const BillingPage = ({
               ? {
                   title: "Kasa ve banka hareketi yok.",
                   description:
-                    "Tahsilatlar, kaporalar ve personele yapılan ödemeler burada listelenir.",
+                    "Tahsilatlar, ödemeler, kira ve elektrik gibi giderler burada listelenir.",
                 }
               : tab === "collections"
                 ? {
@@ -288,6 +345,20 @@ const BillingPage = ({
         // A closed day's report is printed again from here.
         {...(tab === "money"
           ? {
+              actions: (
+                <>
+                  {(["in", "out"] as const).map((direction) => (
+                    <WriteButton
+                      key={direction}
+                      type="button"
+                      variant={UIVariant.SECONDARY}
+                      onClick={() => setEntering(direction)}
+                    >
+                      {direction === "in" ? "Para girişi" : "Para çıkışı"}
+                    </WriteButton>
+                  ))}
+                </>
+              ),
               moreActions: [
                 {
                   id: "closed-days",
@@ -346,6 +417,26 @@ const BillingPage = ({
                 isAlwaysVisible: true,
                 // In is plus, out is minus: one amount, never an empty money cell.
                 render: (row) => formatMoney(row.amount),
+              },
+              {
+                key: "actions",
+                srLabel: "İşlemler",
+                isPrintHidden: true,
+                render: (row) =>
+                  !row.isTillEntry || row.isReversal ? (
+                    "–"
+                  ) : row.isReversed ? (
+                    <StatusBadge tone="neutral">Geri alındı</StatusBadge>
+                  ) : (
+                    <WriteButton
+                      type="button"
+                      variant={UIVariant.SECONDARY}
+                      size={UISize.SMALL}
+                      onClick={() => setRemoving(row)}
+                    >
+                      Sil
+                    </WriteButton>
+                  ),
               },
             ]}
           />
@@ -503,6 +594,27 @@ const BillingPage = ({
           />
         )}
       </ListPage>
+      {entering === null ? null : (
+        <TillEntryDialog
+          direction={entering}
+          onClose={() => setEntering(null)}
+          onSaved={() => {
+            setEntering(null);
+            setRound((value) => value + 1);
+          }}
+        />
+      )}
+      {removing === null ? null : (
+        <ConfirmDialog
+          isOpen
+          variant="destructive"
+          title="Bu hareket silinsin mi?"
+          description={`${removing.description} · ${formatMoney(Math.abs(removing.amount))}. Kapanmış bir günün hareketi bugünün tarihiyle geri alınır.`}
+          confirmLabel="Sil"
+          onConfirm={() => takeBack(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
       {isListingClosed ? (
         <ClosedDaysDialog onClose={() => setListingClosed(false)} />
       ) : null}
@@ -518,6 +630,119 @@ const BillingPage = ({
   );
 };
 
+/** Para girişi / Para çıkışı (FormDialog 480): how much, what for, the day and where. */
+const TillEntryDialog = ({
+  direction,
+  onClose,
+  onSaved,
+}: {
+  readonly direction: "in" | "out";
+  readonly onClose: () => void;
+  readonly onSaved: () => void;
+}): ReactElement => {
+  const { ask } = useService();
+  const isIn = direction === "in";
+  const [amount, setAmount] = useState<number | null>(null);
+  const [description, setDescription] = useState("");
+  const [date, setDate] = useState(todayIso());
+  const [method, setMethod] = useState("cash");
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setSaving] = useState(false);
+  const submit = async (): Promise<void> => {
+    if (amount === null || amount <= 0) {
+      setError("Tutarı yazın.");
+      return;
+    }
+    if (description.trim() === "") {
+      setError("Ne için olduğunu yazın.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const done = await ask("billing.cash.record", {
+        direction,
+        amount,
+        description,
+        date,
+        method,
+      });
+      if (done !== undefined) {
+        toast.success(
+          `${formatMoney(amount)} ${method === "cash" ? "kasaya" : "bankaya"} ${isIn ? "giriş" : "çıkış"} yazıldı.`
+        );
+        onSaved();
+        return;
+      }
+    } catch (cause) {
+      setError(sayError(cause));
+    }
+    setSaving(false);
+  };
+  return (
+    <WriteFormDialog
+      isOpen
+      onClose={onClose}
+      title={isIn ? "Para girişi" : "Para çıkışı"}
+      submitLabel="Kaydet"
+      onSubmit={submit}
+      isSubmitting={isSaving}
+      error={error}
+      size="compact"
+      testId="till-entry"
+    >
+      <FormGrid>
+        <FormGridItem span={6}>
+          <Field label="Tutar" isRequired>
+            {(props) => (
+              <MoneyInput
+                {...props}
+                minorDigits={2}
+                value={amount}
+                onChange={setAmount}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={6}>
+          <DayField label="Gün" isRequired value={date} onChange={setDate} />
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <Field label="Ne için" isRequired>
+            {(props) => (
+              <Input
+                {...props}
+                placeholder={
+                  isIn ? "Kasaya konan para" : "Kira, elektrik, yemek"
+                }
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <Field label={isIn ? "Nereye" : "Nereden"}>
+            {(props) => (
+              <ChipGroup<string>
+                id={props.id}
+                label={isIn ? "Nereye" : "Nereden"}
+                options={[
+                  { value: "cash", label: "Kasa" },
+                  { value: "wire_transfer", label: "Banka" },
+                ]}
+                value={method}
+                onChange={(next) => {
+                  if (next !== null) setMethod(next);
+                }}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
+    </WriteFormDialog>
+  );
+};
+
 /** Kasa kapanışları: the closed days, newest first; a row opens its report, ready to print again. */
 const ClosedDaysDialog = ({
   onClose,
@@ -525,10 +750,22 @@ const ClosedDaysDialog = ({
   readonly onClose: () => void;
 }): ReactElement => {
   const { call, open } = useService();
+  const [round, setRound] = useState(0);
   const load = useLoad(
     () => call<readonly ClosedDay[]>("billing.cashSession.closed", {}),
-    []
+    [round]
   );
+  const reopen = async (row: ClosedDay): Promise<void> => {
+    try {
+      await call("billing.cashSession.reopen", { session: row.id });
+      toast.success(
+        `${formatDate(row.date)} gün sonu geri alındı; yeniden sayabilirsiniz.`
+      );
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    setRound((value) => value + 1);
+  };
   return (
     <Modal
       isOpen
@@ -582,6 +819,24 @@ const ClosedDaysDialog = ({
                 },
               ]
             : []),
+          {
+            key: "actions",
+            srLabel: "İşlemler",
+            isPrintHidden: true,
+            render: (row) =>
+              row.isLast === 1 ? (
+                <WriteButton
+                  type="button"
+                  variant={UIVariant.SECONDARY}
+                  size={UISize.SMALL}
+                  onClick={() => reopen(row)}
+                >
+                  Geri al
+                </WriteButton>
+              ) : (
+                "–"
+              ),
+          },
         ]}
       />
     </Modal>
@@ -850,7 +1105,7 @@ const CashCloseScreen = ({
               // costs), part of what went out.
               lines: [
                 {
-                  label: "Personele ödenen ve masraflar",
+                  label: "Personel ve giderler",
                   amount: summary.byKind
                     .filter((row) => row.kind === "expense")
                     .reduce((sum, row) => sum + row.out - row.in, 0) as Kurus,
@@ -861,7 +1116,7 @@ const CashCloseScreen = ({
         };
       },
       open: opened,
-      close: async (counts) => {
+      close: async (counts, yes) => {
         for (const { sessionId, counted, expected, note } of counts) {
           try {
             await call("billing.cashSession.close", {
@@ -869,8 +1124,15 @@ const CashCloseScreen = ({
               counted,
               expected,
               note,
+              ...yes,
             });
           } catch (error) {
+            // The day end's own screen asks what is only a question.
+            if (
+              error instanceof ProgramRefusalError &&
+              typeof error.details.accept === "string"
+            )
+              throw error;
             throw new Error(sayError(error), { cause: error });
           }
           void print({ output: "cash-close", record: sessionId });
