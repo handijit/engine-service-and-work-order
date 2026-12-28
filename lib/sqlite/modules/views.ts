@@ -2,6 +2,7 @@ import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import { z } from "zod";
 
 import { REFUNDED_SQL } from "../documents";
+import { RETURNED_SQL } from "../job-money";
 import { doneWorkSql } from "../finished-jobs";
 import { WARRANTY_ENDS_SQL } from "../object-warranty";
 import { operation, operationTable } from "../operation";
@@ -296,7 +297,9 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           db
             .prepare(
               `SELECT w.id AS id, w.code AS code, w.status AS status, w.opened_on AS day,
-                 ${doneWorkSql("w")} AS work, COALESCE(w.complaint, '') AS complaint,
+                 ${doneWorkSql("w")} AS work,
+                 EXISTS (SELECT 1 FROM workorder_line l WHERE l.work_order_id = w.id
+                   AND l.kind = 'labour' AND l.deleted_at IS NULL) AS hasLabour,
                  (SELECT COALESCE(group_concat(p.description, ', '), '')
                     FROM (SELECT description FROM workorder_line WHERE work_order_id = w.id
                       AND kind = 'part' AND deleted_at IS NULL ORDER BY sort_order, id) p) AS parts,
@@ -311,15 +314,15 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
             .all(object) as (Omit<VisitView, "meter" | "done"> & {
             work: string;
             parts: string;
-            complaint: string;
+            hasLabour: number;
           })[]
-        ).map(({ work, parts, complaint, ...visit }): VisitView => {
+        ).map(({ work, parts, hasLabour, ...visit }): VisitView => {
           const done = [work, parts].filter((text) => text !== "").join(", ");
           return {
             ...visit,
             meter: meters.get(visit.id) ?? null,
-            // Nothing written on it yet: what it came in with.
-            done: done === "" ? complaint : done,
+            // What was asked for is never told as done.
+            done: done === "" && hasLabour === 1 ? "İşçilik" : done,
           };
         });
       },
@@ -337,9 +340,12 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
           description: string | null;
           kind: string;
           isCancelled: number;
+          /** What was given back of it ("36.000,00 TL geri verildi"). */
+          returned: number;
         }>(db, {
           select: `m.id AS id, m.date AS date, m.amount AS amount, m.method AS method, m.kind AS kind,
                 (m.reversed_by IS NOT NULL OR ${REFUNDED_SQL}) AS isCancelled,
+                ${RETURNED_SQL} AS returned,
                 a.id AS customerId, COALESCE(a.name, m.party_name, '') AS customer,
                 m.description AS description`,
           from: "treasury_movement m LEFT JOIN party_account a ON a.id = m.party_account_id",

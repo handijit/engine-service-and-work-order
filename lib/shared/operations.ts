@@ -50,7 +50,7 @@ const COLLECT = "service.billing.collect";
  * The customer account (ORTAK §17): `billing.account.state` is a customer's Güncel borç (the cari
  * kart, the work order's side card), `billing.statement` the Hesap tab (the `account-statement`
  * output prints it and writes its Excel), `billing.debtors` Müşteriler > Borçlular and
- * `billing.receivables` Bugün's "Ödenmemiş alacaklar". A work order's debt is set again inside
+ * `billing.receivables` Bugün's "Borçlu müşteriler". A work order's debt is set again inside
  * its own writes; a deposit closes the oldest debt.
  *
  * The part page and the proforma (ux/oto-servis.md 1.2 and 1.3): `parts.part.view` is a
@@ -168,7 +168,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "catalog.service.remove": op("catalog", "write"),
     "workorder.line.addService": op("workorder", "write"),
     "workorder.serviceHours": op("workorder", "read"),
-    "billing.invoice.unpaid": op("billing", "read"),
+    "billing.unpaid": op("billing", "read"),
     "billing.invoice.fromWorkOrder": op("billing", "write"),
     "billing.proforma.fromWorkOrder": op("billing", "write"),
     "billing.proforma.list": op("billing", "read"),

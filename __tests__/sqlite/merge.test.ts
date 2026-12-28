@@ -595,7 +595,7 @@ describe("two cards of one customer", () => {
         rowOf(world.call("billing.invoice:get", invoice))["open_amount"];
       const unpaid = () =>
         valueOf<{ rows: { id: string }[] }>(
-          world.call("billing.invoice.unpaid", {})
+          world.call("billing.unpaid", {})
         ).rows.map(({ id }) => id);
       const collect = (from: string, sum: number) =>
         valueOf(

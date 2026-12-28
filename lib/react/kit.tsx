@@ -58,7 +58,7 @@ type Service = {
   /** An operation's value; a refusal throws `ProgramRefusalError`. */
   readonly call: <T>(channel: string, input?: unknown) => Promise<T>;
   /**
-   * As `call`, and asks what the data process asks ("Son gelişte 70.800 km idi. 12 doğru mu?"): on
+   * As `call`, and asks what the data process asks ("Önceki gelişte 70.800 km. Yazdığınız 12 km. Doğru mu?"): on
    * yes the same input goes again with that answer. `undefined` when the user says no.
    */
   readonly ask: <T>(
@@ -98,6 +98,15 @@ const answerOf = (error: unknown): string | undefined =>
     ? error.details.accept
     : undefined;
 
+/** What the two buttons of a question say, by the word that answers it. */
+const ANSWERS: Readonly<
+  Record<string, { readonly yes: string; readonly no: string }>
+> = {
+  meter: { yes: "Evet, doğru", no: "Düzelt" },
+  over_debt: { yes: "Fazlasını da aldım", no: "Tutarı düzelt" },
+};
+const YES_NO = { yes: "Evet", no: "Hayır" };
+
 const ServiceContext = createContext<Service | null>(null);
 
 /**
@@ -121,6 +130,7 @@ const ServiceProvider = ({
   /** The question on the screen and who waits for its answer. */
   const [question, setQuestion] = useState<{
     readonly text: string;
+    readonly words: { readonly yes: string; readonly no: string };
     readonly answer: (isYes: boolean) => void;
   } | null>(null);
   const enqueue = useCallback(
@@ -178,7 +188,11 @@ const ServiceProvider = ({
             const word = answerOf(error);
             if (word === undefined || accept.includes(word)) throw error;
             const isYes = await new Promise<boolean>((resolve) => {
-              setQuestion({ text: sayError(error), answer: resolve });
+              setQuestion({
+                text: sayError(error),
+                words: ANSWERS[word] ?? YES_NO,
+                answer: resolve,
+              });
             });
             setQuestion(null);
             if (!isYes) return undefined;
@@ -229,8 +243,8 @@ const ServiceProvider = ({
         isOpen={question !== null}
         kind="warning"
         title={question?.text ?? ""}
-        confirmLabel="Evet"
-        cancelLabel="Hayır"
+        confirmLabel={(question?.words ?? YES_NO).yes}
+        cancelLabel={(question?.words ?? YES_NO).no}
         onClose={() => question?.answer(false)}
         onConfirm={() => question?.answer(true)}
         testId="question"

@@ -267,6 +267,8 @@ const deliveryOperations = (
                 ...payment,
                 // What is paid for this job closes it, not the customer's oldest debt.
                 ownFirst: true,
+                // More than is left is asked of under the job's own money (`overpaid`).
+                accept: ["over_debt"],
               }).id;
         const { toReturn } = money.of(order);
         if (toReturn > 0) {

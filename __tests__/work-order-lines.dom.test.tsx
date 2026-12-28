@@ -173,8 +173,12 @@ const leave = (): Promise<void> =>
     fireEvent.click(document.body);
   });
 /** Types in the open part cell's list and takes the row of that name. */
-const choose = async (text: string, name: RegExp): Promise<void> => {
-  const box = await screen.findByPlaceholderText("Ad ya da kodla arayın");
+const choose = async (
+  text: string,
+  name: RegExp,
+  placeholder = "Ad ya da kodla arayın"
+): Promise<void> => {
+  const box = await screen.findByPlaceholderText(placeholder);
   await settle(() => fireEvent.change(box, { target: { value: text } }));
   const option = await screen.findByRole("option", { name, hidden: true });
   await settle(() => fireEvent.click(option));
@@ -189,10 +193,13 @@ const lines = (): readonly Saved[] =>
   valueOf<{ lines: Saved[] }>(
     world.call("workorder.line.list", { workOrder: order })
   ).lines;
-const add = async (): Promise<void> => {
-  const button = await screen.findByTestId("add-part");
+const add = async (kind: "part" | "service" = "part"): Promise<void> => {
+  const button = await screen.findByTestId(`add-${kind}`);
   await settle(() => fireEvent.click(button));
 };
+
+/** What the bar in sight says of the job's money. */
+const bar = (): string => screen.getByTestId("job-bar").textContent;
 
 /** Takes a step of Diğer işlemler. */
 const menu = async (item: string): Promise<void> => {
@@ -299,15 +306,14 @@ describe("a work order's parts and labour", () => {
           world.call("catalog.service.save", { name, price, vatRate: 2000 })
         );
       show(<WorkOrderPage id={order} />);
-      const pick = async (name: RegExp): Promise<void> => {
-        const picker = await screen.findByRole("combobox", { name: "Hizmet" });
-        await settle(() => fireEvent.click(picker));
-        const option = await screen.findByRole("option", { name });
-        await settle(() => fireEvent.click(option));
+      const pick = async (text: string, name: RegExp): Promise<void> => {
+        await add("service");
+        await choose(text, name, "Hizmet adıyla arayın");
+        await leave();
       };
-      await pick(/Fren bakımı/);
+      await pick("Fren", /Fren bakımı/);
       await cell(/^Fiyat.*1\.200,00/);
-      await pick(/Rot ayarı/);
+      await pick("Rot", /Rot ayarı/);
       // One of no price is a row too; nothing is added to the labour.
       await waitFor(() =>
         expect(lines()).toMatchObject([
@@ -327,6 +333,53 @@ describe("a work order's parts and labour", () => {
       });
       await settle(() => fireEvent.click(confirm));
       await waitFor(() => expect(lines()).toHaveLength(1));
+    },
+    SLOW
+  );
+
+  it(
+    "takes a service of no list as it is written, its name changed later",
+    async () => {
+      show(<WorkOrderPage id={order} />);
+      await add("service");
+      await choose("Kaput boyama", /Yazdığınız gibi/, "Hizmet adıyla arayın");
+      await fill(/^Fiyat/, "Fiyat", "1,500");
+      await leave();
+      await waitFor(() =>
+        expect(lines()).toMatchObject([
+          {
+            kind: "service",
+            description: "Kaput boyama",
+            unitPrice: 15_000_000,
+          },
+        ])
+      );
+      await fill(/^Hizmet.*Kaput boyama/, "Hizmet", "Kaput boyası");
+      await waitFor(() => expect(lines()[0]?.description).toBe("Kaput boyası"));
+      // No list was written to on the way.
+      expect(
+        valueOf<{ rows: { name: string }[] }>(
+          world.call("catalog.service.list", { search: "Kaput" })
+        ).rows
+      ).toEqual([]);
+    },
+    SLOW
+  );
+
+  it(
+    "asks of the shelf only for a part that is kept on one",
+    async () => {
+      show(<WorkOrderPage id={order} />);
+      await add();
+      await choose("Vida", /Yazdığınız gibi/);
+      expect(screen.queryByText("Stoktan düş")).toBeNull();
+      await fill(/^Fiyat/, "Fiyat", "20");
+      await leave();
+      await waitFor(() => expect(lines()).toHaveLength(1));
+      expect(screen.queryByText("Stoktan düş")).toBeNull();
+      await add();
+      await choose("BALATA", /Parça BALATA/);
+      expect(screen.getAllByText("Stoktan düş").length).toBeGreaterThan(0);
     },
     SLOW
   );
@@ -424,8 +477,9 @@ describe("a job's papers and its customer", () => {
       const totals = screen.getByText("Parçalar", { selector: "dt" })
         .parentElement?.parentElement as HTMLElement;
       expect(totals.textContent).toMatch(
-        /Parçalar600,00.*Hizmetler1\.500,00.*İşçilik450,00.*Toplam2\.550,00/
+        /Parçalar600,00.*Hizmetler1\.500,00.*İşçilik450,00/
       );
+      expect(bar()).toMatch(/Toplam2\.550,00/);
       cleanup();
       show(<WorkOrderPage id={order} />);
       await type("900");
@@ -563,24 +617,32 @@ describe("a job's one screen", () => {
       priced();
       deposit(30_000);
       show(<WorkOrderPage id={order} />);
-      const totals = async (): Promise<string> =>
-        (await screen.findByText("Toplam", { selector: "dt" })).parentElement
-          ?.parentElement?.textContent ?? "";
-      expect(await totals()).toMatch(
-        /Toplam1\.000,00.*Alınan300,00.*Kalan700,00/
-      );
+      await screen.findByTestId("job-bar");
+      expect(bar()).toMatch(/Toplam1\.000,00.*Alınan300,00.*Kalan700,00/);
+      // The badge says where the job is: no steps are drawn beside it.
+      expect(screen.queryByRole("list", { name: /aşama/i })).toBeNull();
+      const totals = (label: string): string =>
+        screen.getByText(label, { selector: "dt" }).parentElement
+          ?.textContent ?? "";
       await write(screen.getByTestId("job-discount"), "100");
-      await waitFor(async () =>
-        expect(await totals()).toMatch(
-          /İndirim.*100,00.*Toplam900,00.*Kalan600/
-        )
-      );
+      await waitFor(() => expect(bar()).toMatch(/Toplam900,00.*Kalan600,00/));
+      expect(totals("İndirim")).toMatch(/100,00/);
+      // Less than nothing is no discount: the field says so and nothing is saved.
+      await write(screen.getByTestId("job-discount"), "-100");
+      expect(
+        screen.getByTestId("job-discount").getAttribute("aria-invalid")
+      ).toBe("true");
+      screen.getByText("Geçerli bir sayı yazın.");
+      expect(bar()).toMatch(/Toplam900,00/);
+      await press("Teslim et");
+      expect(document.querySelector("dialog[open]")).toBeNull();
+      await write(screen.getByTestId("job-discount"), "100");
       await settle(() => fireEvent.click(screen.getByText("KDV hariç")));
-      await waitFor(async () =>
-        expect(await totals()).toMatch(
-          /KDV hariç tutar900,00.*KDV180,00.*Toplam1\.080,00.*Kalan780,00/
-        )
+      await waitFor(() =>
+        expect(bar()).toMatch(/Toplam1\.080,00.*Kalan780,00/)
       );
+      expect(totals("KDV hariç tutar")).toMatch(/900,00/);
+      expect(totals("KDV")).toMatch(/180,00/);
     },
     SLOW
   );
@@ -698,6 +760,77 @@ describe("a job's one screen", () => {
       await press("İptali geri al", question);
       await waitFor(() => expect(status()).toBe("closed"));
       expect(moneyOf()).toMatchObject({ received: 40_000, remaining: 60_000 });
+    },
+    SLOW
+  );
+
+  it(
+    "asks about a payment over what is left, and takes a wrong one back from Alınan",
+    async () => {
+      priced();
+      deliver(world, order);
+      show(<WorkOrderPage id={order} />);
+      const collect = async (): Promise<HTMLElement> => {
+        await settle(() =>
+          fireEvent.click(screen.getByRole("button", { name: "Tahsil et" }))
+        );
+        await waitFor(() =>
+          expect(document.querySelector("dialog[open]")).not.toBeNull()
+        );
+        return document.querySelector("dialog[open]") as HTMLElement;
+      };
+      await screen.findByRole("button", { name: "Tahsil et" });
+      const dialog = await collect();
+      await write(
+        within(dialog).getByRole("textbox", { name: /^Tutar/, hidden: true }),
+        "10000"
+      );
+      await press("Tahsil et", dialog);
+      await screen.findByText("Kalan 1.000,00 TL, siz 10.000,00 TL yazdınız.");
+      const answer = (name: string): Promise<void> =>
+        settle(() =>
+          fireEvent.click(screen.getByRole("button", { name, hidden: true }))
+        );
+      await answer("Tutarı düzelt");
+      expect(moneyOf().received).toBe(0);
+      await press("Tahsil et", dialog);
+      await screen.findByText(/^Kalan 1\.000,00 TL/);
+      await answer("Fazlasını da aldım");
+      await waitFor(() => expect(moneyOf().received).toBe(1_000_000));
+      const taken = await screen.findByRole("button", {
+        name: /^Alınan ödemeler/,
+      });
+      await settle(() => fireEvent.click(taken));
+      const payments = await openDialog("payments");
+      await press("Tahsilatı iptal et", payments);
+      const question = await screen.findByText("Tahsilat iptal edilsin mi?");
+      await press(
+        "Tahsilatı iptal et",
+        question.closest("dialog") as HTMLElement
+      );
+      await waitFor(() =>
+        expect(moneyOf()).toMatchObject({ received: 0, remaining: 100_000 })
+      );
+      await waitFor(() => expect(bar()).toMatch(/Kalan1\.000,00/));
+    },
+    SLOW
+  );
+
+  it(
+    "shows no other payer's share of a cancelled job",
+    async () => {
+      priced();
+      valueOf(
+        world.call("workorder.transition", {
+          id: order,
+          version: rowOf(world.call("workorder.work-order:get", order)).version,
+          transition: "cancel",
+        })
+      );
+      show(<WorkOrderPage id={order} />);
+      await screen.findByTestId("job-bar");
+      expect(screen.queryByText("Diğer ödeyenin payı")).toBeNull();
+      expect(bar()).not.toMatch(/Kalan|Alınan/);
     },
     SLOW
   );

@@ -249,12 +249,6 @@ td:last-child > .hd-service-actions {
   padding: var(--hd-space-4) var(--hd-space-5);
 }
 
-/* The field that adds a service, above the rows it adds to. */
-.hd-service-pick {
-  max-width: 32rem;
-  padding: var(--hd-space-4) var(--hd-space-5);
-}
-
 .hd-service-labour__done {
   grid-column: 1 / -1;
 }
@@ -290,20 +284,48 @@ td:last-child > .hd-service-actions {
   }
 }
 
-/* A job's own fields, three beside each other; its words under them, side by side. */
+/* A job's own fields on one row; its words under them, side by side. */
 .hd-service-job {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   align-items: start;
   gap: var(--hd-space-3) var(--hd-space-4);
 }
 
-/* A job's totals and the money button under them. */
-.hd-service-totals {
+/* The job's money, kept in sight at the foot of the page. */
+.hd-service-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--hd-space-3);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--hd-space-3) var(--hd-space-5);
+  padding: var(--hd-space-3) var(--hd-space-5);
+  background: var(--hd-bg-raised);
+  border: 1px solid var(--hd-border);
+  border-radius: var(--hd-radius-lg);
+}
+
+.hd-service-bar dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hd-space-2) var(--hd-space-6);
+  margin: 0;
+}
+
+.hd-service-bar dt {
+  color: var(--hd-text-2);
+  font-size: var(--hd-type-caption-size);
+}
+
+.hd-service-bar dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.hd-service-bar .is-strong {
+  font-weight: 600;
 }
 
 .hd-service-job--words {
@@ -311,7 +333,7 @@ td:last-child > .hd-service-actions {
 }
 
 .hd-service-job--words textarea {
-  min-height: 4rem;
+  min-height: 2.75rem;
 }
 
 .hd-service-job--words + * {

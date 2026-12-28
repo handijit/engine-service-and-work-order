@@ -34,8 +34,6 @@ import { supportText } from "./support-period";
 
 type Finished = {
   readonly workOrder: { readonly id: string; readonly code: string };
-  /** What the counter is told of the record (kilometres that clash with a later reading). */
-  readonly warning: string | null;
   readonly prints: readonly {
     output: string;
     record: string;
@@ -43,6 +41,7 @@ type Finished = {
   }[];
 };
 const TYPE_PROBLEM = "İş türünü seçin.";
+const METER_PROBLEM = "Kilometreyi düzeltin.";
 
 /** A complaint category of the setting's list (`intake.complaintCategories`). */
 type Category = { readonly code: string; readonly label: string };
@@ -67,7 +66,7 @@ const IntakeWizard = ({
   /** The intake drawn (İş emirleri's "Yeni …" of a tyre hotel); default the profile's. */
   readonly intake?: ServiceIntake;
 }): ReactElement => {
-  const { call, term, profile, printAll } = useService();
+  const { ask, call, term, profile, printAll } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   // The route draws the wizard only for a profile with an intake (`screenOf`).
@@ -173,7 +172,7 @@ const IntakeWizard = ({
     const object = await resolve();
     if (typeof object === "string") return object;
     try {
-      const opened = await call<Finished>("intake.finish", {
+      const opened = await ask<Finished>("intake.finish", {
         object: object.object.id,
         type,
         ...(complaint.trim() === "" ? {} : { complaint: complaint.trim() }),
@@ -185,9 +184,10 @@ const IntakeWizard = ({
         ...(isSupportReturn ? { supportReturn: true } : {}),
         ...past.days,
       });
+      // The kilometres asked about are to be written again.
+      if (opened === undefined) return METER_PROBLEM;
       setFinished(opened);
       written.current = opened;
-      if (opened.warning !== null) toast.warning(opened.warning);
       return await photos.save(opened.workOrder.id);
     } catch (cause) {
       setError(cause);

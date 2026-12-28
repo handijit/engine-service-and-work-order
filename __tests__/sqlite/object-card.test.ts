@@ -98,6 +98,15 @@ describe("an object as people read it", () => {
         expect(textOf(render("work-order", order).html)).toContain(
           "02 · CİHAZ"
         );
+        // A later job whose kilometres were not read has none of its own to print.
+        const unread = valueOf<{ workOrder: { id: string } }>(
+          world.call("intake.finish", { object, type: type.id })
+        ).workOrder.id;
+        for (const output of ["work-order", "delivery-receipt"]) {
+          const text = textOf(render(output, unread).html);
+          expect(text).toContain("Kilometre –");
+          expect(text).not.toMatch(/\d km/);
+        }
         // The delivery names who takes it, and is signed under it; the shop's own paper is not signed.
         const delivery = textOf(render("delivery-receipt", order).html);
         expect(delivery.match(/Teslim alan/g)).toHaveLength(2);

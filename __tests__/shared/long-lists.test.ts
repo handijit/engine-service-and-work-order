@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 const GROWING = [
   "billing.debtors",
   "billing.invoice:list",
-  "billing.invoice.unpaid",
+  "billing.unpaid",
   "billing.movements",
   "catalog.product:list",
   "party.account:list",

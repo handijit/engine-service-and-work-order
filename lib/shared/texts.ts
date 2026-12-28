@@ -27,8 +27,10 @@ const SERVICE_TEXTS = Object.freeze({
   jobLocked:
     "{term:workOrder} teslim edilmiş. Değiştirmek için önce “Yeniden aç”ı seçin.",
   /** The kilometres written on a job do not go with the ones around them. */
-  meterBefore: "Son gelişte {last} {unit} idi. {value} doğru mu?",
-  meterAfter: "{date} günü {last} {unit} yazılmış. {value} doğru mu?",
+  meterBefore:
+    "Önceki gelişte {last} {unit}. Yazdığınız {value} {unit}. Doğru mu?",
+  meterAfter:
+    "{date} günü {last} {unit} yazılmış. Yazdığınız {value} {unit}. Doğru mu?",
   meterCorrected: "İşten düzeltildi",
   lineDescription: "Kalemin açıklamasını yazın.",
   linePrice: "Parçanın fiyatını yazın.",
@@ -78,6 +80,7 @@ const SERVICE_TEXTS = Object.freeze({
   freeWarranty: "Garanti kapsamında; müşteriden ücret alınmaz.",
   freeContract: "Sözleşme kapsamında; müşteriden ücret alınmaz.",
   freeRevisit: "Ücretsiz tekrar; müşteriden ücret alınmaz.",
+  overDebt: "Kalan {left}, siz {amount} yazdınız.",
   refundNote: "{code} için alınan para geri verildi",
   moneyMoved: "{code} için alınan para doğru müşteriye yazıldı",
   refundTakenNote: "{code} için geri verilen para yeniden alındı",
@@ -222,8 +225,6 @@ const SERVICE_TEXTS = Object.freeze({
   workTypeRequired: "İş türünü seçin.",
   pastDayAhead: "Tarih bugünden ileri olamaz.",
   pastDeliveredOn: "Bu tarih ilk tarihle bugün arasında olmalı.",
-  pastMeter:
-    "Yazdığınız kilometre {date} tarihli {value} km kaydıyla çelişiyor. Kontrol edin.",
   pastWorkDay: "İşin tarihi {date}",
   supportOver:
     "Bu {term:object} için destek süresi sürmüyor; ücretli olarak kabul edin.",

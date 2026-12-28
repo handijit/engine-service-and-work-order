@@ -1,13 +1,13 @@
 import {
   LeaveQuestion,
   TableCard,
+  useUnreadableCheck,
   WriteButton,
 } from "@handijitcom/app-kit/react";
 import { formatPct, formatQuantity } from "@handijitcom/app-kit";
 import { withoutVat } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
-  Combobox,
   ConfirmDialog,
   DataTable,
   Field,
@@ -22,7 +22,11 @@ import {
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
-import type { ComboboxOption, DataTableColumn } from "@handijitcom/ui";
+import type {
+  ComboboxOption,
+  DataTableCellEdit,
+  DataTableColumn,
+} from "@handijitcom/ui";
 import {
   checkCell,
   moneyCell,
@@ -32,7 +36,7 @@ import {
   textCell,
   useDraftRows,
 } from "@handijitcom/ui/table-cells";
-import type { ComponentProps, ReactElement, ReactNode, RefObject } from "react";
+import type { ComponentProps, ReactElement, RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Reference, sayError, useOpen, useService } from "../kit";
@@ -130,12 +134,15 @@ type JobWork = {
    * (said once).
    */
   readonly settled: () => Promise<string | null>;
-  /** The open new rows of the parts, while their table is on the screen: `settled` saves them first. */
-  readonly draftsRef: RefObject<(() => Promise<boolean>) | null>;
+  /**
+   * The open new rows, while their tables are on the screen: `settled` saves them first. Null, or
+   * why nothing goes on yet.
+   */
+  readonly draftsRef: RefObject<(() => Promise<string | null>) | null>;
 };
 
-/** Why nothing goes on while a new row of the parts is incomplete: the row itself says what. */
-const UNFINISHED = "Parçalar’da yarım kalan satırı tamamlayın ya da silin.";
+/** Why nothing goes on while a new row is incomplete: the row itself says what. */
+const UNFINISHED = "Yarım kalan satırı tamamlayın ya da silin.";
 
 const ignore = (): void => undefined;
 const NO_LINES: readonly Line[] = [];
@@ -187,7 +194,7 @@ const useJobWork = (
     },
     [read]
   );
-  const draftsRef = useRef<(() => Promise<boolean>) | null>(null);
+  const draftsRef = useRef<(() => Promise<string | null>) | null>(null);
   const lines = data?.lines ?? NO_LINES;
   return {
     draftsRef,
@@ -197,8 +204,8 @@ const useJobWork = (
     labour: lines.find((line) => line.kind === "labour"),
     write,
     settled: useCallback(async () => {
-      if (draftsRef.current !== null && !(await draftsRef.current()))
-        return UNFINISHED;
+      const unfinished = (await draftsRef.current?.()) ?? null;
+      if (unfinished !== null) return unfinished;
       const problem = await last.current;
       last.current = Promise.resolve(null);
       return problem;
@@ -307,9 +314,62 @@ const EMPTY_ROW: PartRow = {
 };
 
 /** What a row's change comes to at once, before it is saved. */
-const counted = (row: PartRow): PartRow => ({
+const counted = <Row extends PartRow>(row: Row): Row => ({
   ...row,
   net: netOf(row.quantity, row.unitPrice ?? 0),
+});
+
+type Change<Row> = (
+  row: Row,
+  fields: Readonly<Record<string, unknown>>
+) => Promise<string | null>;
+
+const quantityCell = <Row extends PartRow>(change: Change<Row>) =>
+  numberCell<Row>({
+    scaleDigits: 4,
+    min: 1,
+    value: (row) => row.quantity,
+    onSave: (row, quantity) =>
+      quantity === null || quantity <= 0
+        ? "Miktarı yazın."
+        : change(row, { quantity }),
+    set: (row, quantity) =>
+      counted({ ...row, quantity: quantity ?? row.quantity }),
+  });
+
+const priceCell = <Row extends PartRow>(change: Change<Row>) =>
+  moneyCell<Row>({
+    minorDigits: 2,
+    min: 0,
+    placeholder: "–",
+    value: (row) => (row.unitPrice === null ? null : toKurus(row.unitPrice)),
+    onSave: (row, kurus) =>
+      kurus === null
+        ? "Fiyatı yazın."
+        : change(row, { unitPrice: toPrice(kurus) }),
+    set: (row, kurus) =>
+      counted({ ...row, unitPrice: kurus === null ? null : toPrice(kurus) }),
+  });
+
+const removeColumn = <Row extends PartRow>(
+  onRemove: (row: Row) => void | Promise<void>
+): DataTableColumn<Row> => ({
+  key: "remove",
+  srLabel: "İşlem",
+  isAlwaysVisible: true,
+  render: (row) => (
+    <div className="hd-service-actions hd-service-nowrap">
+      <WriteButton
+        type="button"
+        size={UISize.SMALL}
+        variant={UIVariant.GHOST}
+        aria-label={`Sil: ${row.description}`}
+        onClick={() => onRemove(row)}
+      >
+        Sil
+      </WriteButton>
+    </div>
+  ),
 });
 
 type PartsProps = {
@@ -354,6 +414,33 @@ const usePartRows = ({
     call("parts.serial.assign", { line: id, version, serialNo });
   const edited = <Edit,>(edit: Edit) =>
     isLocked ? { readOnly: "final" as const } : { edit };
+  const drafts = useDraftRows<PartRow>({
+    blank: () => EMPTY_ROW,
+    missing: (row) =>
+      row.description === ""
+        ? "Parçayı seçin."
+        : row.unitPrice === null
+          ? "Fiyatı yazın."
+          : null,
+    onSave: (row) =>
+      write(() =>
+        call("workorder.line.add", {
+          workOrder,
+          quantity: row.quantity,
+          unitPrice: row.unitPrice,
+          ...(row.productId === null
+            ? { description: row.description }
+            : { product: row.productId }),
+          ...(row.warehouseId === null ? {} : { deductStock: row.deductStock }),
+        })
+      ),
+  });
+  // A job without a part that keeps stock has nothing to ask of the shelf.
+  const isStockAsked =
+    !isLocked &&
+    [...work.parts, ...drafts.items.map(({ row }) => row)].some(
+      ({ warehouseId }) => warehouseId !== null
+    );
 
   const columns: DataTableColumn<PartRow>[] = [
     {
@@ -459,19 +546,7 @@ const usePartRows = ({
       label: "Miktar",
       isNumeric: true,
       render: (row) => formatQuantity(row.quantity as never, 2),
-      ...edited(
-        numberCell<PartRow>({
-          scaleDigits: 4,
-          min: 1,
-          value: (row) => row.quantity,
-          onSave: (row, quantity) =>
-            quantity === null || quantity <= 0
-              ? "Miktarı yazın."
-              : change(row, { quantity }),
-          set: (row, quantity) =>
-            counted({ ...row, quantity: quantity ?? row.quantity }),
-        })
-      ),
+      ...edited(quantityCell<PartRow>(change)),
     },
     {
       key: "price",
@@ -479,26 +554,9 @@ const usePartRows = ({
       isMoney: true,
       render: (row) =>
         row.unitPrice === null ? "" : formatMoney(toKurus(row.unitPrice)),
-      ...edited(
-        moneyCell<PartRow>({
-          minorDigits: 2,
-          min: 0,
-          placeholder: "–",
-          value: (row) =>
-            row.unitPrice === null ? null : toKurus(row.unitPrice),
-          onSave: (row, kurus) =>
-            kurus === null
-              ? "Fiyatı yazın."
-              : change(row, { unitPrice: toPrice(kurus) }),
-          set: (row, kurus) =>
-            counted({
-              ...row,
-              unitPrice: kurus === null ? null : toPrice(kurus),
-            }),
-        })
-      ),
+      ...edited(priceCell<PartRow>(change)),
     },
-    ...(isLocked
+    ...(!isStockAsked
       ? []
       : [
           {
@@ -522,155 +580,14 @@ const usePartRows = ({
       readOnly: "computed",
       render: (row) => (row.unitPrice === null ? "" : formatMoney(row.net)),
     },
-    ...(isLocked
-      ? []
-      : [
-          {
-            key: "remove",
-            srLabel: "İşlem",
-            isAlwaysVisible: true,
-            render: (row: PartRow) => (
-              <div className="hd-service-actions hd-service-nowrap">
-                <WriteButton
-                  type="button"
-                  size={UISize.SMALL}
-                  variant={UIVariant.GHOST}
-                  aria-label={`Sil: ${row.description}`}
-                  onClick={() => onRemove(row)}
-                >
-                  Sil
-                </WriteButton>
-              </div>
-            ),
-          },
-        ]),
+    ...(isLocked ? [] : [removeColumn<PartRow>(onRemove)]),
   ];
 
-  const drafts = useDraftRows<PartRow>({
-    blank: () => EMPTY_ROW,
-    missing: (row) =>
-      row.description === ""
-        ? "Parçayı seçin."
-        : row.unitPrice === null
-          ? "Fiyatı yazın."
-          : null,
-    onSave: (row) =>
-      write(() =>
-        call("workorder.line.add", {
-          workOrder,
-          quantity: row.quantity,
-          unitPrice: row.unitPrice,
-          ...(row.productId === null
-            ? { description: row.description }
-            : { product: row.productId }),
-          ...(row.warehouseId === null ? {} : { deductStock: row.deductStock }),
-        })
-      ),
-  });
   return { columns, drafts };
 };
 
-/** The services' columns: as the parts', without a stock; the row's card stays as it was picked. */
-const serviceColumns = ({
-  change,
-  isLocked,
-  onRemove,
-}: {
-  readonly change: (
-    row: Line,
-    fields: Readonly<Record<string, unknown>>
-  ) => Promise<string | null>;
-  readonly isLocked: boolean;
-  readonly onRemove: (row: Line) => void | Promise<void>;
-}): DataTableColumn<Line>[] => {
-  const edited = <Edit,>(edit: Edit) =>
-    isLocked ? { readOnly: "final" as const } : { edit };
-  return [
-    {
-      key: "service",
-      label: "Hizmet",
-      isAlwaysVisible: true,
-      render: wordsOf,
-      ...edited(
-        textCell<Line>({
-          value: (row) => row.description,
-          onSave: (row, description) =>
-            description === ""
-              ? "Hizmetin adını yazın."
-              : change(row, { description }),
-        })
-      ),
-    },
-    {
-      key: "quantity",
-      label: "Miktar",
-      isNumeric: true,
-      render: (row) =>
-        `${formatQuantity(row.quantity as never, 2)}${row.unitCode === "HUR" ? " saat" : ""}`,
-      ...edited(
-        numberCell<Line>({
-          scaleDigits: 4,
-          min: 1,
-          value: (row) => row.quantity,
-          onSave: (row, quantity) =>
-            quantity === null || quantity <= 0
-              ? "Miktarı yazın."
-              : change(row, { quantity }),
-        })
-      ),
-    },
-    {
-      key: "price",
-      label: "Fiyat",
-      isMoney: true,
-      render: (row) => formatMoney(toKurus(row.unitPrice)),
-      ...edited(
-        moneyCell<Line>({
-          minorDigits: 2,
-          min: 0,
-          value: (row) => toKurus(row.unitPrice),
-          onSave: (row, kurus) =>
-            kurus === null
-              ? "Fiyatı yazın."
-              : change(row, { unitPrice: toPrice(kurus) }),
-        })
-      ),
-    },
-    {
-      key: "amount",
-      label: "Tutar",
-      isMoney: true,
-      isAlwaysVisible: true,
-      readOnly: "computed",
-      render: (row) => formatMoney(row.net),
-    },
-    ...(isLocked
-      ? []
-      : [
-          {
-            key: "remove",
-            srLabel: "İşlem",
-            isAlwaysVisible: true,
-            render: (row: Line) => (
-              <div className="hd-service-actions hd-service-nowrap">
-                <WriteButton
-                  type="button"
-                  size={UISize.SMALL}
-                  variant={UIVariant.GHOST}
-                  aria-label={`Sil: ${row.description}`}
-                  onClick={() => onRemove(row)}
-                >
-                  Sil
-                </WriteButton>
-              </div>
-            ),
-          },
-        ]),
-  ];
-};
-
 /** A service as Hizmetler lists it (`catalog.service.list`). */
-type ServiceOption = {
+type ServiceCard = {
   readonly id: string;
   readonly name: string;
   readonly workTypeName: string | null;
@@ -681,92 +598,192 @@ type ServiceOption = {
   readonly model?: string | null;
   readonly qualityClass?: string | null;
 };
+type ServiceOption = ComboboxOption & { readonly price: number };
 
-/** Hizmet seç: a service is a row by its name and price, its parts rows of Parçalar. */
-const ServicePicker = ({
-  workOrder,
-  device,
-  work,
-}: {
-  readonly workOrder: string;
-  readonly device: string;
-  readonly work: JobWork;
-}): ReactElement => {
+/** A saved service, or one still being typed: `cardPrice` is what its card asks for it. */
+type ServiceRow = PartRow & { readonly cardPrice?: number };
+
+const EMPTY_SERVICE: ServiceRow = { ...EMPTY_ROW, kind: "service" };
+
+/** The services found by what is typed, a job's own model first. */
+const useServiceSearch = (device: string) => {
   const { call, profile } = useService();
   // A phone repair's model prices (Model fiyatları): each one a repair of one model and class.
   const isModelPriced = profile.qualityClasses === true;
   const classes = useQualityClasses();
-  const [services, setServices] = useState<readonly ServiceOption[]>([]);
-  const { run, isLoading } = useSearch<Page<ServiceOption>>();
+  const [found, setFound] = useState<readonly ServiceCard[]>([]);
+  const { run, isLoading } = useSearch<Page<ServiceCard>>();
   const search = useCallback(
     (text: string): void =>
       run(
-        call<Page<ServiceOption>>("catalog.service.list", {
+        call<Page<ServiceCard>>("catalog.service.list", {
           ...(text === "" ? {} : { search: text }),
           ...(device === "" ? {} : { device }),
         }),
-        (page) => setServices(page?.rows ?? [])
+        (page) => setFound(page?.rows ?? [])
       ),
     [call, device, run]
   );
-  useEffect(() => {
-    search("");
-  }, [search]);
-  const add = async (service: string): Promise<void> => {
-    const problem = await work.write(async () => {
-      const added = await call<{
-        skipped: readonly string[];
-        short: readonly string[];
-      }>("workorder.line.addService", { workOrder, service });
-      if (added.skipped.length > 0)
-        toast.info(
-          `Artık listede olmayan parça eklenmedi: ${added.skipped.join(", ")}.`
+  const options = found.map((each): ServiceOption => ({
+    value: each.id,
+    label:
+      isModelPriced && (each.model ?? null) !== null
+        ? `${each.name} · ${each.model as string}`
+        : each.name,
+    description: [
+      isModelPriced && (each.qualityClass ?? null) !== null
+        ? classLabel(classes, each.qualityClass)
+        : each.isPackage
+          ? "Montaj paketi"
+          : each.workTypeName,
+      formatMoney(toKurus(each.price)),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    price: each.price,
+  }));
+  return { options, search, isLoading, isModelPriced };
+};
+
+/**
+ * The services' columns and their new rows, as the parts': one of the list comes by its name and
+ * price with its parts, one of no list as it is written.
+ */
+const useServiceRows = ({
+  workOrder,
+  device,
+  work,
+  isLocked,
+  onRemove,
+}: PartsProps & {
+  readonly device: string;
+  readonly onRemove: (row: ServiceRow) => void;
+}) => {
+  const { call } = useService();
+  const { options, search, isLoading, isModelPriced } =
+    useServiceSearch(device);
+  const { write } = work;
+  const drafts = useDraftRows<ServiceRow>({
+    blank: () => EMPTY_SERVICE,
+    missing: (row) =>
+      row.description === ""
+        ? "Hizmeti seçin ya da yazın."
+        : row.unitPrice === null
+          ? "Fiyatı yazın."
+          : null,
+    onSave: (row) =>
+      write(async () => {
+        if (row.productId === null) {
+          await call("workorder.line.add", {
+            workOrder,
+            kind: "service",
+            description: row.description,
+            quantity: row.quantity,
+            unitPrice: row.unitPrice,
+          });
+          return;
+        }
+        const { skipped } = await call<{ skipped: readonly string[] }>(
+          "workorder.line.addService",
+          {
+            workOrder,
+            service: row.productId,
+            quantity: row.quantity,
+            // The card's own price comes to the job as the job's prices are.
+            ...(row.unitPrice === row.cardPrice
+              ? {}
+              : { price: row.unitPrice }),
+          }
         );
-    });
-    if (problem !== null) toast.error(problem);
-  };
-  const label = isModelPriced ? "Model fiyatı ya da onarım" : "Hizmet";
-  return (
-    <Field label={label}>
-      {(props) => (
-        <Combobox<string>
-          {...props}
-          label={label}
-          options={services.map((each) => ({
-            value: each.id,
-            label:
-              isModelPriced && (each.model ?? null) !== null
-                ? `${each.name} · ${each.model as string}`
-                : each.name,
-            description: [
-              isModelPriced && (each.qualityClass ?? null) !== null
-                ? classLabel(classes, each.qualityClass)
-                : each.isPackage
-                  ? "Montaj paketi"
-                  : each.workTypeName,
-              formatMoney(toKurus(each.price)),
-            ]
-              .filter(Boolean)
-              .join(" · "),
-          }))}
-          // A pick is added at once: the field is empty for the next.
-          value={null}
-          onChange={(service) => {
-            if (service !== null) void add(service);
-          }}
-          onSearch={search}
-          isLoading={isLoading}
-          labels={{
-            placeholder: "Listeden ekleyin",
-            searchPlaceholder: isModelPriced
-              ? "Model ya da onarımla arayın"
-              : "Hizmet adıyla arayın",
-            emptyMessage: "Listede kayıt yok.",
-          }}
-        />
-      )}
-    </Field>
-  );
+        if (skipped.length > 0)
+          toast.info(
+            `Artık listede olmayan parça eklenmedi: ${skipped.join(", ")}.`
+          );
+      }),
+  });
+  const change = (
+    row: ServiceRow,
+    fields: Readonly<Record<string, unknown>>
+  ): Promise<string | null> =>
+    write((line) =>
+      call("workorder.line.update", {
+        id: row.id,
+        version: line(row.id).version,
+        ...fields,
+      })
+    );
+  const edited = <Edit,>(edit: Edit) =>
+    isLocked ? { readOnly: "final" as const } : { edit };
+  const picked = searchCell<ServiceRow, ServiceOption>({
+    value: (row) => row.productId ?? (row.description || null),
+    valueLabel: (row) => row.description,
+    options,
+    onSearch: search,
+    isLoading,
+    labels: {
+      placeholder: "Hizmet seçin ya da yazın",
+      searchPlaceholder: isModelPriced
+        ? "Model ya da onarımla arayın"
+        : "Hizmet adıyla arayın",
+      emptyMessage: "Listede yok; yazarak ekleyin.",
+    },
+    freeLabel: "Yazdığınız gibi eklenir",
+    onSave: () => null,
+    set: (row, value, option) =>
+      counted({
+        ...row,
+        productId: option?.value ?? null,
+        description: option?.label ?? value ?? "",
+        unitPrice: option?.price ?? row.unitPrice,
+        ...(option === null ? {} : { cardPrice: option.price }),
+      }),
+  });
+  // A saved row keeps its card and its parts: only its words are changed.
+  const renamed = textCell<ServiceRow>({
+    value: (row) => row.description,
+    onSave: (row, description) =>
+      description === ""
+        ? "Hizmetin adını yazın."
+        : change(row, { description }),
+  });
+  const columns: DataTableColumn<ServiceRow>[] = [
+    {
+      key: "service",
+      label: "Hizmet",
+      isAlwaysVisible: true,
+      render: wordsOf,
+      ...edited<DataTableCellEdit<ServiceRow>>({
+        draw: (slot) =>
+          (slot.onDraftChange === undefined ? renamed : picked).draw(slot),
+      }),
+    },
+    {
+      key: "quantity",
+      label: "Miktar",
+      isNumeric: true,
+      render: (row) =>
+        `${formatQuantity(row.quantity as never, 2)}${row.unitCode === "HUR" ? " saat" : ""}`,
+      ...edited(quantityCell<ServiceRow>(change)),
+    },
+    {
+      key: "price",
+      label: "Fiyat",
+      isMoney: true,
+      render: (row) =>
+        row.unitPrice === null ? "" : formatMoney(toKurus(row.unitPrice)),
+      ...edited(priceCell<ServiceRow>(change)),
+    },
+    {
+      key: "amount",
+      label: "Tutar",
+      isMoney: true,
+      isAlwaysVisible: true,
+      readOnly: "computed",
+      render: (row) => (row.unitPrice === null ? "" : formatMoney(row.net)),
+    },
+    ...(isLocked ? [] : [removeColumn<ServiceRow>(onRemove)]),
+  ];
+  return { columns, drafts };
 };
 
 /** The labour is nobody's yet. */
@@ -780,11 +797,13 @@ const LabourFields = ({
   workDone,
   work,
   isLocked,
+  rootRef,
 }: {
   readonly workOrder: string;
   readonly workDone: string;
   readonly work: JobWork;
   readonly isLocked: boolean;
+  readonly rootRef: RefObject<HTMLDivElement | null>;
 }): ReactElement => {
   const { call, term } = useService();
   const { labour, services, write } = work;
@@ -857,7 +876,7 @@ const LabourFields = ({
       </div>
     );
   return (
-    <div className="hd-service-labour">
+    <div className="hd-service-labour" ref={rootRef}>
       <Field label="İşçilik" {...amount.field}>
         {(props) => (
           <MoneyInput
@@ -949,21 +968,19 @@ const LabourFields = ({
   );
 };
 
-/**
- * Under the job's work: what is let off, its VAT where it comes on top, the Toplam, and the
- * customer's money of it (Alınan, then Kalan or Geri verilecek).
- */
+/** Under the job's work: what is let off and its VAT; the whole is on the job's bar. */
 const totalsOf = (
-  data: JobLines | null
+  data: JobLines | null,
+  isCancelled: boolean
 ): ComponentProps<typeof TotalsList>["items"] => {
   if (data === null) return [];
   const { amount, money, isVatIncluded } = data;
-  const row = (term: string, kurus: number, isTotal = false) => ({
+  const row = (term: string, kurus: number) => ({
     term,
     description: formatMoney(kurus),
-    ...(isTotal ? { isTotal } : {}),
   });
-  const others = amount.gross - money.total;
+  // A cancelled job is owed by nobody.
+  const others = isCancelled ? 0 : amount.gross - money.total;
   return [
     ...(amount.discount === 0 ? [] : [row("İndirim", -amount.discount)]),
     ...(isVatIncluded
@@ -972,17 +989,7 @@ const totalsOf = (
           row("KDV hariç tutar", amount.gross - amount.vat),
           row("KDV", amount.vat),
         ]),
-    row("Toplam", amount.gross, true),
     ...(others === 0 ? [] : [row("Diğer ödeyenin payı", others)]),
-    // A job without a price yet, or a free one, has no money to tell of.
-    ...(amount.gross === 0 && money.received === 0
-      ? []
-      : [
-          row("Alınan", money.received),
-          money.toReturn > 0
-            ? row("Müşteriye geri verilecek", money.toReturn, true)
-            : row("Kalan", money.remaining, true),
-        ]),
   ];
 };
 
@@ -993,10 +1000,9 @@ const WorkOrderLines = ({
   device,
   work,
   isLocked,
-  moneyAction,
+  isCancelled,
 }: PartsProps & {
-  /** The button beside the totals (Tahsil et, Para geri ver). */
-  readonly moneyAction: ReactNode;
+  readonly isCancelled: boolean;
   /** Yapılan işler, as the job keeps it. */
   readonly workDone: string;
   /** The work order's object as named ("Apple iPhone 13"): its model's prices come first. */
@@ -1013,32 +1019,33 @@ const WorkOrderLines = ({
     isLocked,
     onRemove: setRemoved,
   });
-  const { parts, services, write } = work;
-  const isService = removed?.kind === "service";
-  const columnsOfServices = serviceColumns({
-    change: (row, fields) =>
-      write((line) =>
-        call("workorder.line.update", {
-          id: row.id,
-          version: line(row.id).version,
-          ...fields,
-        })
-      ),
+  const services = useServiceRows({
+    workOrder,
+    device,
+    work,
     isLocked,
     onRemove: setRemoved,
   });
-  const { settle } = drafts;
+  const { parts, write } = work;
+  const isService = removed?.kind === "service";
+  const settleParts = drafts.settle;
+  const settleServices = services.drafts.settle;
   const { draftsRef } = work;
+  const unreadable = useUnreadableCheck();
+  const labourRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    draftsRef.current = settle;
+    draftsRef.current = async () => {
+      const done = [await settleParts(), await settleServices()];
+      return done.every(Boolean) ? unreadable(labourRef.current) : UNFINISHED;
+    };
     return () => {
       draftsRef.current = null;
     };
-  }, [draftsRef, settle]);
+  }, [draftsRef, settleParts, settleServices, unreadable]);
   // What the total is made of; a kind with nothing in it has no row.
   const subtotals = [
     { term: "Parçalar", lines: parts },
-    { term: "Hizmetler", lines: services },
+    { term: "Hizmetler", lines: work.services },
     { term: "İşçilik", lines: work.labour === undefined ? [] : [work.labour] },
   ]
     .map(({ term, lines }) => ({
@@ -1047,6 +1054,7 @@ const WorkOrderLines = ({
     }))
     .filter(({ amount }) => amount !== 0)
     .map(({ term, amount }) => ({ term, description: formatMoney(amount) }));
+  const totals = [...subtotals, ...totalsOf(work.data, isCancelled)];
   const short = isLocked
     ? []
     : parts.filter((line) => line.stock?.toOrder === true);
@@ -1088,37 +1096,50 @@ const WorkOrderLines = ({
           </p>
         ) : null}
       </TableCard>
-      <TableCard title="Hizmetler" testId="job-services">
-        {isLocked ? null : (
-          <div className="hd-service-pick">
-            <ServicePicker workOrder={workOrder} device={device} work={work} />
-          </div>
-        )}
-        <DataTable<Line>
+      <TableCard
+        title="Hizmetler"
+        testId="job-services"
+        {...(isLocked
+          ? {}
+          : {
+              toolbar: (
+                <WriteButton
+                  type="button"
+                  variant={UIVariant.SECONDARY}
+                  onClick={services.drafts.add}
+                  data-testid="add-service"
+                >
+                  Hizmet ekle
+                </WriteButton>
+              ),
+            })}
+      >
+        <DataTable<ServiceRow>
           label="Hizmetler"
-          columns={columnsOfServices}
-          rows={services}
+          columns={services.columns}
+          rows={work.services}
           getRowKey={(row) => row.id}
+          draftRows={services.drafts}
           emptyMessage={isLocked ? "Hizmet eklenmedi." : "Henüz hizmet yok."}
         />
       </TableCard>
       <TableCard
-        title="İşçilik ve toplam"
-        totals={
-          <div className="hd-service-totals">
-            <TotalsList items={[...subtotals, ...totalsOf(work.data)]} />
-            {moneyAction}
-          </div>
-        }
+        title="İşçilik"
+        {...(totals.length === 0
+          ? {}
+          : { totals: <TotalsList items={totals} /> })}
       >
         <LabourFields
           workOrder={workOrder}
           workDone={workDone}
           work={work}
           isLocked={isLocked}
+          rootRef={labourRef}
         />
       </TableCard>
-      <LeaveQuestion isDirty={drafts.hasUnsaved} />
+      <LeaveQuestion
+        isDirty={drafts.hasUnsaved || services.drafts.hasUnsaved}
+      />
       <ConfirmDialog
         isOpen={removed !== null}
         title={isService ? "Hizmet silinsin mi?" : "Parça silinsin mi?"}
@@ -1197,5 +1218,5 @@ const JobPartsDialog = ({
   );
 };
 
-export type { JobMoney, JobWork, Line };
+export type { JobLines, JobMoney, JobWork, Line };
 export { JobPartsDialog, useJobWork, WorkOrderLines };

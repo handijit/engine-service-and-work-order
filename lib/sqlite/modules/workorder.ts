@@ -944,10 +944,12 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({
         workOrder: id,
         ...LINE_FIELDS,
+        /** A part, or a service written by hand: one of no list. */
+        kind: z.enum(["part", "service"]).default("part"),
         quantity: z.number().int().positive(),
       }),
-      undo: "Parça eklendi",
-      run: ({ workOrder, quantity, ...input }) =>
+      undo: "Satır eklendi",
+      run: ({ workOrder, quantity, kind, ...input }) =>
         past.change(workOrder, () => {
           const fields = lineFieldsOf(
             input,
@@ -960,9 +962,12 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           const added = workOrders.addLine({
             ...fields,
             workOrderId: workOrder,
-            kind: "part",
+            kind,
             quantity,
             unitCode: input.unitCode ?? "C62",
+            ...(kind === "service"
+              ? { employeeId: labour.employeeOf(workOrder) }
+              : {}),
           } as never).id;
           syncParts(workOrder);
           return added;

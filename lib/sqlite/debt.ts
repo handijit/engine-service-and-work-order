@@ -391,12 +391,19 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
   );
 
   const settleOwn = (order: WorkOrder): void => {
-    const debts = [
-      ...(givenBack.all(WORK_ORDER_TYPE, order.id, order.customerAccountId) as {
+    const given = (
+      givenBack.all(WORK_ORDER_TYPE, order.id, order.customerAccountId) as {
         id: string;
         open: number;
-      }[]),
-      ...customerDebts(order).map(({ id, open }) => ({ id, open })),
+      }[]
+    ).map((refund) => ({ ...refund, isRefund: true }));
+    const debts = [
+      ...given,
+      ...customerDebts(order).map(({ id, open }) => ({
+        id,
+        open,
+        isRefund: false,
+      })),
     ];
     for (const credit of ownCredits(order)) {
       const here = debts.map(
@@ -404,7 +411,16 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       );
       const closed = here.reduce((sum, amount) => sum + amount, 0);
       const open = debts.reduce((sum, debt) => sum + debt.open, 0);
-      if (Math.min(credit.amount, closed + open) === closed) continue;
+      // Nothing more to close, and no refund left open beside a debt this payment closed.
+      const isRefundOpen = debts.some((debt) => debt.isRefund && debt.open > 0);
+      const closesDebt = debts.some(
+        (debt, index) => !debt.isRefund && (here[index] as number) > 0
+      );
+      if (
+        Math.min(credit.amount, closed + open) === closed &&
+        !(isRefundOpen && closesDebt)
+      )
+        continue;
       let left = credit.amount;
       const plan = debts.map((debt, index) => {
         const room = debt.open + (here[index] as number);

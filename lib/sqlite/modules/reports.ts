@@ -102,7 +102,12 @@ const CASH_KIND_OPTIONS = [
   { value: "collection", label: "Tahsilat" },
   { value: "down_payment", label: "Kapora" },
   { value: "cheque_collection", label: "Çek tahsili" },
-  { value: "refund", label: PARTY_TEXTS.cancelledKinds.collection as string },
+  { value: "refund", label: "Para iadesi" },
+  { value: "refund_back", label: "Para iadesi geri alındı" },
+  {
+    value: "cancelled",
+    label: PARTY_TEXTS.cancelledKinds.collection as string,
+  },
 ] as const;
 /** The rows of R37: what each row is. */
 const STOCK_ROW_OPTIONS = [
@@ -1235,7 +1240,12 @@ const serviceReports = ({
       keywords: "kasa nakit kart havale gün sonu",
       source: `SELECT m.id AS id, m.date AS day, acc.name AS till, m.method AS method,
           ${labelSql("COALESCE(m.method, 'other')", METHOD_OPTIONS)} AS method_label,
-          ${labelSql(`CASE WHEN ${takesBackSql("m")} IS NULL THEN m.kind ELSE 'refund' END`, CASH_KIND_OPTIONS)} AS kind_label,
+          ${labelSql(
+            `CASE WHEN ${takesBackSql("m")} IS NULL THEN m.kind
+              WHEN m.kind = 'refund' AND m.reversal_of IS NOT NULL THEN 'refund_back'
+              ELSE 'cancelled' END`,
+            CASH_KIND_OPTIONS
+          )} AS kind_label,
           COALESCE(m.party_name, '') AS account, COALESCE(pa.search, '') AS account_search,
           m.amount AS amount, m.currency AS currency, 1 AS count
         FROM treasury_movement m JOIN treasury_account acc ON acc.id = m.account_id

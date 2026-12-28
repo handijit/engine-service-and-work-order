@@ -80,9 +80,7 @@ it(
     const each = Number(oldest.open_amount);
     expect(each).toBeGreaterThan(0);
 
-    const unpaid = valueOf<Page>(
-      world.call("billing.invoice.unpaid", { limit: 1000 })
-    );
+    const unpaid = valueOf<Page>(world.call("billing.unpaid", { limit: 1000 }));
     expect(unpaid.total).toBe(INVOICES + 1);
     expect(unpaid.rows.map((row) => row.id)).toContain(oldest.id);
     const total = each * (INVOICES + 1);

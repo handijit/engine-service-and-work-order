@@ -10,7 +10,7 @@ import type { StoredItem } from "./pages/storage-kit";
 import type { ServiceRoute } from "./routes";
 import { countOf, OPEN_STATES, WAITING_STATES } from "./views";
 
-/** What the customers owe (`billing.receivables`): Bugün's "Ödenmemiş alacaklar". */
+/** What the customers owe (`billing.receivables`): Bugün's "Borçlu müşteriler". */
 type Receivables = {
   readonly count: number;
   readonly amount: number;
@@ -98,13 +98,14 @@ const HOME_TILES: Readonly<
         ? null
         : {
             id: "receivables",
-            label: "Ödenmemiş alacaklar",
+            // Counted by the customer, as the list it opens; Ödenmemiş is told by the job.
+            label: "Borçlu müşteriler",
             count: data.receivables.count,
             tone: data.receivables.overdue.count > 0 ? "danger" : "warning",
             // The way on, the overdue said first: the amounts are in Borçlular.
             hint:
               data.receivables.overdue.count > 0
-                ? `${String(data.receivables.overdue.count)} vadesi geçti · Borçlular`
+                ? `${String(data.receivables.overdue.count)} vadesi geçti`
                 : "Borçlular",
             onOpen: () => navigate({ view: "customers", tab: "debtors" }),
           },

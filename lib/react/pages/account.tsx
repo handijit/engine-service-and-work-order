@@ -1,9 +1,9 @@
 import { CollectDialog } from "@handijitcom/app-kit/react";
 import type { PaymentMethod } from "@handijitcom/app-kit/react";
-import { formatMoney, toast } from "@handijitcom/ui";
+import { ConfirmDialog, formatMoney, toast } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 
-import { useService } from "../kit";
+import { sayError, useService } from "../kit";
 
 /** A customer's account state (`billing.account.state`): Güncel borç and its split. */
 type AccountStateRow = {
@@ -70,5 +70,50 @@ const CollectFor = ({
   );
 };
 
-export type { AccountStateRow };
-export { CollectFor };
+/** A payment as the lists have it. */
+type TakenPayment = {
+  readonly id: string;
+  readonly date: string;
+  readonly amount: number;
+};
+
+/** "Tahsilatı iptal et", asked wherever a payment stands (the job, Tahsilatlar). */
+const CancelPaymentDialog = ({
+  payment,
+  customer,
+  onClose,
+  onDone,
+}: {
+  readonly payment: TakenPayment;
+  readonly customer: string;
+  readonly onClose: () => void;
+  /** The payment is taken back, or could not be (said already): the lists are read again. */
+  readonly onDone: () => void;
+}): ReactElement => {
+  const { call } = useService();
+  return (
+    <ConfirmDialog
+      isOpen
+      title="Tahsilat iptal edilsin mi?"
+      description={`${customer} · ${formatMoney(payment.amount)}. Tutar kasadan ya da bankadan düşer, müşterinin borcuna geri yazılır. Kesilmiş fatura değişmez.`}
+      confirmLabel="Tahsilatı iptal et"
+      variant="destructive"
+      onClose={onClose}
+      onConfirm={async () => {
+        try {
+          await call("billing.payment.cancel", { payment: payment.id });
+          toast.success(
+            `${formatMoney(payment.amount)} tahsilat iptal edildi.`
+          );
+        } catch (cause) {
+          toast.error(sayError(cause));
+        }
+        onClose();
+        onDone();
+      }}
+    />
+  );
+};
+
+export type { AccountStateRow, TakenPayment };
+export { CancelPaymentDialog, CollectFor };

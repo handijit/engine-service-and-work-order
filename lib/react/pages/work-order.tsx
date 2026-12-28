@@ -58,6 +58,7 @@ import { invoiceBadge } from "./invoice-badge";
 import { InvoiceDialog } from "./invoice-recipients";
 import { MeasurementsTab, useMeasurementFormCount } from "./measurements";
 import { DeliveryDialog, PlanDialog } from "./work-order-dialogs";
+import { JobBar } from "./job-bar";
 import { JobCard } from "./job-card";
 import type { JobHead } from "./job-card";
 import {
@@ -135,16 +136,6 @@ type Step = {
   readonly reason: string | null;
 };
 
-/**
- * The two stages of a job: under way in the sector's word (`workOrder.inProgress`, "Onarımda"; a
- * tyre hotel's "Montajda") and handed over; a job at the customer's is open, then done.
- */
-const WORKSHOP_END = { id: "over", label: "Teslim" };
-const FIELD_STAGES = [
-  { id: "work", label: "Açık" },
-  { id: "over", label: "Bitti" },
-];
-
 /** The coverages under which the customer pays nothing. */
 const FREE: readonly string[] = ["warranty", "contract", "free_revisit"];
 
@@ -188,7 +179,7 @@ const refundAction = (onSelect: () => Promise<void>): RecordAction => ({
 });
 
 /**
- * A work order (RecordPage): its two stages, the one step that ends it (Teslim et, "İşi bitir" at
+ * A work order (RecordPage): the one step that ends it (Teslim et, "İşi bitir" at
  * the customer's), İptal et beside it, every other step in Diğer işlemler, and its two tabs: İş,
  * whose it is and on what, its parts, its services, its labour and its money, each put right where
  * it stands; and Bilgiler, what is kept of it (the photos, the invoices, its past).
@@ -638,7 +629,7 @@ const WorkOrderPage = ({
         ];
 
   const { received = 0, toReturn = 0 } = work.data?.money ?? {};
-  /** Beside the totals: a part of the money before the job is handed over, or what is given back. */
+  /** On the bar: a part of the money before the job is handed over, or what is given back. */
   const moneyAction: RecordAction | null =
     toReturn > 0
       ? refundAction(() => openSaved("refund"))
@@ -871,17 +862,6 @@ const WorkOrderPage = ({
               ),
               reference: order.code,
             })}
-        stages={
-          isField
-            ? FIELD_STAGES
-            : [
-                { id: "work", label: term("workOrder.inProgress") },
-                WORKSHOP_END,
-              ]
-        }
-        {...(order === null || order.status === "cancelled"
-          ? {}
-          : { currentStageId: isOver ? "over" : "work" })}
         back={{
           label: term("workOrder.plural"),
           onClick: () => navigation.navigate({ view: "work-orders" }),
@@ -944,7 +924,15 @@ const WorkOrderPage = ({
                     device={objectName}
                     work={work}
                     isLocked={isLocked}
-                    moneyAction={
+                    isCancelled={isCancelled}
+                  />
+                  <JobBar
+                    data={work.data}
+                    isCancelled={isCancelled}
+                    payments={data?.payments.payments ?? []}
+                    customer={head.customer.name}
+                    onChanged={reload}
+                    action={
                       moneyAction === null ? null : (
                         <WriteButton
                           type="button"

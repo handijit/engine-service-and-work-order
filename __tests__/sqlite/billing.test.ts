@@ -556,6 +556,7 @@ describe("billing: an invoice and a payment taken back", () => {
           account: account.id,
           amount: 5_000,
           method: "cash",
+          accept: ["over_debt"],
         })
       );
       valueOf(world.call("billing.payment.cancel", { payment: deposit.id }));
@@ -691,7 +692,7 @@ describe("billing: an invoice and a payment taken back", () => {
       expect(balanceOf(account.id)).toBe(12_000);
       expect(balanceOf(right.id)).toBe(0);
       expect(
-        valueOf<Page>(world.call("billing.invoice.unpaid", {})).rows
+        valueOf<Page>(world.call("billing.unpaid", {})).rows
       ).toMatchObject([{ id: made.id, open_amount: 12_000 }]);
       valueOf(
         world.call("billing.payment.collect", {

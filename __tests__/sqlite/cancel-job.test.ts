@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   deliver,
+  questionOf,
   refusalOf,
   reportRows,
   rowOf,
@@ -391,6 +392,200 @@ describe("cancelling a job and bringing it back", () => {
         status: "final",
         open_amount: null,
       });
+    },
+    SLOW
+  );
+});
+
+describe("a payment typed wrong", () => {
+  const closeTill = (): void => {
+    const { session } = valueOf<{ session: { id: string } }>(
+      world.call("billing.cashSession.current", {})
+    );
+    valueOf(
+      world.call("billing.cashSession.close", {
+        session: session.id,
+        counted: tillOf("cash"),
+      })
+    );
+  };
+  const refund = (workOrder: string, amount: number): void => {
+    valueOf(world.call("workorder.refund", { workOrder, amount }));
+  };
+  const cancel = (payment: string): void => {
+    valueOf(world.call("billing.payment.cancel", { payment }));
+  };
+
+  it(
+    "is asked about when it is more than what is left, and taken once told so",
+    () => {
+      const account = customer();
+      const order = job(account.id, 400_000);
+      const typed = {
+        workOrder: order.id,
+        amount: 4_000_000,
+        method: "cash",
+        ownFirst: true,
+      };
+      const asked = world.call("billing.payment.collect", typed);
+      expect(questionOf(asked)).toEqual({
+        accept: "over_debt",
+        message: "Kalan 4.000,00 TL, siz 40.000,00 TL yazdınız.",
+      });
+      expect(tillOf("cash")).toBe(0);
+      pay({ ...typed, accept: ["over_debt"] });
+      expect(moneyOf(order.id)).toMatchObject({
+        received: 4_000_000,
+        toReturn: 3_600_000,
+      });
+      // The customer's own account is asked of the same way.
+      expect(
+        questionOf(
+          world.call("billing.payment.collect", {
+            account: customer("Elif Ak").id,
+            amount: 100,
+            method: "card",
+          })
+        ).message
+      ).toBe("Kalan 0,00 TL, siz 1,00 TL yazdınız.");
+      // A job without a price yet has nothing left to compare with: a deposit.
+      const unpriced = save(world, "workorder.work-order", {
+        type: typeOf("KAP").id,
+        account: account.id,
+      });
+      pay({ workOrder: unpriced.id, amount: 5_000, ownFirst: true });
+    },
+    SLOW
+  );
+
+  it(
+    "goes with what was given back of it, on an open till day and on a closed one",
+    () => {
+      for (const isClosed of [false, true]) {
+        const before = tillOf("cash");
+        const order = job(customer().id, 400_000);
+        const { id } = pay({
+          workOrder: order.id,
+          amount: 4_000_000,
+          ownFirst: true,
+          accept: ["over_debt"],
+        });
+        refund(order.id, 3_600_000);
+        // Tahsilatlar says it of the payment.
+        const [row] = valueOf<{ rows: Row[] }>(
+          world.call("workorder.view.collections", {})
+        ).rows;
+        expect(row).toMatchObject({ id, returned: 3_600_000, isCancelled: 0 });
+        if (isClosed) {
+          closeTill();
+          now = "2026-11-13T09:00:00.000Z";
+        }
+        cancel(id);
+        expect(moneyOf(order.id)).toMatchObject({
+          received: 0,
+          remaining: 400_000,
+          toReturn: 0,
+          refunded: 0,
+        });
+        expect(tillOf("cash")).toBe(before);
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "leaves given back what the same refund gave of another payment",
+    () => {
+      const order = job(customer().id, 100_000);
+      const first = pay({
+        workOrder: order.id,
+        amount: 60_000,
+        ownFirst: true,
+      });
+      now = "2026-11-12T10:00:00.000Z";
+      pay({
+        workOrder: order.id,
+        amount: 90_000,
+        ownFirst: true,
+        accept: ["over_debt"],
+      });
+      setLabour(world, order.id, { unitPrice: 2_000_000 });
+      // 150.000 taken, 20.000 left of the job: 130.000 back, out of both payments.
+      refund(order.id, 130_000);
+      cancel(first.id);
+      // Of the 90.000 still taken 70.000 went back: the job is paid.
+      expect(tillOf("cash")).toBe(20_000);
+      expect(moneyOf(order.id)).toMatchObject({
+        received: 20_000,
+        remaining: 0,
+        toReturn: 0,
+      });
+    },
+    SLOW
+  );
+
+  it(
+    "is named for what it was in Kasa hareketleri and in the day's report",
+    () => {
+      const order = job(customer().id, 50_000);
+      pay({ workOrder: order.id, amount: 50_000, ownFirst: true });
+      valueOf(step(order.id, "cancel", { money: "refunded" }));
+      valueOf(step(order.id, "restore", { money: "here" }));
+      const kinds = (): unknown[] =>
+        valueOf<{ rows: { values: Record<string, unknown> }[] }>(
+          world.call("dashboard.report.page", {
+            id: "service.r31",
+            request: {
+              filters: { period: { from: "2026-11-12", to: "2026-11-13" } },
+              grouping: null,
+            },
+          })
+        ).rows.map(({ values }) => values.kind_label);
+      expect(kinds()).toEqual(["Tahsilat"]);
+      now = "2026-11-13T09:00:00.000Z";
+      valueOf(step(order.id, "cancel", { money: "refunded" }));
+      expect(kinds()).toContain("Para iadesi");
+    },
+    SLOW
+  );
+});
+
+describe("Ödenmemiş", () => {
+  it(
+    "has the job handed over on credit, by the job until it has its invoice",
+    () => {
+      const account = customer();
+      const order = job(account.id, 150_000);
+      const unpaid = (search?: string) =>
+        valueOf<{ rows: Row[]; total: number }>(
+          world.call("billing.unpaid", search === undefined ? {} : { search })
+        );
+      // Still in the shop: nothing is owed yet that was not asked for.
+      expect(unpaid().total).toBe(0);
+      deliver(world, order.id);
+      expect(unpaid()).toMatchObject({
+        total: 1,
+        rows: [
+          {
+            id: order.id,
+            code: order.code,
+            status: "job",
+            open_amount: 150_000,
+            party_name: "Mert Kaya",
+          },
+        ],
+      });
+      expect(unpaid("mert").total).toBe(1);
+      expect(unpaid("yok böyle").total).toBe(0);
+      const [invoice] = valueOf<{ id: string }[]>(
+        world.call("billing.invoice.issueWorkOrder", { workOrder: order.id })
+      );
+      expect(unpaid()).toMatchObject({
+        total: 1,
+        rows: [{ id: invoice?.id, status: "final" }],
+      });
+      pay({ account: account.id, amount: 150_000 });
+      expect(unpaid().total).toBe(0);
     },
     SLOW
   );

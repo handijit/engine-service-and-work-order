@@ -9,7 +9,7 @@ import { ServiceProvider, todayIso } from "../lib/react/kit";
 import { BillingPage, CashCloseScreen } from "../lib/react/pages/billing";
 import { DayPlanPage } from "../lib/react/pages/day-plan";
 import { WorkshopPage } from "../lib/react/pages/workshop";
-import { save, SLOW, valueOf } from "./support/world";
+import { deliver, save, setLabour, SLOW, valueOf } from "./support/world";
 
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
@@ -186,6 +186,66 @@ describe("the counts on a page's tabs", () => {
           "warranty.brandClaim.list"
         )
       );
+    },
+    SLOW
+  );
+
+  it(
+    "names a payment taken back, one given back and a job owed without an invoice",
+    async () => {
+      const job = (code: string): string => {
+        const { id } = save(world, "workorder.work-order", {
+          type: save(world, "workorder.type", { code, name: "Onarım" }).id,
+          account: save(world, "party.account", {
+            name: `Müşteri ${code}`,
+            kind: "individual",
+          }).id,
+        });
+        setLabour(world, id, { unitPrice: 15_000_000 });
+        return id;
+      };
+      const pay = (workOrder: string, amount: number): string =>
+        valueOf<{ id: string }>(
+          world.call("billing.payment.collect", {
+            workOrder,
+            amount,
+            method: "cash",
+            ownFirst: true,
+            accept: ["over_debt"],
+          })
+        ).id;
+      const owed = job("A");
+      deliver(world, owed);
+      valueOf(
+        world.call("billing.payment.cancel", { payment: pay(owed, 50_000) })
+      );
+      const over = job("B");
+      pay(over, 200_000);
+      // The job's 1.500,00 stays; 500,00 of the 2.000,00 goes back.
+      valueOf(
+        world.call("workorder.refund", { workOrder: over, amount: 50_000 })
+      );
+      show("billing", (tab) => (
+        <BillingPage
+          key={tab ?? "invoices"}
+          {...(tab === undefined ? {} : { tab })}
+        />
+      ));
+      const open = async (name: RegExp): Promise<void> => {
+        const at = await screen.findByRole("tab", { name });
+        await act(async () => {
+          fireEvent.click(at);
+          await Promise.resolve();
+        });
+      };
+      await open(/Ödenmemiş/);
+      await screen.findByText("Fatura kesilmedi");
+      await open(/Tahsilatlar/);
+      await screen.findByText("500,00 TL geri verildi");
+      await open(/Kasa ve banka/);
+      await screen.findByText("Tahsilat iptali");
+      screen.getByText("Para iadesi");
+      expect(screen.queryByText("Ters kayıt")).toBeNull();
     },
     SLOW
   );

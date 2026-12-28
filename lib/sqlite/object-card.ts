@@ -25,8 +25,8 @@ const UNIT_WORDS: Readonly<Record<string, { unit: string; label: string }>> = {
  * A service object as people read it (section 6.4): its identity as shown (a vehicle's
  * plate spaced, "34 ORN 100", where the stored code is the key "34ORN100"), the name of that
  * identity (its type's: "Plaka", "Seri no"), its name, a vehicle's make, model and year, and the
- * meter reading that belongs to the document (a work order's own, the one its intake posted;
- * else the last that counts).
+ * meter reading that belongs to the document: a work order's own, none when it was not read on that
+ * job; the last that counts where no job is asked of.
  */
 type ObjectCard = {
   readonly id: string;
@@ -94,7 +94,9 @@ const objectCard = (
       : asset.meters
           .history(object.id)
           .find((reading) => reading.source?.id === source && !reading.voided);
-  const reading = own ?? asset.meters.last(object.id);
+  // A job's paper says what was read on that job, never another visit's kilometres.
+  const reading =
+    source === undefined ? asset.meters.last(object.id) : (own ?? null);
   return {
     id: object.id,
     code: vehicle?.plate ?? object.code,
@@ -118,7 +120,7 @@ const objectCard = (
         ? null
         : (UNIT_WORDS[object.type.meterUnit] as { unit: string }).unit,
     meter:
-      reading === null || reading === undefined
+      reading === null
         ? null
         : {
             value: reading.value,

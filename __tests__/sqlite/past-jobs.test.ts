@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { partCard } from "../support/parts";
 import {
+  questionOf,
   refusalOf,
   save,
   setLabour,
@@ -48,11 +49,8 @@ afterEach(() => {
 
 const all = <T>(sql: string, ...params: string[]): T[] =>
   world.read(sql, ...params) as T[];
-const enter = (more: object = {}): { id: string; warning: string | null } => {
-  const { workOrder, warning } = valueOf<{
-    workOrder: { id: string };
-    warning: string | null;
-  }>(
+const enter = (more: object = {}): { id: string } => {
+  const { workOrder } = valueOf<{ workOrder: { id: string } }>(
     world.call("intake.finish", {
       object: car,
       type,
@@ -61,7 +59,7 @@ const enter = (more: object = {}): { id: string; warning: string | null } => {
       ...more,
     })
   );
-  return { id: workOrder.id, warning };
+  return { id: workOrder.id };
 };
 const addPart = (workOrder: string): string =>
   valueOf<string>(
@@ -244,19 +242,39 @@ describe("a job entered after its day", () => {
   );
 
   it(
-    "says a kilometre reading that clashes with a later one, and keeps the job",
+    "asks about a kilometre reading that clashes with another day's, and opens nothing until told",
     () => {
+      const asked = (more: object) =>
+        questionOf(
+          world.call("intake.finish", {
+            object: car,
+            type,
+            receivedOn: RECEIVED,
+            deliveredOn: DELIVERED,
+            ...more,
+          })
+        );
+      const jobs = (): number =>
+        all("SELECT id FROM workorder_work_order").length;
       valueOf(world.call("asset.meter.post", { object: car, value: 40_000 }));
-      expect(enter({ meter: 45_000 }).warning).toMatch(/12\.11\.2026.*40\.000/);
-      expect(enter({ meter: 30_000 }).warning).toBeNull();
+      expect(asked({ meter: 45_000 })).toMatchObject({
+        accept: "meter",
+        message: expect.stringMatching(
+          /12\.11\.2026.*40\.000.*45\.000.*Doğru mu\?/
+        ) as string,
+      });
+      expect(jobs()).toBe(0);
+      enter({ meter: 30_000 });
       // An older job's kilometres above this one's clash too.
-      expect(
-        enter({
-          receivedOn: "2026-04-01",
-          deliveredOn: "2026-04-01",
-          meter: 20_000,
-        }).warning
-      ).toMatch(/30\.000/);
+      const later = {
+        receivedOn: "2026-04-01",
+        deliveredOn: "2026-04-01",
+        meter: 20_000,
+      };
+      expect(asked(later).message).toMatch(/30\.000.*20\.000/);
+      expect(jobs()).toBe(1);
+      enter({ ...later, accept: ["meter"] });
+      expect(jobs()).toBe(2);
     },
     SLOW
   );

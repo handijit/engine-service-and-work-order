@@ -118,7 +118,10 @@ describe("a job corrected on its own screen", () => {
       const { id: plate } = car("34 ABC 123", owner.id);
       const first = intake(plate, { meter: 705_000 });
       now = "2026-11-20T09:00:00.000Z";
-      const second = intake(plate, { meter: 71_200 });
+      const second = intake(plate, {
+        meter: 71_200,
+        accept: ["meter"],
+      });
       expect(headOf(first).meter?.value).toBe(705_000);
       expect(headOf(second).meter?.value).toBe(71_200);
       const last = (): unknown =>
@@ -137,7 +140,9 @@ describe("a job corrected on its own screen", () => {
         details: { accept: string };
       };
       expect(refusalOf(doubt).reason).toBe("meterDoubt");
-      expect(doubt.message).toBe("Son gelişte 70.500 km idi. 12 doğru mu?");
+      expect(doubt.message).toBe(
+        "Önceki gelişte 70.500 km. Yazdığınız 12 km. Doğru mu?"
+      );
       expect(doubt.details.accept).toBe("meter");
       expect(headOf(second).meter?.value).toBe(71_200);
       valueOf(change(second, { meter: 12, accept: ["meter"] }));
@@ -378,7 +383,8 @@ describe("the odds of a job's own screen", () => {
       const doubted = change(early, { meter: 60_000 });
       expect(refusalOf(doubted).reason).toBe("meterDoubt");
       expect(doubted).toMatchObject({
-        message: "20.11.2026 günü 50.000 km yazılmış. 60.000 doğru mu?",
+        message:
+          "20.11.2026 günü 50.000 km yazılmış. Yazdığınız 60.000 km. Doğru mu?",
       });
       valueOf(change(early, { meter: 60_000, accept: ["meter"] }));
       expect(headOf(early).meter?.value).toBe(60_000);
@@ -570,7 +576,8 @@ describe("a vehicle's history", () => {
         expect.objectContaining({
           id: second,
           meter: null,
-          done: "Yağ yakıyor",
+          // What it came in with is not told as done.
+          done: "",
           customer: "Yeni Sahibi",
           gross: 0,
         }),
@@ -582,6 +589,13 @@ describe("a vehicle's history", () => {
           gross: 15_000,
         }),
       ]);
+      // Labour alone, without a word of what was done.
+      setLabour(world, second, { unitPrice: 1_000_000 });
+      expect(
+        valueOf<{ done: string }[]>(
+          world.call("workorder.history", { object })
+        )[0]?.done
+      ).toBe("İşçilik");
     },
     SLOW
   );

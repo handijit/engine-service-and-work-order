@@ -172,6 +172,7 @@ describe("billing: deposits, the till's session and the day end", () => {
           account: owner.id,
           amount: 10_000,
           method: "cash",
+          accept: ["over_debt"],
           till,
         })
       );
@@ -181,6 +182,7 @@ describe("billing: deposits, the till's session and the day end", () => {
           account: owner.id,
           amount: 7_000,
           method: "card",
+          accept: ["over_debt"],
         })
       );
       const summary = valueOf<{ session: { id: string }; expected: number }>(
@@ -230,6 +232,7 @@ describe("billing: deposits, the till's session and the day end", () => {
           account: owner.id,
           amount: 5_000,
           method: "cash",
+          accept: ["over_debt"],
         })
       );
       const current = valueOf<{
@@ -413,6 +416,7 @@ describe("outputs: merged pages and Excel files", () => {
               account: owner.id,
               amount,
               method: "cash",
+              accept: ["over_debt"],
             })
           ).id
       );

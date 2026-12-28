@@ -47,6 +47,20 @@ const OPEN_THE_LONG_WAY = `SELECT d.id AS id,
               AND l.deleted_at IS NULL)), 0)) AS open
   FROM commercialdocument_document d WHERE d.type = 'sales_invoice' AND ${STANDS}`;
 
+/** Every finished job's open debt of each account no standing invoice of the job is written to. */
+const UNINVOICED_THE_LONG_WAY = `SELECT w.id AS id, SUM(o.open_amount) AS open_amount
+  FROM workorder_work_order w
+  JOIN party_movement m ON m.source_type = '${WORK}' AND m.source_id = w.id AND m.side = 'debit'
+  JOIN party_open_item o ON o.movement_id = m.id
+  WHERE w.deleted_at IS NULL AND w.status IN ('delivered', 'closed') AND o.open_amount > 0
+    AND m.account_id NOT IN (
+      SELECT COALESCE((SELECT p.account_id FROM service_invoice_payer p
+          WHERE p.document_id = d.id AND p.deleted_at IS NULL), d.account_id)
+        FROM commercialdocument_document d
+        WHERE d.origin_type = '${WORK}' AND d.origin_id = w.id AND d.type = 'sales_invoice'
+          AND ${STANDS})
+  GROUP BY w.id, m.account_id`;
+
 /** The invoices of a job whose two payers became one account: told by their part, not by the job. */
 const IN_PARTS = `SELECT d.id AS id FROM commercialdocument_document d
   JOIN workorder_work_order w ON w.id = d.origin_id
@@ -83,6 +97,7 @@ const R26_THE_LONG_WAY = `WITH dep AS (SELECT m.source_id AS wo, SUM(m.amount) A
 const seen = {
   invoices: 0,
   unpaid: 0,
+  uninvoiced: 0,
   partlyPaid: 0,
   cancelled: 0,
   inParts: 0,
@@ -118,11 +133,30 @@ const compare = (world: TestWorld): void => {
     if (left > 0 && left < Number(row.payable)) seen.partlyPaid += 1;
   }
   const unpaid = valueOf<{ rows: Row[]; total: number }>(
-    world.call("billing.invoice.unpaid", { limit: 1000 })
+    world.call("billing.unpaid", { limit: 1000 })
   );
   const left = rows.filter((row) => Number(row.open_amount) > 0);
-  expect(unpaid.rows).toEqual(left);
-  expect(unpaid.total).toBe(left.length);
+  const isJob = (row: Row): boolean => row.status === "job";
+  expect(unpaid.rows.filter((row) => !isJob(row))).toEqual(left);
+  // Beside them the finished jobs that owe and have no invoice of that payer.
+  const uninvoiced = world.read<{ id: string; open_amount: number }>(
+    UNINVOICED_THE_LONG_WAY
+  );
+  // A job of two payers is there once for each.
+  const byId = (
+    one: { id: unknown; open_amount: unknown },
+    two: { id: unknown; open_amount: unknown }
+  ): number =>
+    String(one.id).localeCompare(String(two.id)) ||
+    Number(one.open_amount) - Number(two.open_amount);
+  expect(
+    unpaid.rows
+      .filter(isJob)
+      .map((row) => ({ id: row.id, open_amount: row.open_amount }))
+      .sort(byId)
+  ).toEqual(uninvoiced.map((row) => ({ ...row })).sort(byId));
+  expect(unpaid.total).toBe(left.length + uninvoiced.length);
+  seen.uninvoiced += uninvoiced.length;
   const jobs = reportRows(world, "R26");
   // Each finished job by the names R16 gives it: its object's shown code, its customer, its type.
   const namesOf = (row: Record<string, unknown>): unknown[] => [

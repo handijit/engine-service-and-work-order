@@ -64,11 +64,28 @@ type JobMoneys = {
    */
   readonly takeRefundsBack: (order: WorkOrder, since: string) => void;
   /**
+   * A payment is taken back whole: what was given back of it never was either. Those refunds go
+   * first (the till has the money for the payment again); the answer, called once the payment is
+   * gone, writes again what they gave back of other payments.
+   */
+  readonly cancelling: (credit: string) => () => void;
+  /**
    * What was taken for a job itself goes with it to another customer: read before the change, the
    * answer writes it on the new one's account and takes it off the old one's.
    */
   readonly moving: (order: WorkOrder) => (moved: WorkOrder) => void;
 };
+
+/** Money given back over a job (the movement `t`), as it stands; a payment's own cancel is none. */
+const STANDING_REFUND_SQL = `t.source_type = '${WORK_ORDER_TYPE}' AND t.kind = 'refund'
+  AND t.deleted_at IS NULL AND t.reversal_of IS NULL AND t.reversed_by IS NULL
+  AND t.document_ref_type IS NOT 'treasury.movement'`;
+
+/** What was given back of the payment `m` of a query (kuruş). */
+const RETURNED_SQL = `(SELECT COALESCE(SUM(a.amount), 0) FROM party_allocation a
+   JOIN treasury_movement t ON t.party_movement_id = a.debit_id
+  WHERE a.credit_id = m.party_movement_id AND a.reversal_of IS NULL AND a.reversed_by IS NULL
+    AND ${STANDING_REFUND_SQL})`;
 
 const total = (rows: readonly { readonly amount: number }[]): number =>
   rows.reduce((sum, { amount }) => sum + amount, 0);
@@ -88,7 +105,7 @@ const openTill = (world: ServiceWorld, accountId: TreasuryAccountId): void => {
  * whole, and of the customer's other payments what closed the job's debt, less what was given back.
  */
 const jobMoney = (world: ServiceWorld): JobMoneys => {
-  const { treasury, party } = world.services;
+  const { treasury, party, workOrders } = world.services;
   const { db } = world.engine.context;
   const debts = (): Debts => world.registry.debts.port as Debts;
 
@@ -268,20 +285,31 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
     });
   };
 
+  const takeRefundBack = (order: WorkOrder, refund: Refund): void => {
+    const { sessionId } = treasury.getMovement(refund.id as never);
+    const isDayOpen =
+      sessionId === null ||
+      treasury.sessionSummary(sessionId).session.status === "open";
+    if (isDayOpen)
+      treasury.takeBack(refund.id as never, {
+        reason: world.texts.refundTakenNote.replace("{code}", order.code),
+      });
+    else write(order, "collection", refund, refund.amount);
+  };
   const takeRefundsBack: JobMoneys["takeRefundsBack"] = (order, since) => {
-    for (const refund of refunds(order, since)) {
-      const { sessionId } = treasury.getMovement(refund.id as never);
-      const isDayOpen =
-        sessionId === null ||
-        treasury.sessionSummary(sessionId).session.status === "open";
-      if (isDayOpen)
-        treasury.takeBack(refund.id as never, {
-          reason: world.texts.refundTakenNote.replace("{code}", order.code),
-        });
-      else write(order, "collection", refund, refund.amount);
-    }
+    for (const refund of refunds(order, since)) takeRefundBack(order, refund);
     debts().settleOwn(order);
   };
+
+  const refundsClosedBy = db.prepare(
+    `SELECT t.id AS id, t.source_id AS job, t.account_id AS account, p.amount AS amount,
+        COALESCE(t.method, 'cash') AS method, SUM(a.amount) AS closed
+       FROM party_allocation a JOIN party_movement p ON p.id = a.debit_id
+       JOIN treasury_movement t ON t.party_movement_id = p.id
+      WHERE a.credit_id = ? AND a.reversal_of IS NULL AND a.reversed_by IS NULL
+        AND ${STANDING_REFUND_SQL}
+      GROUP BY t.id ORDER BY t.created_at, t.id`
+  );
 
   return {
     of,
@@ -303,6 +331,23 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
       debts().settleOwn(order);
     },
     refunded: (order, since) => total(refunds(order, since)),
+    cancelling: (credit) => {
+      const given = refundsClosedBy.all(credit) as (Refund & {
+        job: string;
+        closed: number;
+      })[];
+      const taken = given.map(({ job, closed, ...refund }) => {
+        const order = workOrders.getWorkOrder({ id: job }) as WorkOrder;
+        takeRefundBack(order, refund);
+        return { order, refund, rest: refund.amount - closed };
+      });
+      return () => {
+        for (const { order, refund, rest } of taken) {
+          if (rest > 0) write(order, "refund", refund, rest);
+          debts().settleOwn(order);
+        }
+      };
+    },
     takeRefundsBack,
     moving: (order) => {
       const places = placesOf(
@@ -332,4 +377,4 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
 };
 
 export type { JobCredit, JobMoney, JobMoneys, MoneyPlace };
-export { jobMoney, openTill };
+export { jobMoney, openTill, RETURNED_SQL };

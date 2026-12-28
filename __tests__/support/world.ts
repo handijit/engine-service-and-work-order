@@ -55,6 +55,17 @@ const refusalOf = (
   };
 };
 
+/** A question the write asks before it goes on: the word that says yes, and its text. */
+const questionOf = (answer: unknown): { accept: unknown; message: string } => {
+  const { ok, message, details } = answer as {
+    ok: boolean;
+    message: string;
+    details: { accept?: unknown };
+  };
+  expect(ok).toBe(false);
+  return { accept: details.accept, message };
+};
+
 /** Saves a record and answers its row. */
 const save = (world: TestWorld, channel: string, input: object): Row =>
   rowOf(world.call(`${channel}:save`, input));
@@ -151,6 +162,7 @@ const reportRows = (
   reportPage(world, code, filters).rows.map((row) => row.values);
 
 export {
+  questionOf,
   deliver,
   refusalOf,
   reportPage,

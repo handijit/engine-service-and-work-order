@@ -22,7 +22,7 @@ it(
     });
     const { type, account } = orderSetup(world);
     const unpaid = (input: object = {}): Page =>
-      valueOf<Page>(world.call("billing.invoice.unpaid", input));
+      valueOf<Page>(world.call("billing.unpaid", input));
     expect(unpaid()).toEqual({ rows: [], total: 0 });
     const invoiceOf = (): Row => {
       const order = save(world, "workorder.work-order", {

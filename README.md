@@ -87,7 +87,7 @@ with program-docs `ORTAK.md`; this README says what the package has.
   (Borçlular), `billing.receivables` (Bugün); the invoice, the delivery slip and the work order
   end with "Önceki bakiye + Bu belge = Toplam borcunuz". The screens: Müşteriler > Borçlular, the
   customer's state, Tahsil et and Hesap tab, the work order's customer side card, the delivery's
-  check and Bugün's "Ödenmemiş alacaklar".
+  check and Bugün's "Borçlu müşteriler".
 - **A device program** (telefon tamiri; teknik servis uses the same parts). The profile names the
   intake's own fields (`intake.fields`: a phone's screen lock, kept with the work order in
   `service_work_order_field`, `workorder.fields.get`/`.save`, shown and edited on its Bilgiler),

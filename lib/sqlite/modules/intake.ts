@@ -20,6 +20,7 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound, SYSTEM_ACTOR } from "../world";
 import type { ServiceWorld } from "../world";
+import { jobMeter } from "../job-meter";
 import { pastJobs } from "../past-jobs";
 import { labelFonts } from "../label-fonts";
 import { angleLabels, imagesOf } from "./intake-data";
@@ -28,8 +29,6 @@ import type { SupportPeriod } from "./warranty-support";
 
 const id = z.string().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-/** "2026-11-12" as people read it. */
-const dayText = (value: string): string => value.split("-").reverse().join(".");
 const wall = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 
 /** An operation's answer: a record's row or a hand-written operation's value, or its refusal. */
@@ -42,9 +41,6 @@ type Answer = {
   fields?: { field: string; message: string }[];
   details?: Record<string, unknown>;
 };
-
-/** The work order's polymorphic reference. */
-const orderRef = (orderId: string) => ({ type: WORK_ORDER_TYPE, id: orderId });
 
 /**
  * The intake module (`intake`, section 5.2): the wizard's steps at the counter, written through
@@ -62,6 +58,7 @@ const intakeOperations = (
   ops: Readonly<Record<string, (input?: unknown) => unknown>>
 ): ModuleOps => {
   const past = pastJobs(world);
+  const meter = jobMeter(world);
   const { workOrders, workflow, asset } = world.services;
 
   /** Another module's operation: its row or value, or its refusal thrown as it was. */
@@ -416,6 +413,8 @@ const intakeOperations = (
         // A job entered after its day ("Kabul tarihi") and, when it was over, its delivery day.
         receivedOn: day.optional(),
         deliveredOn: day.optional(),
+        /** What was asked and answered yes (`details.accept`). */
+        accept: z.array(z.string()).default([]),
       }),
       undo: "Kabul",
       run: (input) => {
@@ -462,12 +461,12 @@ const intakeOperations = (
               fields: input.fields,
             });
           if (input.meter !== undefined)
-            call("asset.meter.post", {
-              object: object.id,
-              value: input.meter,
-              at: world.moment(),
-              source: orderRef(order.id),
-            });
+            meter.set(
+              requiredOrder(order.id),
+              object.id,
+              input.meter,
+              input.accept.includes("meter")
+            );
           // An optional step: with `safekeeping` off the wizard has no shelf step.
           const kept =
             input.safekeeping === undefined ||
@@ -511,36 +510,9 @@ const intakeOperations = (
             ],
           };
         };
-        const {
-          id: orderId,
-          object: objectId,
-          ...taken
-        } = receivedOn === today
+        return receivedOn === today
           ? take()
           : past.enter({ receivedOn, deliveredOn }, take);
-        // A past job's kilometres against the readings since (or before): said, never refused.
-        const clash =
-          receivedOn === today || input.meter === undefined
-            ? undefined
-            : asset.meters
-                .history(objectId as never)
-                .find(
-                  (each) =>
-                    each.trusted &&
-                    each.source?.id !== orderId &&
-                    (each.day > receivedOn
-                      ? each.value < (input.meter as number)
-                      : each.value > (input.meter as number))
-                );
-        return {
-          ...taken,
-          warning:
-            clash === undefined
-              ? null
-              : world.texts.pastMeter
-                  .replace("{date}", dayText(clash.day))
-                  .replace("{value}", clash.value.toLocaleString("tr-TR")),
-        };
       },
     }),
   });

@@ -1,16 +1,22 @@
+import type { FocusEvent } from "react";
 import { useState } from "react";
 
 type Typed<Value> = {
   readonly value: Value;
   readonly isDirty: boolean;
   readonly change: (value: Value) => void;
-  /** The field is left: what was typed is saved. */
-  readonly leave: () => void;
+  /** The field is left: what was typed is saved, unless it is no number the field takes ("-100"). */
+  readonly leave: (
+    event: FocusEvent<HTMLInputElement | HTMLTextAreaElement>
+  ) => void;
   /** Chosen at once (a list): saved as it is picked. */
   readonly pick: (value: Value) => void;
   /** Its field's error, when the last save was refused. */
   readonly field: { readonly error?: string };
 };
+
+/** Said of a text its field could not read. */
+const UNREADABLE = "Geçerli bir sayı yazın.";
 
 /** A field that saves itself when it is left: what is typed, until the job says it. */
 const useTyped = <Value>(
@@ -37,8 +43,12 @@ const useTyped = <Value>(
       setTyped({ value });
       setError(null);
     },
-    leave: (): void => {
-      if (typed !== null) void commit(typed.value);
+    leave: ({ currentTarget }): void => {
+      if (typed === null) return;
+      // Nothing read out of a field that is not empty: saving it would take the old value off.
+      const isEmpty = typed.value === null || typed.value === "";
+      if (isEmpty && currentTarget.value.trim() !== "") setError(UNREADABLE);
+      else void commit(typed.value);
     },
     pick: (value: Value): void => {
       setTyped({ value });

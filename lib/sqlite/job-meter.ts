@@ -13,7 +13,7 @@ type JobMeter = {
   /**
    * Writes the job's kilometres on its object, in place of what was written on it before (null
    * takes them off); they stay on the job's own day. One that does not go with the readings around
-   * it is asked of ("Son gelişte 70.800 km idi. 12 doğru mu?") until `isSure`. The readings after
+   * it is asked of ("Önceki gelişte 70.800 km. Yazdığınız 12 km. Doğru mu?") until `isSure`. The readings after
    * it that looked wrong beside the old one count again.
    */
   readonly set: (
@@ -57,7 +57,7 @@ const jobMeter = (world: ServiceWorld): JobMeter => {
     )
       .replace("{date}", other.day.split("-").reverse().join("."))
       .replace("{last}", number(other.value))
-      .replace("{unit}", meterUnit)
+      .replaceAll("{unit}", meterUnit)
       .replace("{value}", number(reading.value));
     throw serviceError("INVALID", message, {
       fields: [{ field: "meter", message }],

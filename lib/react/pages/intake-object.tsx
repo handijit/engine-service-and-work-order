@@ -10,7 +10,7 @@ import {
   Input,
   Select,
 } from "@handijitcom/ui";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import { fieldError, readSetting, sayError, useLoad, useService } from "../kit";
@@ -55,6 +55,16 @@ type IntakeObject = {
   readonly reads: readonly Load<unknown>[];
 };
 
+/** The next field of the form after this one. */
+const focusAfter = (field: HTMLInputElement | null): void => {
+  const fields = [
+    ...(field
+      ?.closest(".hd-service-cells")
+      ?.querySelectorAll<HTMLElement>("input, button, textarea, select") ?? []),
+  ];
+  fields[fields.indexOf(field as HTMLElement) + 1]?.focus();
+};
+
 /** A new object's fields the intake cannot go on without. */
 type Missing = { readonly owner?: string; readonly type?: string };
 
@@ -95,6 +105,40 @@ const useIntakeObject = (
   const lookup = async (): Promise<FoundObject | undefined> =>
     (await call<{ objects: FoundObject[] }>("intake.start", { code }))
       .objects[0];
+  const isWhole = (): boolean =>
+    intake.isVehicle ? isLicensePlate(code) : code.trim().length > 3;
+  /** The code last looked for: one typed over an unknown one is looked for again. */
+  const looked = useRef("");
+  const take = (first: FoundObject | undefined): void => {
+    looked.current = code;
+    if (first !== undefined) {
+      setUnknown(false);
+      setFound(first);
+    } else if (isWhole()) setUnknown(true);
+  };
+
+  // Tab right after the code waits for what it finds: the next field is the owner's name of an
+  // unknown one, and no field opens behind the focus.
+  const codeRef = useRef<HTMLInputElement>(null);
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (left > 0) focusAfter(codeRef.current);
+  }, [left]);
+  const leaveCode = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (
+      event.key !== "Tab" ||
+      event.shiftKey ||
+      isLocked ||
+      found !== null ||
+      (isUnknown && looked.current === code) ||
+      !isWhole()
+    )
+      return;
+    event.preventDefault();
+    lookup()
+      .then(take, () => undefined)
+      .finally(() => setLeft((value) => value + 1));
+  };
 
   // The object named while its code is typed; a whole code nobody has opens the owner's fields.
   useEffect(() => {
@@ -103,14 +147,7 @@ const useIntakeObject = (
     const timer = setTimeout(() => {
       lookup().then(
         (first) => {
-          if (!isCurrent) return;
-          if (first !== undefined) {
-            setUnknown(false);
-            setFound(first);
-          } else if (
-            intake.isVehicle ? isLicensePlate(code) : code.trim().length > 3
-          )
-            setUnknown(true);
+          if (isCurrent) take(first);
         },
         // Said when the intake is accepted: typing is never interrupted.
         () => undefined
@@ -282,6 +319,8 @@ const useIntakeObject = (
           {(props) => (
             <Input
               {...props}
+              ref={codeRef}
+              onKeyDown={leaveCode}
               autoFocus
               autoComplete="off"
               placeholder={intake.codePlaceholder}

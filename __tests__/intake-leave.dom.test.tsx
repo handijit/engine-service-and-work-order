@@ -246,6 +246,76 @@ describe("leaving an intake", () => {
   );
 
   it(
+    "goes from a plate nobody has to its owner's name, and from a known one on",
+    async () => {
+      save(world, "workorder.type", { code: "B", name: "Bakım" });
+      save(world, "vehicle.profile", {
+        plate: "34 ABC 123",
+        owner: save(world, "party.account", {
+          name: "Mert Kaya",
+          kind: "individual",
+        }).id,
+      });
+      await show("work-order");
+      const plate = screen.getByLabelText<HTMLInputElement>(/^Plaka/);
+      const tab = async (value: string): Promise<void> => {
+        await settle(() => {
+          plate.focus();
+          fireEvent.change(plate, { target: { value } });
+        });
+        await settle(() => {
+          fireEvent.keyDown(plate, { key: "Tab" });
+        });
+      };
+      await tab("34 KYP 105");
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByLabelText(/^Sahibinin adı/)
+        )
+      );
+      await tab("34 ABC 123");
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByLabelText(/^Kilometre/))
+      );
+    },
+    SLOW
+  );
+
+  it(
+    "asks about kilometres under the last visit's and stays to correct them",
+    async () => {
+      save(world, "workorder.type", { code: "B", name: "Bakım" });
+      const { object } = save(world, "vehicle.profile", {
+        plate: "34 ABC 123",
+        owner: save(world, "party.account", {
+          name: "Mert Kaya",
+          kind: "individual",
+        }).id,
+      });
+      world.call("asset.meter.post", { object, value: 185_000 });
+      await show("work-order", "34 ABC 123");
+      await type(/^Kilometre/, "18500");
+      await press("Bitir");
+      const words =
+        "Önceki gelişte 185.000 km. Yazdığınız 18.500 km. Doğru mu?";
+      await screen.findByText(words);
+      const answer = (name: string): Promise<void> =>
+        settle(() =>
+          fireEvent.click(screen.getByRole("button", { name, hidden: true }))
+        );
+      await answer("Düzelt");
+      await screen.findByText("Kilometreyi düzeltin.");
+      expect(count("workorder_work_order")).toBe(0);
+      await press("Bitir");
+      await screen.findByText(words);
+      await answer("Evet, doğru");
+      await leavesUnasked("work-order");
+      expect(count("workorder_work_order")).toBe(1);
+    },
+    SLOW
+  );
+
+  it(
     "says what is missing of a new vehicle and registers nothing",
     async () => {
       save(world, "workorder.type", {

@@ -63,7 +63,7 @@ import {
 } from "../documents";
 import { createDebts, SALES_INVOICE } from "../debt";
 import { doneWorkSql } from "../finished-jobs";
-import { openTill } from "../job-money";
+import { jobMoney, openTill } from "../job-money";
 import { namedAccount } from "../named-account";
 import { EXEMPTION, operation, operationTable, RECIPIENTS } from "../operation";
 import { SERVICE_TABLE } from "../schema";
@@ -131,6 +131,17 @@ const lineKey = (line: {
 
 /** The payment methods a collection takes (section 5.2: nakit, kart, havale). */
 const COLLECT_METHODS = ["cash", "card", "wire_transfer"] as const;
+
+/** An issued invoice with money open, as `debts.invoiceOpen` reads it. */
+type UnpaidInvoice = {
+  readonly id: string;
+  readonly accountId: string | null;
+  readonly status: string;
+  readonly payable: number;
+  readonly date: string;
+  /** 1 when the job's two payers became one account. */
+  readonly isInParts: number;
+};
 
 /** The movements that are a customer's payment: a collection and a deposit. */
 const PAYMENT_KINDS = ["collection", "down_payment"] as const;
@@ -632,6 +643,22 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   }
 
   /**
+   * What is left to be paid where a payment is taken: of the job, else of the customer in all. Null
+   * for a job without a price yet: what is taken for it is a deposit.
+   */
+  const leftOn = (
+    account: string,
+    order: WorkOrder | null,
+    ownFirst: boolean
+  ): number | null => {
+    const job = order === null ? null : jobs.of(order);
+    if (job?.total === 0) return null;
+    return ownFirst && job !== null
+      ? job.remaining
+      : Math.max(0, debts.state(account).balance);
+  };
+
+  /**
    * What a collection or a deposit was taken for, as its receipt names it: the invoice's number,
    * its work order and the object ("SFT… · İş emri IE000041 · 34 ABC 123"); null for one that
    * names neither (a collection on the customer's account).
@@ -785,6 +812,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       },
     }));
   };
+  const jobs = jobMoney(world);
   const debts = createDebts(world, {
     plansOf,
     invoiceLine,
@@ -909,6 +937,86 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
   world.registry.invoices.cancel = (orderId) => {
     for (const invoice of invoicesOf(orderId))
       if (invoice.status !== "draft") cancelInvoice(invoice);
+  };
+
+  /** The issued invoices with money still open, the newest first, whatever their age. */
+  const unpaidInvoices = (search: string | undefined): UnpaidInvoice[] => {
+    // Only a job with an open debt can have one: the paid years are not read.
+    const found = searchedDocuments(db, search);
+    const issued = db
+      .prepare(
+        `WITH owing AS (SELECT DISTINCT m.source_id AS id
+            FROM party_open_item o CROSS JOIN party_movement m ON m.id = o.movement_id
+            WHERE m.side = 'debit' AND o.open_amount > 0
+              AND m.source_type = '${WORK_ORDER_TYPE}'),
+          billed AS (SELECT o.id AS document, owing.id AS id
+              FROM owing CROSS JOIN commercialdocument_document o
+                ON o.origin_type = '${WORK_ORDER_TYPE}' AND o.origin_id = owing.id
+              WHERE o.deleted_at IS NULL
+            -- A period's invoice of an earlier version names its jobs by its lines alone.
+            UNION SELECT p.id, owing.id FROM commercialdocument_document p
+              CROSS JOIN commercialdocument_line l
+                ON l.document_id = p.id AND l.deleted_at IS NULL
+              LEFT JOIN workorder_line w
+                ON +l.origin_type = 'workorder.line' AND w.id = l.origin_id
+              CROSS JOIN owing ON owing.id =
+                CASE WHEN +l.origin_type = '${WORK_ORDER_TYPE}' THEN l.origin_id
+                  ELSE w.work_order_id END
+              WHERE p.type = '${SALES_INVOICE}' AND p.deleted_at IS NULL
+                AND p.origin_type IS NOT '${WORK_ORDER_TYPE}')
+         SELECT d.id AS id, d.account_id AS accountId, d.status AS status, d.date AS date,
+            d.payable_amount AS payable,
+            MAX(EXISTS (SELECT 1 FROM workorder_work_order w
+              JOIN workorder_coverage c ON c.work_order_id = w.id AND c.deleted_at IS NULL
+              WHERE w.id = billed.id AND c.payer_account_id = w.customer_account_id)) AS isInParts
+          FROM billed CROSS JOIN commercialdocument_document d ON d.id = billed.document
+          WHERE d.type = '${SALES_INVOICE}' AND d.payable_amount > 0 AND ${STANDS_SQL}
+            AND EXISTS (SELECT 1 FROM party_movement m
+              JOIN party_open_item o ON o.movement_id = m.id
+              WHERE m.source_type = '${WORK_ORDER_TYPE}' AND m.source_id = billed.id
+                AND m.side = 'debit' AND o.open_amount > 0
+                AND m.account_id = COALESCE((SELECT p.account_id FROM service_invoice_payer p
+                  WHERE p.document_id = d.id AND p.deleted_at IS NULL), d.account_id))
+            ${found.sql}
+          GROUP BY d.id
+          ORDER BY d.date DESC, d.number DESC, d.created_at DESC, d.id DESC`
+      )
+      .all(...found.params) as unknown as UnpaidInvoice[];
+    // What is open of a job is open of its invoice, unless its two payers became one account.
+    return issued.filter(
+      (invoice) =>
+        invoice.isInParts === 0 || Number(debts.invoiceOpen(invoice)) > 0
+    );
+  };
+  /** The jobs handed over without an invoice whose customer still owes, the newest first. */
+  const unpaidJobs = (search: string | undefined) => {
+    const found = searchClause(
+      "customfield_fold(w.code || ' ' || c.name)",
+      search ?? ""
+    );
+    return db
+      .prepare(
+        `SELECT w.id AS id, w.code AS code, w.id AS work_order, NULL AS number,
+            NULL AS e_document_number, 'job' AS status,
+            COALESCE((SELECT MAX(f.delivered_on) FROM service_job_finish f
+              WHERE f.work_order_id = w.id AND f.deleted_at IS NULL), w.opened_on) AS date,
+            m.account_id AS account, m.account_id AS payer, c.name AS party_name,
+            SUM(m.amount) AS payable, SUM(o.open_amount) AS open_amount
+          FROM party_open_item o CROSS JOIN party_movement m ON m.id = o.movement_id
+          JOIN workorder_work_order w ON w.id = m.source_id
+          JOIN party_account a ON a.id = m.account_id
+          JOIN party_contact c ON c.id = a.contact_id
+         WHERE m.side = 'debit' AND o.open_amount > 0 AND m.source_type = '${WORK_ORDER_TYPE}'
+           AND w.deleted_at IS NULL AND w.status IN ('delivered', 'closed')
+           AND NOT EXISTS (SELECT 1 FROM commercialdocument_document d
+             WHERE d.origin_type = '${WORK_ORDER_TYPE}' AND d.origin_id = w.id
+               AND d.type = '${SALES_INVOICE}' AND ${STANDS_SQL}
+               AND m.account_id = COALESCE((SELECT p.account_id FROM service_invoice_payer p
+                 WHERE p.document_id = d.id AND p.deleted_at IS NULL), d.account_id))
+           ${found.sql === "" ? "" : `AND (${found.sql})`}
+         GROUP BY w.id, m.account_id ORDER BY date DESC, w.code_key DESC`
+      )
+      .all(...found.params) as { id: string; date: string }[];
   };
 
   const handwritten = operationTable(world, "billing", {
@@ -1078,6 +1186,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           throw serviceError("INVALID", world.texts.notPayment, {
             details: { reason: "notPayment" },
           });
+        const returned = jobs.cancelling(movement.partyMovementId as string);
         treasury.takeBack(movement.id, {
           reason: world.texts.paymentCancelReason.replace(
             "{number}",
@@ -1089,6 +1198,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           movement.sourceType === WORK_ORDER_TYPE
             ? workOrders.getWorkOrder({ id: movement.sourceId as string })
             : null;
+        returned();
         // The debt open again takes what the customer has over from other payments.
         if (order !== null) debts.settleOwn(order);
         else party.ledger.settle(movement.partyAccountId as never);
@@ -1106,6 +1216,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         description: z.string().optional(),
         /** Paid at Teslim et: the work order's own debt is closed first. */
         ownFirst: z.boolean().default(false),
+        /** What was asked and answered yes (`details.accept`). */
+        accept: z.array(z.string()).default([]),
       }),
       write: true,
       run: ({
@@ -1117,6 +1229,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         till,
         description,
         ownFirst,
+        accept,
       }) => {
         // From the customer, the work order or the invoice alike (UX.md item 8): the payer's
         // account, the oldest debt first (ORTAK §17), a part of it as well.
@@ -1133,6 +1246,16 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             fields: [{ field: "account", message: world.texts.collectAccount }],
             details: { reason: "accountRequired" },
           });
+        // More than what is left there is asked of: a zero too many is typed at once.
+        const left = leftOn(accountId, order, ownFirst);
+        if (left !== null && amount > left && !accept.includes("over_debt"))
+          throw serviceError(
+            "INVALID",
+            world.texts.overDebt
+              .replace("{left}", tl(left))
+              .replace("{amount}", tl(amount)),
+            { details: { reason: "overDebt", accept: "over_debt", left } }
+          );
         const said = description ?? paidFor(invoice, order) ?? "";
         if (ownFirst && order !== null) {
           const own = treasury.recordMovement({
@@ -1219,67 +1342,25 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         return debts.statement(account, { from, to });
       },
     }),
-    // Ödenmemiş: the issued invoices with money still open, newest first, whatever their age.
-    "billing.invoice.unpaid": operation({
+    // Ödenmemiş: what is owed of a job that is over, by its invoice, else by the job itself.
+    "billing.unpaid": operation({
       input: z.object({
         search: z.string().max(100).optional(),
         offset: z.number().int().min(0).default(0),
         limit: z.number().int().min(1).max(1000).default(200),
       }),
       run: ({ search, offset, limit }) => {
-        // Only a job with an open debt can have one: the paid years are not read.
-        const found = searchedDocuments(db, search);
-        const issued = db
-          .prepare(
-            `WITH owing AS (SELECT DISTINCT m.source_id AS id
-                FROM party_open_item o CROSS JOIN party_movement m ON m.id = o.movement_id
-                WHERE m.side = 'debit' AND o.open_amount > 0
-                  AND m.source_type = '${WORK_ORDER_TYPE}'),
-              billed AS (SELECT o.id AS document, owing.id AS id
-                  FROM owing CROSS JOIN commercialdocument_document o
-                    ON o.origin_type = '${WORK_ORDER_TYPE}' AND o.origin_id = owing.id
-                  WHERE o.deleted_at IS NULL
-                -- A period's invoice of an earlier version names its jobs by its lines alone.
-                UNION SELECT p.id, owing.id FROM commercialdocument_document p
-                  CROSS JOIN commercialdocument_line l
-                    ON l.document_id = p.id AND l.deleted_at IS NULL
-                  LEFT JOIN workorder_line w
-                    ON +l.origin_type = 'workorder.line' AND w.id = l.origin_id
-                  CROSS JOIN owing ON owing.id =
-                    CASE WHEN +l.origin_type = '${WORK_ORDER_TYPE}' THEN l.origin_id
-                      ELSE w.work_order_id END
-                  WHERE p.type = '${SALES_INVOICE}' AND p.deleted_at IS NULL
-                    AND p.origin_type IS NOT '${WORK_ORDER_TYPE}')
-             SELECT d.id AS id, d.account_id AS accountId, d.status AS status,
-                d.payable_amount AS payable,
-                MAX(EXISTS (SELECT 1 FROM workorder_work_order w
-                  JOIN workorder_coverage c ON c.work_order_id = w.id AND c.deleted_at IS NULL
-                  WHERE w.id = billed.id AND c.payer_account_id = w.customer_account_id)) AS isInParts
-              FROM billed CROSS JOIN commercialdocument_document d ON d.id = billed.document
-              WHERE d.type = '${SALES_INVOICE}' AND d.payable_amount > 0 AND ${STANDS_SQL}
-                AND EXISTS (SELECT 1 FROM party_movement m
-                  JOIN party_open_item o ON o.movement_id = m.id
-                  WHERE m.source_type = '${WORK_ORDER_TYPE}' AND m.source_id = billed.id
-                    AND m.side = 'debit' AND o.open_amount > 0
-                    AND m.account_id = COALESCE((SELECT p.account_id FROM service_invoice_payer p
-                      WHERE p.document_id = d.id AND p.deleted_at IS NULL), d.account_id))
-                ${found.sql}
-              GROUP BY d.id
-              ORDER BY d.date DESC, d.number DESC, d.created_at DESC, d.id DESC`
-          )
-          .all(...found.params) as (Parameters<typeof debts.invoiceOpen>[0] & {
-          isInParts: number;
-        })[];
-        // What is open of a job is open of its invoice, unless its two payers became one account.
-        const unpaid = issued.filter(
-          (invoice) =>
-            invoice.isInParts === 0 || Number(debts.invoiceOpen(invoice)) > 0
-        );
+        const all = [
+          ...unpaidInvoices(search).map((row) => ({ row, isJob: false })),
+          ...unpaidJobs(search).map((row) => ({ row, isJob: true })),
+        ].sort((one, two) => two.row.date.localeCompare(one.row.date));
         return {
-          rows: unpaid
+          rows: all
             .slice(offset, offset + limit)
-            .map(({ id: invoiceId }) => invoiceRow(requiredInvoice(invoiceId))),
-          total: unpaid.length,
+            .map(({ row, isJob }) =>
+              isJob ? row : invoiceRow(requiredInvoice(row.id))
+            ),
+          total: all.length,
         };
       },
     }),
@@ -1318,7 +1399,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         };
       },
     }),
-    // Bugün's "Ödenmemiş alacaklar": what the customers owe, and how much of it is overdue.
+    // Bugün's "Borçlu müşteriler": what the customers owe, and how much of it is overdue.
     "billing.receivables": operation({
       input: z.object({}).optional(),
       run: () => {
@@ -1458,7 +1539,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           "customfield_fold(COALESCE(m.party_name, '') || ' ' || COALESCE(m.description, ''))",
           input?.search ?? ""
         );
-        const where = `m.deleted_at IS NULL AND a.kind IN ('cash', 'bank')
+        const where = `m.deleted_at IS NULL AND a.kind IN ('cash', 'bank', 'pos')
           AND (? IS NULL OR m.date >= ?) AND (? IS NULL OR m.date <= ?)
           ${found.sql === "" ? "" : `AND (${found.sql})`}`;
         const params = [from, from, to, to, ...found.params];
@@ -1477,6 +1558,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
                COALESCE(m.first_amount - m.amount, 0) AS removed,
                COALESCE(m.party_name, '') AS party, COALESCE(m.description, '') AS description,
                COALESCE(m.category, '') AS category, m.reversal_of IS NOT NULL AS isReversal,
+               m.document_ref_type IS 'treasury.movement' AS isPaymentCancel,
                m.reversed_by IS NOT NULL AS isReversed
              FROM treasury_movement m JOIN treasury_account a ON a.id = m.account_id
              WHERE ${where}
@@ -1485,12 +1567,15 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           .all(...params, input?.limit ?? 300, input?.offset ?? 0) as {
           isReversal: number;
           isReversed: number;
+          isPaymentCancel: number;
         }[];
         return {
           rows: rows.map((row) => ({
             ...row,
             isReversal: row.isReversal === 1,
             isReversed: row.isReversed === 1,
+            // A payment taken back after its till day closed is written as a refund.
+            isPaymentCancel: row.isPaymentCancel === 1,
           })),
           total,
         };

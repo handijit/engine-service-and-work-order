@@ -40,7 +40,7 @@ import {
 } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { useBrandClaims } from "./brand-claims";
-import { CollectFor } from "./account";
+import { CancelPaymentDialog, CollectFor } from "./account";
 import type { AccountStateRow } from "./account";
 import { useEInvoice } from "./e-invoice";
 import { invoiceBadge } from "./invoice-badge";
@@ -65,6 +65,12 @@ type Invoice = {
   readonly e_document_number?: string | null;
 };
 
+/** What is owed of a job that is over: its invoice, or the job itself while it has none. */
+type Unpaid = Invoice & {
+  /** The job's number, on a job without an invoice. */
+  readonly code?: string;
+};
+
 type Collection = {
   readonly id: string;
   readonly date: string;
@@ -76,6 +82,8 @@ type Collection = {
   /** `collection` or `down_payment`. */
   readonly kind: string;
   readonly isCancelled: number;
+  /** What was given back of it. */
+  readonly returned: number;
 };
 
 /** A movement of the till or the bank (`billing.movements`). */
@@ -89,6 +97,8 @@ type Money = {
   readonly party: string;
   readonly description: string;
   readonly isReversal: boolean;
+  /** A payment taken back after its till day closed. */
+  readonly isPaymentCancel: boolean;
   /** What a deleted customer or vehicle took out of it since, signed like the amount. */
   readonly removed: number;
 };
@@ -108,7 +118,7 @@ type ClosedDay = {
 const MONEY_KINDS: Readonly<Record<string, string>> = {
   collection: "Tahsilat",
   down_payment: "Kapora",
-  refund: "Tahsilat iptali",
+  refund: "Para iadesi",
   expense: "Personel",
   payment: "Ödeme",
   income: "Gelir",
@@ -117,11 +127,21 @@ const MONEY_KINDS: Readonly<Record<string, string>> = {
   adjustment: "Düzeltme",
 };
 
-/** What a customer pays: taken back, it is "Tahsilat iptali". */
-const COLLECTED_KINDS: ReadonlySet<string> = new Set([
-  "collection",
-  "down_payment",
-]);
+/** The same taken back. */
+const TAKEN_BACK: Readonly<Record<string, string>> = {
+  collection: "Tahsilat iptali",
+  down_payment: "Tahsilat iptali",
+  refund: "Para iadesi geri alındı",
+  transfer: "Virman iptali",
+};
+
+/** What a movement of the till is called. */
+const moneyKind = ({ kind, isReversal, isPaymentCancel }: Money): string =>
+  isPaymentCancel
+    ? "Tahsilat iptali"
+    : isReversal
+      ? (TAKEN_BACK[kind] ?? "Ödeme iptali")
+      : (MONEY_KINDS[kind] ?? "Diğer");
 
 const METHODS: Readonly<Record<string, string>> = {
   cash: "Nakit",
@@ -150,7 +170,7 @@ const BillingPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, print, has, lower, profile } = useService();
+  const { print, has, lower, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = useState(initial ?? "invoices");
@@ -160,7 +180,7 @@ const BillingPage = ({
   const [round, setRound] = useState(0);
   const asked = { search };
   const invoices = useRows<Invoice>("billing.invoice:list", asked, [round]);
-  const unpaid = useRows<Invoice>("billing.invoice.unpaid", asked, [round]);
+  const unpaid = useRows<Unpaid>("billing.unpaid", asked, [round]);
   const collections = useRows<Collection>("workorder.view.collections", asked, [
     round,
   ]);
@@ -184,7 +204,7 @@ const BillingPage = ({
     money: money.data?.total,
     claims: claims.load.data?.rows.length,
   };
-  const { rows } = tab === "unpaid" ? unpaid : invoices;
+  const rows: readonly Unpaid[] = (tab === "unpaid" ? unpaid : invoices).rows;
   const current =
     tab === "claims"
       ? claims.load
@@ -195,16 +215,6 @@ const BillingPage = ({
           : tab === "unpaid"
             ? unpaid
             : invoices;
-  const cancelPayment = async (payment: Collection): Promise<void> => {
-    try {
-      await call("billing.payment.cancel", { payment: payment.id });
-      toast.success(`${formatMoney(payment.amount)} tahsilat iptal edildi.`);
-    } catch (cause) {
-      toast.error(sayError(cause));
-    }
-    setCancelling(null);
-    setRound((value) => value + 1);
-  };
   return (
     <>
       <ListPage
@@ -267,8 +277,8 @@ const BillingPage = ({
                   }
                 : tab === "unpaid"
                   ? {
-                      title: "Ödenmemiş fatura yok.",
-                      description: "Bütün faturalar tahsil edildi.",
+                      title: "Ödenmemiş iş yok.",
+                      description: "Biten işlerin hepsi tahsil edildi.",
                     }
                   : {
                       title: "Henüz fatura yok.",
@@ -313,12 +323,7 @@ const BillingPage = ({
                 key: "kind",
                 label: "Hareket",
                 isAlwaysVisible: true,
-                render: (row) =>
-                  row.isReversal
-                    ? COLLECTED_KINDS.has(row.kind)
-                      ? MONEY_KINDS.refund
-                      : "Ters kayıt"
-                    : (MONEY_KINDS[row.kind] ?? "Diğer"),
+                render: moneyKind,
               },
               {
                 key: "description",
@@ -385,6 +390,10 @@ const BillingPage = ({
                 render: (row) =>
                   row.isCancelled === 1 ? (
                     <StatusBadge tone="neutral">İptal</StatusBadge>
+                  ) : row.returned > 0 ? (
+                    <StatusBadge tone="warning">
+                      {`${formatMoney(row.returned)} geri verildi`}
+                    </StatusBadge>
                   ) : (
                     <StatusBadge tone="success">Alındı</StatusBadge>
                   ),
@@ -418,19 +427,25 @@ const BillingPage = ({
             ]}
           />
         ) : (
-          <DataTable<Invoice>
-            label="Faturalar"
+          <DataTable<Unpaid>
+            label={tab === "unpaid" ? "Ödenmemiş" : "Faturalar"}
             rows={rows}
-            getRowKey={(row) => row.id}
+            // A job of two payers owes once for each.
+            getRowKey={(row) =>
+              row.code === undefined ? row.id : `${row.id} ${row.payer}`
+            }
             onRowActivate={(row) =>
-              navigation.navigate({ view: "invoice", id: row.id })
+              navigation.navigate({
+                view: row.code === undefined ? "invoice" : "work-order",
+                id: row.id,
+              })
             }
             columns={[
               {
                 key: "number",
-                label: "Fatura no",
+                label: tab === "unpaid" ? "Fatura ya da iş" : "Fatura no",
                 isAlwaysVisible: true,
-                render: (row) => row.number ?? "Taslak",
+                render: (row) => row.code ?? row.number ?? "Taslak",
               },
               {
                 key: "e_document",
@@ -456,7 +471,13 @@ const BillingPage = ({
                 key: "status",
                 label: "Durum",
                 render: (row) => {
-                  const status = invoiceBadge(row);
+                  const status =
+                    row.code === undefined
+                      ? invoiceBadge(row)
+                      : ({
+                          label: "Fatura kesilmedi",
+                          tone: "neutral",
+                        } as const);
                   return (
                     <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
                   );
@@ -485,14 +506,11 @@ const BillingPage = ({
         <ClosedDaysDialog onClose={() => setListingClosed(false)} />
       ) : null}
       {cancelling === null ? null : (
-        <ConfirmDialog
-          isOpen
-          title="Tahsilat iptal edilsin mi?"
-          description={`${cancelling.customer} · ${formatMoney(cancelling.amount)}. Tutar kasadan ya da bankadan düşer, müşterinin borcuna geri yazılır. Kesilmiş fatura değişmez.`}
-          confirmLabel="Tahsilatı iptal et"
-          variant="destructive"
+        <CancelPaymentDialog
+          payment={cancelling}
+          customer={cancelling.customer}
           onClose={() => setCancelling(null)}
-          onConfirm={() => cancelPayment(cancelling)}
+          onDone={() => setRound((value) => value + 1)}
         />
       )}
     </>
