@@ -7,6 +7,13 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [16.0.4] - 2026-12-28
+
+### Fixed
+
+- An update that could not bring the records to the new version said the file stood as it was, which an update cut
+  short between two versions does not keep. It now says what always holds: the records were not deleted.
+
 ## [16.0.3] - 2026-12-28
 
 ### Added

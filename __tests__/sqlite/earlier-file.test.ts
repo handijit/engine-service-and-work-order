@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -15,6 +16,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { defineEngineModule } from "@handijitcom/engine-kit/sqlite";
+import { SERVICE_TEXTS } from "@handijitcom/engine-service-and-work-order";
 import { createServiceDataHost } from "@handijitcom/engine-service-and-work-order/sqlite";
 import { HOST_MODULES } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -118,8 +120,19 @@ describe("the update of an earlier version's file", () => {
       failed.close();
       expect(failed.opened).toMatchObject({
         ok: false,
-        error: { code: "BLOCKED", details: { reason: "migrationFailed" } },
+        error: {
+          code: "BLOCKED",
+          message: SERVICE_TEXTS.migrationFailed,
+          details: { reason: "migrationFailed" },
+        },
       });
+      // The copy taken before the first step is there, as the file was.
+      const [copy] = readdirSync(join(folder, "backups")).filter((name) =>
+        name.startsWith(`surum-${String(version)}-`)
+      );
+      copyFileSync(join(folder, "backups", copy as string), at("copy.db"));
+      expect(versionIn("copy.db")).toBe(version);
+      expect(jobsIn("copy.db")).toBe(jobs);
       expect(versionIn("service.db")).toBe(version);
       expect(jobsIn("service.db")).toBe(jobs);
       expect(
@@ -130,6 +143,53 @@ describe("the update of an earlier version's file", () => {
       const done = start();
       expect(done.opened.ok).toBe(true);
       done.close();
+      expect(jobsIn("service.db")).toBe(jobs);
+    },
+    SLOW
+  );
+
+  it.each([
+    {
+      cause: "the folder of the copies takes none",
+      hinder: () => {
+        const backups = join(folder, "backups");
+        mkdirSync(backups);
+        chmodSync(backups, 0o500);
+        return () => chmodSync(backups, 0o700);
+      },
+    },
+    {
+      cause: "another process writes to the file",
+      hinder: () => {
+        const other = new DatabaseSync(at("service.db"));
+        other.exec("BEGIN IMMEDIATE");
+        return () => {
+          other.exec("ROLLBACK");
+          other.close();
+        };
+      },
+    },
+  ])(
+    "that cannot begin, as $cause, leaves the file at its version and says so",
+    ({ hinder }) => {
+      writeEarlier("14.5.2", at("service.db"));
+      const version = versionIn("service.db");
+      const jobs = jobsIn("service.db");
+      const release = hinder();
+      const failed = start();
+      release();
+      failed.close();
+      expect(failed.opened).toMatchObject({
+        ok: false,
+        error: {
+          code: "BLOCKED",
+          message: SERVICE_TEXTS.migrationFailed,
+          details: { reason: "migrationFailed" },
+        },
+      });
+      const backups = join(folder, "backups");
+      expect(existsSync(backups) ? readdirSync(backups) : []).toEqual([]);
+      expect(versionIn("service.db")).toBe(version);
       expect(jobsIn("service.db")).toBe(jobs);
     },
     SLOW

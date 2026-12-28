@@ -8,7 +8,7 @@ const SERVICE_TEXTS = Object.freeze({
   removed: "silindi",
   restored: "geri getirildi",
   migrationFailed:
-    "Kayıtlarınız bu sürüme taşınamadı. Dosyanız olduğu gibi duruyor, hiçbir kayıt değişmedi. Programı kapatıp yeniden açın; sürerse Han Dijit'i arayın.",
+    "Kayıtlarınız bu sürüme taşınamadı, ama silinmedi. Programı kapatıp yeniden açın; sürerse Han Dijit'i arayın.",
   migrationBackup:
     "Kayıtlarınızın sağlam bir yedeği alınamadığı için dosyanız bu sürüme taşınmadı; hiçbir kayıt değişmedi. Diskte yer açıp programı yeniden açın.",
   earlierFileGone:
