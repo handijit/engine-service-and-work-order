@@ -188,15 +188,23 @@ const CancelJobDialog = ({
   );
 };
 
-/** "İptali geri al" of a job whose money was written as given back: where that money is now. */
+/**
+ * "İptali geri al" of a job whose money was written as given back (where that money is now), or whose
+ * invoice was cancelled with it: that one stays cancelled.
+ */
 const RestoreJobDialog = ({
   refunded,
+  invoices,
   onClose,
   onRestore,
 }: {
   readonly refunded: number;
+  /** The numbers of its cancelled invoices. */
+  readonly invoices: readonly string[];
   readonly onClose: () => void;
-  readonly onRestore: (money: "given" | "here") => Promise<string | null>;
+  readonly onRestore: (
+    money: "given" | "here" | null
+  ) => Promise<string | null>;
 }): ReactElement => {
   const [money, setMoney] = useState<"given" | "here" | null>(null);
   const [isChecked, setChecked] = useState(false);
@@ -211,7 +219,7 @@ const RestoreJobDialog = ({
       cancelLabel="Vazgeç"
       onSubmit={async () => {
         setChecked(true);
-        if (money === null) return;
+        if (refunded > 0 && money === null) return;
         setSaving(true);
         setError(await onRestore(money));
         setSaving(false);
@@ -221,16 +229,29 @@ const RestoreJobDialog = ({
       size="compact"
       testId="restore-job"
     >
-      <MoneyChoice
-        label={`İptalde müşteriye ${formatMoney(refunded)} geri verildi olarak yazıldı. Para şimdi kimde?`}
-        options={[
-          { value: "here", label: "Bende" },
-          { value: "given", label: "Müşteride" },
-        ]}
-        value={money}
-        onChange={setMoney}
-        isMissing={isChecked}
-      />
+      <FormGrid>
+        {refunded === 0 ? null : (
+          <FormGridItem span={12}>
+            <MoneyChoice
+              label={`İptalde müşteriye ${formatMoney(refunded)} geri verildi olarak yazıldı. Para şimdi kimde?`}
+              options={[
+                { value: "here", label: "Bende" },
+                { value: "given", label: "Müşteride" },
+              ]}
+              value={money}
+              onChange={setMoney}
+              isMissing={isChecked}
+            />
+          </FormGridItem>
+        )}
+        {invoices.length === 0 ? null : (
+          <FormGridItem span={12}>
+            <Alert tone="info">
+              {`${invoices.join(", ")} ${invoices.length === 1 ? "faturası" : "faturaları"} iptal kalır; gerekirse yeniden kesin.`}
+            </Alert>
+          </FormGridItem>
+        )}
+      </FormGrid>
     </WriteFormDialog>
   );
 };

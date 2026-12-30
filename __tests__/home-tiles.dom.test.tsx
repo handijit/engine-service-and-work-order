@@ -403,30 +403,42 @@ describe("the figures under every screen and the lists they open", () => {
     SLOW
   );
 
-  it("opens Kasa ve banka with the till's movements only", async () => {
-    const customer = save(world, "party.account", {
-      name: "Can Demir",
-      kind: "individual",
-    }).id;
-    valueOf(
-      world.call("billing.payment.collect", {
-        account: customer,
-        amount: 5000,
-        method: "wire_transfer",
-        accept: ["over_debt"],
-      })
-    );
-    const bar = programBar(profileOf(["inside"]));
-    expect(await bar.read(run)).toMatchObject({ cash: 1000, bank: 5000 });
-    show({ view: "billing", tab: "money", till: "bank" });
-    await waitFor(() => expect(rows()).toBe(1));
-    const chip = await screen.findByRole("button", {
-      name: /Banka.*kaldır/u,
-    });
-    await act(async () => {
-      fireEvent.click(chip);
-      await Promise.resolve();
-    });
-    await waitFor(() => expect(rows()).toBe(2));
-  });
+  it.each(["its name", "the empty list"])(
+    "opens Kasa ve banka with one till's movements, all of them again by %s",
+    async (way) => {
+      const customer = save(world, "party.account", {
+        name: "Can Demir",
+        kind: "individual",
+      }).id;
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: customer,
+          amount: 5000,
+          method: "wire_transfer",
+          accept: ["over_debt"],
+        })
+      );
+      const bar = programBar(profileOf(["inside"]));
+      expect(await bar.read(run)).toMatchObject({ cash: 1000, bank: 5000 });
+      show({ view: "billing", tab: "money", till: "bank" });
+      await waitFor(() => expect(rows()).toBe(1));
+      if (way === "the empty list") {
+        await act(async () => {
+          fireEvent.change(screen.getByRole("searchbox"), {
+            target: { value: "yok böyle biri" },
+          });
+          await Promise.resolve();
+        });
+        await waitFor(() => expect(rows()).toBe(0));
+      }
+      const again = await screen.findByRole("button", {
+        name: way === "its name" ? /Banka.*kaldır/u : "Süzgeci temizle",
+      });
+      await act(async () => {
+        fireEvent.click(again);
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(rows()).toBe(2));
+    }
+  );
 });

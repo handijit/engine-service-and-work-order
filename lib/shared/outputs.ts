@@ -3,6 +3,8 @@ import type {
   TemplateDefinition,
 } from "@handijitcom/doc-template";
 
+import { UNBROKEN } from "./paper";
+
 /**
  * The printed outputs built so far (engine document section 6.4): each code's name, the module
  * that owns its data, the record it prints (a polymorphic type) and its layouts, the first the
@@ -601,7 +603,7 @@ const CALL_LIST_TEMPLATE: TemplateDefinition = Object.freeze({
 <thead><tr><th>#</th><th>Müşteri</th><th>Telefon</th><th>Konu</th><th>Gün</th><th>Not</th></tr></thead>
 <tbody>
 {{#each rows as row}}
-<tr><td>{{row.position}}</td><td>{{row.account}}</td><td class="hd-mono">{{row.phone | phone | default:"–"}}</td><td>{{row.title}}</td><td>{{row.dueOn | day}}</td><td></td></tr>
+<tr><td>{{row.position}}</td><td>{{row.account}}</td><td class="hd-mono" ${UNBROKEN}>{{row.phone | phone | default:"–"}}</td><td>{{row.title}}</td><td>{{row.dueOn | day}}</td><td></td></tr>
 {{else}}
 <tr><td colspan="6" class="hd-muted">Aranacak satır yok.</td></tr>
 {{/each}}
@@ -675,7 +677,7 @@ const ACCOUNT_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
 <tbody>
 {{#if isCarried}}<tr><td></td><td colspan="4">Devreden</td><td class="num"></td><td class="num"></td><td class="num">{{opening}}</td></tr>{{/if}}
 {{#each rows as row}}
-<tr><td>{{row.date | day}}</td><td>{{row.type}}</td><td>{{row.no}}</td><td>{{row.plate}}</td><td>{{row.description}}</td><td class="num">{{#if row.debit}}{{row.debit | money}}{{/if}}</td><td class="num">{{#if row.credit}}{{row.paid | money}}{{/if}}</td><td class="num">{{row.balance}}</td></tr>
+<tr><td>{{row.date | day}}</td><td>{{row.type}}</td><td ${UNBROKEN}>{{row.no}}</td><td ${UNBROKEN}>{{row.plate}}</td><td>{{row.description}}</td><td class="num">{{#if row.debit}}{{row.debit | money}}{{/if}}</td><td class="num">{{#if row.credit}}{{row.paid | money}}{{/if}}</td><td class="num">{{row.balance}}</td></tr>
 {{else}}
 <tr><td colspan="8" class="hd-muted">Bu dönemde hareket yok.</td></tr>
 {{/each}}
@@ -713,7 +715,7 @@ const SUPPLIER_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
 <tbody>
 {{#if isCarried}}<tr><td></td><td colspan="3">Devreden</td><td class="num"></td><td class="num"></td><td class="num">{{owed.opening | money}}</td></tr>{{/if}}
 {{#each owed.rows as row}}
-<tr><td>{{row.date | day}}</td><td>{{row.type}}</td><td>{{row.no}}</td><td>{{row.description}}</td><td class="num">{{#if row.bought}}{{row.bought | money}}{{/if}}</td><td class="num">{{#if row.paid}}{{row.paid | money}}{{/if}}</td><td class="num">{{row.left | money}}</td></tr>
+<tr><td>{{row.date | day}}</td><td>{{row.type}}</td><td ${UNBROKEN}>{{row.no}}</td><td>{{row.description}}</td><td class="num">{{#if row.bought}}{{row.bought | money}}{{/if}}</td><td class="num">{{#if row.paid}}{{row.paid | money}}{{/if}}</td><td class="num">{{row.left | money}}</td></tr>
 {{else}}
 <tr><td colspan="7" class="hd-muted">Bu dönemde hareket yok.</td></tr>
 {{/each}}

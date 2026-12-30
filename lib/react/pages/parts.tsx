@@ -1072,11 +1072,13 @@ const OrderDialog = ({
   readonly onOrdered: () => void;
 }): ReactElement => {
   const { call } = useService();
-  const open = useOpen();
+  const open = useOpen(onClose);
   // Picked here; a line nobody touched goes to its card's supplier.
   const [picked, setPicked] = useState<Readonly<Record<string, string | null>>>(
     {}
   );
+  /** With something picked the parts are not links: leaving would drop it without a word. */
+  const isTouched = Object.keys(picked).length > 0;
   const chosen: Readonly<Record<string, string | null>> = {
     ...Object.fromEntries(
       groups.flatMap((group) =>
@@ -1145,7 +1147,7 @@ const OrderDialog = ({
                   {line.workOrderCode} ·{" "}
                   <Reference
                     text={line.description}
-                    onOpen={open("part", line.product)}
+                    onOpen={isTouched ? undefined : open("part", line.product)}
                   />{" "}
                   · {formatQuantity(line.quantity as never, 2)}
                 </>
@@ -1183,7 +1185,7 @@ const ReceiveDialog = ({
   readonly onReceived: () => void;
 }): ReactElement => {
   const { call, print, excel } = useService();
-  const open = useOpen();
+  const open = useOpen(onClose);
   const read = useLoad(
     () => call<OrderLines>("parts.purchaseOrder.lines", { id: order.id }),
     [order.id]
@@ -1226,6 +1228,10 @@ const ReceiveDialog = ({
         }).totals.payable;
   const [serials, setSerials] = useState<Readonly<Record<string, string>>>({});
   const [document, setDocument] = useState("");
+  /** With something typed the parts are not links: leaving would drop it without a word. */
+  const isTouched =
+    document !== "" ||
+    [typed, prices, serials].some((each) => Object.keys(each).length > 0);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const submit = async (): Promise<void> => {
@@ -1288,7 +1294,9 @@ const ReceiveDialog = ({
                   <>
                     <Reference
                       text={line.description}
-                      onOpen={open("part", line.product)}
+                      onOpen={
+                        isTouched ? undefined : open("part", line.product)
+                      }
                     />{" "}
                     (gelen miktar)
                   </>

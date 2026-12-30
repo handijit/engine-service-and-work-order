@@ -312,30 +312,96 @@ describe("what was typed beside a vehicle or a device on record", () => {
   });
 });
 
-it("offers the customers seen last while nothing is typed, then the one whose phone is", () => {
-  const world = createTestWorld();
-  try {
-    valueOf(world.call("sample.load"));
-    const offered = valueOf<{ id: string }[]>(
-      world.call("workorder.view.customers", {})
-    );
-    expect(offered.length).toBeGreaterThan(0);
-    const [latest] = world.read<{ id: string }>(
-      `SELECT customer_account_id AS id FROM workorder_work_order
+it(
+  "offers the customers seen last while nothing is typed, then the one whose phone is",
+  () => {
+    const world = createTestWorld();
+    try {
+      valueOf(world.call("sample.load"));
+      const offered = valueOf<{ id: string }[]>(
+        world.call("workorder.view.customers", {})
+      );
+      expect(offered.length).toBeGreaterThan(0);
+      const [latest] = world.read<{ id: string }>(
+        `SELECT customer_account_id AS id FROM workorder_work_order
         WHERE deleted_at IS NULL ORDER BY opened_on DESC, code_key DESC LIMIT 1`
-    );
-    expect(offered.map(({ id }) => id)).toContain(latest?.id);
-    save(world, "party.account", {
-      name: "Zehra Telefon",
-      kind: "individual",
-      phone: "0532 987 65 43",
-    });
-    expect(
-      valueOf<{ name: string }[]>(
-        world.call("workorder.view.customers", { search: "0532 987 65" })
-      ).map(({ name }) => name)
-    ).toEqual(["Zehra Telefon"]);
-  } finally {
-    world.close();
-  }
+      );
+      expect(offered.map(({ id }) => id)).toContain(latest?.id);
+      save(world, "party.account", {
+        name: "Zehra Telefon",
+        kind: "individual",
+        phone: "0532 987 65 43",
+      });
+      expect(
+        valueOf<{ name: string }[]>(
+          world.call("workorder.view.customers", { search: "0532 987 65" })
+        ).map(({ name }) => name)
+      ).toEqual(["Zehra Telefon"]);
+    } finally {
+      world.close();
+    }
+  },
+  SLOW
+);
+
+describe("half a code typed for a new object", () => {
+  it(
+    "is asked about, the owner's own vehicle named, and opened once it is meant",
+    () => {
+      jobOf(finish(car("06 TIB 99", { name: "Can Er", phone: "05320000001" })));
+      const mine = jobOf(
+        finish(car("34 TIB 45", { name: "Ali Kar", phone: "05320000002" }))
+      );
+      jobOf(finish(car("35 TIB 7", { name: "Ece Su", phone: "05320000003" })));
+      const half = car("tib", { account: mine.account, name: "Ali Kar" });
+      expect(questionOf(finish(half))).toEqual({
+        accept: "part_of_code",
+        message:
+          "34 TIB 45 kayıtlı. Yazdığınız: tib. Yine de yeni cihaz olarak açılsın mı?",
+      });
+      expect(count("asset_object")).toBe(3);
+      valueOf(finish({ ...half, accept: ["part_of_code"] }));
+      expect(count("asset_object")).toBe(4);
+      // A plate nothing is like is not asked about, unless it has no digit at all.
+      valueOf(finish(car("34 ABC 1", { account: mine.account })));
+      expect(
+        questionOf(finish(car("servis", { account: mine.account }))).message
+      ).toBe(
+        "Yazdığınız servis içinde rakam yok. Yine de yeni cihaz olarak açılsın mı?"
+      );
+      // Asked about, nobody is registered: the owner typed beside it neither.
+      const owners = count("party_account");
+      questionOf(finish(car("tib", { name: "Yeni Kişi" })));
+      expect(count("party_account")).toBe(owners);
+      const none = refusalOf(finish(car("", { account: mine.account })));
+      expect(none.reason).not.toBe("partOfCode");
+    },
+    SLOW
+  );
+
+  it(
+    "is only a piece of a number on record for a device, whose number may be missing",
+    () => {
+      const device = (code: string) => ({
+        card: {
+          code,
+          isVehicle: false,
+          type: save(world, "asset.type", {
+            code: `T${code}`,
+            name: `T${code}`,
+          }).id,
+          name: "iPhone 13",
+          owner: { name: "Ali Kar", phone: "05320000002" },
+        },
+      });
+      valueOf(finish(device("356938035643809")));
+      expect(questionOf(finish(device("5643809")))).toMatchObject({
+        accept: "part_of_code",
+        message: expect.stringContaining("356938035643809 kayıtlı.") as string,
+      });
+      for (const code of ["yok", "ABCDEF"]) valueOf(finish(device(code)));
+      expect(count("asset_object")).toBe(3);
+    },
+    SLOW
+  );
 });

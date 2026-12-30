@@ -1589,25 +1589,31 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         };
       },
     }),
-    // The issued invoices of the days: how many, their amounts and what is left of them.
+    // The issued invoices of the days: how many, their amounts and what is left of them; and how many
+    // of the list's rows are cancelled.
     "billing.invoiceTotals": operation({
       input: z.object(DAYS_ASKED),
       run: ({ search, from, to }) => {
         const found = searchedDocuments(db, search);
-        const { count, amount } = db
+        const { count, amount, cancelled } = db
           .prepare(
-            `SELECT COUNT(*) AS count, COALESCE(SUM(d.payable_amount), 0) AS amount
+            `SELECT COUNT(*) FILTER (WHERE ${STANDS_SQL}) AS count,
+                COALESCE(SUM(d.payable_amount) FILTER (WHERE ${STANDS_SQL}), 0) AS amount,
+                COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM commercialdocument_event back
+                  WHERE back.document_id = d.id AND back.kind = 'cancelled')) AS cancelled
                FROM commercialdocument_document d
-              WHERE d.type = '${SALES_INVOICE}' AND ${STANDS_SQL}
+              WHERE d.type = '${SALES_INVOICE}' AND d.status = 'final' AND d.deleted_at IS NULL
                 AND d.date >= ? AND d.date <= ? ${found.sql}`
           )
           .get(from ?? "", to ?? "9999", ...found.params) as {
           count: number;
           amount: number;
+          cancelled: number;
         };
         return {
           count,
           amount,
+          cancelled,
           open: unpaidInvoices(search)
             .filter(isOnDays({ from, to }))
             .reduce((sum, row) => sum + Number(debts.invoiceOpen(row)), 0),

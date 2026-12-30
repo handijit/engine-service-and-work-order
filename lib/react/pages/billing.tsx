@@ -118,10 +118,12 @@ type Totals = {
   readonly count: number;
   readonly amount: number;
   readonly open: number;
+  /** Of the invoices alone: how many rows of the list are cancelled ones. */
+  readonly cancelled?: number;
   readonly in: number;
   readonly out: number;
 };
-/** "40 fatura · 142.300,00 TL · kalan 21.480,00 TL". */
+/** "40 fatura · 142.300,00 TL · kalan 21.480,00 TL · 1 iptal". */
 const totalsText = (tab: string, sums: Totals): string => {
   const count = sums.count.toLocaleString("tr-TR");
   if (tab === "money")
@@ -130,7 +132,7 @@ const totalsText = (tab: string, sums: Totals): string => {
     return `${count} tahsilat · ${formatMoney(sums.amount)}`;
   return `${count} ${tab === "unpaid" ? "kayıt" : "fatura"} · ${formatMoney(sums.amount)}${
     sums.open === 0 ? "" : ` · kalan ${formatMoney(sums.open)}`
-  }`;
+  }${(sums.cancelled ?? 0) === 0 ? "" : ` · ${String(sums.cancelled)} iptal`}`;
 };
 
 /**
@@ -170,7 +172,11 @@ const BillingPage = ({
   };
   const takenOn = periodDays(period);
   const days = { ...asked, ...takenOn };
-  const ofTill = tab === "money" && till !== undefined ? { till } : {};
+  const ofTill: { readonly till?: "cash" | "bank" } =
+    tab === "money" && till !== undefined ? { till } : {};
+  /** The till's and the bank's movements together again. */
+  const showAll = (): void =>
+    navigation.replace({ view: "billing", tab: "money" });
   const invoices = useRows<Invoice>(
     "billing.invoice:list",
     { ...asked, ...(isNarrowed(period) ? { filters: { date: takenOn } } : {}) },
@@ -317,10 +323,13 @@ const BillingPage = ({
                 ? money.rows.length === 0
                 : rows.length === 0
         }
-        isFiltered={search !== "" || isNarrowed(period)}
+        isFiltered={
+          search !== "" || isNarrowed(period) || ofTill.till !== undefined
+        }
         onClearFilter={() => {
           setSearch("");
           setPeriod(EVERY_DAY);
+          if (ofTill.till !== undefined) showAll();
         }}
         empty={
           tab === "claims"
@@ -387,9 +396,7 @@ const BillingPage = ({
               <ListFilter
                 group="Kasa / banka"
                 label={till === "cash" ? "Kasa" : "Banka"}
-                onRemove={() =>
-                  navigation.replace({ view: "billing", tab: "money" })
-                }
+                onRemove={showAll}
               />
             ) : null}
           </div>

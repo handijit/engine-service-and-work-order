@@ -215,6 +215,12 @@ describe("goods received", () => {
       await show(<PartsPage tab="orders" />);
       await screen.findByText("Şen Yedek");
       await press("Teslim al");
+      // The part's own page is opened without the window left over the list.
+      await press("Parça BALATA", await screen.findByTestId("receive-dialog"));
+      await waitFor(() =>
+        expect(screen.queryByTestId("receive-dialog")).toBeNull()
+      );
+      await press("Teslim al");
       const dialog = await screen.findByTestId("receive-dialog");
       const said = (): string =>
         within(dialog).getByTestId("receive-debt").textContent;
@@ -222,6 +228,10 @@ describe("goods received", () => {
       const price = within(dialog).getByLabelText(/^Alış fiyatı/);
       await settle(() => fireEvent.change(price, { target: { value: "500" } }));
       await waitFor(() => expect(said()).toContain("1.200,00 TL"));
+      // With a price typed the part is no way out: it would be lost.
+      expect(
+        within(dialog).queryByRole("button", { name: "Parça BALATA" })
+      ).toBeNull();
       await press("Teslim al", dialog);
       await waitFor(() => expect(owed()).toBe(120_000));
       // What came is not received again.

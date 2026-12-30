@@ -26,6 +26,11 @@ const SERVICE_TEXTS = Object.freeze({
   /** Somebody else is typed beside a registered vehicle: its owner never changes without a word. */
   ownerChanged:
     "{code} {owner} adına kayıtlı. Sahibi değişti mi, artık {name} mi?",
+  /** Half a plate or number typed where a new object would be opened. */
+  codePartOf:
+    "{code} kayıtlı. Yazdığınız: {typed}. Yine de yeni {lower:object} olarak açılsın mı?",
+  codeWithoutDigit:
+    "Yazdığınız {typed} içinde rakam yok. Yine de yeni {lower:object} olarak açılsın mı?",
   phoneChanged: "{name} için kayıtlı telefon {old}. {new} ile değişsin mi?",
   chargeAhead: "Borcun tarihi bugünden sonra olamaz.",
   chargeCollected:

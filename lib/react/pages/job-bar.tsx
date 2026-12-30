@@ -5,6 +5,7 @@ import {
   formatDate,
   formatMoney,
   Modal,
+  RecordLink,
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
@@ -128,15 +129,13 @@ const JobBar = ({
       <dt>{label}</dt>
       <dd className={isStrong ? "is-strong" : undefined}>
         {label === "Alınan" && payments.length > 0 ? (
-          <Button
-            type="button"
-            size={UISize.SMALL}
-            variant={UIVariant.GHOST}
-            aria-label={`Alınan ödemeler: ${formatMoney(kurus)}`}
-            onClick={() => setListing(true)}
+          // In the line of the amounts beside it, at their size.
+          <RecordLink
+            label={`Alınan ödemeler: ${formatMoney(kurus)}`}
+            onOpen={() => setListing(true)}
           >
             {formatMoney(kurus)}
-          </Button>
+          </RecordLink>
         ) : (
           formatMoney(kurus)
         )}

@@ -279,7 +279,10 @@ const MergeDialog = ({
             <DuplicateNotice
               title="Aynı kişi olabilecek müşteriler"
               candidates={candidatesOf(rows)}
-              onOpen={(id) => navigation.navigate({ view: "customer", id })}
+              onOpen={(id) => {
+                onClose();
+                navigation.navigate({ view: "customer", id });
+              }}
               onUse={setOther}
             />
           </FormGridItem>

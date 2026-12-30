@@ -1,5 +1,7 @@
 import type { TemplateDefinition } from "@handijitcom/doc-template";
 
+import { UNBROKEN } from "./paper";
+
 /**
  * Dış servis sevk fişi (`external-dispatch`, A5; section 6.4): a device sent out for repair or to
  * another branch: the dispatch number, the place, the day it went and is expected back, the
@@ -50,7 +52,7 @@ const BRAND_CLAIMS_TEMPLATE: TemplateDefinition = Object.freeze({
 <thead><tr><th>#</th><th>{{workOrderLabel}}</th><th>Tamamlanma</th><th>Müşteri</th><th>{{objectLabel}}</th><th>Seri no</th><th>Şikâyet</th><th>Yapılan işler</th><th class="num">Tutar</th></tr></thead>
 <tbody>
 {{#each rows as row}}
-<tr><td>{{row.position}}</td><td class="hd-mono">{{row.workOrder.code}}</td><td>{{row.completedOn | day | default:"–"}}</td><td>{{row.customer.name}}</td><td>{{row.device | default:"–"}}</td><td class="hd-mono">{{row.serial | default:"–"}}</td><td>{{row.complaint | default:"–"}}</td><td>{{row.workDone | default:"–"}}</td><td class="num">{{row.amount | money}}</td></tr>
+<tr><td>{{row.position}}</td><td class="hd-mono" ${UNBROKEN}>{{row.workOrder.code}}</td><td>{{row.completedOn | day | default:"–"}}</td><td>{{row.customer.name}}</td><td>{{row.device | default:"–"}}</td><td class="hd-mono" ${UNBROKEN}>{{row.serial | default:"–"}}</td><td>{{row.complaint | default:"–"}}</td><td>{{row.workDone | default:"–"}}</td><td class="num">{{row.amount | money}}</td></tr>
 {{else}}
 <tr><td colspan="9" class="hd-muted">Bu ay bu markanın garantili işi yok.</td></tr>
 {{/each}}

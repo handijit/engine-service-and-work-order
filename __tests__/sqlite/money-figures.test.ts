@@ -67,11 +67,13 @@ it(
     expect(valueOf(world.call("billing.invoiceTotals", {}))).toEqual({
       count: 2,
       amount: 150_000,
+      cancelled: 0,
       open: 95_000,
     });
     expect(valueOf(world.call("billing.invoiceTotals", now))).toEqual({
       count: 1,
       amount: 50_000,
+      cancelled: 0,
       open: 50_000,
     });
     expect(list("billing.unpaid")).toHaveLength(3);
@@ -146,6 +148,15 @@ it(
     expect(count).toBe(2);
     expect(real.out).toBe(15_000);
     expect([5_000, 10_000]).toContain(real.in);
+    // One taken back stays in the list: it is counted apart, its amount in no sum.
+    const [newest] = rows as unknown as { id: string }[];
+    valueOf(world.call("billing.invoice.cancel", { invoice: newest?.id }));
+    expect(valueOf(world.call("billing.invoiceTotals", now))).toEqual({
+      count: 0,
+      amount: 0,
+      cancelled: 1,
+      open: 0,
+    });
   },
   SLOW
 );

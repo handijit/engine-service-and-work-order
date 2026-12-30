@@ -906,6 +906,32 @@ describe("the known in the intake's own fields", () => {
   );
 
   it(
+    "asks before half a plate opens a new vehicle, and goes back to its box",
+    async () => {
+      vehicle("34 TIB 45", person("Mert Kaya").id, {});
+      await show("work-order");
+      await type(/^Plaka/, "tib");
+      await type(/^Sahibinin adı/, "Veli Can");
+      await press("Bitir");
+      await screen.findByText(/^34 TIB 45 kayıtlı/);
+      const fix = screen.getByRole("button", { name: "Düzelt", hidden: true });
+      expect(fix.hasAttribute("data-ui-autofocus")).toBe(true);
+      await settle(() => fireEvent.click(fix));
+      const plate = screen.getByLabelText(/^Plaka/, FIELD);
+      await waitFor(() => expect(document.activeElement).toBe(plate));
+      expect(count("asset_object")).toBe(1);
+      // Nor is the owner typed beside it left behind.
+      expect(count("party_account")).toBe(1);
+      await press("Bitir");
+      await screen.findByText(/^34 TIB 45 kayıtlı/);
+      await answer("Evet, yine de");
+      await leavesUnasked("work-order");
+      expect(count("asset_object")).toBe(2);
+    },
+    SLOW
+  );
+
+  it(
     "offers the makes, the models of the make and says when nobody is found",
     async () => {
       const mert = person("Mert Kaya");

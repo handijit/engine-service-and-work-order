@@ -10,7 +10,11 @@ import { useNavigation } from "@handijitcom/app-kit/react";
 import type { ListPageProps } from "@handijitcom/app-kit/react";
 import type { Load } from "@handijitcom/app-kit/program-react";
 import { useLoad, useProgramClient } from "@handijitcom/app-kit/program-react";
-import { hasModule, termOf } from "@handijitcom/engine-service-and-work-order";
+import {
+  hasModule,
+  objectIdentity,
+  termOf,
+} from "@handijitcom/engine-service-and-work-order";
 import type {
   ServiceModuleId,
   ServiceProgramProfile,
@@ -137,6 +141,8 @@ const ANSWERS: Readonly<Record<string, QuestionWords>> = {
   },
   new_phone: { yes: "Evet, değiştir", no: "Hayır, eskisi kalsın" },
   past_day: { yes: "Evet, doğru", no: "Günü düzelt" },
+  // Goes back to the box of the plate or the number, by the program's own label.
+  part_of_code: { yes: "Evet, yine de", no: "Düzelt" },
   busy: { yes: "Yine de yaz", no: "Saati değiştir" },
   insufficient_balance: {
     yes: "Yine de yaz",
@@ -247,7 +253,10 @@ const ServiceProvider = ({
             setQuestion(null);
             const word = isYes === true ? words.yes : words.no;
             if (isYes === null || word === null) {
-              const { field } = ANSWERS[words.yes] ?? YES_NO;
+              const field =
+                words.yes === "part_of_code"
+                  ? objectIdentity(profile).codeLabel
+                  : ANSWERS[words.yes]?.field;
               // After the question has given the focus back.
               if (field !== undefined) setTimeout(() => correct(field), 50);
               return undefined;
@@ -420,9 +429,13 @@ type RecordView =
   | "storage-item";
 
 /**
- * `open(view, id)`: what opens that record's page, for a `Reference`; nothing without an id.
+ * `open(view, id)`: what opens that record's page, for a `Reference`; nothing without an id. In a
+ * window it takes `onLeave`, which closes it first: a tab keeps its screen, and the window would
+ * cover it when the user comes back.
  */
-const useOpen = (): ((
+const useOpen = (
+  onLeave?: () => void
+): ((
   view: RecordView,
   id: string | null | undefined
 ) => (() => void) | undefined) => {
@@ -430,7 +443,10 @@ const useOpen = (): ((
   return (view, id) =>
     id === null || id === undefined || id === ""
       ? undefined
-      : () => navigation.navigate({ view, id });
+      : () => {
+          onLeave?.();
+          navigation.navigate({ view, id });
+        };
 };
 
 /**

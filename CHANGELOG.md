@@ -30,6 +30,10 @@ All notable changes to this package are documented here. The format follows
   the supplier's debt is written at once.
 - A job's payments say how much of one closed another debt of the customer. A payment taken on a job closes that job first
   from now on; what an earlier version matched stays as it was (`service_earlier_match`, a migration step).
+- Half a plate or serial number where a new vehicle or device would be opened is asked about (`accept: ["part_of_code"]` in
+  `intake.finish`, `safekeeping.item.receive` and `safekeeping.item.assign`): the one on record is named. A plate without a
+  digit is asked about too; a device may have no number.
+- "İptali geri al" says which invoice stays cancelled, and `billing.invoiceTotals` counts the cancelled ones (`cancelled`).
 
 ### Changed
 
@@ -64,6 +68,12 @@ All notable changes to this package are documented here. The format follows
 
 ### Fixed
 
+- "Yarım kalan satırı tamamlayın ya da silin." goes away once the row is saved or removed; it stayed over the next window.
+- "Alınan" in the job's bar stands in the line of the amounts beside it, at their size.
+- A plate, a number and a phone in a table of a paper are never cut in two.
+- A link in "Birleştir", "Sipariş ver" and "Mal kabul" closes the window before it opens the other screen; with something
+  typed the part's name is plain text, so that nothing typed is lost by it.
+- "Süzgeci temizle" on Kasa ve banka lifts the till's or the bank's own filter too.
 - Teslim et says beside an old invoice with an e-document that the e-document is cancelled where it was issued; the
   sentence was never drawn.
 - The row typed last was missing from the total of Teslim et.

@@ -840,10 +840,67 @@ describe("a job's one screen", () => {
       expect(screen.queryByRole("button", { name: "Tahsil et" })).toBeNull();
       await settle(() => fireEvent.click(back));
       const question = await openDialog("restore-job");
+      const [{ number }] = world.read<{ number: string }>(
+        "SELECT number FROM commercialdocument_document WHERE type = 'sales_invoice'"
+      ) as [{ number: string }];
+      within(question).getByText(
+        `${number} faturası iptal kalır; gerekirse yeniden kesin.`
+      );
       await pick("Bende", question);
       await press("İptali geri al", question);
       await waitFor(() => expect(status()).toBe("closed"));
       expect(moneyOf()).toMatchObject({ received: 40_000, remaining: 60_000 });
+    },
+    SLOW
+  );
+
+  it(
+    "says that the invoice stays cancelled though no money was given back",
+    async () => {
+      priced();
+      deliver(world, order, { invoice: true });
+      const { version } = rowOf(world.call("workorder.work-order:get", order));
+      valueOf(
+        world.call("workorder.transition", {
+          id: order,
+          version,
+          transition: "cancel",
+        })
+      );
+      show(<WorkOrderPage id={order} />);
+      await screen.findByRole("button", { name: "İptali geri al" });
+      await press("İptali geri al");
+      const question = await openDialog("restore-job");
+      expect(question.textContent).toMatch(/faturası iptal kalır/);
+      expect(question.textContent).not.toContain("Para şimdi kimde?");
+      await press("İptali geri al", question);
+      await waitFor(() => expect(status()).toBe("closed"));
+    },
+    SLOW
+  );
+
+  it(
+    "says that a row is incomplete until it is completed or removed",
+    async () => {
+      const words = "Yarım kalan satırı tamamlayın ya da silin.";
+      show(<WorkOrderPage id={order} />);
+      for (const end of ["complete", "remove"]) {
+        await add();
+        await choose("Vida", /Yazdığınız gibi/);
+        await press("Teslim et");
+        await screen.findByText(words);
+        if (end === "complete") {
+          await fill(/^Fiyat/, "Fiyat", "20");
+          await leave();
+          await waitFor(() => expect(lines()).toHaveLength(1));
+        } else
+          await settle(() =>
+            fireEvent.click(
+              screen.getByRole("button", { name: "Satırı kaldır" })
+            )
+          );
+        await waitFor(() => expect(screen.queryByText(words)).toBeNull());
+      }
     },
     SLOW
   );

@@ -332,6 +332,9 @@ const WorkOrderPage = ({
   const listed = (data?.invoices ?? []).filter(
     ({ status }) => status !== "draft"
   );
+  const takenBack = listed.flatMap(({ status, number }) =>
+    status === "cancelled" && number !== null ? [number] : []
+  );
   const proformas = data?.proformas ?? [];
 
   /** A step of the flow; what is refused is answered in the user's words, the page is read again. */
@@ -476,7 +479,7 @@ const WorkOrderPage = ({
           : undefined;
       case "cancelled":
         return next("İptali geri al", () =>
-          (data?.payments.refunded ?? 0) > 0
+          (data?.payments.refunded ?? 0) > 0 || takenBack.length > 0
             ? setDialog({ kind: "restore" })
             : void step("restore")
         );
@@ -1212,8 +1215,11 @@ const WorkOrderPage = ({
           {dialog?.kind === "restore" ? (
             <RestoreJobDialog
               refunded={data?.payments.refunded ?? 0}
+              invoices={takenBack}
               onClose={() => setDialog(null)}
-              onRestore={(money) => transit("restore", { money })}
+              onRestore={(money) =>
+                transit("restore", money === null ? {} : { money })
+              }
             />
           ) : null}
           {dialog?.kind === "refund" ? (

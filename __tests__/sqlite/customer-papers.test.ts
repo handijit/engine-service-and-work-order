@@ -498,3 +498,31 @@ describe("a labour's name", () => {
     SLOW
   );
 });
+
+it(
+  "never cuts a plate or a number of the statement in two",
+  () => {
+    const world = createTestWorld();
+    try {
+      valueOf(world.call("sample.load"));
+      const [{ id }] = world.read<{ id: string }>(
+        `SELECT customer_account_id AS id FROM workorder_work_order
+        WHERE deleted_at IS NULL AND status = 'closed' AND object_id IS NOT NULL LIMIT 1`
+      ) as [{ id: string }];
+      const { html } = valueOf<{ html: string }>(
+        world.call("outputs.render", {
+          output: "account-statement",
+          record: id,
+        })
+      );
+      const row = /<tbody>[\s\S]*?<\/tbody>/u.exec(html)?.[0] ?? "";
+      expect(row).toMatch(/<td style="white-space:nowrap">IE\d+<\/td>/u);
+      expect(row).toMatch(
+        /<td style="white-space:nowrap">\d{2} [A-Z]+ \d+<\/td>/u
+      );
+    } finally {
+      world.close();
+    }
+  },
+  SLOW
+);

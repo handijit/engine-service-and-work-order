@@ -200,6 +200,8 @@ type JobWork = {
    * (said once).
    */
   readonly settled: () => Promise<string | null>;
+  /** Says why nothing goes on, in place of what was said before; null takes that away. */
+  readonly say: (problem: string | null) => void;
   /**
    * The open new rows, while their tables are on the screen: `settled` saves them first. Null, or
    * why nothing goes on yet.
@@ -240,6 +242,13 @@ const useJobWork = (
     // The page says a job that cannot be read.
     read().catch(() => undefined);
   }, [read, round]);
+  const said = useRef<number | null>(null);
+  const say = useCallback((problem: string | null): void => {
+    if (said.current !== null) toast.dismiss(said.current);
+    said.current = problem === null ? null : toast.error(problem);
+  }, []);
+  // It does not outlive the page it is of.
+  useEffect(() => () => say(null), [say]);
   const write = useCallback<JobWork["write"]>(
     (save) => {
       const turn = last.current.then(async () => {
@@ -249,6 +258,7 @@ const useJobWork = (
           );
           await read();
           written.current();
+          say(null);
           return null;
         } catch (cause) {
           await read().catch(() => undefined);
@@ -258,7 +268,7 @@ const useJobWork = (
       last.current = turn;
       return turn;
     },
-    [read]
+    [read, say]
   );
   const draftsRef = useRef<(() => Promise<string | null>) | null>(null);
   const [typed, setTypedRows] = useState(NOTHING_TYPED);
@@ -277,6 +287,7 @@ const useJobWork = (
     services: lines.filter((line) => line.kind === "service"),
     labour: lines.find((line) => line.kind === "labour"),
     write,
+    say,
     settled: useCallback(async () => {
       const unfinished = (await draftsRef.current?.()) ?? null;
       if (unfinished !== null) return unfinished;
@@ -1185,6 +1196,12 @@ const WorkOrderLines = ({
   useEffect(() => {
     setTyped({ parts: partsNet, services: servicesNet, vat: typedVat });
   }, [setTyped, partsNet, servicesNet, typedVat]);
+  // A row completed or removed is no longer asked for.
+  const { say } = work;
+  const isTyping = typedParts.length + typedServices.length > 0;
+  useEffect(() => {
+    if (!isTyping) say(null);
+  }, [say, isTyping]);
   const settleServices = services.drafts.settle;
   const { draftsRef } = work;
   const unreadable = useUnreadableCheck();

@@ -1,5 +1,7 @@
 import type { TemplateDefinition } from "@handijitcom/doc-template";
 
+import { UNBROKEN } from "./paper";
+
 /**
  * Saha formu (`field-form`, A4; engine document section 6.4): one field job on paper for the
  * technician to take along: the customer and the address, the device, the complaint, the last
@@ -52,7 +54,7 @@ const DAY_LIST_TEMPLATE: TemplateDefinition = Object.freeze({
 <thead><tr><th>Saat</th><th>{{workOrderLabel}}</th><th>Müşteri</th><th>Telefon</th><th>Adres</th><th>{{objectLabel}}</th><th>Şikâyet</th></tr></thead>
 <tbody>
 {{#each jobs as job}}
-<tr><td class="hd-mono">{{job.time}}</td><td class="hd-mono">{{job.code}}</td><td>{{job.customer}}</td><td class="hd-mono">{{job.phone | phone | default:"–"}}</td><td>{{job.address | default:"–"}}</td><td>{{job.device | default:"–"}}</td><td>{{job.complaint | default:"–"}}</td></tr>
+<tr><td class="hd-mono">{{job.time}}</td><td class="hd-mono" ${UNBROKEN}>{{job.code}}</td><td>{{job.customer}}</td><td class="hd-mono" ${UNBROKEN}>{{job.phone | phone | default:"–"}}</td><td>{{job.address | default:"–"}}</td><td>{{job.device | default:"–"}}</td><td>{{job.complaint | default:"–"}}</td></tr>
 {{else}}
 <tr><td colspan="7" class="hd-muted">Bu gün için planlı saha işi yok.</td></tr>
 {{/each}}
