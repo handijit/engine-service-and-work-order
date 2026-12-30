@@ -6,6 +6,7 @@ import { formatLira } from "@handijitcom/tr";
 import {
   breakdownRows,
   commercialDocumentLiveData,
+  commercialDocumentPaper,
   commercialDocumentPrintData,
   commercialDocumentTemplates,
   documentRecordLines,
@@ -618,7 +619,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           }
         );
       },
-      frozen: (invoiceId) => requiredInvoice(invoiceId).finalizedAt !== null,
+      frozen: (invoiceId) =>
+        commercialDocumentPaper(requiredInvoice(invoiceId)),
       live: (invoiceId) =>
         commercialDocumentLiveData(requiredInvoice(invoiceId)),
     });

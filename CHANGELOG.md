@@ -58,6 +58,8 @@ All notable changes to this package are documented here. The format follows
   counts, so an insured or a warranty job is always somebody's choice. The setting `workorder.neverUsualTypes` is gone.
 - A delivery slip without a part carries no empty table of parts.
 - An invoice and a proforma say the VAT only under their total (`@handijitcom/domain-commercial-document` 2.29).
+- `@handijitcom/domain-commercial-document` 2.32 is the least it runs with: a file that version opened is not opened by an
+  older one. Papers and amounts of what was issued before stay as they were.
 - The size budgets follow the package: `sqlite` and `react` grew by about a fifth with the one-screen job, its money and
   discount, the suppliers, the debts by hand and the season change; nothing of another package is bundled in.
 
