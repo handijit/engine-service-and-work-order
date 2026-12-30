@@ -673,6 +673,17 @@ const usePageTab = (
   return [shown.tab, show];
 };
 
+/**
+ * Puts a list back as it opens (its search, its marks) when its page is asked for something else:
+ * another tab, a figure of the bar. Before it is drawn, so nothing is read with the old search.
+ */
+const useListReset = (asked: string, reset: () => void): void => {
+  const [seen, setSeen] = useState(asked);
+  if (seen === asked) return;
+  setSeen(asked);
+  reset();
+};
+
 /** Whether a period leaves some days out. */
 const isNarrowed = ({ from, to }: Period): boolean =>
   from !== null || to !== null;
@@ -732,6 +743,7 @@ export {
   useCellSave,
   useLoad,
   useOpen,
+  useListReset,
   usePageTab,
   usePhoneSave,
   useRows,

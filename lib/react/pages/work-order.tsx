@@ -815,18 +815,13 @@ const WorkOrderPage = ({
     {
       key: "party",
       label: "Alıcı",
+      // A long name gives way to the amounts beside it.
+      className: "hd-service-name",
+      isWrapped: true,
       render: (row) =>
         row.payer === row.account
           ? row.party_name
           : `${row.party_name} (işin ödeyeninden farklı)`,
-    },
-    {
-      key: "status",
-      label: "Durum",
-      render: (row) => {
-        const status = invoiceBadge(row);
-        return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
-      },
     },
     {
       key: "payable",
@@ -841,6 +836,14 @@ const WorkOrderPage = ({
       isMoney: true,
       readOnly: "computed",
       render: (row) => formatMoney(row.open_amount),
+    },
+    {
+      key: "status",
+      label: "Durum",
+      render: (row) => {
+        const status = invoiceBadge(row);
+        return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
+      },
     },
   ];
 

@@ -70,7 +70,7 @@ const WorkOrdersPage = ({
         ]
       : []),
   ];
-  // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
+  // The route holds the tab: it changes once unsaved rules are asked about.
   const tab: string = initial ?? tabs[0]?.id ?? "open";
   const panel = panels.find((each) => each.id === tab);
   const [search, setSearch] = useTabState("search", "");

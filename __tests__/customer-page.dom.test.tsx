@@ -166,9 +166,9 @@ describe("the lists of customers and vehicles", () => {
         "Telefon",
         "Araçlar",
         "Kalan borç",
+        "Toplam ciro",
         "Son iş",
         "Son geliş",
-        "Toplam ciro",
       ]);
       const text = document.querySelector("tbody tr")?.textContent ?? "";
       for (const word of [
@@ -193,9 +193,9 @@ describe("the lists of customers and vehicles", () => {
         "Sahibi",
         "Telefon",
         "Son iş",
-        "Son geliş",
         "Son iş tutarı",
         "Kalan",
+        "Son geliş",
       ]);
     },
     SLOW

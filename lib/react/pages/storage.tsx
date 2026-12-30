@@ -29,6 +29,7 @@ import {
   Reference,
   sayError,
   todayIso,
+  useListReset,
   useLoad,
   useOpen,
   usePhoneSave,
@@ -167,7 +168,7 @@ const StoragePage = ({
       ),
     },
   ];
-  // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
+  // The route holds the tab: it changes once unsaved rules are asked about.
   const pageTab: PageTabId = [...TABS, "racks"].includes(initial ?? "")
     ? (initial as PageTabId)
     : "sets";
@@ -187,6 +188,10 @@ const StoragePage = ({
     null
   );
   const reload = (): void => setRound((value) => value + 1);
+  useListReset(pageTab, () => {
+    setSearch("");
+    setSelected(new Set());
+  });
 
   const counts = useLoad(async () => {
     const [sets, out, grid, season, uncollected] = await Promise.all([
@@ -396,8 +401,6 @@ const StoragePage = ({
           ],
           activeId: pageTab,
           onChange: (id: string) => {
-            setSearch("");
-            setSelected(new Set());
             navigation.replace({ view: "storage", tab: id });
           },
         }}
@@ -465,6 +468,7 @@ const StoragePage = ({
       >
         {tab === "sets" || tab === "out" ? (
           <DataTable<StoredItem>
+            key={tab}
             label={TAB_LABELS[tab]}
             rows={sets.rows}
             getRowKey={(row) => row.id}
@@ -481,6 +485,7 @@ const StoragePage = ({
           )
         ) : tab === "season" ? (
           <DataTable<SeasonRow>
+            key="season"
             label={TAB_LABELS.season}
             rows={bySeasonStep(season.rows)}
             getRowKey={(row) => row.id}
@@ -580,6 +585,7 @@ const StoragePage = ({
           />
         ) : (
           <DataTable<UncollectedRow>
+            key="uncollected"
             label={TAB_LABELS.uncollected}
             rows={uncollectedRows}
             getRowKey={(row) => row.item.id}

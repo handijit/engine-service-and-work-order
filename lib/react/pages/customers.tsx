@@ -47,6 +47,7 @@ import { useEffect, useState } from "react";
 
 import {
   Reference,
+  useListReset,
   usePageTab,
   sayError,
   sentenceOf,
@@ -203,12 +204,13 @@ const CustomersPage = ({
     has("faults") || has("warranty")
       ? [{ id: "brands", label: "Markalar", content: <FaultCodesSection /> }]
       : [];
-  // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
+  // The route holds the tab: it changes once unsaved rules are asked about.
   const tab: string = initial ?? ownTabs[0] ?? "customers";
   // A program without reminders lists the works an earlier version deferred, while there are any.
   const isDeferredOnly = !profile.customerTabs.includes("recalls");
   const panel = panels.find((each) => each.id === tab);
   const [search, setSearch] = useTabState("search", "");
+  useListReset(tab, () => setSearch(""));
   const [isAdding, setAdding] = useState(false);
   const warnDuplicate = useDuplicateWarning();
   const [isAddingObject, setAddingObject] = useState(false);
@@ -447,7 +449,6 @@ const CustomersPage = ({
     ],
     activeId: tab,
     onChange: (id: string) => {
-      setSearch("");
       navigation.replace({ view: "customers", tab: id });
     },
   };
@@ -457,6 +458,8 @@ const CustomersPage = ({
       <QuotesTab
         title={title}
         tabs={tabsProp}
+        search={search}
+        onSearch={setSearch}
         onCounted={() => setRound((value) => value + 1)}
       />
     );
@@ -466,6 +469,8 @@ const CustomersPage = ({
       <ContractsTab
         title={title}
         tabs={tabsProp}
+        search={search}
+        onSearch={setSearch}
         onCounted={() => setRound((value) => value + 1)}
       />
     );
@@ -551,6 +556,7 @@ const CustomersPage = ({
       >
         {tab === "customers" ? (
           <DataTable<AccountRow>
+            key="customers"
             label="Müşteriler"
             rows={accounts.rows}
             getRowKey={(row) => row.id}
@@ -561,6 +567,7 @@ const CustomersPage = ({
           />
         ) : tab === "debtors" ? (
           <DataTable<Debtor>
+            key="debtors"
             label="Borçlular"
             rows={debtors.rows}
             getRowKey={(row) => row.account}
@@ -575,6 +582,7 @@ const CustomersPage = ({
           />
         ) : tab === "objects" ? (
           <DataTable<ObjectRow>
+            key="objects"
             label={term("object.plural")}
             rows={objects.rows}
             getRowKey={(row) => row.id}
@@ -609,6 +617,7 @@ const CustomersPage = ({
           />
         ) : (
           <DataTable<Recall>
+            key="recalls"
             label={term("recall.plural")}
             rows={recalls.data?.rows ?? []}
             getRowKey={(row) => row.id}

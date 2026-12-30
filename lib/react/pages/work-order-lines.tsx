@@ -1245,7 +1245,8 @@ const WorkOrderLines = ({
           columns={columns}
           rows={parts}
           getRowKey={(row) => row.id}
-          draftRows={drafts}
+          // An empty row left open is nothing: a job handed over shows what was written.
+          {...(isLocked ? {} : { draftRows: drafts })}
           emptyMessage={isLocked ? "Parça kullanılmadı." : "Henüz parça yok."}
         />
         {short.length === 0 ? null : (
@@ -1282,7 +1283,7 @@ const WorkOrderLines = ({
           columns={services.columns}
           rows={work.services}
           getRowKey={(row) => row.id}
-          draftRows={services.drafts}
+          {...(isLocked ? {} : { draftRows: services.drafts })}
           emptyMessage={isLocked ? "Hizmet eklenmedi." : "Henüz hizmet yok."}
         />
       </TableCard>

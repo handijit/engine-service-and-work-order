@@ -257,7 +257,7 @@ const PersonnelPage = ({
     ? [{ id: "rules", label: "Kurallar", content: <PrimRulesSection /> }]
     : [];
   const panel = panels.find((each) => each.id === initial);
-  // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
+  // The route holds the tab: it changes once unsaved rules are asked about.
   const tab = panel?.id ?? (initial === "left" ? "left" : "active");
   const [month, setMonth] = useState(thisMonth());
   const [search, setSearch] = useTabState("search", "");
@@ -2037,21 +2037,12 @@ const CommissionMonthPage = (): ReactElement => {
                 ),
               },
               {
-                key: "orders",
-                label: term("workOrder.plural"),
-                render: (row) =>
-                  row.workOrders.length === 0
-                    ? "–"
-                    : row.workOrders.map((order, index) => (
-                        <Fragment key={`${order.reference}-${String(index)}`}>
-                          {index === 0 ? null : ", "}
-                          <Reference
-                            text={order.reference}
-                            onOpen={open("work-order", order.workOrderId)}
-                          />
-                          {` (${formatMoney(order.amount)})`}
-                        </Fragment>
-                      )),
+                key: "payable",
+                label: "Prim",
+                isMoney: true,
+                readOnly: "computed",
+                isAlwaysVisible: true,
+                render: (row) => formatMoney(row.payableAmount),
               },
               {
                 key: "base",
@@ -2068,12 +2059,23 @@ const CommissionMonthPage = (): ReactElement => {
                 render: (row) => formatMoney(row.deductionAmount),
               },
               {
-                key: "payable",
-                label: "Prim",
-                isMoney: true,
-                readOnly: "computed",
-                isAlwaysVisible: true,
-                render: (row) => formatMoney(row.payableAmount),
+                // As many as the month has: it goes on under itself, after the amounts.
+                key: "orders",
+                isWrapped: true,
+                label: term("workOrder.plural"),
+                render: (row) =>
+                  row.workOrders.length === 0
+                    ? "–"
+                    : row.workOrders.map((order, index) => (
+                        <Fragment key={`${order.reference}-${String(index)}`}>
+                          {index === 0 ? null : ", "}
+                          <Reference
+                            text={order.reference}
+                            onOpen={open("work-order", order.workOrderId)}
+                          />
+                          {` (${formatMoney(order.amount)})`}
+                        </Fragment>
+                      )),
               },
             ]}
           />

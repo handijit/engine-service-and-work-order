@@ -12,7 +12,6 @@ import {
   useNavigation,
   WriteFormDialog,
   WriteButton,
-  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   OPEN_QUOTE_STATES,
@@ -174,6 +173,8 @@ const priceText = (price: number): string =>
 const QuotesTab = ({
   title,
   tabs,
+  search,
+  onSearch,
   onCounted,
 }: {
   readonly title: string;
@@ -186,13 +187,15 @@ const QuotesTab = ({
     readonly activeId: string;
     readonly onChange: (id: string) => void;
   };
+  /** The page's own search: one box for all of its tabs. */
+  readonly search: string;
+  readonly onSearch: (text: string) => void;
   /** Tells the page its tab's count after a change (a new quote). */
   readonly onCounted: () => void;
 }): ReactElement => {
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
-  const [search, setSearch] = useTabState("search", "");
   const [isNew, setNew] = useState(false);
   const list = useRows<QuoteRow>("sales.quote.list", { search });
   const saveQuote = useCellSave("sales.quote", list.reload);
@@ -205,7 +208,7 @@ const QuotesTab = ({
         tabs={tabs}
         search={{
           value: search,
-          onChange: setSearch,
+          onChange: onSearch,
           placeholder: "Teklif no, müşteri ya da konu",
         }}
         isLoading={list.isLoading && list.data === null}
@@ -214,7 +217,7 @@ const QuotesTab = ({
         onRetry={list.reload}
         isEmpty={rows.length === 0}
         isFiltered={search !== ""}
-        onClearFilter={() => setSearch("")}
+        onClearFilter={() => onSearch("")}
         empty={{
           title: "Henüz teklif yok.",
           description:

@@ -70,6 +70,11 @@ All notable changes to this package are documented here. The format follows
 
 ### Fixed
 
+- On a window of 1280 pixels no amount stands outside the screen: in Müşteriler, Araçlar, Faturalar, a job's invoices, Kasa
+  ve banka and the month's prim the amounts come before the days, the kilometres and the long words.
+- A list's search is empty on another tab of its page, after "Süzgeci temizle" and behind a figure of the bar (Müşteriler,
+  Sözleşmeler and Teklifler among them, Parçalar, the kept sets).
+- An empty row left open under Parçalar or Hizmetler is gone once the job is handed over.
 - "Yarım kalan satırı tamamlayın ya da silin." goes away once the row is saved or removed; it stayed over the next window.
 - "Alınan" in the job's bar stands in the line of the amounts beside it, at their size.
 - A plate, a number and a phone in a table of a paper are never cut in two.

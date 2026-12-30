@@ -12,6 +12,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -114,7 +115,11 @@ const Way = ({ children }: { readonly children: ReactNode }): ReactNode => {
   return children;
 };
 
-const open = (route: ServiceRoute, profile: ServiceProgramProfile): void => {
+const open = (
+  route: ServiceRoute,
+  profile: ServiceProgramProfile,
+  { hasTabs = false } = {}
+): void => {
   const bridge = {
     invoke: (
       channel: string,
@@ -140,6 +145,7 @@ const open = (route: ServiceRoute, profile: ServiceProgramProfile): void => {
       settings={{ id: "settings", route: { view: "settings" }, icon: null }}
       help={[]}
       helpScreenOf={() => "today"}
+      {...(hasTabs ? { tabs: true } : {})}
     >
       {(shown): ReactElement => (
         <ServiceProvider bridge={bridge as never} profile={profile}>
@@ -187,6 +193,118 @@ describe("a page with buttons over its list", () => {
     open({ view: "work-orders" }, WORKSHOP);
     const [first] = await strip();
     expect(first?.textContent).toMatch(/^Açık/);
+  });
+});
+
+describe("a list's search box", () => {
+  const typed = (): string =>
+    (screen.getByRole("searchbox") as HTMLInputElement).value;
+  const search = async (text: string): Promise<void> => {
+    await settle(() =>
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: text },
+      })
+    );
+    expect(typed()).toBe(text);
+  };
+  const rowsAre = async (names: readonly string[]): Promise<void> => {
+    await waitFor(() => {
+      // The heads left out: a tab that is not looked at keeps its own table, unseen.
+      const rows = screen.getAllByRole("row").slice(1);
+      expect(rows).toHaveLength(names.length);
+      for (const name of names)
+        expect(rows.some((row) => row.textContent.includes(name))).toBe(true);
+    });
+  };
+  const openTab = async (name: RegExp): Promise<void> =>
+    settle(() => fireEvent.click(screen.getByRole("tab", { name })));
+
+  it(
+    "is empty after Süzgeci temizle on the parts running out: every part is back",
+    async () => {
+      for (const code of ["BALATA", "FILTRE"]) partCard(world, code);
+      open({ view: "parts", isLow: true }, WORKSHOP, { hasTabs: true });
+      await strip();
+      await search("olmayan parça");
+      await settle(() =>
+        fireEvent.click(screen.getByRole("button", { name: "Süzgeci temizle" }))
+      );
+      await rowsAre(["Parça BALATA", "Parça FILTRE"]);
+      expect(typed()).toBe("");
+    },
+    SLOW
+  );
+
+  it(
+    "is empty on another tab of the customers and on the parts running out",
+    async () => {
+      for (const name of ["Ali Can", "Zeynep Ak"])
+        save(world, "party.account", { name, kind: "individual" });
+      for (const code of ["BALATA", "FILTRE"]) partCard(world, code);
+      open({ view: "customers" }, WORKSHOP, { hasTabs: true });
+      await rowsAre(["Ali Can", "Zeynep Ak"]);
+      await search("Zeynep");
+      await rowsAre(["Zeynep Ak"]);
+      await openTab(/^Borçlular/);
+      expect(typed()).toBe("");
+      await openTab(/^Müşteriler/);
+      await rowsAre(["Ali Can", "Zeynep Ak"]);
+      // The bar's figure opens the list it counts, whatever was searched there before.
+      await settle(() => go({ view: "parts" }));
+      await rowsAre(["Parça BALATA", "Parça FILTRE"]);
+      await search("BALATA");
+      await rowsAre(["Parça BALATA"]);
+      await settle(() => go({ view: "parts", isLow: true }));
+      expect(typed()).toBe("");
+    },
+    SLOW
+  );
+
+  it(
+    "is empty on the contracts and the quotes after the customers, both ways",
+    async () => {
+      save(world, "party.account", { name: "Ali Can", kind: "individual" });
+      open({ view: "customers" }, FIELD, { hasTabs: true });
+      await rowsAre(["Ali Can"]);
+      for (const name of [/^Sözleşmeler/, /^Teklifler/, /^Müşteriler/]) {
+        await search("Zeynep");
+        await openTab(name);
+        await waitFor(() => expect(typed()).toBe(""));
+      }
+      await rowsAre(["Ali Can"]);
+    },
+    SLOW
+  );
+
+  it(
+    "is empty on another tab of the kept sets",
+    async () => {
+      open({ view: "storage" }, HOTEL, { hasTabs: true });
+      await strip();
+      await search("34 ABC");
+      await openTab(/^Teslim alınmayanlar/);
+      expect(typed()).toBe("");
+      await openTab(/^Takımlar/);
+      expect(typed()).toBe("");
+    },
+    SLOW
+  );
+});
+
+describe("the program's pages", () => {
+  it("are drawn anew for another record, never for another tab or filter of a list", () => {
+    const source = readFileSync("lib/react/program.tsx", "utf8");
+    const keys = [...source.matchAll(/<(\w+)[^<]*?\bkey=\{([^\n]*)\}\n/gu)].map(
+      ([, page, key]) => ({ page, key })
+    );
+    expect(keys.length).toBeGreaterThan(10);
+    // The intakes start over for another vehicle; every other page with a key shows one record.
+    expect(
+      keys.filter(
+        ({ page, key }) =>
+          key !== "route.id" && !(page ?? "").endsWith("IntakeWizard")
+      )
+    ).toEqual([]);
   });
 });
 

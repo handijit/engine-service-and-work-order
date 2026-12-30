@@ -84,28 +84,30 @@ const lastVisitLabel = (isField: boolean): string =>
 const objectNameLabel = (isVehicle: boolean): string =>
   isVehicle ? "Marka ve model" : "Model";
 
-/** The columns of what was last done: the work, its day. */
-const lastJobColumns = <Row extends { readonly lastJob: LastJob | null }>(
+/** What was last done. */
+const lastWorkColumn = <
+  Row extends { readonly lastJob: LastJob | null },
+>() => ({
+  key: "work",
+  label: "Son iş",
+  isAlwaysVisible: true,
+  isFilled: ({ lastJob }: Row) => (lastJob?.work ?? null) !== null,
+  render: ({ lastJob }: Row) => (
+    <OneLine text={lastJob?.work ?? null} all={lastJob?.workAll ?? null} />
+  ),
+});
+
+/** The day it was done: after the money, which is read whole at 1280 pixels. */
+const lastVisitColumn = <Row extends { readonly lastJob: LastJob | null }>(
   isField: boolean
-) => [
-  {
-    key: "work",
-    label: "Son iş",
-    isAlwaysVisible: true,
-    isFilled: ({ lastJob }: Row) => (lastJob?.work ?? null) !== null,
-    render: ({ lastJob }: Row) => (
-      <OneLine text={lastJob?.work ?? null} all={lastJob?.workAll ?? null} />
-    ),
-  },
-  {
-    key: "last",
-    label: lastVisitLabel(isField),
-    isAlwaysVisible: true,
-    isFilled: ({ lastJob }: Row) => lastJob !== null,
-    render: ({ lastJob }: Row) =>
-      lastJob === null ? "–" : formatDate(lastJob.day),
-  },
-];
+) => ({
+  key: "last",
+  label: lastVisitLabel(isField),
+  isAlwaysVisible: true,
+  isFilled: ({ lastJob }: Row) => lastJob !== null,
+  render: ({ lastJob }: Row) =>
+    lastJob === null ? "–" : formatDate(lastJob.day),
+});
 
 /** Müşteriler: who, how to call them, what they own, owe and last came for. */
 const useAccountColumns = (
@@ -163,7 +165,6 @@ const useAccountColumns = (
       isFilled: ({ overdue }) => overdue > 0,
       render: ({ overdue }) => overdueCell(overdue),
     },
-    ...lastJobColumns<AccountRow>(isFieldProgram(profile)),
     {
       key: "turnover",
       label: "Toplam ciro",
@@ -173,6 +174,8 @@ const useAccountColumns = (
       isFilled: ({ turnover }) => turnover > 0,
       render: ({ turnover }) => amountText(turnover),
     },
+    lastWorkColumn<AccountRow>(),
+    lastVisitColumn<AccountRow>(isFieldProgram(profile)),
     {
       key: "email",
       label: "E-posta",
@@ -293,6 +296,15 @@ const useObjectColumns = ({
   const open = useOpen();
   const identity = objectIdentity(profile);
   const isField = isFieldProgram(profile);
+  const meter = {
+    key: "meter",
+    label: "Km",
+    isNumeric: true,
+    isAlwaysVisible: true,
+    isFilled: ({ meter: read }: ObjectRow) => read !== null,
+    render: ({ meter: read }: ObjectRow) =>
+      read?.toLocaleString("tr-TR") ?? "–",
+  };
   return filledColumns<ObjectRow>(rows, [
     {
       key: "code",
@@ -380,15 +392,9 @@ const useObjectColumns = ({
                 }),
           },
         ]),
-    {
-      key: "meter",
-      label: "Km",
-      isNumeric: true,
-      isAlwaysVisible: true,
-      isFilled: ({ meter }) => meter !== null,
-      render: ({ meter }) => meter?.toLocaleString("tr-TR") ?? "–",
-    },
-    ...lastJobColumns<ObjectRow>(isField),
+    // A customer's own page has no owner and phone in it: the kilometres stand beside the year there.
+    ...(isOfOwner ? [meter] : []),
+    lastWorkColumn<ObjectRow>(),
     {
       key: "amount",
       label: "Son iş tutarı",
@@ -407,6 +413,8 @@ const useObjectColumns = ({
       isFilled: ({ remaining }: ObjectRow) => remaining > 0,
       render: ({ remaining }: ObjectRow) => amountText(remaining),
     },
+    lastVisitColumn<ObjectRow>(isField),
+    ...(isOfOwner ? [] : [meter]),
     {
       key: "warranty",
       label: "Garanti bitişi",

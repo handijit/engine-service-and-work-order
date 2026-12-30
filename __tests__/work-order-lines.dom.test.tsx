@@ -779,6 +779,35 @@ describe("a job's one screen", () => {
     SLOW
   );
 
+  it(
+    "leaves no empty row behind on a job handed over: neither on the screen nor in its record",
+    async () => {
+      priced();
+      const before = lines().length;
+      show(<WorkOrderPage id={order} />);
+      await add();
+      await settle(() => fireEvent.click(screen.getByTestId("add-service")));
+      await leave();
+      expect(
+        screen.getAllByRole("button", { name: "Satırı kaldır" })
+      ).toHaveLength(2);
+      await press("Teslim et");
+      const dialog = await openDialog("delivery-dialog");
+      await pick("Hepsini aldım", dialog);
+      await press("Teslim et", dialog);
+      await waitFor(() => expect(status()).toBe("closed"));
+      await screen.findByText("Teslim edildi");
+      expect(lines()).toHaveLength(before);
+      for (const table of screen.getAllByRole("table", { hidden: true }))
+        for (const row of table.querySelectorAll("tbody tr"))
+          expect(row.textContent).toMatch(/\d,\d{2} TL|kullanılmadı|eklenmedi/);
+      expect(
+        screen.queryByRole("button", { name: "Satırı kaldır", hidden: true })
+      ).toBeNull();
+    },
+    SLOW
+  );
+
   it.each([true, false])(
     "says beside the old invoice that its e-document is cancelled elsewhere, when it has one (%s)",
     async (hasEDocument) => {

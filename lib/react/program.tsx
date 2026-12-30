@@ -123,10 +123,7 @@ const screenOf = (
     case "storage":
       if (!hasModule(profile, "safekeeping")) return <TodayPage />;
       return (
-        <StoragePage
-          key={route.tab ?? "sets"}
-          {...(route.tab === undefined ? {} : { tab: route.tab })}
-        />
+        <StoragePage {...(route.tab === undefined ? {} : { tab: route.tab })} />
       );
     case "storage-item":
       if (!hasModule(profile, "safekeeping")) return <TodayPage />;
@@ -140,7 +137,6 @@ const screenOf = (
     case "work-orders":
       return (
         <WorkOrdersPage
-          key={route.tab ?? "open"}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
           isWaiting={route.isWaiting === true}
         />
@@ -191,7 +187,6 @@ const screenOf = (
     case "customers":
       return (
         <CustomersPage
-          key={route.tab ?? "customers"}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
@@ -230,7 +225,6 @@ const screenOf = (
     case "parts":
       return (
         <PartsPage
-          key={`${route.tab ?? "products"}:${String(route.isLow === true)}`}
           isLow={route.isLow === true}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
@@ -294,7 +288,6 @@ const screenOf = (
       if (!hasModule(profile, "personnel")) return <StaffPage />;
       return (
         <PersonnelPage
-          key={route.tab ?? "active"}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
@@ -502,7 +495,7 @@ const serviceHelp = (
           {
             id: isTyreHotel ? "work-order-intake" : "intake",
             title: `${workIntake.title} ve ${order} açmak`,
-            summary: `${workIntake.codeLabel}, şikâyet ve fotoğraf tek ekranda; sonra özet.`,
+            summary: `${workIntake.codeLabel}, şikâyet ve fotoğraf tek ekranda.`,
             body: (
               <p>
                 {isTyreHotel
@@ -511,14 +504,15 @@ const serviceHelp = (
                 {workIntake.codeLabel} yazın; kayıtlı değilse sahibinin adı ve
                 telefonuyla orada kaydedilir.{" "}
                 {workIntake.isVehicle
-                  ? "İş türünü, kilometreyi, şikâyet kategorisini ve şikâyeti yazın."
+                  ? "İş türünü, kilometreyi ve şikâyeti yazın."
                   : `İş türünü ve şikâyeti yazın${fieldsNote(
                       (workIntake.fields ?? []).map((field) => field.label)
                     )}.`}{" "}
-                İstenirse fotoğraf ekleyin. İlk ekran kaydedilince {order}{" "}
-                açılır; özette kabul fişi ve etiket yazdırılır. Daha önce gelmiş
-                bir işi yazmak için Kabul tarihini değiştirin; iş bittiyse Bu iş
-                teslim edildi&apos;yi işaretleyip teslim tarihini yazın.
+                İstenirse fotoğraf ekleyin. Kaydedince {order} açılır; kabul
+                fişi ve etiket Diğer işlemler &gt; Belgeler&apos;den yazdırılır.
+                Daha önce gelmiş bir işi yazmak için Kabul tarihini değiştirin;
+                iş bittiyse Bu iş teslim edildi&apos;yi işaretleyip teslim
+                tarihini yazın.
               </p>
             ),
             keywords: [

@@ -36,6 +36,7 @@ import {
   sayError,
   todayIso,
   useCellSave,
+  useListReset,
   useLoad,
   useOpen,
   useRows,
@@ -256,6 +257,15 @@ const PartsPage = ({
   );
   const [search, setSearch] = useTabState("search", "");
   const [costMissing, setCostMissing] = useState(false);
+  const openAsAsked = (): void => {
+    setSearch("");
+    setCostMissing(false);
+  };
+  useListReset(tab, openAsAsked);
+  // Taken off, the filter leaves what is searched for where it is.
+  useListReset(String(isLow), () => {
+    if (isLow) openAsAsked();
+  });
   const [dialog, setDialog] = useState<
     | { kind: "product" }
     | { kind: "order" }
@@ -759,8 +769,7 @@ const PartsPage = ({
         }
         onClearFilter={() => {
           if (isLow) showAll();
-          setSearch("");
-          setCostMissing(false);
+          openAsAsked();
         }}
         empty={
           tab === "packages"
@@ -848,6 +857,7 @@ const PartsPage = ({
           />
         ) : tab === "suppliers" ? (
           <DataTable<Supplier>
+            key="suppliers"
             label="Tedarikçiler"
             rows={suppliers.data?.rows ?? []}
             getRowKey={(row) => row.id}
@@ -858,6 +868,7 @@ const PartsPage = ({
           />
         ) : tab === "products" ? (
           <DataTable<Product>
+            key="products"
             label={term("part.plural")}
             rows={products.rows}
             getRowKey={(row) => row.id}
@@ -869,6 +880,7 @@ const PartsPage = ({
           />
         ) : tab === "movements" ? (
           <DataTable<Movement>
+            key="movements"
             label="Stok hareketleri"
             rows={movements.rows}
             getRowKey={(row) => row.id}
@@ -934,6 +946,7 @@ const PartsPage = ({
           />
         ) : tab === "to-order" ? (
           <DataTable
+            key="to-order"
             label="Sipariş edilecekler"
             rows={toOrderLines}
             getRowKey={(row) => row.line}
@@ -973,6 +986,7 @@ const PartsPage = ({
           />
         ) : (
           <DataTable<PurchaseOrder>
+            key="orders"
             label="Siparişler"
             rows={orders.rows}
             getRowKey={(row) => row.id}

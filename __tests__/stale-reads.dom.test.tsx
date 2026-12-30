@@ -626,6 +626,8 @@ describe("a form whose read is on its way or failed", () => {
           tabs={
             { items: [], activeId: "contracts", onChange: vi.fn() } as never
           }
+          search=""
+          onSearch={vi.fn()}
           onCounted={vi.fn()}
         />
       );

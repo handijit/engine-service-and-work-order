@@ -6,7 +6,6 @@ import {
   useNavigation,
   WriteFormDialog,
   WriteButton,
-  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   accrualStatus,
@@ -224,6 +223,8 @@ const useContractKinds = (): Load<readonly string[]> => {
 const ContractsTab = ({
   title,
   tabs,
+  search,
+  onSearch,
   onCounted,
 }: {
   readonly title: string;
@@ -232,6 +233,9 @@ const ContractsTab = ({
     readonly activeId: string;
     readonly onChange: (id: string) => void;
   };
+  /** The page's own search: one box for all of its tabs. */
+  readonly search: string;
+  readonly onSearch: (text: string) => void;
   /** Tells the page its tab's count after a change (a new contract). */
   readonly onCounted: () => void;
 }): ReactElement => {
@@ -239,7 +243,6 @@ const ContractsTab = ({
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
-  const [search, setSearch] = useTabState("search", "");
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<"new" | "accrual" | null>(null);
   // Visits only where a contract kind covers objects (not a tyre hotel's storage fees).
@@ -273,7 +276,7 @@ const ContractsTab = ({
         tabs={tabs}
         search={{
           value: search,
-          onChange: setSearch,
+          onChange: onSearch,
           placeholder: "Sözleşme no ya da müşteri",
         }}
         isLoading={list.isLoading && list.data === null}
@@ -281,7 +284,7 @@ const ContractsTab = ({
         onRetry={list.reload}
         isEmpty={rows.length === 0}
         isFiltered={search !== ""}
-        onClearFilter={() => setSearch("")}
+        onClearFilter={() => onSearch("")}
         empty={{
           title: "Henüz sözleşme yok.",
           description: visits

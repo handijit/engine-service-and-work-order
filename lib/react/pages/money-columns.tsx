@@ -201,13 +201,6 @@ const useInvoiceColumns = (
         />
       ),
     },
-    { key: "date", label: "Tarih", render: (row) => formatDate(row.date) },
-    {
-      key: "due",
-      label: "Vade",
-      isFilled: (row) => (row.due_date ?? null) !== null,
-      render: (row) => (row.due_date == null ? "–" : formatDate(row.due_date)),
-    },
     {
       key: "payable",
       label: "Tutar",
@@ -246,6 +239,13 @@ const useInvoiceColumns = (
             : ({ label: "Fatura kesilmedi", tone: "neutral" } as const);
         return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>;
       },
+    },
+    { key: "date", label: "Tarih", render: (row) => formatDate(row.date) },
+    {
+      key: "due",
+      label: "Vade",
+      isFilled: (row) => (row.due_date ?? null) !== null,
+      render: (row) => (row.due_date == null ? "–" : formatDate(row.due_date)),
     },
     // A business without e-documents has no column of them.
     {
@@ -384,14 +384,6 @@ const useMoneyColumns = (
             .join(" · ") || "–"
         ),
     },
-    // Before the amounts: the balance at their end is this one's own.
-    {
-      key: "account",
-      label: "Kasa / banka",
-      className: "hd-service-nowrap",
-      isAlwaysVisible: true,
-      render: (row) => row.account,
-    },
     {
       key: "in",
       label: "Giren",
@@ -414,6 +406,14 @@ const useMoneyColumns = (
       isMoney: true,
       readOnly: "computed" as const,
       render: (row) => formatMoney(row.balance),
+    },
+    // Beside the balance, which is this one's own; the amounts come first, whole at 1280 pixels.
+    {
+      key: "account",
+      label: "Kasa / banka",
+      className: "hd-service-nowrap",
+      isAlwaysVisible: true,
+      render: (row) => row.account,
     },
     {
       key: "actions",
