@@ -1,3 +1,4 @@
+import { isMonthDay } from "@handijitcom/domain-safekeeping";
 import { addDays, zonedTimeToInstant } from "@handijitcom/date";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
 import { z } from "zod";
@@ -72,7 +73,10 @@ type SeasonFound = {
  * seasons (`recall.seasons` empty) lists none.
  */
 const seasonRows = (world: ServiceWorld, today: string): SeasonFound[] => {
-  const seasons = seasonSetting.parse(world.setting("recall.seasons"));
+  // A day no year has (31.02, taken by an earlier version) lists nothing instead of failing.
+  const seasons = seasonSetting
+    .parse(world.setting("recall.seasons"))
+    .filter(({ startsOn }) => isMonthDay(startsOn));
   const lead = Number(world.setting("recall.seasonLeadDays"));
   const db = world.engine.context.db;
   return seasonsDue(seasons, lead, today).flatMap((occurrence) =>

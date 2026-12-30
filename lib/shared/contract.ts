@@ -26,6 +26,10 @@ const PAYMENT_TERM_OPTIONS = Object.freeze([
 
 type PaymentTerm = (typeof PAYMENT_TERM_OPTIONS)[number]["value"];
 
+/** What a period's fee comes to in a year ("Yılda toplam 14.400,00 TL"), in kuruş. */
+const yearlyFee = (amount: number, terms: string): number =>
+  (amount * 12) / (monthsOf(PAYMENT_TERM_OPTIONS, terms) ?? 12);
+
 /** How often a scope line's visit comes (sıklık), counted from the line's first day. */
 const VISIT_FREQUENCY_OPTIONS = Object.freeze([
   { value: "yearly", label: "Yılda bir", months: 12 },
@@ -106,7 +110,7 @@ const CONTRACT_STATUS_LABELS: Readonly<
   active: { label: "Yürürlükte", tone: "info" },
   renewal_due: { label: "Yenileme yaklaşıyor", tone: "warning" },
   renewed: { label: "Yenilendi", tone: "success" },
-  overdue: { label: "Tahakkuk gecikti", tone: "danger" },
+  overdue: { label: "Ödemesi gecikti", tone: "danger" },
   ended: { label: "Bitti", tone: "neutral" },
   terminated: { label: "Feshedildi", tone: "neutral" },
   not_renewed: { label: "Yenilenmedi", tone: "neutral" },
@@ -182,6 +186,7 @@ const monthLabel = (month: string): string => {
 export type { ContractKind, ContractShownStatus, PaymentTerm, VisitFrequency };
 export {
   accrualStatus,
+  yearlyFee,
   CONTRACT_KIND_OPTIONS,
   CONTRACT_STATUS_OPTIONS,
   contractStatus,

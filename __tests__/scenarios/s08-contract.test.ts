@@ -39,6 +39,7 @@ type Detail = ContractRow & {
     workOrder: { id: string; code: string; status: string } | null;
   }[];
   accruals: {
+    id: string;
     period: string;
     label: string;
     amount: number;
@@ -342,6 +343,57 @@ describe("S08: the contract, its visits and its accrual", () => {
         valueOf<{ ended: number }>(world.call("contract.renewal.scan")).ended
       ).toBe(1);
       expect(detail(old).shown).toBe("ended");
+    },
+    SLOW
+  );
+
+  it(
+    "takes back a debt it wrote: one line, or all nobody paid as it is terminated",
+    () => {
+      const owed = (): number =>
+        world.read<{ n: number }>(
+          "SELECT COALESCE(SUM(open_amount), 0) AS n FROM party_open_item"
+        )[0]?.n as number;
+      const id = draft();
+      activate(id);
+      const run = (period: string) =>
+        valueOf(world.call("contract.accrual.run", { period }));
+      run("2026-11");
+      expect(owed()).toBe(100_000);
+      const [line] = detail(id).accruals;
+      valueOf(world.call("contract.accrual.remove", { id: line?.id }));
+      expect(detail(id).accruals).toEqual([]);
+      expect(owed()).toBe(0);
+      expect(
+        world.call("contract.accrual.remove", { id: line?.id })
+      ).toMatchObject({ ok: false });
+      // The month can be written again: a fee corrected meanwhile.
+      run("2026-11");
+      run("2026-12");
+      expect(owed()).toBe(200_000);
+      const end = (removeDebt?: boolean): void => {
+        valueOf(
+          world.call("contract.terminate", {
+            id,
+            version: detail(id).version,
+            reason: "Yanlış açıldı",
+            ...(removeDebt === undefined ? {} : { removeDebt }),
+          })
+        );
+      };
+      // One partly paid stays: only what nobody paid any of is taken back.
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: customer.id,
+          amount: 40_000,
+          method: "cash",
+        })
+      );
+      end(true);
+      expect(detail(id).accruals).toMatchObject([
+        { amount: 100_000, open: 60_000 },
+      ]);
+      expect(owed()).toBe(60_000);
     },
     SLOW
   );

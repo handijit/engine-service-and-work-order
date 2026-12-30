@@ -2,6 +2,7 @@ import { createStore } from "@handijitcom/data/sqlite";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { SERVICE_TEXTS } from "@handijitcom/engine-service-and-work-order";
 
+import { earlierJobSql } from "./earlier-jobs";
 import { lineBase, orderAmounts } from "./order-amount";
 import { SERVICE_TABLE } from "./schema";
 import type { ServiceWorld } from "./world";
@@ -95,6 +96,49 @@ const doneWorkSql = (alias: string): string =>
        AND (kind = 'service' OR (kind = 'labour' AND description <> '${SERVICE_TEXTS.labour}'))
        AND deleted_at IS NULL ORDER BY kind DESC, sort_order, id) s)`;
 
+/** What the lines of a service, or of a person, came to in a period and when the last one was. */
+type LineFigures = {
+  readonly id: string;
+  /** How many of them (`Qty4`). */
+  readonly quantity: number;
+  readonly jobs: number;
+  /** Without VAT, in kuruş. */
+  readonly net: number;
+  readonly lastOn: string | null;
+};
+
+/**
+ * The figures of every service's or every person's lines, read once for the whole list. A person's
+ * last job is the period's (Personel is read month by month), a service's the last there was.
+ */
+const lineFigures = (
+  world: ServiceWorld,
+  of: "service" | "person",
+  [from, to]: readonly [string, string]
+): ReadonlyMap<string, LineFigures> => {
+  const id =
+    of === "person"
+      ? "l.employee_id"
+      : "(SELECT v.product_id FROM product_variant v WHERE v.id = l.item_id)";
+  const kinds = of === "person" ? "'labour', 'service'" : "'service'";
+  const rows = world.engine.context.db
+    .prepare(
+      `WITH line AS (${finishLinesSql(
+        `f.id AS finish, f.step AS step, f.day AS day, f.kept_lines AS kept, ${id} AS id,
+          f.day BETWEEN ?1 AND ?2 AS inside, l.quantity AS quantity,
+          CASE WHEN f.day BETWEEN ?1 AND ?2 THEN ${FINISH_LINE_NET_SQL} ELSE 0 END AS net`,
+        `l.kind IN (${kinds})${of === "person" ? " AND f.day BETWEEN ?1 AND ?2" : ""}`
+      )}),
+        job AS (SELECT id, step, inside, SUM(quantity) AS quantity, SUM(net) AS net,
+            MAX(CASE WHEN step = 1 AND kept = 0 THEN day END) AS last_on
+          FROM line WHERE id IS NOT NULL GROUP BY finish, id)
+        SELECT id, SUM(inside * step * quantity) AS quantity, SUM(inside * step) AS jobs,
+          SUM(inside * step * net) AS net, MAX(last_on) AS lastOn FROM job GROUP BY id`
+    )
+    .all(from, to) as LineFigures[];
+  return new Map(rows.map((row) => [row.id, row]));
+};
+
 type FinishedJobs = {
   /**
    * Keeps the job's end as it stands now: a job that ended is a row of the day, one opened again
@@ -163,12 +207,26 @@ const finishedJobs = (world: ServiceWorld): FinishedJobs => {
       faults_json: (faultsOf.get(order.id) as { ids: string }).ids,
     };
   };
+  const earlierLines = db.prepare(
+    `SELECT COUNT(*) AS lines FROM workorder_line l
+      WHERE l.work_order_id = ? AND l.deleted_at IS NULL AND ${earlierJobSql("l.work_order_id")}`
+  );
+  /**
+   * An earlier version rounded a job's VAT over the whole job, an invoice does by the line: while
+   * the work is the same, what the reports told stays, a kuruş off its lines' or not.
+   */
+  const isRoundedOnly = (row: FinishRow, facts: FinishFacts): boolean =>
+    row.net === facts.net &&
+    Math.abs(row.vat - facts.vat) <=
+      (earlierLines.get(row.work_order_id) as { lines: number }).lines;
   const isSame = (row: FinishRow, facts: FinishFacts): boolean =>
     (Object.keys(facts) as (keyof FinishFacts)[]).every((key) =>
-      key === "return_job"
-        ? Number(row[key]) === Number(facts[key])
-        : // One from before the finishes were kept reads the job's own cost.
-          (key === "cost" && row.cost === null) || row[key] === facts[key]
+      key === "vat" || key === "gross"
+        ? row[key] === facts[key] || isRoundedOnly(row, facts)
+        : key === "return_job"
+          ? Number(row[key]) === Number(facts[key])
+          : // One from before the finishes were kept reads the job's own cost.
+            (key === "cost" && row.cost === null) || row[key] === facts[key]
     );
 
   const amounts = orderAmounts(world);
@@ -252,4 +310,5 @@ export {
   FINISH_LINE_NET_SQL,
   finishedJobs,
   finishLinesSql,
+  lineFigures,
 };

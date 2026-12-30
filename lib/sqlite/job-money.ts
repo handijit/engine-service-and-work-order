@@ -4,6 +4,7 @@ import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
 
 import type { Debts } from "./debt";
+import { elsewhereSql } from "./elsewhere";
 import type { ServiceWorld } from "./world";
 
 /** What was taken for a job into one till, bank or POS and is still here. */
@@ -19,8 +20,13 @@ type MoneyPlace = {
 type JobMoney = {
   /** What the job comes to for its customer. */
   readonly total: number;
-  /** What was taken for it and not given back. */
+  /** What was taken for it, not given back and not closing another debt. */
   readonly received: number;
+  /**
+   * What was taken for it and closed another debt of the customer: an earlier version gave a
+   * deposit to the oldest debt, and what it closed stays closed. Of a cancelled job it is not told.
+   */
+  readonly elsewhere: number;
   readonly remaining: number;
   /**
    * What the customer is to be given back of it ("Geri verilecek"): more was taken than the job
@@ -176,7 +182,7 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
   /** The payments by where they went, less what was given back out of there. */
   const placesOf = (
     rows: readonly JobCredit[],
-    given: readonly Refund[]
+    given: readonly Pick<Refund, "account" | "amount">[]
   ): MoneyPlace[] => {
     const places = new Map<string | null, MoneyPlace>();
     for (const { account, name, method, amount } of rows)
@@ -205,9 +211,23 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
   const balanceOf = db.prepare(
     "SELECT debit - credit AS balance FROM party_balance WHERE account_id = ?"
   );
+  const spentOf = db.prepare(
+    `SELECT t.account_id AS account, ${elsewhereSql("t.source_id", "t.party_movement_id")} AS amount
+       FROM treasury_movement t JOIN party_movement p ON p.id = t.party_movement_id
+      WHERE t.source_type = ?1 AND t.source_id = ?2 AND p.account_id = ?3 AND t.kind <> 'refund'
+        AND t.deleted_at IS NULL AND t.reversal_of IS NULL AND t.reversed_by IS NULL
+        AND p.reversed_by IS NULL`
+  );
   const of = (order: WorkOrder): JobMoney => {
     const debt = debts().orderDebt(order);
-    const places = placesOf(credits(order), refunds(order));
+    const spent =
+      order.status === "cancelled"
+        ? []
+        : (spentOf.all(...keyOf(order)) as Pick<
+            Refund,
+            "account" | "amount"
+          >[]);
+    const places = placesOf(credits(order), [...refunds(order), ...spent]);
     const received = total(places);
     const { balance } = (balanceOf.get(order.customerAccountId) ?? {
       balance: 0,
@@ -215,6 +235,7 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
     return {
       total: debt.amount,
       received,
+      elsewhere: total(spent),
       remaining: debt.open,
       toReturn: Math.max(0, Math.min(received - debt.amount, 0 - balance)),
       balance,
@@ -237,7 +258,6 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
     let left = amount;
     for (const credit of rows.filter(({ isOwn }) => !isOwn)) {
       const part = Math.min(left, credit.amount);
-      if (part === 0) break;
       left -= part;
       let room = (amountOf.get(credit.id) as { amount: number }).amount - part;
       const others = (
@@ -251,8 +271,8 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
         credit.id as MovementId,
         [
           { movementId: refund.partyMovementId, amount: part },
-          ...others.filter((row) => row.amount > 0),
-        ] as never
+          ...others,
+        ].filter((row) => row.amount > 0) as never
       );
     }
   };
@@ -262,9 +282,7 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
     kind: "refund" | "collection",
     place: Pick<MoneyPlace, "account" | "method">,
     amount: number,
-    note: string = kind === "refund"
-      ? world.texts.refundNote
-      : world.texts.refundTakenNote,
+    note: string = world.texts.refundTakenNote,
     accept: readonly string[] = []
   ) => {
     // A credit no till took is given back out of the default one.
@@ -379,11 +397,10 @@ const jobMoney = (world: ServiceWorld): JobMoneys => {
             world.texts.moneyMoved
           );
         takeRefundsBack(order, "");
-        for (const { isOwn, movement } of credits(order))
-          if (isOwn)
-            treasury.takeBack(movement as never, {
-              reason: world.texts.moneyMoved.replace("{code}", order.code),
-            });
+        for (const { movement } of credits(order).filter(({ isOwn }) => isOwn))
+          treasury.takeBack(movement as never, {
+            reason: world.texts.moneyMoved.replace("{code}", order.code),
+          });
         debts().settleOwn(order);
         debts().settleOwn(moved);
       };

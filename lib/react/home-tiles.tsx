@@ -10,7 +10,7 @@ import { todayIso } from "./kit";
 import type { Service } from "./kit";
 import type { StoredItem } from "./pages/storage-kit";
 import type { ServiceRoute } from "./routes";
-import { countOf, OPEN_STATES, WAITING_STATES } from "./views";
+import { countOf, isToGo, OPEN_STATES, WAITING_STATES } from "./views";
 
 /** What the customers owe (`billing.receivables`): Bugün's "Borçlu müşteriler". */
 type Receivables = {
@@ -372,10 +372,10 @@ const loadHome = async (
         )
       : Promise.resolve(null),
     needs.has("field")
-      ? call<{ jobs: readonly unknown[] }>("field.day", {
+      ? call<{ jobs: readonly Parameters<typeof isToGo>[0][] }>("field.day", {
           day: todayIso(),
         }).then(
-          (day) => day.jobs.length,
+          (day) => day.jobs.filter(isToGo).length,
           () => null
         )
       : Promise.resolve(null),

@@ -452,6 +452,10 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
     description: z.string().trim().max(200).default(""),
   };
   const accept = z.array(z.string()).default([]);
+  const IS_CUSTOMER = `(c.kind <> 'supplier'
+    OR EXISTS (SELECT 1 FROM workorder_work_order w WHERE w.customer_account_id = a.id
+      AND w.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM workorder_coverage v WHERE v.payer_account_id = a.id))`;
   const handwritten = operationTable(world, "party", {
     // The list's customers with their figures; one customer's alone with `id`.
     "party.accounts.view": operation({
@@ -467,6 +471,8 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
           from: ACCOUNT_FROM,
           where: allOf([
             { sql: ACCOUNT_LIVE, params: [] },
+            // Whom only goods are bought from stands on Tedarikçiler.
+            ...(id === undefined ? [{ sql: IS_CUSTOMER, params: [] }] : []),
             searchClause("c.search", search ?? ""),
             inClause("a.id", id === undefined ? undefined : [id]),
           ]),
@@ -492,6 +498,11 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
         contactOf(account);
         return charges.write(account, charge);
       },
+    }),
+    // What stands of it now; null once it was deleted.
+    "party.charge.get": operation({
+      input: z.object({ charge: z.uuid() }),
+      run: ({ charge }) => charges.of(charge),
     }),
     // Both answer what it was: written with `change` it stands as before.
     "party.charge.change": operation({
@@ -669,4 +680,4 @@ const partyOperations = (world: ServiceWorld): ModuleOps => {
   };
 };
 
-export { partyOperations };
+export { MAIN_ACCOUNT_SQL, partyOperations };

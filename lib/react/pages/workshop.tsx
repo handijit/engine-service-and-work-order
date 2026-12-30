@@ -2,6 +2,7 @@ import {
   CalendarBoard,
   ListPage,
   useNavigation,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   appointmentStatus,
@@ -25,6 +26,7 @@ import {
   useCellSave,
   useOpen,
   useRows,
+  usePageTab,
   useService,
   wallText,
 } from "../kit";
@@ -98,8 +100,8 @@ const WorkshopPage = ({
   const { ask, call, term } = useService();
   const openRecord = useOpen();
   const navigation = useNavigation<ServiceRoute>();
-  const [tab, setTab] = useState(initial ?? "calendar");
-  const [search, setSearch] = useState("");
+  const [tab, setTab] = usePageTab({ view: "workshop" }, initial, "calendar");
+  const [search, setSearch] = useTabState("search", "");
   const [booking, setBooking] = useState<AppointmentStart | null>(null);
   const [removing, setRemoving] = useState<Appointment | null>(null);
   const [round, setRound] = useState(0);
@@ -189,8 +191,8 @@ const WorkshopPage = ({
           })),
           activeId: tab,
           onChange: (id) => {
+            setSearch("");
             setTab(id);
-            navigation.replace({ view: "workshop", tab: id });
           },
         }}
         search={{
@@ -268,7 +270,15 @@ const WorkshopPage = ({
                   key: "object",
                   label: term("object"),
                   className: "hd-service-nowrap",
-                  render: (row) => row.plate || "–",
+                  render: (row) =>
+                    row.plate === "" ? (
+                      "–"
+                    ) : (
+                      <Reference
+                        text={row.plate}
+                        onOpen={openRecord("object", row.object)}
+                      />
+                    ),
                 },
                 {
                   key: "phone",

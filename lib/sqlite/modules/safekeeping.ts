@@ -28,6 +28,7 @@ import {
   safekeepingPrintTexts,
   safekeepingUndoLabels,
 } from "../safekeeping-texts";
+import { keptSets } from "./kept-sets";
 import { storageOperations } from "./storage";
 import { orderFlow } from "../order-flow";
 import { pastDay, pastJobs } from "../past-jobs";
@@ -233,6 +234,20 @@ const safekeepingOperations = (
     },
   });
 
+  /** The vehicle or device a kept item is of, as people read it; "" without one. */
+  const objectText = (itemId: string): string => {
+    const objectId = requiredItem(itemId).asset?.id ?? null;
+    const object =
+      objectId === null
+        ? null
+        : world.services.asset.objects.get(objectId as never);
+    return object === null ? "" : shownCode(world, object.id, object.code);
+  };
+
+  /** "34 ABC 123 · 205/55 R16 Lassa": the goods as a slip names them, by their car. */
+  const besideCar = (itemId: string, goods: string): string =>
+    [objectText(itemId), goods].filter((part) => part !== "").join(" · ");
+
   /** An intake with a work order or on its own (`safekeeping.item.receive`). */
   const receive = ({
     workOrder,
@@ -244,6 +259,7 @@ const safekeepingOperations = (
     pieces,
     tire: tyres,
     bin,
+    accept,
   }: {
     workOrder?: string | undefined;
     account?: string | undefined;
@@ -254,6 +270,7 @@ const safekeepingOperations = (
     pieces?: number | undefined;
     tire?: TireInput | undefined;
     bin?: string | undefined;
+    accept: readonly string[];
   }): { id: string; label: string } => {
     const order =
       workOrder === undefined
@@ -283,6 +300,7 @@ const safekeepingOperations = (
       asset: assetOf(object ?? order?.objectId),
       tire: tyres ?? null,
       binId: (bin ?? null) as never,
+      accept,
     });
     return { id: item.id, label: item.labelCode };
   };
@@ -342,23 +360,41 @@ const safekeepingOperations = (
         "receipt-80:pick": templates.pickRoll,
       },
       data: (record, company, _params, layout) => {
-        if (layout.endsWith(":pick"))
-          return pickListPrintData(
-            safekeeping.pickList(record.split(",") as never),
-            { company }
-          );
+        if (layout.endsWith(":pick")) {
+          const picked = safekeeping.pickList(record.split(",") as never);
+          const data = pickListPrintData(picked, { company });
+          // Whoever fetches a set looks for its car first.
+          return {
+            ...data,
+            items: data.items.map((row, index) => ({
+              ...row,
+              goods: besideCar(picked[index]?.id as string, row.goods),
+            })),
+          };
+        }
         const item = requiredItem(record);
-        if (!layout.endsWith(":release"))
-          return intakePrintData(item, { company, owner: item.accountName });
+        if (!layout.endsWith(":release")) {
+          const data = intakePrintData(item, {
+            company,
+            owner: item.accountName,
+          });
+          // Which car's it is; the size is in its own box and is not said twice.
+          const goods =
+            item.tire !== null && item.description.startsWith(item.tire.size)
+              ? ""
+              : item.description;
+          return { ...data, goods: besideCar(record, goods) };
+        }
         const release = safekeeping
           .history(item.id)
           .findLast((event) => event.kind === "release");
         if (release === undefined) notFound(world, "record", "notReleased");
-        return releasePrintData(item, {
+        const data = releasePrintData(item, {
           company,
           owner: item.accountName,
           release: release as NonNullable<typeof release>,
         });
+        return { ...data, goods: besideCar(record, String(data.goods)) };
       },
       slip: (_record, layout) =>
         layout.endsWith(":pick")
@@ -376,19 +412,18 @@ const safekeepingOperations = (
     world.registry.labels.set("item", (itemId) => {
       const item = requiredItem(itemId);
       const data = itemLabelData(item, { owner: item.accountName });
-      // The vehicle's plate first (the line is cut at its end): how a set finds its car.
-      const objectId = item.asset?.id ?? null;
-      const object =
-        objectId === null
-          ? null
-          : world.services.asset.objects.get(objectId as never);
+      // The vehicle's plate in large: how a set finds its car. The label's own number is under the
+      // barcode.
+      const object = objectText(itemId);
       return {
-        title: data.label,
-        text:
-          object === null
-            ? data.owner
-            : `${shownCode(world, object.id, object.code)} · ${data.owner}`,
-        meta: [data.line1, data.line2]
+        title: object === "" ? data.label : object,
+        text: data.owner,
+        // Where it lies: how whoever carries it finds the shelf.
+        meta: [
+          item.bin === null ? "" : `Göz ${item.bin.code}`,
+          data.line1,
+          data.line2,
+        ]
           .filter((line) => line !== "")
           .join(" · "),
         code: data.label,
@@ -403,6 +438,11 @@ const safekeepingOperations = (
     });
   }
 
+  const kept = keptSets(world, ops, {
+    warehouse,
+    required: requiredItem,
+    released,
+  });
   // The undo steps name a kept item in the sector's word (`custody`: "Lastik takımı alındı").
   const undo = safekeepingUndoLabels((key) => world.term(key));
   const handwritten = operationTable(world, "safekeeping", {
@@ -421,21 +461,30 @@ const safekeepingOperations = (
         bin: id.optional(),
         // A set brought in on a past day ("Kabul tarihi").
         receivedOn: pastDay.optional(),
+        /** "Saklama ücreti": the owner's debt from its day on. */
+        fee: z.number().int().min(0).default(0),
         /** What was asked and answered (`details.accept`, `details.refuse`). */
         accept: z.array(z.string()).default([]),
       }),
       undo: undo.receive,
-      run: ({ receivedOn, card, accept, ...input }) => {
+      run: ({ receivedOn, card, accept, fee, ...input }) => {
         const typed =
           card === undefined
             ? {}
             : input.object === undefined
               ? registerObject(world, callOf(ops), card, accept)
               : takeObject(world, callOf(ops), input.object, card, accept);
-        const take = () =>
-          receive({ ...input, ...typed } as Parameters<typeof receive>[0]);
         const past = pastJobs(world);
         const { receivedOn: day } = past.daysOf({ receivedOn });
+        const take = () => {
+          const taken = receive({
+            ...input,
+            ...typed,
+            accept,
+          } as Parameters<typeof receive>[0]);
+          kept.setFee(requiredItem(taken.id), fee, day, accept);
+          return taken;
+        };
         if (day === world.today()) return take();
         const taken = world.onDay(day, "09:00", { isDelivered: false }, take);
         past.note({ item_id: taken.id }, day);
@@ -476,7 +525,9 @@ const safekeepingOperations = (
           workOrder === undefined
             ? safekeeping.release({
                 itemId: item as never,
-                ...(labelScan === undefined ? {} : { labelScan }),
+                ...(labelScan === undefined
+                  ? {}
+                  : { labelScan: kept.labelOf(labelScan) }),
                 ...(override === undefined
                   ? {}
                   : { override: { reason: override } }),
@@ -615,7 +666,12 @@ const safekeepingOperations = (
             item:
               cell.item === null
                 ? null
-                : { id: cell.item.id, label: cell.item.labelCode },
+                : {
+                    id: cell.item.id,
+                    label: cell.item.labelCode,
+                    /** The plate, as people look for it on the rack. */
+                    object: objectText(cell.item.id),
+                  },
           })),
           flow: safekeeping.weeklyFlow({
             warehouseId,
@@ -648,11 +704,10 @@ const safekeepingOperations = (
   return {
     ...itemOps,
     ...handwritten,
-    ...operationTable(
-      world,
-      "safekeeping",
-      storageOperations(world, warehouse)
-    ),
+    ...operationTable(world, "safekeeping", {
+      ...storageOperations(world, warehouse, kept),
+      ...kept.operations(tire as never),
+    }),
   };
 };
 

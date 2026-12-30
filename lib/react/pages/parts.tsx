@@ -1,4 +1,6 @@
 import { formatQuantity, parseQuantity } from "@handijitcom/app-kit";
+import { calculateCommercialDocument } from "@handijitcom/domain-commercial-document";
+import type { LineInput } from "@handijitcom/domain-commercial-document";
 import { useVatRateHint } from "@handijitcom/app-kit/program-react";
 import {
   ListPage,
@@ -7,11 +9,9 @@ import {
   useNavigation,
   WriteFormDialog,
   WriteButton,
+  useTabState,
 } from "@handijitcom/app-kit/react";
-import {
-  DEFAULT_PARTS_TABS,
-  purchaseOrderStatus,
-} from "@handijitcom/engine-service-and-work-order";
+import { purchaseOrderStatus } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
   DataTable,
@@ -20,23 +20,26 @@ import {
   FormGridItem,
   formatDate,
   formatMoney,
+  formatPhone,
   Input,
-  Select,
+  MoneyInput,
   StatusBadge,
   toast,
   UIVariant,
 } from "@handijitcom/ui";
 import { moneyCell, selectCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import {
   Reference,
   sayError,
+  todayIso,
   useCellSave,
   useLoad,
   useOpen,
   useRows,
+  usePageTab,
   useService,
 } from "../kit";
 import type { Load, Page } from "../kit";
@@ -44,10 +47,16 @@ import { classLabel, useQualityClasses } from "../quality";
 import { ServiceRecordDialog } from "../record-dialog";
 import { correctionText, stockCell, useStockCount } from "../stock-count";
 import { ListFilter } from "../list-filter";
+import { RowActions } from "../row-parts";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { useQualityClassesSection } from "./settings-sections";
-import { useSuppliers } from "./contracts";
+import { SUPPLIER_EDITOR, SupplierField } from "./supplier-field";
+import { UnorderedGoodsDialog } from "./unordered-goods";
+import { owedText, SUPPLIER_FIELDS } from "./supplier";
+import type { Supplier } from "./supplier";
+import { partsTabsOf } from "../views";
+import { amountText, filledColumns } from "./job-columns";
 import { MORE_PART_FIELDS } from "./part";
 import type { ServiceRoute } from "../routes";
 import { ModelPriceDialog, ModelPricesTable } from "./model-prices";
@@ -70,12 +79,20 @@ type Product = {
   readonly quality_class: string | null;
   /** What the shop holds of it (`Qty4`); null for a card that keeps no stock. */
   readonly on_hand: number | null;
+  /** What it is worth at its average cost (kuruş). */
+  readonly stock_value: number | null;
+  /** The day one was last given to a job or sold. */
+  readonly last_used: string | null;
+  readonly min_stock: number | null;
+  readonly shelf: string | null;
   /** `serial` and `lot` cards change with their numbers, not by hand. */
   readonly tracking: string;
 };
 
 type ToOrder = readonly {
+  /** The parts' own supplier, by its account and its name. */
   readonly supplier: string | null;
+  readonly name: string | null;
   readonly lines: readonly {
     readonly line: string;
     readonly workOrder: string;
@@ -108,6 +125,9 @@ type OrderLines = {
     readonly product: string;
     readonly quantity: number;
     readonly received: number;
+    /** What one costs without VAT, as ordered (`Price4`), and its VAT rate. */
+    readonly unitPrice: number;
+    readonly vatRate: LineInput["vatRate"];
     readonly tracking: string;
   }[];
   /** The order's goods receipts (Mal kabul). */
@@ -132,6 +152,7 @@ const PRODUCT_FIELDS = [
   "unit",
   "purchase_price",
   "sale_price",
+  "opening_stock",
   "min_stock",
   "shelf",
   "supplier",
@@ -176,8 +197,8 @@ const TAB_LABELS: Readonly<Record<string, string>> = {
   packages: "Montaj paketleri",
   movements: "Stok hareketleri",
   "to-order": "Sipariş edilecekler",
-  orders: "Tedarikçi siparişleri",
-  receive: "Mal kabul",
+  orders: "Siparişler",
+  suppliers: "Tedarikçiler",
 };
 
 /** A part's quality class and its own support days (`profile.qualityClasses`). */
@@ -204,12 +225,15 @@ const priceCell = (
       save(row, { [field]: kurus === null ? null : toPrice4(kurus) }),
   });
 
+/** What a card opened on Tedarikçiler is. */
+const NEW_SUPPLIER = { kind: "supplier" } as const;
+
 /** Whether the card has no purchase price yet (blank, or 0). */
 const hasNoPrice = (row: Product): boolean => (row.purchase_price ?? 0) === 0;
 
 /**
  * Parça ve stok (ListPage): the parts and services, the parts the work orders wait for (ordered
- * from their suppliers in one step), the suppliers' orders and the goods to receive.
+ * from their suppliers in one step) and the suppliers' orders, each received where it is listed.
  */
 const PartsPage = ({
   tab: initial,
@@ -224,9 +248,13 @@ const PartsPage = ({
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
-  const tabs = profile.partsTabs ?? DEFAULT_PARTS_TABS;
-  const [tab, setTab] = useState<string>(initial ?? tabs[0] ?? "products");
-  const [search, setSearch] = useState("");
+  const tabs = partsTabsOf(profile);
+  const [tab, setTab] = usePageTab(
+    { view: "parts" },
+    initial,
+    tabs[0] ?? "products"
+  );
+  const [search, setSearch] = useTabState("search", "");
   const [costMissing, setCostMissing] = useState(false);
   const [dialog, setDialog] = useState<
     | { kind: "product" }
@@ -234,6 +262,8 @@ const PartsPage = ({
     | { kind: "receive"; order: PurchaseOrder }
     | { kind: "model-price"; price?: ModelPrice }
     | { kind: "package" }
+    | { kind: "supplier" }
+    | { kind: "goods" }
     | null
   >(null);
   const hasModelPrices = tabs.includes("model-prices");
@@ -316,7 +346,7 @@ const PartsPage = ({
       hasModelPrices
         ? call<{ rows: readonly ModelPrice[]; total: number }>(
             "catalog.service.list",
-            { ...(search === "" ? {} : { search }), packages: false }
+            search === "" ? {} : { search }
           )
         : Promise.resolve({ rows: [] as readonly ModelPrice[], total: 0 }),
     [search, round, hasModelPrices]
@@ -332,10 +362,19 @@ const PartsPage = ({
         : Promise.resolve({ rows: [] as readonly Service[], total: 0 }),
     [search, round, hasPackages]
   );
-  const toOrderLines = (toOrder.data ?? []).flatMap((group) => group.lines);
-  const toReceive = orders.rows.filter(
-    (row) => row.status === "final" || row.status === "approved"
+  // Who the goods come from and what is owed them, the ones owed the most first.
+  const hasSuppliers = tabs.includes("suppliers");
+  const suppliers = useLoad(
+    () =>
+      hasSuppliers
+        ? call<Page<Supplier> & { readonly owed: number }>(
+            "parts.supplier.list",
+            { search, limit: 1000 }
+          )
+        : Promise.resolve({ rows: [] as Supplier[], total: 0, owed: 0 }),
+    [search, round, hasSuppliers]
   );
+  const toOrderLines = (toOrder.data ?? []).flatMap((group) => group.lines);
   const counts: Readonly<Record<string, number | null | undefined>> = {
     products: products.data?.total,
     "model-prices": modelPrices.data?.total,
@@ -343,7 +382,7 @@ const PartsPage = ({
     movements: movements.data?.total,
     "to-order": toOrder.data === null ? null : toOrderLines.length,
     orders: orders.data?.total,
-    receive: orders.data === null ? null : toReceive.length,
+    suppliers: suppliers.data?.total,
   };
   const current =
     tab === "products"
@@ -356,7 +395,9 @@ const PartsPage = ({
             ? movements
             : tab === "to-order"
               ? toOrder
-              : orders;
+              : tab === "suppliers"
+                ? suppliers
+                : orders;
   const isEmpty =
     tab === "products"
       ? products.rows.length === 0
@@ -368,9 +409,9 @@ const PartsPage = ({
             ? movements.rows.length === 0
             : tab === "to-order"
               ? toOrderLines.length === 0
-              : tab === "orders"
-                ? orders.rows.length === 0
-                : toReceive.length === 0;
+              : tab === "suppliers"
+                ? (suppliers.data?.rows.length ?? 0) === 0
+                : orders.rows.length === 0;
   const primary =
     tab === "to-order"
       ? {
@@ -390,16 +431,162 @@ const PartsPage = ({
               isNew: true,
               onClick: () => setDialog({ kind: "model-price" }),
             }
-          : {
-              label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
-              onClick: () => setDialog({ kind: "product" }),
-            };
+          : tab === "suppliers"
+            ? {
+                label: "Yeni tedarikçi",
+                isNew: true,
+                onClick: () => setDialog({ kind: "supplier" }),
+              }
+            : tab === "orders"
+              ? {
+                  // Goods bought over the counter have no order to be received on.
+                  label: "Gelen parçayı yaz",
+                  isNew: true,
+                  onClick: () => setDialog({ kind: "goods" }),
+                }
+              : {
+                  label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
+                  onClick: () => setDialog({ kind: "product" }),
+                };
+  // What it is, what is left of it and what it is worth, then where it stands and its last use.
+  const partColumns = filledColumns<Product>(products.rows, [
+    {
+      key: "name",
+      label: term("part"),
+      className: "hd-service-name",
+      isAlwaysVisible: true,
+      render: (row) => (
+        <Reference text={row.name} onOpen={open("part", row.id)} />
+      ),
+    },
+    {
+      key: "code",
+      label: "Kod",
+      className: "hd-service-nowrap",
+      render: (row) => row.code,
+      edit: textCell({
+        value: (row) => row.code,
+        onSave: (row, code) =>
+          code === "" ? "Kodu yazın." : save(row, { code }),
+      }),
+    },
+    {
+      key: "stock",
+      label: "Stok",
+      isNumeric: true,
+      render: (row) =>
+        row.on_hand === null ? (
+          "–"
+        ) : row.on_hand <= 0 ? (
+          <StatusBadge tone="danger">
+            {formatQuantity(row.on_hand as never, 2, row.unit)}
+          </StatusBadge>
+        ) : row.on_hand < (row.min_stock ?? 0) ? (
+          <StatusBadge tone="warning">
+            {formatQuantity(row.on_hand as never, 2, row.unit)}
+          </StatusBadge>
+        ) : (
+          formatQuantity(row.on_hand as never, 2, row.unit)
+        ),
+      edit: stockCell<Product>(
+        (row) =>
+          row.on_hand === null || row.tracking !== "none"
+            ? null
+            : { product: row.id, seen: row.on_hand, unit: row.unit },
+        stock.save
+      ),
+    },
+    {
+      key: "min_stock",
+      label: "Kritik sınır",
+      isNumeric: true,
+      isFilled: (row) => row.min_stock !== null,
+      render: (row) =>
+        row.min_stock === null
+          ? "–"
+          : formatQuantity(row.min_stock as never, 2, row.unit),
+    },
+    {
+      key: "cost",
+      label: "Alış fiyatı",
+      isNumeric: true,
+      render: (row) =>
+        hasNoPrice(row)
+          ? ""
+          : row.cost_missing
+            ? `${moneyOfPrice(row.purchase_price)} · eldeki stok fiyatsız`
+            : moneyOfPrice(row.purchase_price),
+      edit: priceCell("purchase_price", save),
+    },
+    {
+      key: "price",
+      label: "Satış fiyatı",
+      // Empty for a part without a price: numeric, not a bare amount.
+      isNumeric: true,
+      render: (row) => moneyOfPrice(row.sale_price),
+      edit: priceCell("sale_price", save),
+    },
+    {
+      key: "stock_value",
+      label: "Stok değeri",
+      isMoney: true,
+      readOnly: "computed" as const,
+      render: (row) => amountText(row.stock_value),
+    },
+    {
+      key: "brand",
+      label: "Marka",
+      isFilled: (row) => row.brand !== null,
+      render: (row) => row.brand,
+      edit: textCell({
+        placeholder: "Marka yazın",
+        value: (row) => row.brand ?? "",
+        onSave: (row, brand) => save(row, { brand: brand || null }),
+      }),
+    },
+    ...(hasQuality
+      ? [
+          {
+            key: "quality",
+            label: "Kalite sınıfı",
+            render: (row: Product) => classLabel(classes, row.quality_class),
+            edit: selectCell<Product, string>({
+              options: classes.map((each) => ({
+                value: each.code,
+                label: each.label,
+              })),
+              value: (row) => row.quality_class,
+              onSave: (row, quality) => save(row, { quality_class: quality }),
+            }),
+          },
+        ]
+      : []),
+    {
+      key: "shelf",
+      label: "Raf",
+      className: "hd-service-nowrap",
+      isFilled: (row) => row.shelf !== null,
+      render: (row) => row.shelf ?? "–",
+    },
+    {
+      key: "last_used",
+      label: "Son kullanıldığı gün",
+      isFilled: (row) => row.last_used !== null,
+      render: (row) =>
+        row.last_used === null ? "–" : formatDate(row.last_used),
+    },
+  ]);
   const orderColumns = [
     {
       key: "number",
       label: "No",
       isAlwaysVisible: true,
-      render: (row: PurchaseOrder) => row.number ?? "Taslak",
+      render: (row: PurchaseOrder) => (
+        <Reference
+          text={row.number ?? "Taslak"}
+          onOpen={open("purchase-order", row.id)}
+        />
+      ),
     },
     {
       key: "supplier",
@@ -407,7 +594,7 @@ const PartsPage = ({
       render: (row: PurchaseOrder) => (
         <Reference
           text={row.party_name}
-          onOpen={open("customer", row.account)}
+          onOpen={open("supplier", row.account)}
         />
       ),
     },
@@ -437,7 +624,64 @@ const PartsPage = ({
       readOnly: "final" as const,
       render: (row: PurchaseOrder) => formatMoney(row.payable),
     },
+    {
+      key: "receive",
+      label: "İşlem",
+      render: (row: PurchaseOrder) =>
+        // Its goods are still to come.
+        row.status === "final" || row.status === "approved" ? (
+          <RowActions
+            of={row.number ?? "Taslak"}
+            actions={[
+              {
+                label: "Teslim al",
+                onPress: () => setDialog({ kind: "receive", order: row }),
+              },
+            ]}
+          />
+        ) : null,
+    },
   ];
+  const supplierColumns = filledColumns<Supplier>(suppliers.data?.rows ?? [], [
+    {
+      key: "name",
+      label: "Tedarikçi",
+      className: "hd-service-name",
+      isAlwaysVisible: true,
+      render: (row) => (
+        <Reference text={row.name} onOpen={open("supplier", row.id)} />
+      ),
+    },
+    {
+      key: "phone",
+      label: "Telefon",
+      className: "hd-service-nowrap",
+      isFilled: (row) => row.phone !== "",
+      render: (row) => (row.phone === "" ? "–" : formatPhone(row.phone)),
+    },
+    {
+      key: "lastGoods",
+      label: "Son mal kabul",
+      isFilled: (row) => row.lastGoods !== null,
+      render: (row) =>
+        row.lastGoods === null ? "–" : formatDate(row.lastGoods),
+    },
+    {
+      key: "paid",
+      label: "Ödenen",
+      isMoney: true,
+      readOnly: "computed" as const,
+      render: (row) => amountText(row.paid),
+    },
+    {
+      key: "owed",
+      label: "Borcumuz",
+      isMoney: true,
+      readOnly: "computed" as const,
+      isAlwaysVisible: true,
+      render: (row) => amountText(row.owed),
+    },
+  ]);
   return (
     <>
       <ListPage
@@ -501,7 +745,9 @@ const PartsPage = ({
               ? "Model ya da onarım"
               : tab === "packages"
                 ? "Paket adı"
-                : "Ad, kod ya da tedarikçi",
+                : tab === "suppliers"
+                  ? "Tedarikçinin adı"
+                  : "Ad, kod ya da tedarikçi",
         }}
         isLoading={current.isLoading && current.data === null}
         {...("foot" in current ? current.foot : {})}
@@ -548,17 +794,25 @@ const PartsPage = ({
                       title: "Sipariş edilecek parça yok.",
                       description: `Stokta olmayan parça ${term("workOrder.dat").toLocaleLowerCase("tr-TR")} yazılınca burada listelenir.`,
                     }
-                  : tab === "receive"
+                  : tab === "suppliers"
                     ? {
-                        title: "Gelmesi beklenen sipariş yok.",
+                        title: "Henüz tedarikçi yok.",
                         description:
-                          "Verilen siparişler gelince burada teslim alınır.",
+                          "Parça aldığınız yerleri ekleyin; mal kabul edince borcunuz burada görünür, ödeyince düşer.",
+                        action: {
+                          label: "Yeni tedarikçi",
+                          onClick: () => setDialog({ kind: "supplier" }),
+                        },
                       }
                     : tab === "orders"
                       ? {
-                          title: "Tedarikçi siparişi yok.",
+                          title: "Henüz sipariş yok.",
                           description:
-                            "Sipariş edilecekler sekmesinden sipariş verin.",
+                            "Sipariş edilecekler sekmesinden verdiğiniz sipariş burada durur; gelince Teslim al’a basın. Siparişsiz geleni Gelen parçayı yaz ile girin.",
+                          action: {
+                            label: "Gelen parçayı yaz",
+                            onClick: () => setDialog({ kind: "goods" }),
+                          },
                         }
                       : {
                           title: "Henüz parça yok.",
@@ -572,6 +826,11 @@ const PartsPage = ({
         }
         testId="parts"
       >
+        {tab === "suppliers" && (suppliers.data?.owed ?? 0) > 0 ? (
+          <p className="hd-service-line__note">
+            {`Tedarikçilere toplam ${owedText(suppliers.data?.owed ?? 0)}.`}
+          </p>
+        ) : null}
         {tab === "products" && isLow ? (
           <ListFilter group="Stok" label="Azalan parça" onRemove={showAll} />
         ) : null}
@@ -587,6 +846,16 @@ const PartsPage = ({
             reload={modelPrices.reload}
             onOpen={(row) => setDialog({ kind: "model-price", price: row })}
           />
+        ) : tab === "suppliers" ? (
+          <DataTable<Supplier>
+            label="Tedarikçiler"
+            rows={suppliers.data?.rows ?? []}
+            getRowKey={(row) => row.id}
+            onRowActivate={(row) =>
+              navigation.navigate({ view: "supplier", id: row.id })
+            }
+            columns={supplierColumns}
+          />
         ) : tab === "products" ? (
           <DataTable<Product>
             label={term("part.plural")}
@@ -596,98 +865,7 @@ const PartsPage = ({
             onRowActivate={(row) =>
               navigation.navigate({ view: "part", id: row.id })
             }
-            columns={[
-              {
-                key: "code",
-                label: "Kod",
-                render: (row) => row.code,
-                edit: textCell({
-                  value: (row) => row.code,
-                  onSave: (row, code) =>
-                    code === "" ? "Kodu yazın." : save(row, { code }),
-                }),
-              },
-              {
-                key: "name",
-                label: "Ad",
-                isAlwaysVisible: true,
-                render: (row) => row.name,
-              },
-              {
-                key: "brand",
-                label: "Marka",
-                render: (row) => row.brand,
-                edit: textCell({
-                  placeholder: "Marka yazın",
-                  value: (row) => row.brand ?? "",
-                  onSave: (row, brand) => save(row, { brand: brand || null }),
-                }),
-              },
-              ...(hasQuality
-                ? [
-                    {
-                      key: "quality",
-                      label: "Kalite sınıfı",
-                      render: (row: Product) =>
-                        classLabel(classes, row.quality_class),
-                      edit: selectCell<Product, string>({
-                        options: classes.map((each) => ({
-                          value: each.code,
-                          label: each.label,
-                        })),
-                        value: (row) => row.quality_class,
-                        onSave: (row, quality) =>
-                          save(row, { quality_class: quality }),
-                      }),
-                    },
-                  ]
-                : []),
-              {
-                key: "stock",
-                label: "Stok",
-                isNumeric: true,
-                render: (row) =>
-                  row.on_hand === null
-                    ? "–"
-                    : formatQuantity(row.on_hand as never, 2, row.unit),
-                edit: stockCell<Product>(
-                  (row) =>
-                    row.on_hand === null || row.tracking !== "none"
-                      ? null
-                      : {
-                          product: row.id,
-                          seen: row.on_hand,
-                          unit: row.unit,
-                        },
-                  stock.save
-                ),
-              },
-              {
-                key: "price",
-                label: "Satış fiyatı",
-                // Empty for a part without a price: numeric, not a bare amount.
-                isNumeric: true,
-                render: (row) => moneyOfPrice(row.sale_price),
-                edit: priceCell("sale_price", save),
-              },
-              ...(costMissing || missingCount > 0
-                ? [
-                    {
-                      key: "cost",
-                      label: "Alış fiyatı",
-                      isNumeric: true,
-                      isAlwaysVisible: true,
-                      render: (row: Product) =>
-                        hasNoPrice(row)
-                          ? ""
-                          : row.cost_missing
-                            ? `${moneyOfPrice(row.purchase_price)} · eldeki stok fiyatsız`
-                            : moneyOfPrice(row.purchase_price),
-                      edit: priceCell("purchase_price", save),
-                    },
-                  ]
-                : []),
-            ]}
+            columns={partColumns}
           />
         ) : tab === "movements" ? (
           <DataTable<Movement>
@@ -773,6 +951,8 @@ const PartsPage = ({
               },
               {
                 key: "description",
+                isWrapped: true,
+                className: "hd-service-words",
                 label: term("part"),
                 isAlwaysVisible: true,
                 render: (row) => (
@@ -793,15 +973,12 @@ const PartsPage = ({
           />
         ) : (
           <DataTable<PurchaseOrder>
-            label={tab === "receive" ? "Mal kabul" : "Tedarikçi siparişleri"}
-            rows={tab === "receive" ? toReceive : orders.rows}
+            label="Siparişler"
+            rows={orders.rows}
             getRowKey={(row) => row.id}
-            // An order opens its page; on Mal kabul, a row is received at once.
-            onRowActivate={(row) => {
-              if (tab === "orders")
-                navigation.navigate({ view: "purchase-order", id: row.id });
-              else setDialog({ kind: "receive", order: row });
-            }}
+            onRowActivate={(row) =>
+              navigation.navigate({ view: "purchase-order", id: row.id })
+            }
             columns={orderColumns}
           />
         )}
@@ -814,7 +991,25 @@ const PartsPage = ({
           }
           more={MORE_PART_FIELDS}
           hints={{ vat_rate: vatHint }}
+          editors={SUPPLIER_EDITOR}
           title={`Yeni ${term("part").toLocaleLowerCase("tr-TR")}`}
+          onClose={() => setDialog(null)}
+          onSaved={reload}
+        />
+      ) : null}
+      {dialog?.kind === "supplier" ? (
+        <ServiceRecordDialog
+          record="account"
+          fields={SUPPLIER_FIELDS}
+          more={SUPPLIER_FIELDS.slice(2)}
+          initial={NEW_SUPPLIER}
+          title="Yeni tedarikçi"
+          onClose={() => setDialog(null)}
+          onSaved={reload}
+        />
+      ) : null}
+      {dialog?.kind === "goods" ? (
+        <UnorderedGoodsDialog
           onClose={() => setDialog(null)}
           onSaved={reload}
         />
@@ -833,6 +1028,7 @@ const PartsPage = ({
         <ModelPriceDialog
           {...(dialog.price === undefined ? {} : { price: dialog.price })}
           classes={classes}
+          others={modelPrices.data?.rows ?? []}
           onClose={() => setDialog(null)}
           onSaved={reload}
         />
@@ -843,8 +1039,7 @@ const PartsPage = ({
           read={toOrder}
           onClose={() => setDialog(null)}
           onOrdered={() => {
-            // The goods to receive next; a program without that tab follows its orders.
-            setTab(tabs.includes("receive") ? "receive" : "orders");
+            setTab("orders");
             reload();
           }}
         />
@@ -878,7 +1073,6 @@ const OrderDialog = ({
 }): ReactElement => {
   const { call } = useService();
   const open = useOpen();
-  const { options: suppliers, load: suppliersRead } = useSuppliers();
   // Picked here; a line nobody touched goes to its card's supplier.
   const [picked, setPicked] = useState<Readonly<Record<string, string | null>>>(
     {}
@@ -893,7 +1087,9 @@ const OrderDialog = ({
   };
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
-  const lines = groups.flatMap((group) => group.lines);
+  const lines = groups.flatMap((group) =>
+    group.lines.map((line) => ({ ...line, supplierName: group.name }))
+  );
   const submit = async (): Promise<void> => {
     const items = lines.flatMap((line) => {
       const supplier = chosen[line.line];
@@ -936,7 +1132,7 @@ const OrderDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
-      reads={[read, suppliersRead]}
+      reads={[read]}
       size="standard"
       testId="order-dialog"
     >
@@ -956,11 +1152,9 @@ const OrderDialog = ({
               }
             >
               {(props) => (
-                <Select<string>
+                <SupplierField
                   id={props.id}
-                  label="Tedarikçi"
-                  placeholder="Tedarikçi seçin"
-                  options={[...suppliers]}
+                  selectedName={line.supplierName ?? undefined}
                   value={chosen[line.line] ?? null}
                   onChange={(value) =>
                     setPicked({ ...picked, [line.line]: value })
@@ -975,7 +1169,10 @@ const OrderDialog = ({
   );
 };
 
-/** Mal kabul (FormDialog 640): the quantities that came (all by default), and serials if tracked. */
+/**
+ * Mal kabul (FormDialog 640): the quantities that came (all by default) at what they cost, and
+ * serials if tracked. What they come to is owed to the supplier.
+ */
 const ReceiveDialog = ({
   order,
   onClose,
@@ -997,25 +1194,52 @@ const ReceiveDialog = ({
   const quantityOf = (line: OrderLines["lines"][number]): string =>
     typed[line.id] ??
     formatQuantity(Math.max(0, line.quantity - line.received) as never, 2);
+  // What one costs, as typed; a line nobody touched costs what it was ordered at.
+  const [prices, setPrices] = useState<Readonly<Record<string, number | null>>>(
+    {}
+  );
+  const priceOf = (line: OrderLines["lines"][number]): number | null =>
+    line.id in prices
+      ? (prices[line.id] ?? null)
+      : line.unitPrice === 0
+        ? null
+        : toKurus(line.unitPrice);
+  /** A price nobody changed goes as it was ordered, to its last digit. */
+  const unitPriceOf = (line: OrderLines["lines"][number]): number =>
+    line.id in prices ? toPrice4(prices[line.id] ?? 0) : line.unitPrice;
+  const came = lines.flatMap((line) => {
+    const quantity = parseQuantity(quantityOf(line));
+    return quantity === null || quantity <= 0 ? [] : [{ line, quantity }];
+  });
+  const priced = came.filter(({ line }) => unitPriceOf(line) > 0);
+  const owed =
+    priced.length === 0
+      ? 0
+      : calculateCommercialDocument({
+          date: todayIso(),
+          lines: priced.map(({ line, quantity }) => ({
+            description: line.description,
+            quantity,
+            unitPrice: unitPriceOf(line) as never,
+            vatRate: line.vatRate,
+          })),
+        }).totals.payable;
   const [serials, setSerials] = useState<Readonly<Record<string, string>>>({});
   const [document, setDocument] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const submit = async (): Promise<void> => {
-    const items = lines.flatMap((line) => {
-      const quantity = parseQuantity(quantityOf(line));
-      if (quantity === null || quantity <= 0) return [];
+    const items = came.map(({ line, quantity }) => {
       const extra = (serials[line.id] ?? "").trim();
-      return [
-        {
-          line: line.id,
-          quantity,
-          ...(line.tracking === "serial"
-            ? { serials: extra.split(/[\s,]+/).filter(Boolean) }
-            : {}),
-          ...(line.tracking === "lot" && extra !== "" ? { lot: extra } : {}),
-        },
-      ];
+      return {
+        line: line.id,
+        quantity,
+        unitPrice: unitPriceOf(line),
+        ...(line.tracking === "serial"
+          ? { serials: extra.split(/[\s,]+/).filter(Boolean) }
+          : {}),
+        ...(line.tracking === "lot" && extra !== "" ? { lot: extra } : {}),
+      };
     });
     if (items.length === 0) {
       setError("Gelen miktarı yazın.");
@@ -1030,7 +1254,11 @@ const ReceiveDialog = ({
           ? {}
           : { supplierDocument: document.trim() }),
       });
-      toast.success("Mal kabul yapıldı; bekleyen işlere ayrıldı.");
+      toast.success(
+        owed === 0
+          ? "Mal kabul yapıldı; bekleyen işlere ayrıldı."
+          : `Mal kabul yapıldı; bekleyen işlere ayrıldı. ${order.party_name} için ${formatMoney(owed)} borç yazıldı.`
+      );
       onReceived();
     } catch (cause) {
       setError(sayError(cause));
@@ -1053,51 +1281,77 @@ const ReceiveDialog = ({
     >
       <FormGrid>
         {lines.map((line) => (
-          <FormGridItem span={12} key={line.id}>
-            <Field
-              label={
-                <>
-                  <Reference
-                    text={line.description}
-                    onOpen={open("part", line.product)}
-                  />{" "}
-                  (gelen miktar)
-                </>
-              }
-            >
-              {(props) => (
-                <Input
-                  {...props}
-                  inputMode="decimal"
-                  value={quantityOf(line)}
-                  onChange={(event) =>
-                    setTyped({
-                      ...typed,
-                      [line.id]: event.target.value,
-                    })
-                  }
-                />
-              )}
-            </Field>
-            {line.tracking === "none" ? null : (
+          <Fragment key={line.id}>
+            <FormGridItem span={6}>
               <Field
                 label={
-                  line.tracking === "serial" ? "Seri numaraları" : "Parti no"
+                  <>
+                    <Reference
+                      text={line.description}
+                      onOpen={open("part", line.product)}
+                    />{" "}
+                    (gelen miktar)
+                  </>
                 }
               >
                 {(props) => (
                   <Input
                     {...props}
-                    value={serials[line.id] ?? ""}
+                    inputMode="decimal"
+                    value={quantityOf(line)}
                     onChange={(event) =>
-                      setSerials({ ...serials, [line.id]: event.target.value })
+                      setTyped({ ...typed, [line.id]: event.target.value })
                     }
                   />
                 )}
               </Field>
+            </FormGridItem>
+            <FormGridItem span={6}>
+              <Field label="Alış fiyatı (tanesi, KDV hariç)">
+                {(props) => (
+                  <MoneyInput
+                    {...props}
+                    minorDigits={2}
+                    currency="TL"
+                    value={priceOf(line)}
+                    onChange={(value) =>
+                      setPrices({ ...prices, [line.id]: value })
+                    }
+                  />
+                )}
+              </Field>
+            </FormGridItem>
+            {line.tracking === "none" ? null : (
+              <FormGridItem span={12}>
+                <Field
+                  label={
+                    line.tracking === "serial" ? "Seri numaraları" : "Parti no"
+                  }
+                >
+                  {(props) => (
+                    <Input
+                      {...props}
+                      value={serials[line.id] ?? ""}
+                      onChange={(event) =>
+                        setSerials({
+                          ...serials,
+                          [line.id]: event.target.value,
+                        })
+                      }
+                    />
+                  )}
+                </Field>
+              </FormGridItem>
             )}
-          </FormGridItem>
+          </Fragment>
         ))}
+        <FormGridItem span={12}>
+          <p className="hd-service-line__note" data-testid="receive-debt">
+            {owed === 0
+              ? "Alış fiyatı yazılmadığı için tedarikçiye borç yazılmaz."
+              : `${order.party_name} için ${formatMoney(owed)} borç yazılacak (KDV dahil).${priced.length < came.length ? " Fiyatı yazılmayan parçalar bu tutarda yok." : ""}`}
+          </p>
+        </FormGridItem>
         <FormGridItem span={12}>
           <WriteButton
             isWrite={false}

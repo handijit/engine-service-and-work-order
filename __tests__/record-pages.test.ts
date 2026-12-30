@@ -93,6 +93,7 @@ const PAGES: readonly Read[] = [
   [DOCUMENTS("purchase_order"), "parts.purchase-order:get", bare],
   [DOCUMENTS("purchase_order"), "parts.purchaseOrder.lines", by("id")],
   [DOCUMENTS("sales_invoice"), "billing.invoice:get", bare],
+  [DOCUMENTS("sales_invoice"), "billing.invoice.lines", by("invoice")],
   [PARTS, "catalog.product:get", bare],
   [STAFF, "staff.employee:get", bare],
 ];
@@ -314,5 +315,5 @@ test(
     file.close();
     world.close();
   },
-  4 * SLOW
+  8 * SLOW
 );

@@ -11,6 +11,7 @@ import { TREASURY_TEXTS } from "@handijitcom/domain-treasury";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
+import { workText } from "@handijitcom/engine-kit/sqlite";
 import { formatLira } from "@handijitcom/tr";
 
 import { discountOn, percentOff, wholeOf } from "./order-amount";
@@ -87,7 +88,15 @@ type StatementLine = {
    * fee's accrual line).
    */
   readonly document:
-    "workOrder" | "collection" | "opening" | "contract" | "charge";
+    | "workOrder"
+    | "collection"
+    | "opening"
+    | "contract"
+    | "charge"
+    // A supplier's: the order its goods came on, goods written by hand, a part sent back.
+    | "goods"
+    | "bought"
+    | "part";
   /** The document's id (the account's own for the devir). */
   readonly documentId: string;
   /** The document as its row names it ("IE000041 · Fatura SFT…", "Tahsilat · Nakit · TH-…", "Devir"). */
@@ -192,6 +201,9 @@ type Debts = {
     accountId: string,
     params: Readonly<Record<string, unknown>>
   ) => { tables: DataTable[] };
+  /** The same two of a supplier's account, as what we owe it. */
+  readonly supplierData: Debts["statementData"];
+  readonly supplierTable: Debts["statementTable"];
 };
 
 /**
@@ -410,6 +422,15 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       WHERE credit_id = ? AND debit_id = ? AND reversal_of IS NULL AND reversed_by IS NULL`
   );
 
+  /** What an earlier version closed with a payment of a job, of the customer's other debts. */
+  const earlierMatches = db.prepare(
+    `SELECT a.debit_id AS movementId, SUM(a.amount) AS amount FROM party_allocation a
+      WHERE a.credit_id = ? AND EXISTS (SELECT 1 FROM service_earlier_match e
+          WHERE e.credit_id = a.credit_id AND e.debit_id = a.debit_id)
+        AND a.reversal_of IS NULL AND a.reversed_by IS NULL
+      GROUP BY a.debit_id`
+  );
+
   /** What was given back of an order's money: its own payments close it before its debt. */
   const givenBack = db.prepare(
     `SELECT p.id AS id, COALESCE(o.open_amount, 0) AS open
@@ -437,6 +458,12 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       })),
     ];
     for (const credit of ownCredits(order)) {
+      const kept = earlierMatches.all(credit.id) as {
+        movementId: MovementId;
+        amount: never;
+      }[];
+      const free =
+        credit.amount - kept.reduce((sum, { amount }) => sum + amount, 0);
       const here = debts.map(
         ({ id }) => (closedBy.get(credit.id, id) as { amount: number }).amount
       );
@@ -448,11 +475,11 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         (debt, index) => !debt.isRefund && (here[index] as number) > 0
       );
       if (
-        Math.min(credit.amount, closed + open) === closed &&
+        Math.min(free, closed + open) === closed &&
         !(isRefundOpen && closesDebt)
       )
         continue;
-      let left = credit.amount;
+      let left = free;
       const plan = debts.map((debt, index) => {
         const room = debt.open + (here[index] as number);
         const amount = Math.min(left, room);
@@ -460,10 +487,10 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         debt.open = room - amount;
         return { movementId: debt.id as MovementId, amount: amount as never };
       });
-      ledger.reallocate(
-        credit.id as MovementId,
-        plan.filter(({ amount }) => amount > 0)
-      );
+      ledger.reallocate(credit.id as MovementId, [
+        ...kept,
+        ...plan.filter(({ amount }) => amount > 0),
+      ]);
     }
     ledger.settle(order.customerAccountId as AccountId);
   };
@@ -742,13 +769,15 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
           row,
         ])
       );
-    const payments = read<{
+    type Payment = {
       id: string;
+      kind: string;
       method: string | null;
       job: string | null;
-    }>(
+    };
+    const payments = read<Payment>(
       rows.map(({ documentId }) => documentId),
-      `SELECT id, method, CASE source_type WHEN '${WORK_ORDER_TYPE}' THEN source_id END AS job
+      `SELECT id, kind, method, CASE source_type WHEN '${WORK_ORDER_TYPE}' THEN source_id END AS job
          FROM treasury_movement WHERE id IN (SELECT value FROM json_each(?1))`
     );
     const jobs = rows
@@ -760,11 +789,11 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
          FROM workorder_work_order w JOIN asset_object o ON o.id = w.object_id
         WHERE w.id IN (SELECT value FROM json_each(?1))`
     );
-    const charges = read<{ id: string; description: string | null }>(
+    const charges = read<{ id: string; description: string }>(
       rows
         .filter(({ documentType }) => documentType === CHARGE_SOURCE)
         .map(({ id }) => id),
-      `SELECT id, description FROM party_movement WHERE id IN (SELECT value FROM json_each(?1))`
+      `SELECT id, COALESCE(description, '') AS description FROM party_movement WHERE id IN (SELECT value FROM json_each(?1))`
     );
     const aboutOf = (job: string | null): StatementLine["about"] => {
       const object = job === null ? undefined : objects.get(job);
@@ -774,9 +803,12 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     };
     return {
       payment: (id: string) => {
-        const method = payments.get(id)?.method ?? null;
+        // Every other row is a payment: its movement stays, taken back or not.
+        const { method, job, kind } = payments.get(id) as Payment;
         return {
-          about: aboutOf(payments.get(id)?.job ?? null),
+          about: aboutOf(job),
+          // Paid to a supplier ("Ödedim"), not given back to a customer.
+          isPaid: kind === "payment",
           method:
             method === null
               ? ""
@@ -787,7 +819,8 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
       },
       about: aboutOf,
       work: jobWork(world)(jobs),
-      charge: (id: string) => charges.get(id)?.description ?? "",
+      charge: (id: string) =>
+        (charges.get(id) as { description: string }).description,
     };
   };
 
@@ -828,10 +861,11 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         type,
         no: row.documentLabel,
         about: words.about(documentId),
-        description: `${words.work.get(documentId) ?? ""}${note}`.replace(
-          /^ · /,
-          ""
-        ),
+        description:
+          `${workText(words.work.get(documentId) ?? [])}${note}`.replace(
+            /^ · /,
+            ""
+          ),
       };
     }
     if (row.documentType === CHARGE_SOURCE) {
@@ -856,16 +890,27 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     const source =
       world.registry.statementSources.get(row.documentType)?.(documentId) ??
       null;
-    if (source !== null) return { ...source, about: null };
+    if (source !== null)
+      return {
+        ...source,
+        ...(row.isReversal === true
+          ? { type: texts.statementTakenBack.replace("{type}", source.type) }
+          : {}),
+        about: null,
+      };
     // Money given back to the customer (a refund of domain-treasury), a payment cancelled on a later
     // day, or a collection or a deposit (its receipt).
-    const { about, method } = words.payment(documentId);
+    const { about, method, isPaid } = words.payment(documentId);
     const isRefund = row.kind === "payment" && row.isReversal !== true;
-    const type = isRefund
-      ? texts.statementRefund
-      : row.isReversal === true
-        ? (PARTY_TEXTS.cancelledKinds.collection as string)
-        : texts.statementCollection;
+    const type = isPaid
+      ? row.isReversal === true
+        ? texts.statementTakenBack.replace("{type}", texts.statementPaid)
+        : texts.statementPaid
+      : isRefund
+        ? texts.statementRefund
+        : row.isReversal === true
+          ? (PARTY_TEXTS.cancelledKinds.collection as string)
+          : texts.statementCollection;
     const label =
       isRefund || row.isReversal === true
         ? `${type} ${row.documentLabel}`.trim()
@@ -933,9 +978,11 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     customer: { name: string; phone: string | null },
     params: Readonly<Record<string, unknown>>
   ) => {
-    const { read, period } = statementOf(accountId, params);
+    const { read, from, period } = statementOf(accountId, params);
     return {
       document: { title: "HESAP DÖKÜMÜ", subtitle: customer.name },
+      // From the first movement on there is nothing before it to carry.
+      isCarried: from !== undefined,
       customer,
       period,
       opening: balanceText(read.opening),
@@ -951,7 +998,90 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
         debit: read.rows.reduce((sum, row) => sum + row.debit, 0),
         credit: read.rows.reduce((sum, row) => sum + row.credit, 0),
       },
-      closing: balanceText(read.closing),
+      // The last word is the customer's: what they owe, what is theirs, or that nothing is left.
+      closingLabel: read.closing < 0 ? "Alacağınız" : "Toplam borcunuz",
+      closing: read.closing === 0 ? "Yok" : lira(Math.abs(read.closing)),
+    };
+  };
+  /** What we owe a supplier, over the same range: goods add to it, what is paid takes it down. */
+  const supplierData = (
+    accountId: string,
+    supplier: { name: string; phone: string | null },
+    params: Readonly<Record<string, unknown>>
+  ) => {
+    const { read, from, period } = statementOf(accountId, params);
+    const sum = (side: "debit" | "credit"): number =>
+      read.rows.reduce((all, row) => all + row[side], 0);
+    return {
+      document: { title: "HESAP DÖKÜMÜ", subtitle: supplier.name },
+      isCarried: from !== undefined,
+      customer: supplier,
+      period,
+      owed: {
+        opening: -read.opening,
+        rows: read.rows.map(
+          ({ date, type, no, description, debit, credit, balance }) => ({
+            date,
+            type,
+            no,
+            description,
+            bought: credit,
+            paid: -debit,
+            left: -balance,
+          })
+        ),
+        bought: sum("credit"),
+        paid: -sum("debit"),
+        closing: -read.closing,
+      },
+    };
+  };
+  const supplierTable = (
+    accountId: string,
+    params: Readonly<Record<string, unknown>>
+  ): { tables: DataTable[] } => {
+    const { read, from } = statementOf(accountId, params);
+    const amount = (kurus: number): number | null =>
+      kurus === 0 ? null : kurus / 100;
+    return {
+      tables: [
+        {
+          name: "Hesap dökümü",
+          columns: [
+            { header: "Tarih", kind: "date" },
+            { header: "Tür", width: 16 },
+            { header: "No", width: 16 },
+            { header: "Açıklama", width: 40 },
+            { header: "Tutar", kind: "money" },
+            { header: "Ödenen", kind: "money" },
+            { header: "Kalan", kind: "money" },
+          ],
+          rows: [
+            ...(from === undefined
+              ? []
+              : [
+                  [
+                    null,
+                    world.texts.statementCarried,
+                    null,
+                    null,
+                    null,
+                    null,
+                    -read.opening / 100,
+                  ],
+                ]),
+            ...read.rows.map((row) => [
+              new Date(`${row.date}T00:00:00.000Z`),
+              row.type,
+              row.no,
+              row.description,
+              amount(row.credit),
+              amount(-row.debit),
+              -row.balance / 100,
+            ]),
+          ],
+        },
+      ],
     };
   };
   const statementTable = (
@@ -1012,6 +1142,8 @@ const createDebts = (world: ServiceWorld, parts: DebtParts): Debts => {
     partOf,
     statementData,
     statementTable,
+    supplierData,
+    supplierTable,
     sync,
     orderDebt,
     settleOwn,

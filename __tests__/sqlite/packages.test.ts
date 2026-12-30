@@ -185,17 +185,25 @@ describe("Montaj paketleri", () => {
     setQuantity(order, pipeLine, 30_000);
     setQuantity(order, pipeLine, 50_000);
     expect(services()).toEqual([PACK, over(20_000)]);
+    // Two packages include twice of their parts; a quantity typed stays as it is.
+    const packLine = (): string =>
+      (lines(order).find((line) => line.kind === "service") as { id: string })
+        .id;
+    setQuantity(order, packLine(), 20_000);
+    expect(services()).toEqual([[PACK[0], 20_000, PACK[2]]]);
+    expect(lineOf(order, pipeLine)).toMatchObject({
+      quantity: 50_000,
+      included: 60_000,
+    });
+    expect(lineOf(order, bracketLine).quantity).toBe(20_000);
+    setQuantity(order, packLine(), 10_000);
+    expect(services()).toEqual([PACK, over(20_000)]);
+    expect(lineOf(order, bracketLine).quantity).toBe(10_000);
     remove(pipeLine);
     expect(services()).toEqual([PACK]);
-    // The service removed leaves its parts, and the labour was never touched.
-    remove(
-      (
-        lines(order).find((line) => line.kind === "service") as {
-          id: string;
-        }
-      ).id
-    );
-    expect(lines(order).map((line) => line.id)).toEqual([bracketLine]);
+    // The package removed takes its parts and what went over it along.
+    remove(packLine());
+    expect(lines(order)).toEqual([]);
   });
 
   it("brings a service's parts at their own price, kept with no package", () => {

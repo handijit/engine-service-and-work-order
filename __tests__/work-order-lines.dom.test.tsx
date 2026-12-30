@@ -30,6 +30,9 @@ import {
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({
@@ -158,8 +161,18 @@ const fill = async (
   label: string,
   value: string
 ): Promise<void> => {
-  const at = await cell(name);
-  await settle(() => fireEvent.click(at));
+  // A new row's next empty cell is open already.
+  const isOpen = (): boolean =>
+    screen.queryByRole("textbox", { name: label }) !== null;
+  await waitFor(() =>
+    expect(isOpen() || screen.queryByRole("button", { name }) !== null).toBe(
+      true
+    )
+  );
+  if (!isOpen()) {
+    const at = await cell(name);
+    await settle(() => fireEvent.click(at));
+  }
   const field = await screen.findByRole("textbox", { name: label });
   await settle(() => fireEvent.change(field, { target: { value } }));
   await settle(() => fireEvent.keyDown(field, { key: "Enter" }));
@@ -176,7 +189,7 @@ const leave = (): Promise<void> =>
 const choose = async (
   text: string,
   name: RegExp,
-  placeholder = "Ad ya da kodla arayın"
+  placeholder = "Parça seçin"
 ): Promise<void> => {
   const box = await screen.findByPlaceholderText(placeholder);
   await settle(() => fireEvent.change(box, { target: { value: text } }));
@@ -308,7 +321,7 @@ describe("a work order's parts and labour", () => {
       show(<WorkOrderPage id={order} />);
       const pick = async (text: string, name: RegExp): Promise<void> => {
         await add("service");
-        await choose(text, name, "Hizmet adıyla arayın");
+        await choose(text, name, "Hizmet seçin ya da yazın");
         await leave();
       };
       await pick("Fren", /Fren bakımı/);
@@ -342,7 +355,11 @@ describe("a work order's parts and labour", () => {
     async () => {
       show(<WorkOrderPage id={order} />);
       await add("service");
-      await choose("Kaput boyama", /Yazdığınız gibi/, "Hizmet adıyla arayın");
+      await choose(
+        "Kaput boyama",
+        /Yazdığınız gibi/,
+        "Hizmet seçin ya da yazın"
+      );
       await fill(/^Fiyat/, "Fiyat", "1,500");
       await leave();
       await waitFor(() =>
@@ -431,7 +448,7 @@ describe("a job's papers and its customer", () => {
     async () => {
       partLine(world, order, part, 10_000);
       show(<WorkOrderPage id={order} />);
-      expect(await papers()).toEqual(["Proforma hazırla"]);
+      expect(await papers()).toEqual(["Teklif (proforma) yazdır"]);
       cleanup();
       deliver(world, order);
       show(<WorkOrderPage id={order} />);
@@ -486,7 +503,10 @@ describe("a job's papers and its customer", () => {
       await papers();
       await settle(() =>
         fireEvent.click(
-          screen.getByRole("button", { name: "Proforma hazırla", hidden: true })
+          screen.getByRole("button", {
+            name: "Teklif (proforma) yazdır",
+            hidden: true,
+          })
         )
       );
       await waitFor(() => expect(printed).toHaveLength(2));
@@ -508,7 +528,7 @@ describe("a job's papers and its customer", () => {
         settle(() =>
           fireEvent.click(
             screen.getByRole("button", {
-              name: "Proforma hazırla",
+              name: "Teklif (proforma) yazdır",
               hidden: true,
             })
           )
@@ -616,9 +636,11 @@ describe("a job's one screen", () => {
     async () => {
       show(<WorkOrderPage id={order} />);
       await screen.findByTestId("job-bar");
-      const field = screen.getByLabelText("İşçilik");
+      const field = screen.getByRole("textbox", { name: "İşçilik" });
       await settle(() => field.focus());
       await settle(() => fireEvent.change(field, { target: { value: "750" } }));
+      // The sum says what is on the screen, before it is saved.
+      expect(bar()).toContain("750,00");
       const [settings] = screen
         .getAllByRole("link")
         .filter((each) => /Ayarlar/.test(each.textContent ?? ""));
@@ -749,10 +771,45 @@ describe("a job's one screen", () => {
       );
       await press("Teslim et", dialog);
       expect(dialog.textContent).toContain("Birini seçin.");
-      await pick("İndirim yap", dialog);
+      await pick("İskonto yap", dialog);
       await press("Teslim et", dialog);
       await waitFor(() => expect(status()).toBe("closed"));
       expect(moneyOf()).toMatchObject({ received: 150_000, remaining: 0 });
+    },
+    SLOW
+  );
+
+  it.each([true, false])(
+    "says beside the old invoice that its e-document is cancelled elsewhere, when it has one (%s)",
+    async (hasEDocument) => {
+      priced();
+      const [invoice] = deliver(world, order, { invoice: true }).invoices;
+      if (hasEDocument)
+        valueOf(
+          world.call("billing.invoice.eDocument", {
+            invoice,
+            number: "GIB2026000000042",
+            uuid: null,
+          })
+        );
+      const { version } = rowOf(world.call("workorder.work-order:get", order));
+      valueOf(
+        world.call("workorder.transition", {
+          id: order,
+          version,
+          transition: "reopen",
+        })
+      );
+      setLabour(world, order, { unitPrice: 15_000_000 });
+      show(<WorkOrderPage id={order} />);
+      await screen.findByTestId("job-bar");
+      await press("Teslim et");
+      const dialog = await openDialog("delivery-dialog");
+      expect(dialog.textContent).toMatch(/Eski fatura 1\.000,00/);
+      const warning = within(dialog).queryByText(
+        "Eski faturanın e-belgesi burada iptal edilmez; kesildiği yerde ayrıca iptal edin."
+      );
+      expect(warning !== null).toBe(hasEDocument);
     },
     SLOW
   );
@@ -783,7 +840,7 @@ describe("a job's one screen", () => {
       expect(screen.queryByRole("button", { name: "Tahsil et" })).toBeNull();
       await settle(() => fireEvent.click(back));
       const question = await openDialog("restore-job");
-      await pick("Para bende", question);
+      await pick("Bende", question);
       await press("İptali geri al", question);
       await waitFor(() => expect(status()).toBe("closed"));
       expect(moneyOf()).toMatchObject({ received: 40_000, remaining: 60_000 });

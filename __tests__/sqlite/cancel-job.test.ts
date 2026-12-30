@@ -532,6 +532,58 @@ describe("a payment typed wrong", () => {
   );
 
   it(
+    "stays its payer's when a job it closed in part goes to another customer",
+    () => {
+      const account = customer().id;
+      const order = job(account, 100_000);
+      deliver(world, order.id);
+      pay({ account, amount: 40_000 });
+      valueOf(step(order.id, "reopen", { reason: "Yanlış" }));
+      const other = customer("Can Su");
+      const move = (accept: string[] = []): unknown =>
+        world.call("workorder.change", {
+          workOrder: order.id,
+          account: other.id,
+          accept,
+        });
+      const asked = move() as { ok: boolean; details?: { accept: string } };
+      if (!asked.ok) valueOf(move([asked.details?.accept as string]));
+      expect(balanceOf(other.id)).toBe(100_000);
+      expect(balanceOf(account)).toBe(-40_000);
+    },
+    SLOW
+  );
+
+  it(
+    "counts what an earlier version gave back out of another till",
+    () => {
+      const order = job(customer().id, 100_000);
+      pay({ workOrder: order.id, amount: 100_000, ownFirst: true });
+      setLabour(world, order.id, { unitPrice: 8_000_000 });
+      refund(order.id, 20_000);
+      const bank = pay({
+        account: customer("X").id,
+        amount: 1,
+        method: "wire_transfer",
+        accept: ["over_debt"],
+      });
+      const file = writer(world);
+      file
+        .prepare(
+          `UPDATE treasury_movement SET account_id =
+             (SELECT account_id FROM treasury_movement WHERE id = ?) WHERE kind = 'refund'`
+        )
+        .run(bank.id);
+      file.close();
+      expect(moneyOf(order.id)).toMatchObject({
+        received: 80_000,
+        remaining: 0,
+      });
+    },
+    SLOW
+  );
+
+  it(
     "is named for what it was in Kasa hareketleri and in the day's report",
     () => {
       const order = job(customer().id, 50_000);
@@ -593,6 +645,31 @@ describe("Ödenmemiş", () => {
       });
       pay({ account: account.id, amount: 150_000 });
       expect(unpaid().total).toBe(0);
+    },
+    SLOW
+  );
+
+  it(
+    "lists what a cancelled job left with the shop among the deposits (R26)",
+    () => {
+      const account = customer();
+      const order = job(account.id, 200_000);
+      valueOf(
+        world.call("billing.deposit.take", {
+          workOrder: order.id,
+          amount: 30_000,
+          method: "cash",
+        })
+      );
+      valueOf(step(order.id, "cancel", { money: "kept" }));
+      expect(reportRows(world, "R26")).toEqual([
+        expect.objectContaining({
+          code: order.code,
+          deposit: 30_000,
+          unapplied: 30_000,
+          remaining: 0,
+        }),
+      ]);
     },
     SLOW
   );

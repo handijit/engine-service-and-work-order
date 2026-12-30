@@ -6,6 +6,7 @@ import {
   useLanding,
   useNavigation,
   WriteFormDialog,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   Button,
@@ -15,29 +16,31 @@ import {
   Field,
   FormGrid,
   FormGridItem,
+  formatDate,
   formatMoney,
   Input,
   MoneyInput,
   ReadOnlyValue,
-  Select,
   Textarea,
   toast,
   UIVariant,
 } from "@handijitcom/ui";
 import type { DataTableColumn } from "@handijitcom/ui";
-import { moneyCell, numberCell, selectCell } from "@handijitcom/ui/table-cells";
+import { moneyCell, numberCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import {
+  Reference,
   saveCell,
   sayError,
   useLoad,
+  useOpen,
   useService,
-  WholeNumberInput,
 } from "../kit";
 import { useSearch } from "../use-search";
-import type { Load, Page } from "../kit";
+import type { Page } from "../kit";
+import { filledColumns } from "./job-columns";
 import { rateOf, rateText, VAT_PROBLEM, VatField } from "./vat-field";
 import type { ServiceRoute } from "../routes";
 
@@ -85,26 +88,13 @@ const toPrice4 = (kurus: number): number => kurus * 100;
 const pieces = (qty4: number): string =>
   (qty4 / 10_000).toLocaleString("tr-TR");
 
-/** The work types a service is one of, by code. */
-const useWorkTypeOptions = (): {
-  readonly options: { value: string; label: string }[];
-  readonly load: Load<unknown>;
-} => {
-  const { call } = useService();
-  const load = useLoad(
-    () =>
-      call<Page<{ code: string; name: string }>>("workorder.type:list", {
-        limit: 200,
-      }),
-    []
-  );
-  return {
-    options: (load.data?.rows ?? []).map((row) => ({
-      value: row.code,
-      label: row.name,
-    })),
-    load,
-  };
+/** How often a service was done this month, what it came to and when it was done last. */
+type Figures = {
+  readonly id: string;
+  /** `Qty4`. */
+  readonly quantity: number;
+  readonly net: number;
+  readonly lastOn: string | null;
 };
 
 /** What a service's cell writes: its own value, the rest of the card as it is. */
@@ -145,8 +135,9 @@ const priceColumn = <Row extends Service>(
 const ServicesPage = (): ReactElement => {
   const { call, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const land = useLanding<ServiceRoute>();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const [round, setRound] = useState(0);
   const [isAdding, setAdding] = useState(false);
   const list = useLoad(
@@ -158,7 +149,11 @@ const ServicesPage = (): ReactElement => {
     [search, round]
   );
   const rows = list.data?.rows ?? [];
-  const { options: types } = useWorkTypeOptions();
+  const done = useLoad(
+    () => call<readonly Figures[]>("catalog.service.figures", {}),
+    [round]
+  );
+  const figures = new Map((done.data ?? []).map((each) => [each.id, each]));
   const save = useServiceSave(list.reload);
   return (
     <>
@@ -168,7 +163,7 @@ const ServicesPage = (): ReactElement => {
         search={{
           value: search,
           onChange: setSearch,
-          placeholder: "Hizmet adı ya da iş türü",
+          placeholder: "Hizmet adı ya da kodu",
         }}
         isLoading={list.isLoading && list.data === null}
         error={list.error}
@@ -178,7 +173,7 @@ const ServicesPage = (): ReactElement => {
         onClearFilter={() => setSearch("")}
         empty={{
           title: "Henüz hizmet yok.",
-          description: `Sık yaptığınız işleri fiyatı, süresi ve parçalarıyla ekleyin; ${lower("workOrder.dat")} listeden seçilir; kendi satırıyla Hizmetler’e, parçaları Parçalar’a eklenir.`,
+          description: `Sık yaptığınız işleri fiyatı ve parçalarıyla ekleyin; ${lower("workOrder.dat")} listeden seçilir; kendi satırıyla Hizmetler’e, parçaları Parçalar’a eklenir.`,
           action: { label: "Yeni hizmet", onClick: () => setAdding(true) },
         }}
         testId="services"
@@ -190,60 +185,57 @@ const ServicesPage = (): ReactElement => {
           onRowActivate={(row) =>
             navigation.navigate({ view: "service", id: row.id })
           }
-          columns={[
+          columns={filledColumns<Service>(rows, [
             {
               key: "name",
               label: "Ad",
+              className: "hd-service-name",
               isAlwaysVisible: true,
-              render: (row) => row.name,
+              render: (row) => (
+                <Reference text={row.name} onOpen={open("service", row.id)} />
+              ),
             },
-            // Drawn once a service has one; until then the form asks it.
-            ...(rows.some((row) => row.workType !== null)
-              ? [
-                  {
-                    key: "type",
-                    label: "İş türü",
-                    render: (row: Service) => row.workTypeName,
-                    edit: selectCell<Service, string>({
-                      options: types,
-                      placeholder: "Seçin",
-                      value: (row) => row.workType,
-                      onSave: (row, workType) => save(row, { workType }),
-                    }),
-                  },
-                ]
-              : []),
-            // Drawn once a service has one; until then the form asks it.
-            ...(rows.some((row) => row.workHours !== null)
-              ? [
-                  {
-                    key: "hours",
-                    label: "Süre",
-                    render: (row: Service) =>
-                      row.workHours === null
-                        ? null
-                        : `${String(row.workHours)} saat`,
-                    edit: numberCell<Service>({
-                      min: 1,
-                      max: 999,
-                      suffix: "saat",
-                      placeholder: "Süre yazın",
-                      value: (row) => row.workHours,
-                      onSave: (row, workHours) => save(row, { workHours }),
-                    }),
-                  },
-                ]
-              : []),
+            priceColumn(save),
             {
               key: "parts",
               label: "Parça",
+              isFilled: (row) => row.parts.length > 0,
               render: (row) =>
                 row.parts.length === 0
                   ? "–"
                   : `${String(row.parts.length)} parça`,
             },
-            priceColumn(save),
-          ]}
+            {
+              key: "times",
+              label: "Bu ay",
+              isNumeric: true,
+              isFilled: (row) => (figures.get(row.id)?.quantity ?? 0) !== 0,
+              render: (row) => {
+                const times = figures.get(row.id)?.quantity ?? 0;
+                return times === 0 ? "–" : `${pieces(times)} kez`;
+              },
+            },
+            {
+              key: "net",
+              label: "Bu ay tutarı (KDV hariç)",
+              isNumeric: true,
+              isFilled: (row) => (figures.get(row.id)?.net ?? 0) !== 0,
+              render: (row) => {
+                const net = figures.get(row.id)?.net ?? 0;
+                return net === 0 ? "–" : formatMoney(net);
+              },
+            },
+            {
+              key: "last",
+              label: "Son yapıldığı gün",
+              className: "hd-service-nowrap",
+              isFilled: (row) => (figures.get(row.id)?.lastOn ?? null) !== null,
+              render: (row) => {
+                const last = figures.get(row.id)?.lastOn ?? null;
+                return last === null ? "–" : formatDate(last);
+              },
+            },
+          ])}
         />
       </ListPage>
       {isAdding ? (
@@ -261,7 +253,7 @@ const ServicesPage = (): ReactElement => {
 };
 
 /**
- * A service's page: its price, kind of work, hours, what is done and its parts; a montaj
+ * A service's page: its price, what is done and its parts; a montaj
  * paketi's (`route` "package") with the parts its price includes.
  */
 const ServicePage = ({
@@ -295,7 +287,7 @@ const ServicePage = ({
         version: service.version,
       });
       toast.success(`${service.name} silindi.`);
-      land(list);
+      land(list, "replace");
     } catch (cause) {
       toast.error(sayError(cause));
       setDialog(null);
@@ -339,22 +331,6 @@ const ServicePage = ({
                 <FormGrid>
                   <FormGridItem span={4}>
                     <ReadOnlyValue label="Kod" value={service.code} />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="İş türü"
-                      value={service.workTypeName ?? "–"}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Süre"
-                      value={
-                        service.workHours === null
-                          ? "–"
-                          : `${String(service.workHours)} saat`
-                      }
-                    />
                   </FormGridItem>
                   <FormGridItem span={4}>
                     <ReadOnlyValue
@@ -463,8 +439,7 @@ const ServicePage = ({
 type PartRow = { readonly product: string | null; readonly quantity: string };
 
 /**
- * Yeni hizmet / Düzenle (FormDialog 640): ad, iş türü, fiyat, yapılan işler, süre
- * (tam saat), the VAT rate under Diğer bilgiler and the parts it brings along (a part from the stock list and its
+ * Yeni hizmet / Düzenle (FormDialog 640): ad, fiyat, yapılan işler, the VAT rate under Diğer bilgiler and the parts it brings along (a part from the stock list and its
  * quantity; no price is kept on the service). Paket ekle (`isPackage`): a montaj paketi, whose
  * price includes those quantities of its parts.
  */
@@ -481,21 +456,12 @@ const ServiceDialog = ({
 }): ReactElement => {
   const { call, lower } = useService();
   const [name, setName] = useState(service?.name ?? "");
-  const [workType, setWorkType] = useState<string | null>(
-    service?.workType ?? null
-  );
-  const { options: types, load: typesRead } = useWorkTypeOptions();
   const [price, setPrice] = useState<number | null>(
     service === undefined ? null : toKurus(service.price)
   );
   const [vat, setVat] = useState(rateText(service?.vatRate));
   const [exemption, setExemption] = useState(service?.exemption ?? null);
   const [description, setDescription] = useState(service?.description ?? "");
-  const [hours, setHours] = useState(
-    service?.workHours === null || service?.workHours === undefined
-      ? ""
-      : String(service.workHours)
-  );
   const [parts, setParts] = useState<readonly PartRow[]>(
     (service?.parts ?? []).map((part) => ({
       product: part.product,
@@ -536,10 +502,13 @@ const ServiceDialog = ({
       }
     );
   };
+  const isCounted = (row: PartRow): boolean => {
+    const count = Number(row.quantity.replace(",", "."));
+    return Number.isFinite(count) && count > 0;
+  };
   useEffect(() => searchParts(""), []); // eslint-disable-line react-hooks/exhaustive-deps -- once
   const submit = async (): Promise<void> => {
     const vatRate = rateOf(vat);
-    const workHours = hours.trim() === "" ? null : Number(hours.trim());
     const rows = parts.filter((row) => row.product !== null);
     const found = {
       ...(name.trim() === ""
@@ -547,14 +516,7 @@ const ServiceDialog = ({
         : {}),
       ...(price === null ? { price: "Fiyatı yazın." } : {}),
       ...(vatRate === undefined ? { vat: VAT_PROBLEM } : {}),
-      ...(workHours === null ||
-      (Number.isInteger(workHours) && workHours >= 1 && workHours <= 999)
-        ? {}
-        : { hours: "Süreyi tam saat olarak yazın (1, 2, 3…)." }),
-      ...(rows.every((row) => {
-        const count = Number(row.quantity.replace(",", "."));
-        return Number.isFinite(count) && count > 0;
-      })
+      ...(rows.every(isCounted)
         ? {}
         : {
             parts: isPackage
@@ -571,12 +533,10 @@ const ServiceDialog = ({
           ? {}
           : { id: service.id, version: service.version }),
         name: name.trim(),
-        workType,
         price: toPrice4(price as number),
         vatRate,
         exemption,
         description: description.trim(),
-        workHours,
         parts: rows.map((row) => ({
           product: row.product as string,
           quantity: Math.round(Number(row.quantity.replace(",", ".")) * 10_000),
@@ -606,7 +566,6 @@ const ServiceDialog = ({
       isSubmitting={isSaving}
       isDirty={name !== (service?.name ?? "") || price !== null}
       error={error}
-      reads={[typesRead]}
       size="standard"
       testId="service-dialog"
     >
@@ -619,31 +578,6 @@ const ServiceDialog = ({
                 value={name}
                 onChange={(event) => setName(event.target.value)}
               />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={6}>
-          <Field label="İş türü">
-            {(props) => (
-              <Select<string>
-                id={props.id}
-                label="İş türü"
-                placeholder="Seçilmedi"
-                options={[...types]}
-                value={workType}
-                onChange={setWorkType}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-        <FormGridItem span={6}>
-          <Field
-            label="Süre (saat)"
-            error={errors.hours}
-            hint="Tam saat; İşi planla bunu önerir."
-          >
-            {(props) => (
-              <WholeNumberInput {...props} value={hours} onChange={setHours} />
             )}
           </Field>
         </FormGridItem>
@@ -727,6 +661,11 @@ const ServiceDialog = ({
                     <Input
                       aria-label={`Parça ${String(index + 1)} ${isPackage ? "dahil miktarı" : "adedi"}`}
 
+                      aria-invalid={
+                        errors.parts !== undefined &&
+                        row.product !== null &&
+                        !isCounted(row)
+                      }
                       inputMode="decimal"
                       value={row.quantity}
                       onChange={(event) =>
@@ -790,6 +729,7 @@ const PackageTable = ({
   readonly reload: () => void;
 }): ReactElement => {
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const save = useServiceSave(reload);
   return (
     <DataTable<Service>
@@ -804,7 +744,9 @@ const PackageTable = ({
           key: "name",
           label: "Paket",
           isAlwaysVisible: true,
-          render: (row) => row.name,
+          render: (row) => (
+            <Reference text={row.name} onOpen={open("package", row.id)} />
+          ),
         },
         {
           key: "parts",
@@ -822,7 +764,7 @@ const PackageTable = ({
   );
 };
 
-export type { Service };
+export type { Part, Service };
 export {
   PackageTable,
   priceColumn,

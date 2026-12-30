@@ -26,9 +26,16 @@ All notable changes to this package are documented here. The format follows
 - "Alınan" on the job opens its payments, each with "Tahsilatı iptal et". What was given back of a cancelled payment is
   taken back with it.
 - "Araç geçmişi" on the job: each earlier visit's day, kilometres, work and owner then (`workorder.history`).
+- "Gelen parçayı yaz" on Siparişler writes goods that came without an order (`parts.receiveUnordered`): the stock goes up and
+  the supplier's debt is written at once.
+- A job's payments say how much of one closed another debt of the customer. A payment taken on a job closes that job first
+  from now on; what an earlier version matched stays as it was (`service_earlier_match`, a migration step).
 
 ### Changed
 
+- The month's prim, "Usta performansı" and "Kapora ve kalan tahsilat" wait less in a big file: a line is priced once for a
+  report instead of twice, and four indexes hold what they read of a line, a job and an invoice: a migration step that
+  changes no record.
 - `workorder.deliver` takes no `vatIncluded`: it is the job's own (`workorder.change`).
 - Printed papers no longer carry the customer's older debt; the account statement does.
 - `billing.unpaid` replaces `billing.invoice.unpaid`: "Ödenmemiş" lists the finished jobs that owe, by their invoice, else by
@@ -47,10 +54,21 @@ All notable changes to this package are documented here. The format follows
   counts, so an insured or a warranty job is always somebody's choice. The setting `workorder.neverUsualTypes` is gone.
 - A delivery slip without a part carries no empty table of parts.
 - An invoice and a proforma say the VAT only under their total (`@handijitcom/domain-commercial-document` 2.29).
+- The size budgets follow the package: `sqlite` and `react` grew by about a fifth with the one-screen job, its money and
+  discount, the suppliers, the debts by hand and the season change; nothing of another package is bundled in.
+
+### Removed
+
+- `workorder.coverage.save` and `parts.wait.update`, which no screen asked for: the coverage and the wait are changed through
+  their records.
 
 ### Fixed
 
+- Teslim et says beside an old invoice with an e-document that the e-document is cancelled where it was issued; the
+  sentence was never drawn.
 - The row typed last was missing from the total of Teslim et.
+- Another customer chosen at an intake started from a customer's page went back to the first one when its tab was left and
+  looked at again.
 - An unpaid invoice an earlier version left on a cancelled job was shown as "Ödendi".
 - Tab after a new plate went past its owner's name to the kilometres.
 - A minus in İndirim or İşçilik took the saved amount off; the field now says it cannot be read and keeps it.

@@ -11,6 +11,27 @@ import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement, ReactNode } from "react";
 import { ThreeDots } from "react-bootstrap-icons";
 
+/**
+ * Words of a list on one line: what does not fit is cut, the count of the rest ("+2") never is,
+ * and the pointer shows all of it.
+ */
+const OneLine = ({
+  text,
+  all,
+}: {
+  readonly text: string | null;
+  readonly all: string | null;
+}): ReactElement => {
+  if (text === null) return <>–</>;
+  const more = / \+\d+$/.exec(text)?.[0] ?? "";
+  return (
+    <span className="hd-service-one-line" title={all ?? text}>
+      <span>{text.slice(0, text.length - more.length)}</span>
+      {more === "" ? null : <span>{more.trim()}</span>}
+    </span>
+  );
+};
+
 /** What a row's button does. */
 type RowAction = {
   readonly label: string;
@@ -126,4 +147,4 @@ const customerPhoneColumn = <Row,>({
 };
 
 export type { RowAction };
-export { customerPhoneColumn, RowActions };
+export { customerPhoneColumn, OneLine, RowActions };

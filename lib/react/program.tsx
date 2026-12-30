@@ -43,6 +43,7 @@ import {
   Archive,
 } from "react-bootstrap-icons";
 
+import { programBar } from "./bar";
 import { ServiceProvider } from "./kit";
 import { BillingPage, CashCloseScreen, InvoicePage } from "./pages/billing";
 import { CallPage, CallsPage } from "./pages/calls";
@@ -55,6 +56,7 @@ import { IntakeWizard } from "./pages/intake";
 import { PartPage } from "./pages/part";
 import { PartsPage } from "./pages/parts";
 import { PurchaseOrderPage } from "./pages/purchase-order";
+import { SupplierPage } from "./pages/supplier";
 import {
   CommissionMonthPage,
   PersonnelPage,
@@ -146,7 +148,6 @@ const screenOf = (
     case "calls":
       return (
         <CallsPage
-          key={`${route.tab ?? "new"}:${String(route.isNew ?? false)}`}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
           {...(route.isNew === true ? { isNew: true } : {})}
           isUrgent={route.isUrgent === true}
@@ -159,7 +160,6 @@ const screenOf = (
     case "shipments":
       return (
         <ShipmentsPage
-          key={route.tab ?? "sent"}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
@@ -185,12 +185,8 @@ const screenOf = (
         />
       );
     case "day-plan":
-      // A route to another tab (a tour's step, Bugün's figure) opens that tab.
       return (
-        <DayPlanPage
-          key={route.tab ?? "calendar"}
-          {...(route.tab === undefined ? {} : { tab: route.tab })}
-        />
+        <DayPlanPage {...(route.tab === undefined ? {} : { tab: route.tab })} />
       );
     case "customers":
       return (
@@ -202,13 +198,19 @@ const screenOf = (
     case "customer":
       return (
         <CustomerPage
-          key={`${route.id}:${route.tab ?? ""}`}
+          key={route.id}
           id={route.id}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
     case "quote":
-      return <QuotePage key={route.id} id={route.id} />;
+      return (
+        <QuotePage
+          key={route.id}
+          id={route.id}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
     case "contract":
       return (
         <ContractPage
@@ -244,7 +246,15 @@ const screenOf = (
     case "purchase-order":
       return (
         <PurchaseOrderPage
-          key={`${route.id}:${route.tab ?? ""}`}
+          key={route.id}
+          id={route.id}
+          {...(route.tab === undefined ? {} : { tab: route.tab })}
+        />
+      );
+    case "supplier":
+      return (
+        <SupplierPage
+          key={route.id}
           id={route.id}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
@@ -259,6 +269,7 @@ const screenOf = (
       return (
         <BillingPage
           isToday={route.isToday === true}
+          {...(route.till === undefined ? {} : { till: route.till })}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
@@ -347,7 +358,7 @@ const MENU: Readonly<
   },
   parts: {
     route: { view: "parts" },
-    matches: ["part", "purchase-order", "package"],
+    matches: ["part", "purchase-order", "supplier", "package"],
     icon: <BoxSeam />,
   },
   services: {
@@ -437,6 +448,7 @@ const helpScreenOf = (route: ServiceRoute): string => {
       return "billing";
     case "part":
     case "purchase-order":
+    case "supplier":
     case "package":
       return "parts";
 
@@ -553,13 +565,14 @@ const serviceHelp = (
       id: "parts",
       title: "Parça sipariş etmek ve mal kabul",
       summary:
-        "Parça ve stok > Sipariş edilecekler > Sipariş ver; gelince Mal kabul.",
+        "Parça ve stok > Sipariş edilecekler > Sipariş ver; gelince Siparişler > Teslim al.",
       body: (
         <p>
           Stokta olmayan parça {order}e yazılınca Sipariş edilecekler sekmesinde
           görünür. Sipariş ver ile tedarikçisine sipariş verilir. Parça gelince
-          Mal kabul sekmesinde siparişi açıp Teslim al&apos;a basın; parça
-          bekleyen işe ayrılır.
+          Siparişler sekmesinde Teslim al&apos;a basın; parça bekleyen işe
+          ayrılır. Siparişsiz aldığınız parçayı aynı sekmede Gelen parçayı yaz
+          ile girin.
         </p>
       ),
       keywords: ["parça", "sipariş", "tedarikçi", "stok"],
@@ -752,8 +765,12 @@ const Frame = ({
   readonly tours?: readonly GuidedTour<ServiceRoute>[];
 }): ReactElement => {
   const term = termOf(profile.terms);
+  const bar = useMemo(() => programBar(profile), [profile]);
   return (
     <ProgramFrame<ServiceRoute>
+      tabs
+      bar={bar}
+      isWriteRoute={isFormRoute}
       name={name}
       glyph={glyph}
       bridge={bridge}
@@ -797,6 +814,10 @@ const Frame = ({
     </ProgramFrame>
   );
 };
+
+/** The screens that are a form from the start: saved, one makes room for what it opens. */
+const isFormRoute = ({ view }: ServiceRoute): boolean =>
+  view === "intake" || view === "work-order-intake";
 
 /** The first start: the company's name and whether to start with the sample. */
 const FirstStart = ({
@@ -977,4 +998,4 @@ const ServiceProgram = ({
   />
 );
 
-export { ServiceProgram };
+export { isFormRoute, screenOf, ServiceProgram };

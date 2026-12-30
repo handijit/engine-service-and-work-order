@@ -215,12 +215,12 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   {
     key: "service.contract.read",
     label: "Sözleşmeleri görme",
-    group: "Sözleşme ve tahakkuk",
+    group: "Sözleşmeler",
   },
   {
     key: "service.contract.write",
     label: "Sözleşme, kapsam ve yenileme",
-    group: "Sözleşme ve tahakkuk",
+    group: "Sözleşmeler",
   },
   {
     key: "service.commission.read",

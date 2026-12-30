@@ -2,6 +2,7 @@ import type { DuplicateCandidate } from "@handijitcom/app-kit/react";
 import {
   DuplicateNotice,
   useNavigation,
+  useShellNavigate,
   WriteFormDialog,
 } from "@handijitcom/app-kit/react";
 import { useTakenBack } from "@handijitcom/app-kit/program-react";
@@ -88,7 +89,8 @@ const useDuplicates = (
 /** Says that a customer just saved looks like another one, with the way to it. */
 const useDuplicateWarning = () => {
   const { call } = useService();
-  const navigation = useNavigation<ServiceRoute>();
+  // The notice outlives its screen: its tab may be closed by then.
+  const navigate = useShellNavigate<ServiceRoute>();
   return (row: Readonly<Record<string, unknown>>): void => {
     const text = (field: string): string | undefined =>
       typeof row[field] === "string" ? row[field] : undefined;
@@ -107,8 +109,7 @@ const useDuplicateWarning = () => {
               "Aynı kişiyse Diğer işlemler'den iki kaydı birleştirin.",
             action: {
               label: "Kaydı aç",
-              onClick: () =>
-                navigation.navigate({ view: "customer", id: first.id }),
+              onClick: () => navigate({ view: "customer", id: first.id }),
             },
           });
       },

@@ -1,7 +1,9 @@
 import {
   ListPage,
   useNavigation,
+  WriteButton,
   WriteFormDialog,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   ChipGroup,
@@ -14,6 +16,8 @@ import {
   StatusBadge,
   Textarea,
   toast,
+  UISize,
+  UIVariant,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
@@ -24,6 +28,7 @@ import {
   todayIso,
   useOpen,
   useRows,
+  usePageTab,
   useService,
 } from "../kit";
 import type { ServiceRoute } from "../routes";
@@ -344,10 +349,11 @@ const ShipmentsPage = ({
   const { term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initial ?? "sent");
-  const [search, setSearch] = useState("");
+  const [tab, setTab] = usePageTab({ view: "shipments" }, initial, "sent");
+  const [search, setSearch] = useTabState("search", "");
   const [round, setRound] = useState(0);
   const [isReceiving, setReceiving] = useState(false);
+  const [back, setBack] = useState<External | null>(null);
   const list = useRows<ExternalList["rows"][number], ExternalList>(
     "workorder.external.list",
     { tab, search },
@@ -371,8 +377,8 @@ const ShipmentsPage = ({
           })),
           activeId: tab,
           onChange: (id) => {
+            setSearch("");
             setTab(id);
-            navigation.replace({ view: "shipments", tab: id });
           },
         }}
         search={{
@@ -466,9 +472,34 @@ const ShipmentsPage = ({
                 );
               },
             },
+            {
+              key: "back",
+              srLabel: "İşlemler",
+              render: (row) =>
+                row.status === "sent" ? (
+                  <WriteButton
+                    type="button"
+                    variant={UIVariant.SECONDARY}
+                    size={UISize.SMALL}
+                    onClick={() => setBack(row)}
+                  >
+                    Döndü
+                  </WriteButton>
+                ) : null,
+            },
           ]}
         />
       </ListPage>
+      {back === null ? null : (
+        <ExternalReturnDialog
+          job={back}
+          onClose={() => setBack(null)}
+          onReturned={() => {
+            setBack(null);
+            setRound((value) => value + 1);
+          }}
+        />
+      )}
       {isReceiving ? (
         <ReceivePackageDialog
           onClose={() => setReceiving(false)}

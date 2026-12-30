@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { orderAndReceive, orderSetup, partCard } from "../support/parts";
 import {
+  deliver,
   refusalOf,
   rowOf,
   save,
@@ -455,6 +456,140 @@ describe("Hizmetler", () => {
           })
         ).reason
       ).toBe("serviceNotFound");
+    },
+    SLOW
+  );
+
+  it(
+    "says how often a service was done this month, what it came to and when it was done last",
+    () => {
+      const service = valueOf<string>(
+        world.call("catalog.service.save", {
+          name: "Fren bakımı",
+          price: 12_000_000,
+          vatRate: 2000,
+        })
+      );
+      const account = save(world, "party.account", {
+        name: "Ali Can",
+        kind: "individual",
+      }).id;
+      const type = save(world, "workorder.type", { code: "F", name: "Fren" });
+      const jobOf = (): string =>
+        save(world, "workorder.work-order", { type: type.id, account }).id;
+      const figures = (): unknown =>
+        valueOf(world.call("catalog.service.figures", {}));
+      const first = jobOf();
+      valueOf(
+        world.call("workorder.line.addService", {
+          workOrder: first,
+          service,
+          quantity: 20_000,
+        })
+      );
+      // Not counted until the job is handed over.
+      expect(figures()).toEqual([]);
+      deliver(world, first);
+      const day = (
+        rowOf(world.call("workorder.work-order:get", first)) as unknown as {
+          delivered_on?: string;
+        }
+      ).delivered_on;
+      expect(figures()).toEqual([
+        {
+          id: service,
+          quantity: 20_000,
+          jobs: 1,
+          net: 200_000,
+          lastOn: day ?? (expect.any(String) as string),
+        },
+      ]);
+    },
+    SLOW
+  );
+
+  it(
+    "comes to a job priced without VAT at its price without it, and goes with the parts it brought",
+    () => {
+      const oil = partCard(world, "YAG").id;
+      const service = valueOf<string>(
+        world.call("catalog.service.save", {
+          name: "Yağ değişimi",
+          price: 12_000_000,
+          vatRate: 2000,
+          parts: [{ product: oil, quantity: 40_000 }],
+        })
+      );
+      const job = save(world, "workorder.work-order", {
+        type: save(world, "workorder.type", { code: "Y", name: "Yağ" }).id,
+        account: save(world, "party.account", {
+          name: "Ali Can",
+          kind: "individual",
+        }).id,
+      }).id;
+      type Lines = {
+        lines: {
+          id: string;
+          version: number;
+          kind: string;
+          unitPrice: number;
+          brought: string[];
+        }[];
+        amount: { gross: number };
+      };
+      const read = (): Lines =>
+        valueOf(world.call("workorder.line.list", { workOrder: job }));
+      const add = (): unknown =>
+        valueOf(
+          world.call("workorder.line.addService", { workOrder: job, service })
+        );
+      valueOf(
+        world.call("workorder.line.add", {
+          workOrder: job,
+          product: oil,
+          quantity: 10_000,
+        })
+      );
+      add();
+      const included = read().amount.gross;
+      const [own] = read().lines.filter((line) => line.kind === "part");
+      const first = read().lines.find((line) => line.kind === "service");
+      // The part put on the job by hand is not the service's.
+      expect(first?.brought).toHaveLength(1);
+      expect(first?.brought).not.toContain(own?.id);
+      valueOf(
+        world.call("workorder.line.remove", {
+          id: first?.id,
+          version: first?.version,
+          withParts: true,
+        })
+      );
+      expect(read().lines.map((line) => line.id)).toEqual([own?.id]);
+      valueOf(
+        world.call("workorder.line.remove", {
+          id: own?.id,
+          version: own?.version,
+        })
+      );
+      valueOf(
+        world.call("workorder.change", {
+          workOrder: job,
+          vatIncluded: false,
+        })
+      );
+      valueOf(
+        world.call("workorder.line.add", {
+          workOrder: job,
+          product: oil,
+          quantity: 10_000,
+        })
+      );
+      add();
+      expect(
+        read().lines.find((line) => line.kind === "service")?.unitPrice
+      ).toBe(10_000_000);
+      // The customer pays what the cards say either way.
+      expect(read().amount.gross).toBe(included);
     },
     SLOW
   );

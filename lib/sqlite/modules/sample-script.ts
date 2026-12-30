@@ -211,7 +211,7 @@ type WorkshopSampleBase = {
    * Bakımı gelenler); a program without maintenance reminders (a tyre hotel) says no.
    */
   readonly maintenancePlans?: boolean;
-  /** The coming days' appointments' note (default the workshop's periodic maintenance). */
+  /** What the coming days' appointments are for (default the workshop's periodic maintenance). */
   readonly appointmentNote?: string;
   /** The maintenance contracts (with the `contract` module), made today (kombi servis: three). */
   readonly contracts?: readonly SampleContract[];
@@ -263,6 +263,8 @@ const PIECE = 10_000;
 
 /** How far back the sample begins: the cards, the stock and the customers (days). */
 const SETUP_DAYS = 150;
+/** What the sample shop still owes its supplier (kuruş). */
+const SUPPLIER_LEFT = 1_850_000;
 
 /** The customer whose debt from before the program is the sample's devir (850,00 TL). */
 const OPENING_CUSTOMER = 4;
@@ -428,6 +430,25 @@ const workshopSampleScript =
         })),
         supplierDocument: "ORN-IRS-1",
       });
+      // Bought with the money the shop began with; the last of it is still owed.
+      const { owed } = call<{ owed: number }>("parts.supplier.view", {
+        account: supplier,
+      });
+      const paid = owed - SUPPLIER_LEFT;
+      if (paid > 0 && has("billing")) {
+        call("billing.cash.record", {
+          direction: "in",
+          amount: paid,
+          description: `Açılış parası${MARK}`,
+          date: start,
+          method: "wire_transfer",
+        });
+        call("parts.supplier.pay", {
+          account: supplier,
+          amount: paid,
+          method: "wire_transfer",
+        });
+      }
 
       // 20 customers and a fleet with five vehicles: 25 vehicles, each with its maintenance
       // plan. Half the customers prefer a message, the others a call.
@@ -517,11 +538,16 @@ const workshopSampleScript =
     on(
       addDays(today, -118),
       () => {
-        services = data.jobs.map((job) =>
+        // Two jobs of one name are one service.
+        const names = [...new Set(data.jobs.map((job) => job.name))];
+        const saved = names.map((name) =>
           call<string>("catalog.service.save", {
-            name: `${job.name}${MARK}`,
+            name: `${name}${MARK}`,
             price: 15_000_000,
           })
+        );
+        services = data.jobs.map(
+          (job) => saved[names.indexOf(job.name)] as string
         );
       },
       "07:00"
@@ -539,7 +565,8 @@ const workshopSampleScript =
     const meters = new Map<string, number>();
     /**
      * The part a job changes on an object: a device's own (the part brand that is its model, else
-     * its brand), the job's part by name when it names one; any card in turn otherwise.
+     * its brand; another brand's when none is), the job's part by name when it names one; any card
+     * in turn otherwise.
      */
     const partOf = (
       index: number,
@@ -561,7 +588,7 @@ const workshopSampleScript =
         job.part === undefined
           ? -1
           : data.parts.findIndex((part) => part.name === job.part);
-      return round !== undefined && named >= 0
+      return named >= 0
         ? (own[named] as string)
         : (own[(index * 7) % own.length] as string);
     };
@@ -801,12 +828,9 @@ const workshopSampleScript =
         resources: [resources[day % resources.length]],
         account: vehicle.owner,
         object: vehicle.object,
-        title: vehicle.plate,
-        note:
+        title:
           data.appointmentNote ??
-          (isDevices
-            ? "Servis randevusu (örnek)"
-            : "Periyodik bakım randevusu (örnek)"),
+          (isDevices ? "Servis (örnek)" : "Periyodik bakım (örnek)"),
       });
     }
     // The calls of the day still to be handled, a few hours apart (the queue's waiting differs).
@@ -842,11 +866,12 @@ const workshopSampleScript =
         const first = (sampleBrands[0] as { name: string }).name;
         const device = vehicles.find((each) => each.plate.startsWith(first));
         if (device === undefined) return;
+        const job = jobOf(data.jobs, 0, device.type);
         const order = save("workorder.work-order", {
-          type: types[0],
+          type: types[job],
           account: device.owner,
           object: device.object,
-          complaint: (data.jobs[0] as SampleJob).complaint,
+          complaint: (data.jobs[job] as SampleJob).complaint,
         });
         call("warranty.coverage.set", {
           workOrder: order.id,

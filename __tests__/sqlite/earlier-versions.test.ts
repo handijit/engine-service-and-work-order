@@ -7,8 +7,14 @@ import {
   EARLIER_VERSIONS,
   earlierOf,
   factsOf,
+  toldAsOwed,
   readEarlier,
   withEarlier,
+  countsOf,
+  jobsBefore,
+  jobsNow,
+  unevenAccounts,
+  unevenJobs,
 } from "../support/earlier";
 import {
   deliver as handOver,
@@ -106,7 +112,7 @@ describe.each(EARLIER_VERSIONS)("a file of %s", (version) => {
       const { primMonths: told, ...rest } = earlier.facts as Facts;
       const isToldAgain = (): void => {
         const { primMonths, ...now } = factsOf(world) as Facts;
-        expect(now).toEqual(rest);
+        expect(now).toEqual(toldAsOwed(rest, now));
         const approved = ["2026-08", "2026-09", "2026-10"];
         for (const [month, { people }] of Object.entries(told)) {
           if (major !== "15" || approved.includes(month)) {
@@ -127,19 +133,66 @@ describe.each(EARLIER_VERSIONS)("a file of %s", (version) => {
   );
 
   it(
+    "adds up on every job of the list: its total, what was paid and what is left",
+    () => {
+      const { rows } = valueOf<{
+        rows: {
+          id: string;
+          code: string;
+          status: string;
+          total: number | null;
+          paid: number;
+          remaining: number;
+        }[];
+      }>(world.call("workorder.view.list", { limit: 200 }));
+      expect(rows.length).toBeGreaterThan(20);
+      expect(
+        rows
+          .filter(({ status }) => status !== "cancelled")
+          .filter(
+            ({ total, paid, remaining }) => (total ?? 0) - paid !== remaining
+          )
+      ).toEqual([]);
+      // The deposit of an open job is told of it; where the version gave it to the customer's oldest
+      // debt it stays there, and the job's page says so.
+      const { id, paid } = rows.find(({ code }) => code === "IE000017") as {
+        id: string;
+        paid: number;
+      };
+      const { elsewhere, received } = valueOf<{
+        elsewhere: number;
+        received: number;
+      }>(world.call("workorder.money", { workOrder: id }));
+      expect(received).toBe(paid);
+      expect([paid, elsewhere]).toEqual(
+        major === "15" ? [50_000, 0] : [0, 50_000]
+      );
+    },
+    SLOW
+  );
+
+  it(
     "loses no record",
     () => {
-      const now = Object.fromEntries(
-        Object.keys(earlier.rows).map((table) => [
-          table,
-          world.read<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)[0]?.n,
-        ])
-      );
-      expect(now).toEqual(earlier.rows);
+      expect(countsOf(world, Object.keys(earlier.rows))).toEqual(earlier.rows);
+      expect(unevenAccounts(world)).toEqual([]);
       expect(world.read("PRAGMA foreign_key_check")).toEqual([]);
       expect(world.read("PRAGMA integrity_check")).toEqual([
         { integrity_check: "ok" },
       ]);
+    },
+    SLOW
+  );
+
+  // What a payment had closed stays closed: no job shown as paid is owed for again.
+  it(
+    "keeps what each job comes to, what is left of it and where it stands",
+    () => {
+      const before = jobsBefore(version);
+      expect(before.length).toBeGreaterThan(20);
+      expect(before.some((job) => job.open > 0)).toBe(true);
+      expect(jobsNow(world)).toEqual(before);
+      expect(unevenJobs(world)).toEqual([]);
     },
     SLOW
   );

@@ -106,6 +106,7 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
             object: car.object,
             type: "tire_set",
             label: "LT-2",
+            accept: ["same_asset"],
             description: "Kışlık",
             pieces: 2,
             tire: { size: "205/55 r16" },
@@ -243,10 +244,14 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
         expect(refusalOf(render("A5:release", set.id)).reason).toBe(
           "notReleased"
         );
-        expect(
-          valueOf<{ html: string }>(render("A5:pick", `${set.id},${kept.id}`))
-            .html
-        ).toContain("LT-2");
+        // The list to fetch names each set's car; its file is named as people write.
+        const picked = valueOf<{
+          html: string;
+          fileName: { document: string };
+        }>(render("A5:pick", `${set.id},${kept.id}`));
+        expect(picked.html).toContain("LT-2");
+        expect(picked.html).toMatch(/06 ?ABC ?06 · /u);
+        expect(picked.fileName.document).toBe("Hazırlık listesi");
         const label = (kind: string, record: string) =>
           world.call("outputs.render", {
             output: "label",
@@ -258,9 +263,10 @@ describe("safekeeping: the items record, the shelf, the notices and the slips", 
         );
         expect(refusalOf(label("bin", MISSING)).reason).toBe("binNotFound");
         expect(refusalOf(label("item", MISSING)).reason).toBe("itemNotFound");
-        // An item's label names its vehicle's plate before its owner; goods without one, the owner.
+        // An item's label has its vehicle's plate in large, over its owner; goods without one, their
+        // own number.
         expect(valueOf<{ html: string }>(label("item", set.id)).html).toMatch(
-          /06 ?ABC ?06 · /u
+          /label__title">06 ?ABC ?06</u
         );
         expect(
           valueOf<{ html: string }>(label("item", box.id)).html

@@ -2,11 +2,12 @@ import { findsText } from "@handijitcom/engine-service-and-work-order";
 import {
   CalendarBoard,
   ListPage,
-  useNavigation,
   WriteFormDialog,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   DataTable,
+  DateField,
   Field,
   FormGrid,
   FormGridItem,
@@ -25,12 +26,18 @@ import {
   todayIso,
   useLoad,
   useOpen,
+  usePageTab,
   useService,
 } from "../kit";
-import type { ServiceRoute } from "../routes";
-import { workOrderStatus } from "../views";
+import { isToGo, workOrderStatus } from "../views";
+import { amountText } from "./job-columns";
 import { FieldReturnExtras } from "./field-return-extras";
 import { usePlanCalendar } from "./plan-calendar";
+
+const DAY_MS = 86_400_000;
+/** The day after a day: a day's noon and a whole day more, whatever the clocks do in between. */
+const dayAfter = (day: string): string =>
+  todayIso(Date.parse(`${day}T12:00:00Z`) + DAY_MS);
 
 /** A field job of a day (`field.day`). */
 type Job = {
@@ -50,6 +57,9 @@ type Job = {
   readonly address: string;
   readonly device: { readonly id: string; readonly label: string } | null;
   readonly complaint: string;
+  readonly workDone: string;
+  /** What was taken for it (kuruş). */
+  readonly collected: number;
 };
 
 type Day = {
@@ -65,22 +75,22 @@ type Outcome = "done" | "parts" | "skip";
 
 /** A job's line of the return as the user fills it. */
 type Entry = {
-  readonly outcome: Outcome;
+  /** Null until it is said: a job nobody marked is not written. */
+  readonly outcome: Outcome | null;
   readonly workDone: string;
   /** Kuruş; null for nothing collected. */
   readonly collected: number | null;
+  /** The day one not done is gone to again (ISO). */
+  readonly next: string;
 };
 
-/** The return's outcomes, "uygun" (done) first: only what went otherwise is changed. */
+/** What can be said of a job at the day's end. */
 const OUTCOMES: readonly { readonly value: Outcome; readonly label: string }[] =
   [
     { value: "done", label: "Tamamlandı" },
     { value: "parts", label: "Parça bekliyor" },
-    { value: "skip", label: "Bugün yapılmadı" },
+    { value: "skip", label: "Evde yoktu, yapılmadı" },
   ];
-
-/** The states of a job still to be returned. */
-const OPEN = ["open", "in_progress"];
 
 const TABS = [
   { id: "calendar", label: "Takvim" },
@@ -197,12 +207,11 @@ const DayPlanPage = ({
   readonly tab?: string;
 }): ReactElement => {
   const { call, term, has } = useService();
-  const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initial === "return" ? "return" : "calendar");
+  const [tab, setTab] = usePageTab({ view: "day-plan" }, initial, "calendar");
   const [round, setRound] = useState(0);
   const [isPrinting, setPrinting] = useState(false);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const [day, setDay] = useState(todayIso);
   const [technician, setTechnician] = useState<string | null>(null);
   const [entries, setEntries] = useState<Readonly<Record<string, Entry>>>({});
@@ -231,17 +240,23 @@ const DayPlanPage = ({
         search
       )
   );
-  const toReturn = jobs.filter((job) => OPEN.includes(job.workOrder.status));
+  const toReturn = jobs.filter(isToGo);
   const entryOf = (job: Job): Entry =>
     entries[job.workOrder.id] ?? {
-      outcome: "done",
+      outcome: null,
       workDone: "",
       collected: null,
+      next: dayAfter(day > todayIso() ? day : todayIso()),
     };
   const change = (job: Job, patch: Partial<Entry>): void =>
     setEntries((current) => ({
       ...current,
-      [job.workOrder.id]: { ...entryOf(job), ...patch },
+      // What was done or taken is typed of a job that was done.
+      [job.workOrder.id]: {
+        ...entryOf(job),
+        ...patch,
+        outcome: patch.outcome ?? entryOf(job).outcome ?? "done",
+      },
     }));
   const save = async (): Promise<void> => {
     // The day before is never written while the chosen one is being read.
@@ -250,21 +265,27 @@ const DayPlanPage = ({
       toast.info("Bu günde dönüşü yazılacak iş yok.");
       return;
     }
+    const said = toReturn.flatMap((job) => {
+      const { outcome, ...entry } = entryOf(job);
+      return outcome === null ? [] : [{ job, outcome, ...entry }];
+    });
+    if (said.length === 0) {
+      toast.info("Önce işin yanındaki Sonuç'u seçin.");
+      return;
+    }
     setSaving(true);
     try {
       const results = await call<
         readonly { workOrder: string; ok: boolean; message: string }[]
       >("field.return.save", {
-        rows: toReturn.map((job) => {
-          const entry = entryOf(job);
-          return {
-            workOrder: job.workOrder.id,
-            outcome: entry.outcome,
-            workDone: entry.workDone,
-            collected: entry.collected ?? 0,
-            method: "cash",
-          };
-        }),
+        rows: said.map(({ job, outcome, workDone, collected, next }) => ({
+          workOrder: job.workOrder.id,
+          outcome,
+          workDone,
+          collected: collected ?? 0,
+          method: "cash",
+          ...(outcome === "skip" && next !== "" ? { next } : {}),
+        })),
       });
       const failed = results.filter((result) => !result.ok);
       if (failed.length === 0) toast.success("Saha dönüşü kaydedildi.");
@@ -319,8 +340,8 @@ const DayPlanPage = ({
           })),
           activeId: tab,
           onChange: (id) => {
+            setSearch("");
             setTab(id);
-            navigation.replace({ view: "day-plan", tab: id });
           },
         }}
         search={{
@@ -417,7 +438,7 @@ const DayPlanPage = ({
                   label: "Sonuç",
                   isAlwaysVisible: true,
                   render: (row) => {
-                    if (!OPEN.includes(row.workOrder.status)) {
+                    if (!isToGo(row)) {
                       const status = workOrderStatus(
                         row.workOrder.status,
                         term,
@@ -429,27 +450,47 @@ const DayPlanPage = ({
                         </StatusBadge>
                       );
                     }
+                    const { outcome, next } = entryOf(row);
                     return (
-                      <Select<Outcome>
-                        label={`${row.workOrder.code} sonucu`}
-                        options={OUTCOMES.map((each) => ({
-                          value: each.value,
-                          label: each.label,
-                        }))}
-                        value={entryOf(row).outcome}
-                        onChange={(value) =>
-                          change(row, { outcome: value ?? "done" })
-                        }
-                        size="sm"
-                      />
+                      <div className="hd-service-stack">
+                        <Select<Outcome>
+                          label={`${row.workOrder.code} sonucu`}
+                          placeholder="Seçin"
+                          options={OUTCOMES.map((each) => ({
+                            value: each.value,
+                            label: each.label,
+                          }))}
+                          value={outcome}
+                          onChange={(value) => {
+                            if (value !== null) change(row, { outcome: value });
+                          }}
+                          size="sm"
+                        />
+                        {outcome === "skip" ? (
+                          <Field label="Yeniden gidilecek gün">
+                            {(props) => (
+                              <DateField
+                                {...props}
+                                min={todayIso()}
+                                value={next}
+                                onChange={(event) =>
+                                  change(row, { next: event.target.value })
+                                }
+                              />
+                            )}
+                          </Field>
+                        ) : null}
+                      </div>
                     );
                   },
                 },
                 {
                   key: "work",
+                  isWrapped: true,
+                  className: "hd-service-words",
                   label: "Yapılan işler",
                   render: (row) =>
-                    OPEN.includes(row.workOrder.status) ? (
+                    isToGo(row) ? (
                       <Input
                         aria-label={`${row.workOrder.code} yapılan işler`}
                         value={entryOf(row).workDone}
@@ -459,14 +500,14 @@ const DayPlanPage = ({
                         size="sm"
                       />
                     ) : (
-                      "–"
+                      row.workDone || "–"
                     ),
                 },
                 {
                   key: "collected",
                   label: "Tahsil edilen (nakit)",
                   render: (row) =>
-                    OPEN.includes(row.workOrder.status) ? (
+                    isToGo(row) ? (
                       <MoneyInput
                         minorDigits={2}
                         currency="TL"
@@ -476,7 +517,7 @@ const DayPlanPage = ({
                         size="sm"
                       />
                     ) : (
-                      "–"
+                      amountText(row.collected) || "–"
                     ),
                 },
                 // A job's measurement form and its parts, on its row (the `measurements` module).
@@ -487,7 +528,7 @@ const DayPlanPage = ({
                         label: "Ölçüm ve parça",
                         isPrintHidden: true,
                         render: (row: Job) =>
-                          OPEN.includes(row.workOrder.status) ? (
+                          isToGo(row) ? (
                             <FieldReturnExtras workOrder={row.workOrder.id} />
                           ) : (
                             "–"

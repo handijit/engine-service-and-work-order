@@ -40,7 +40,7 @@ const SERVICE_OUTPUTS = Object.freeze({
     excel: true,
   },
   "period-report": {
-    name: "Dönem servis dökümü",
+    name: "Servis dökümü",
     module: "billing",
     record: "party.account",
     layouts: ["A4-landscape"],
@@ -117,6 +117,13 @@ const SERVICE_OUTPUTS = Object.freeze({
     layouts: ["A4"],
     excel: true,
   },
+  "supplier-statement": {
+    name: "Hesap dökümü (tedarikçi)",
+    module: "parts",
+    record: "party.account",
+    layouts: ["A4"],
+    excel: true,
+  },
   "call-list": {
     name: "Arama listesi (hatırlatma)",
     module: "recall",
@@ -189,13 +196,17 @@ const DOCUMENT_RULES: Readonly<
   quote: { vat: "on" },
 });
 
+/** An object's number, its own box: a device taken in without one prints none. */
+const CODE_FIELD = `<div class="hd-field hd-field--accent{{#if object.meterLabel}}{{#if skipsEmpty}}{{#if object.meter}}{{else}} hd-field--2{{/if}}{{/if}}{{else}}{{#if object.kind}}{{else}} hd-field--2{{/if}}{{/if}}"><div class="hd-field__label">{{object.codeLabel | default:"Kimlik no"}}</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>`;
+const CODE_BOX = `{{#if object.code}}${CODE_FIELD}{{else}}{{#if skipsEmpty}}{{else}}${CODE_FIELD}{{/if}}{{/if}}`;
+
 /**
  * An object's block: its identity under its own name ("Plaka" 34 ORN 100, the outputs module's
  * object card), what `more` adds, the document's meter reading beside it (on a roll two stand in a
  * row), and its make and model in one box.
  */
 const objectBoxes = (more = ""): string => `<div class="hd-boxes">
-<div class="hd-field hd-field--accent{{#if object.meterLabel}}{{#if skipsEmpty}}{{#if object.meter}}{{else}} hd-field--2{{/if}}{{/if}}{{else}}{{#if object.kind}}{{else}} hd-field--2{{/if}}{{/if}}"><div class="hd-field__label">{{object.codeLabel | default:"Kimlik no"}}</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>${more}
+${CODE_BOX}${more}
 {{#if object.meterLabel}}{{#if object.meter}}<div class="hd-field"><div class="hd-field__label">{{object.meterLabel}}</div><div class="hd-field__value">{{object.meter.value | number}} {{object.meter.unit}}</div></div>{{else}}{{#if skipsEmpty}}{{else}}<div class="hd-field"><div class="hd-field__label">{{object.meterLabel}}</div><div class="hd-field__value">–</div></div>{{/if}}{{/if}}{{/if}}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Marka ve model</div><div class="hd-field__value">{{object.name | default:"–"}}</div></div>
 </div>`;
@@ -432,12 +443,12 @@ const workTable = (
   lists: readonly string[]
 ): string => `<div class="hd-section">${section}</div>
 <table class="hd-table">
-<thead><tr><th>${heading}</th><th class="num">Miktar</th>{{#if showServiceQuality}}<th>Kalite</th>{{/if}}{{#if showServiceSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
+<thead><tr><th>${heading}</th><th class="num">Miktar</th>{{#if showServiceQuality}}<th>Kalite</th>{{/if}}{{#if showServiceSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if showPrice}}<th class="num">Fiyat</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
 <tbody>
 ${lists
   .map(
     (list) => `{{#each ${list} as service}}
-<tr><td>{{service.description}}</td><td class="num">{{service.quantity | quantity:2}}</td>{{#if showServiceQuality}}<td>{{service.className | default:"–"}}</td>{{/if}}{{#if showServiceSupport}}<td class="num">{{service.supportDays | default:"–"}}</td>{{/if}}{{#if amounts}}<td class="num">{{service.net | money}}</td>{{/if}}</tr>
+<tr><td>{{service.description}}</td><td class="num">{{service.quantity | quantity:2}}</td>{{#if showServiceQuality}}<td>{{service.className | default:"–"}}</td>{{/if}}{{#if showServiceSupport}}<td class="num">{{service.supportDays | default:"–"}}</td>{{/if}}{{#if showPrice}}<td class="num">{{service.unitPrice | price}}</td>{{/if}}{{#if amounts}}<td class="num">{{service.net | money}}</td>{{/if}}</tr>
 {{/each}}`
   )
   .join("\n")}
@@ -449,7 +460,7 @@ ${lists
  * the finding and the work done (each only when written; `repair` is a slip's from before the
  * services had lines), the services and the parts changed with their support days and what each
  * comes to, the totals in a block of their own (the parts, the services, the labour and their sum;
- * a kept slip without `amounts` is printed as it was given), who took the object and the signature
+ * a kept slip without `amounts` or `showPrice` is printed as it was given), who took the object and the signature
  * boxes.
  */
 const DELIVERY_RECEIPT_TEMPLATES = onPapers(
@@ -471,10 +482,10 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 {{#if hasLabour}}${workTable("HİZMETLER VE İŞÇİLİK", "Yapılan iş", ["services", "labours"])}{{else}}{{#if hasServices}}${workTable("HİZMETLER", "Hizmet", ["services"])}{{/if}}{{/if}}
 {{#if hasParts}}<div class="hd-section">DEĞİŞEN PARÇALAR</div>
 <table class="hd-table">
-<thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}{{#if showSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
+<thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}{{#if showSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if showPrice}}<th class="num">Fiyat</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
 <tbody>
 {{#each parts as part}}
-<tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{part.className | default:"–"}}</td>{{/if}}{{#if showSupport}}<td class="num">{{part.supportDays | default:"–"}}</td>{{/if}}{{#if amounts}}<td class="num">{{part.net | money}}</td>{{/if}}</tr>
+<tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{part.className | default:"–"}}</td>{{/if}}{{#if showSupport}}<td class="num">{{part.supportDays | default:"–"}}</td>{{/if}}{{#if showPrice}}<td class="num">{{part.unitPrice | price}}</td>{{/if}}{{#if amounts}}<td class="num">{{part.net | money}}</td>{{/if}}</tr>
 {{/each}}
 </tbody>
 </table>{{/if}}
@@ -532,12 +543,12 @@ ${customerBoxes(ADDRESS_BOX)}
 </div>{{/if}}
 <div class="hd-section">PARÇA, HİZMET VE İŞÇİLİK</div>
 <table class="hd-table">
-<thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Tutar</th></tr></thead>
+<thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Fiyat</th><th class="num">Tutar</th></tr></thead>
 <tbody>
 {{#each lines as line}}
-<tr><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.net | money}}</td></tr>
+<tr><td>{{line.description}}</td><td class="num">{{line.quantity | quantity:2}}</td><td class="num">{{line.unitPrice | price}}</td><td class="num">{{line.net | money}}</td></tr>
 {{else}}
-<tr><td colspan="3" class="hd-muted">Kalem yok.</td></tr>
+<tr><td colspan="4" class="hd-muted">Kalem yok.</td></tr>
 {{/each}}
 </tbody>
 </table>
@@ -587,7 +598,7 @@ const CALL_LIST_TEMPLATE: TemplateDefinition = Object.freeze({
   source: `{{> letterhead}}
 <div class="hd-section">ARANACAK MÜŞTERİLER</div>
 <table class="hd-table">
-<thead><tr><th>#</th><th>Müşteri</th><th>Telefon</th><th>Konu</th><th>Vade</th><th>Not</th></tr></thead>
+<thead><tr><th>#</th><th>Müşteri</th><th>Telefon</th><th>Konu</th><th>Gün</th><th>Not</th></tr></thead>
 <tbody>
 {{#each rows as row}}
 <tr><td>{{row.position}}</td><td>{{row.account}}</td><td class="hd-mono">{{row.phone | phone | default:"–"}}</td><td>{{row.title}}</td><td>{{row.dueOn | day}}</td><td></td></tr>
@@ -662,20 +673,57 @@ const ACCOUNT_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
 <table class="hd-table">
 <thead><tr><th>Tarih</th><th>Tür</th><th>No</th><th>{{aboutLabel}}</th><th>Açıklama</th><th class="num">Tutar</th><th class="num">Ödenen</th><th class="num">Kalan borç</th></tr></thead>
 <tbody>
-<tr><td></td><td colspan="4">Devreden</td><td class="num"></td><td class="num"></td><td class="num">{{opening}}</td></tr>
+{{#if isCarried}}<tr><td></td><td colspan="4">Devreden</td><td class="num"></td><td class="num"></td><td class="num">{{opening}}</td></tr>{{/if}}
 {{#each rows as row}}
 <tr><td>{{row.date | day}}</td><td>{{row.type}}</td><td>{{row.no}}</td><td>{{row.plate}}</td><td>{{row.description}}</td><td class="num">{{#if row.debit}}{{row.debit | money}}{{/if}}</td><td class="num">{{#if row.credit}}{{row.paid | money}}{{/if}}</td><td class="num">{{row.balance}}</td></tr>
 {{else}}
-<tr><td colspan="5" class="hd-muted">Bu dönemde hareket yok.</td></tr>
+<tr><td colspan="8" class="hd-muted">Bu dönemde hareket yok.</td></tr>
 {{/each}}
 </tbody>
 </table>
 <table class="hd-totals">
 <tr><td>Borç toplamı</td><td class="num">{{totals.debit | money}}</td></tr>
 <tr><td>Ödenen toplamı</td><td class="num">{{totals.credit | money}}</td></tr>
-<tr><td>Toplam borcunuz</td><td class="num">{{closing}}</td></tr>
+<tr><td>{{closingLabel}}</td><td class="num">{{closing}}</td></tr>
 </table>
 {{> payment}}
+{{> footer}}`,
+});
+
+/**
+ * Tedarikçi hesap dökümü (`supplier-statement`, A4 and Excel): what the shop owes a supplier over a
+ * range: what was carried in, the goods received, what was paid (below zero) and what is left after
+ * each. Nobody pays by it: it carries no bank account.
+ */
+const SUPPLIER_STATEMENT_TEMPLATE: TemplateDefinition = Object.freeze({
+  key: "service.supplier-statement",
+  name: "Tedarikçi hesap dökümü",
+  kind: "report",
+  paper: "A4",
+  source: `{{> letterhead}}
+<div class="hd-section">01 · TEDARİKÇİ</div>
+<div class="hd-boxes">
+<div class="hd-field hd-field--2"><div class="hd-field__label">Tedarikçi</div><div class="hd-field__value">{{customer.name}}</div></div>
+<div class="hd-field"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{customer.phone | phone | default:"–"}}</div></div>
+<div class="hd-field hd-field--key"><div class="hd-field__label">Dönem</div><div class="hd-field__value">{{period}}</div></div>
+</div>
+<div class="hd-section">02 · HAREKETLER</div>
+<table class="hd-table">
+<thead><tr><th>Tarih</th><th>Tür</th><th>No</th><th>Açıklama</th><th class="num">Tutar</th><th class="num">Ödenen</th><th class="num">Kalan</th></tr></thead>
+<tbody>
+{{#if isCarried}}<tr><td></td><td colspan="3">Devreden</td><td class="num"></td><td class="num"></td><td class="num">{{owed.opening | money}}</td></tr>{{/if}}
+{{#each owed.rows as row}}
+<tr><td>{{row.date | day}}</td><td>{{row.type}}</td><td>{{row.no}}</td><td>{{row.description}}</td><td class="num">{{#if row.bought}}{{row.bought | money}}{{/if}}</td><td class="num">{{#if row.paid}}{{row.paid | money}}{{/if}}</td><td class="num">{{row.left | money}}</td></tr>
+{{else}}
+<tr><td colspan="7" class="hd-muted">Bu dönemde hareket yok.</td></tr>
+{{/each}}
+</tbody>
+</table>
+<table class="hd-totals">
+<tr><td>Alınan mal toplamı</td><td class="num">{{owed.bought | money}}</td></tr>
+<tr><td>Ödenen toplamı</td><td class="num">{{owed.paid | money}}</td></tr>
+<tr><td>Kalan borcumuz</td><td class="num">{{owed.closing | money}}</td></tr>
+</table>
 {{> footer}}`,
 });
 
@@ -737,5 +785,6 @@ export {
   SERVICE_OUTPUTS,
   SERVICE_REPORT_TEMPLATE,
   STAFF_STATEMENT_TEMPLATE,
+  SUPPLIER_STATEMENT_TEMPLATE,
   WORK_ORDER_TEMPLATE,
 };

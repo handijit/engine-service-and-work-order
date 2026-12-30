@@ -46,7 +46,7 @@ const COMMISSION_RULE = defineRecord({
     amount: { kind: "number", label: "Tutar", scale: "kurus", min: 0 },
     return_window_days: {
       kind: "integer",
-      label: "Geri dönüş penceresi (gün)",
+      label: "Aynı arızayla kaç gün içinde gelirse prim geri alınır",
       min: 0,
       max: 3650,
     },

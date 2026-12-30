@@ -3,6 +3,7 @@ import {
   ChargeDialog,
   ContentCard,
   ListPage,
+  PeriodPicker,
   RecordPage,
   StatementTable,
   TableCard,
@@ -10,6 +11,7 @@ import {
   useLanding,
   useNavigation,
   WriteButton,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import type {
   Charge,
@@ -23,7 +25,6 @@ import {
   intakeOf,
   objectIdentity,
   recallStatus,
-  safekeepingStatus,
   searchHintOf,
 } from "@handijitcom/engine-service-and-work-order";
 import {
@@ -45,6 +46,8 @@ import type { ReactElement } from "react";
 import { useEffect, useState } from "react";
 
 import {
+  Reference,
+  usePageTab,
   sayError,
   sentenceOf,
   todayIso,
@@ -57,6 +60,7 @@ import {
   periodDays,
 } from "../kit";
 import type { Page } from "../kit";
+import { closeUndo, sayWithUndo } from "../undo-notice";
 import { MergeDialog, useMergeBack, useDuplicateWarning } from "./duplicates";
 import { RemovalDialog } from "./removal";
 import { MessageDialog, objectValues } from "../messages";
@@ -94,7 +98,9 @@ import { DeviceDialog, DeviceFields, useDevice } from "./devices";
 import { ObjectMeasurementsTab } from "./measurements";
 import type { AccountStateRow } from "./account";
 import { BookingDialog, usePrintCard, VehicleMaintenance } from "./maintenance";
+import { useSetColumns } from "./storage-columns";
 import { ReleaseDialog } from "./storage-dialogs";
+import type { StoredItem } from "./storage-kit";
 import { VehicleHistory } from "./vehicle-history";
 
 type Account = {
@@ -135,7 +141,14 @@ type StatementLine = {
   readonly id: string;
   readonly date: string;
   readonly document:
-    "workOrder" | "collection" | "opening" | "contract" | "charge";
+    | "workOrder"
+    | "collection"
+    | "opening"
+    | "contract"
+    | "charge"
+    | "goods"
+    | "bought"
+    | "part";
   readonly documentId: string;
   readonly type: string;
   readonly no: string;
@@ -195,7 +208,7 @@ const CustomersPage = ({
   // A program without reminders lists the works an earlier version deferred, while there are any.
   const isDeferredOnly = !profile.customerTabs.includes("recalls");
   const panel = panels.find((each) => each.id === tab);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const [isAdding, setAdding] = useState(false);
   const warnDuplicate = useDuplicateWarning();
   const [isAddingObject, setAddingObject] = useState(false);
@@ -211,7 +224,7 @@ const CustomersPage = ({
     const hasQuotes = profile.customerTabs.includes("quotes");
     const [accounts, objects, recalls, debtors, contracts, quotes] =
       await Promise.all([
-        call<Page<unknown>>("party.account:list", { limit: 1 }),
+        call<Page<unknown>>("party.accounts.view", { limit: 1 }),
         call<Page<unknown>>("workorder.view.objects", { limit: 1 }),
         (isDeferredOnly
           ? call<Page<unknown>>("workorder.deferred.list", {})
@@ -716,10 +729,62 @@ const CustomersPage = ({
   );
 };
 
-/** This month up to today: a period report's days. */
-const monthOf = (): { from: string; to: string } => {
-  const today = todayIso();
-  return { from: `${today.slice(0, 8)}01`, to: today };
+/**
+ * Servis dökümü: the customer's jobs of the days chosen, every one unless said, printed or written
+ * to Excel.
+ */
+const ServiceStatementDialog = ({
+  isOpen,
+  account,
+  onClose,
+}: {
+  readonly isOpen: boolean;
+  readonly account: string;
+  readonly onClose: () => void;
+}): ReactElement => {
+  const { open, excel } = useService();
+  const [period, setPeriod] = useTabState<Period>("period", EVERY_DAY);
+  const output = {
+    output: "period-report",
+    record: account,
+    params: periodDays(period),
+  } as const;
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Servis dökümü"
+      description="Seçtiğiniz günlerde biten işler, tutarlarıyla."
+      size="compact"
+      testId="service-statement"
+      footer={
+        <>
+          <WriteButton
+            type="button"
+            isWrite={false}
+            variant={UIVariant.SECONDARY}
+            onClick={async () => {
+              await excel(output);
+              onClose();
+            }}
+          >
+            Excel’e aktar
+          </WriteButton>
+          <WriteButton
+            type="button"
+            isWrite={false}
+            onClick={async () => {
+              if (await open([output])) onClose();
+            }}
+          >
+            Yazdır
+          </WriteButton>
+        </>
+      }
+    >
+      <PeriodPicker value={period} onChange={setPeriod} />
+    </Modal>
+  );
 };
 
 type Fact = readonly [
@@ -744,58 +809,90 @@ const Facts = ({ of }: { readonly of: readonly Fact[] }): ReactElement => (
   <FormGrid>{factCells(of)}</FormGrid>
 );
 
+const isSameCharge = (one: Charge | null, other: Charge | null): boolean =>
+  one?.amount === other?.amount &&
+  one?.date === other?.date &&
+  one?.description === other?.description;
+
 /**
- * A debt written by hand, opened from the statement: corrected, or taken off the account with the
- * way back in the message.
+ * Says what was done to a debt written by hand. "Geri al" is of the debt as this left it: changed
+ * again since (on another computer), it writes nothing and says so.
+ */
+const useChargeNotice = (
+  onDone: () => void
+): ((
+  charge: string,
+  said: string,
+  back: () => Promise<unknown>
+) => Promise<void>) => {
+  const { call } = useService();
+  const read = (charge: string): Promise<Charge | null> =>
+    call<Charge | null>("party.charge.get", { charge });
+  return async (charge, said, back) => {
+    const left = await read(charge);
+    const undo = async (): Promise<void> => {
+      closeUndo(charge);
+      if (isSameCharge(await read(charge), left)) {
+        await back();
+        toast.success("Geri alındı.");
+      } else toast.warning("Bu borç sonradan değişti; geri alınmadı.");
+      onDone();
+    };
+    sayWithUndo(charge, said, () => {
+      undo().catch((cause: unknown) => toast.error(sayError(cause)));
+    });
+    onDone();
+  };
+};
+
+/**
+ * A debt written by hand, opened from any of its statement rows: shown as it stands now, corrected,
+ * or taken off the account; each has the way back in its message.
  */
 const ChargeCard = ({
-  line,
+  charge,
   party,
   onClose,
   onDone,
 }: {
-  readonly line: StatementLine;
+  readonly charge: string;
   readonly party: string;
   readonly onClose: () => void;
   readonly onDone: () => void;
 }): ReactElement => {
   const { ask, call } = useService();
   const [isCorrecting, setCorrecting] = useState(false);
-  const charge = line.documentId;
-  /** Puts back what stood before a change or a removal. */
-  const undo = (before: Charge): void => {
-    const { amount, date, description } = before;
-    call("party.charge.change", {
-      charge,
-      amount,
-      date,
-      description,
-      accept: ["collected"],
-    }).then(onDone, (cause: unknown) => toast.error(sayError(cause)));
-  };
-  const said = (text: string, before: Charge): void => {
-    toast.success(text, {
-      action: { label: "Geri al", onClick: () => undo(before) },
-    });
-    onDone();
-  };
-  if (isCorrecting)
+  const say = useChargeNotice(onDone);
+  const load = useLoad(
+    () => call<Charge | null>("party.charge.get", { charge }),
+    [charge]
+  );
+  const now = load.data;
+  /** Writes what stood before a change or a removal. */
+  const again =
+    ({ amount, date, description }: Charge) =>
+    (): Promise<unknown> =>
+      call("party.charge.change", {
+        charge,
+        amount,
+        date,
+        description,
+        accept: ["collected"],
+      });
+  if (isCorrecting && now !== null)
     return (
       <ChargeDialog
         party={party}
         today={todayIso()}
-        value={{
-          amount: line.debit,
-          date: line.date,
-          description: line.description,
-        }}
+        value={now}
         onClose={onClose}
         onSave={async (written) => {
           const before = await ask<Charge>("party.charge.change", {
             charge,
             ...written,
           });
-          if (before !== undefined) said("Borç düzeltildi.", before);
+          if (before !== undefined)
+            await say(charge, "Borç düzeltildi.", again(before));
         }}
       />
     );
@@ -803,7 +900,11 @@ const ChargeCard = ({
     try {
       const before = await ask<Charge>("party.charge.reverse", { charge });
       if (before !== undefined)
-        said(`${formatMoney(before.amount)} borç silindi.`, before);
+        await say(
+          charge,
+          `${formatMoney(before.amount)} borç silindi.`,
+          again(before)
+        );
     } catch (cause) {
       toast.error(sayError(cause));
     }
@@ -815,34 +916,45 @@ const ChargeCard = ({
       title={`Borç · ${party}`}
       testId="charge-card"
       footer={
-        <>
-          <WriteButton
-            type="button"
-            variant={UIVariant.SECONDARY}
-            onClick={remove}
-          >
-            Sil
-          </WriteButton>
-          <WriteButton type="button" onClick={() => setCorrecting(true)}>
-            Düzelt
-          </WriteButton>
-        </>
+        now === null ? undefined : (
+          <>
+            <WriteButton
+              type="button"
+              variant={UIVariant.SECONDARY}
+              onClick={remove}
+            >
+              Sil
+            </WriteButton>
+            <WriteButton type="button" onClick={() => setCorrecting(true)}>
+              Düzelt
+            </WriteButton>
+          </>
+        )
       }
     >
-      <Facts
-        of={[
-          ["Tutar", formatMoney(line.debit)],
-          ["Tarih", formatDate(line.date)],
-          ["Açıklama", line.description],
-        ]}
-      />
+      {now === null ? (
+        <p>
+          {load.error ??
+            (load.isLoading
+              ? "Açılıyor"
+              : "Bu borç silinmiş; dökümde iki satırı durur.")}
+        </p>
+      ) : (
+        <Facts
+          of={[
+            ["Tutar", formatMoney(now.amount)],
+            ["Tarih", formatDate(now.date)],
+            ["Açıklama", now.description],
+          ]}
+        />
+      )}
     </Modal>
   );
 };
 
 /**
  * A customer (RecordPage): the cari kart (UX.md item 8, ux/oto-servis.md §1.2). Its state in the
- * header (borçlu, red when overdue; alacaklı; Hesabı kapalı), "Tahsil et" while it owes, else the
+ * header (borçlu, red when overdue; alacaklı; Borç yok), "Tahsil et" while it owes, else the
  * intake; Özet (Güncel borç and its split, the card), its objects, its work orders and Hesap (the
  * statement, each row its document, with Yazdır and Excel).
  */
@@ -853,25 +965,37 @@ const CustomerPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term, profile, print, excel } = useService();
+  const { call, term, has, profile, print, excel } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const hasStorage = has("safekeeping");
   const open = useOpen();
   const land = useLanding<ServiceRoute>();
-  const [tab, setTab] = useState(initialTab ?? "summary");
+  const [tab, setTab] = usePageTab(
+    { view: "customer", id },
+    initialTab,
+    "summary"
+  );
   const [dialog, setDialog] = useState<
-    "edit" | "collect" | "charge" | "object" | "merge" | "remove" | null
+    | "edit"
+    | "collect"
+    | "charge"
+    | "object"
+    | "merge"
+    | "period"
+    | "remove"
+    | null
   >(null);
   const [round, setRound] = useState(0);
   const mergeBack = useMergeBack(id, round, () =>
     setRound((value) => value + 1)
   );
   // Every movement until the user narrows it.
-  const [range, setRange] = useState<Period>(EVERY_DAY);
+  const [range, setRange] = useTabState<Period>("range", EVERY_DAY);
   /** The debt written by hand the statement's row was opened with. */
-  const [charge, setCharge] = useState<StatementLine | null>(null);
+  const [charge, setCharge] = useState<string | null>(null);
   const identity = objectIdentity(profile);
   const load = useLoad(async () => {
-    const [account, seen, objects, orders, state] = await Promise.all([
+    const [account, seen, objects, orders, state, kept] = await Promise.all([
       call<Account>("party.account:get", id),
       call<Page<AccountRow>>("party.accounts.view", { id }),
       call<Page<ObjectRow>>("workorder.view.objects", {
@@ -880,6 +1004,13 @@ const CustomerPage = ({
       }),
       listWorkOrders(call, { account: id, limit: 1000 }),
       call<AccountStateRow>("billing.account.state", { account: id }),
+      hasStorage
+        ? call<Page<StoredItem>>("safekeeping.view.list", {
+            account: id,
+            withReleased: true,
+            limit: 1000,
+          })
+        : { rows: [] as StoredItem[], total: 0 },
     ]);
     return {
       account,
@@ -887,8 +1018,10 @@ const CustomerPage = ({
       objects: objects.rows,
       orders: orders.rows,
       state,
+      kept: kept.rows,
     };
   }, [id, round]);
+  const setColumns = useSetColumns(load.data?.kept ?? [], ["account"]);
   const saveObject = useCellSave("asset.object", load.reload);
   const saveDiscount = useDiscountSave(() => setRound((value) => value + 1));
   const orderColumns = useJobColumns({
@@ -930,7 +1063,7 @@ const CustomerPage = ({
             : "Atölyede devam eden işler",
         amount: state?.workshop ?? 0,
       },
-      { label: "Teslim edilmiş", amount: state?.delivered ?? 0 },
+      { label: "Teslim edilen işlerden kalan", amount: state?.delivered ?? 0 },
       // A contract's fee charged and still open (ORTAK §17).
       { label: "Sözleşme bedelleri", amount: state?.contracts ?? 0 },
       { label: "Devir", amount: state?.opening ?? 0 },
@@ -955,6 +1088,7 @@ const CustomerPage = ({
     setCharge(null);
     setRound((value) => value + 1);
   };
+  const sayCharge = useChargeNotice(reload);
   /**
    * A statement row opens its document (TASARIM §6): the work order, the invoice, the receipt,
    * the devir.
@@ -964,8 +1098,8 @@ const CustomerPage = ({
     date: line.date,
     type: line.type,
     document: {
-      // One without a number is opened by its name.
-      label: line.no === "" ? line.type : line.no,
+      // One without a number leaves the cell empty; its row opens it.
+      label: line.no,
       onOpen:
         line.document === "workOrder"
           ? () =>
@@ -979,7 +1113,7 @@ const CustomerPage = ({
                     id: line.documentId,
                   })
               : line.document === "charge"
-                ? () => setCharge(line)
+                ? () => setCharge(line.documentId)
                 : () => setDialog("edit"),
     },
     about:
@@ -1034,23 +1168,8 @@ const CustomerPage = ({
           { id: "edit", label: "Düzenle", onSelect: () => setDialog("edit") },
           {
             id: "period",
-            label: "Bu ayın servis dökümünü yazdır",
-            onSelect: () =>
-              print({
-                output: "period-report",
-                record: id,
-                params: monthOf(),
-              }),
-          },
-          {
-            id: "period-excel",
-            label: "Bu ayın servis dökümünü Excel'e aktar",
-            onSelect: () =>
-              excel({
-                output: "period-report",
-                record: id,
-                params: monthOf(),
-              }),
+            label: "Servis dökümü yazdır",
+            onSelect: () => setDialog("period"),
           },
           {
             id: "merge",
@@ -1104,7 +1223,7 @@ const CustomerPage = ({
                             ? ""
                             : formatMoney(figures?.turnover ?? 0),
                         ],
-                        ["Son iş", figures?.lastJob?.work ?? ""],
+                        ["Son iş", figures?.lastJob?.workAll ?? ""],
                         [
                           lastVisitLabel(profile.intake === undefined),
                           figures?.lastJob == null
@@ -1166,6 +1285,40 @@ const CustomerPage = ({
               />
             ),
           },
+          ...(hasStorage
+            ? [
+                {
+                  id: "storage",
+                  label: term("custody.plural"),
+                  count: (load.data?.kept ?? []).filter(
+                    ({ closedOn }) => closedOn === null
+                  ).length,
+                  content: (
+                    <DataTable<StoredItem>
+                      label={term("custody.plural")}
+                      rows={load.data?.kept ?? []}
+                      getRowKey={(row) => row.id}
+                      onRowActivate={(row) =>
+                        profile.intake?.receives === "tyre-set"
+                          ? navigation.navigate({
+                              view: "storage-item",
+                              id: row.id,
+                            })
+                          : row.objectId === null
+                            ? undefined
+                            : navigation.navigate({
+                                view: "object",
+                                id: row.objectId,
+                                tab: "storage",
+                              })
+                      }
+                      emptyMessage={`Rafta ${term("custody").toLocaleLowerCase("tr-TR")} yok.`}
+                      columns={setColumns}
+                    />
+                  ),
+                },
+              ]
+            : []),
           {
             id: "account",
             label: "Hesap",
@@ -1223,6 +1376,11 @@ const CustomerPage = ({
           }}
         />
       ) : null}
+      <ServiceStatementDialog
+        isOpen={dialog === "period"}
+        account={id}
+        onClose={() => setDialog(null)}
+      />
       {dialog === "remove" ? (
         <RemovalDialog type="account" id={id} onClose={() => setDialog(null)} />
       ) : null}
@@ -1242,15 +1400,25 @@ const CustomerPage = ({
           today={todayIso()}
           onClose={() => setDialog(null)}
           onSave={async (written) => {
-            await call("party.charge", { account: id, ...written });
-            toast.success(`${formatMoney(written.amount)} borç yazıldı.`);
-            reload();
+            const added = await call<string>("party.charge", {
+              account: id,
+              ...written,
+            });
+            await sayCharge(
+              added,
+              `${formatMoney(written.amount)} borç yazıldı.`,
+              () =>
+                call("party.charge.reverse", {
+                  charge: added,
+                  accept: ["collected"],
+                })
+            );
           }}
         />
       ) : null}
       {charge === null || account === null ? null : (
         <ChargeCard
-          line={charge}
+          charge={charge}
           party={account.name}
           onClose={() => setCharge(null)}
           onDone={reload}
@@ -1267,16 +1435,6 @@ const CustomerPage = ({
       ) : null}
     </>
   );
-};
-
-type KeptItem = {
-  readonly id: string;
-  readonly version: number;
-  readonly label: string | null;
-  readonly description: string | null;
-  readonly status: string;
-  readonly season: string | null;
-  readonly bin_code?: string | null;
 };
 
 /** A vehicle's own words, and the days its inspection and insurances end (section 4.2 Nesne). */
@@ -1325,8 +1483,12 @@ const ObjectPage = ({
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const printCard = usePrintCard();
-  const [tab, setTab] = useState(initialTab ?? "history");
-  const [releasing, setReleasing] = useState<KeptItem | null>(null);
+  const [tab, setTab] = usePageTab(
+    { view: "object", id },
+    initialTab,
+    "history"
+  );
+  const [releasing, setReleasing] = useState<StoredItem | null>(null);
   const [isEditing, setEditing] = useState(false);
   const [isRemoving, setRemoving] = useState(false);
   const [card, setCard] = useState<"card" | "days" | null>(null);
@@ -1348,11 +1510,12 @@ const ObjectPage = ({
       call<Page<ObjectRow>>("workorder.view.objects", { id }),
       listWorkOrders(call, { object: id, limit: 1000 }),
       hasStorage
-        ? call<Page<KeptItem>>("safekeeping.item:list", {
-            filters: { object: [id] },
-            limit: 50,
-          }).catch(() => ({ rows: [] as KeptItem[], total: 0 }))
-        : Promise.resolve({ rows: [] as KeptItem[], total: 0 }),
+        ? call<Page<StoredItem>>("safekeeping.view.list", {
+            object: id,
+            withReleased: true,
+            limit: 1000,
+          })
+        : Promise.resolve({ rows: [] as StoredItem[], total: 0 }),
       isDevice
         ? null
         : call<VehicleCard>(
@@ -1368,6 +1531,7 @@ const ObjectPage = ({
       kept: kept.rows,
     };
   }, [id, round, hasStorage, isDevice, isVehicle]);
+  const setColumns = useSetColumns(load.data?.kept ?? [], ["object"]);
   const object = load.data?.object ?? null;
   const own = load.data?.own ?? null;
   return (
@@ -1389,18 +1553,26 @@ const ObjectPage = ({
                       tone: "danger" as const,
                     },
                   }),
-              meta: [
-                object.owner,
-                object.phone === "" ? null : formatPhone(object.phone),
-                object.meter === null
-                  ? null
-                  : `${object.meter.toLocaleString("tr-TR")} km`,
-                object.spent === 0
-                  ? null
-                  : `Toplam ${formatMoney(object.spent)}`,
-              ]
-                .filter(Boolean)
-                .join(" · "),
+              meta: (
+                <>
+                  <Reference
+                    text={object.owner}
+                    onOpen={open("customer", object.ownerId)}
+                  />
+                  {[
+                    object.phone === "" ? null : formatPhone(object.phone),
+                    object.meter === null
+                      ? null
+                      : `${object.meter.toLocaleString("tr-TR")} km`,
+                    object.spent === 0
+                      ? null
+                      : `Toplam ${formatMoney(object.spent)}`,
+                  ]
+                    .filter((part) => part !== null)
+                    .map((part) => ` · ${part}`)
+                    .join("")}
+                </>
+              ),
             })}
         back={{
           label: term("object.plural"),
@@ -1590,7 +1762,7 @@ const ObjectPage = ({
                           description={`${intakeOf(profile).title} ile rafa koyun; etiketi yazıcıya gider.`}
                         />
                       ) : (
-                        <DataTable<KeptItem>
+                        <DataTable<StoredItem>
                           label={term("custody.plural")}
                           rows={load.data?.kept ?? []}
                           getRowKey={(row) => row.id}
@@ -1611,31 +1783,7 @@ const ObjectPage = ({
                                     layout: "A5:release",
                                   })
                           }
-                          columns={[
-                            {
-                              key: "label",
-                              label: "Etiket",
-                              isAlwaysVisible: true,
-                              render: (row) => row.label ?? "–",
-                            },
-                            {
-                              key: "description",
-                              label: "Açıklama",
-                              render: (row) => row.description ?? "–",
-                            },
-                            {
-                              key: "status",
-                              label: "Durum",
-                              render: (row) => {
-                                const status = safekeepingStatus(row.status);
-                                return (
-                                  <StatusBadge tone={status.tone}>
-                                    {status.label}
-                                  </StatusBadge>
-                                );
-                              },
-                            },
-                          ]}
+                          columns={setColumns}
                         />
                       )}
                     </TableCard>
@@ -1684,7 +1832,7 @@ const ObjectPage = ({
       {releasing === null ? null : (
         <ReleaseDialog
           item={releasing.id}
-          label={releasing.label ?? ""}
+          label={releasing.label}
           onClose={() => setReleasing(null)}
           onReleased={() => {
             setReleasing(null);
@@ -1696,4 +1844,5 @@ const ObjectPage = ({
   );
 };
 
-export { CustomerPage, CustomersPage, ObjectPage };
+export type { Account, StatementLine };
+export { CustomerPage, CustomersPage, Facts, INVOICE_FIELDS, ObjectPage };

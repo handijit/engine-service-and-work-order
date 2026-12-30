@@ -8,7 +8,9 @@ import {
 } from "@handijitcom/ui";
 import type { DataTableColumn } from "@handijitcom/ui";
 import { dateCell, textCell } from "@handijitcom/ui/table-cells";
+import type { ReactElement } from "react";
 
+import { OneLine } from "../row-parts";
 import { Reference, useOpen, useService } from "../kit";
 import type { useCellSave } from "../kit";
 import { isFieldProgram } from "../views";
@@ -49,11 +51,17 @@ type Debtor = AccountFigures & {
   readonly overdueDays: number;
 };
 
-/** The first two codes, the rest counted: "34 ABC 123, 34 DEF 456 +2". */
-const codesText = (codes: readonly string[]): string =>
-  codes.length === 0
-    ? "–"
-    : `${codes.slice(0, 2).join(", ")}${codes.length > 2 ? ` +${String(codes.length - 2)}` : ""}`;
+/** The first code, the rest counted: "34 ABC 123 +2"; all of them under the pointer. */
+const codesCell = (codes: readonly string[]): ReactElement => (
+  <OneLine
+    text={
+      codes.length > 1
+        ? `${codes[0] as string} +${String(codes.length - 1)}`
+        : (codes[0] ?? null)
+    }
+    all={codes.join(", ")}
+  />
+);
 
 /** "12.12.2026 · 1.200,00 TL": the last money taken. */
 const paymentText = (payment: AccountFigures["lastPayment"]): string =>
@@ -83,10 +91,11 @@ const lastJobColumns = <Row extends { readonly lastJob: LastJob | null }>(
   {
     key: "work",
     label: "Son iş",
-    className: "hd-service-words",
     isAlwaysVisible: true,
     isFilled: ({ lastJob }: Row) => (lastJob?.work ?? null) !== null,
-    render: ({ lastJob }: Row) => lastJob?.work ?? "–",
+    render: ({ lastJob }: Row) => (
+      <OneLine text={lastJob?.work ?? null} all={lastJob?.workAll ?? null} />
+    ),
   },
   {
     key: "last",
@@ -104,13 +113,16 @@ const useAccountColumns = (
   save: Save
 ): DataTableColumn<AccountRow>[] => {
   const { term, profile } = useService();
+  const open = useOpen();
   return filledColumns<AccountRow>(rows, [
     {
       key: "name",
       label: "Ad",
       className: "hd-service-name",
       isAlwaysVisible: true,
-      render: (row) => row.name,
+      render: (row) => (
+        <Reference text={row.name} onOpen={open("customer", row.id)} />
+      ),
     },
     {
       key: "phone",
@@ -131,7 +143,7 @@ const useAccountColumns = (
       className: "hd-service-nowrap",
       isAlwaysVisible: true,
       isFilled: ({ codes }) => codes.length > 0,
-      render: ({ codes }) => codesText(codes),
+      render: ({ codes }) => codesCell(codes),
     },
     {
       key: "balance",
@@ -234,7 +246,7 @@ const useDebtorColumns = (
       className: "hd-service-nowrap",
       isAlwaysVisible: true,
       isFilled: ({ codes }) => codes.length > 0,
-      render: ({ codes }) => codesText(codes),
+      render: ({ codes }) => codesCell(codes),
     },
     {
       key: "payment",
@@ -287,7 +299,9 @@ const useObjectColumns = ({
       label: identity.codeLabel,
       className: "hd-service-nowrap",
       isAlwaysVisible: true,
-      render: (row) => row.code || "–",
+      render: (row) => (
+        <Reference text={row.code} onOpen={open("object", row.id)} />
+      ),
     },
     {
       key: "name",
@@ -428,7 +442,6 @@ const useObjectColumns = ({
 
 export type { AccountFigures, AccountRow, Debtor };
 export {
-  codesText,
   lastVisitLabel,
   objectNameLabel,
   paymentText,

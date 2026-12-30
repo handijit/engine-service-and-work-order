@@ -89,7 +89,11 @@ const setting = (world: TestWorld, key: string, value: unknown) => {
 
 const receive = (world: TestWorld, input: object) =>
   valueOf<{ id: string; label: string }>(
-    world.call("safekeeping.item.receive", input)
+    world.call("safekeeping.item.receive", {
+      // A car's summer and winter sets may both be kept.
+      accept: ["same_asset"],
+      ...input,
+    })
   );
 
 describe("the tyre hotel's storage reads, rack layout and seasons", () => {
@@ -382,7 +386,8 @@ describe("the tyre hotel's storage reads, rack layout and seasons", () => {
           {
             goingOut: [{ id: winter.id, plannedOut: "2026-12-20" }],
             appointments: 1,
-            uncollected: 1,
+            // Ready today: nobody is called for it before a week has gone by.
+            uncollected: 0,
             freeBins: 6,
             bins: 8,
           }
@@ -580,6 +585,10 @@ describe("the tyre hotel's storage reads, rack layout and seasons", () => {
         expect(
           rowOf(world.call("safekeeping.item:get", winter.id)).planned_out
         ).toBe("2026-12-21");
+        // Sezon daveti says when.
+        expect(
+          rowOf(world.call("recall.recall:get", row?.id)).booked_for
+        ).toMatch(/^2026-12-21T\d{2}:\d{2}/);
 
         // Handed back for its car: its row is done.
         valueOf(

@@ -13,7 +13,6 @@ const SERVICE_TEXTS = Object.freeze({
     "Kayıtlarınızın sağlam bir yedeği alınamadığı için dosyanız bu sürüme taşınmadı; hiçbir kayıt değişmedi. Diskte yer açıp programı yeniden açın.",
   earlierFileGone:
     "Önceki dosya yerinde değil ya da değişti. Sayfayı yenileyip yeniden deneyin.",
-  versionRequired: "Kaydı değiştirmek için okunduğu sürümü de gönderin.",
   staleVersion:
     "Kayıt siz açtıktan sonra değişmiş; yeniden açıp değişikliğinizi tekrar yapın.",
   personEnded:
@@ -21,7 +20,6 @@ const SERVICE_TEXTS = Object.freeze({
   mergeSameCard: "İki ayrı müşteri seçin.",
   phoneUnreadable: "Bu telefon numarası okunamadı.",
   /** A name typed with a phone another customer has, or a name already on record. */
-  phoneOfAnother: "Bu numara kayıtlı: {name}. Aynı kişi mi?",
   phoneOfAnotherName:
     "Bu numara {name} adına kayıtlı, siz {typed} yazdınız. Aynı kişi mi?",
   nameOnRecord: "Kayıtlı bir {name}{phone} var. Aynı kişi mi?",
@@ -33,6 +31,13 @@ const SERVICE_TEXTS = Object.freeze({
   chargeCollected:
     "Bu borcun {amount} kadarı tahsil edildi. Devam ederseniz o para müşterinin alacağı olarak kalır. Devam edilsin mi?",
   statementCharge: "Borç",
+  /** What a tyre set's keeping costs, and the job its season change is. */
+  storageFee: "Saklama ücreti",
+  seasonChange: "Sezon değişimi",
+  seasonNoType: "Önce bir iş türü ekleyin; sezon değişimi onunla açılır.",
+  /** What a hand-back without a scanned label is written with. */
+  keptChosen: "Etiket okutulmadan ekrandan seçildi.",
+  keptInDebt: "{name} {amount} borçlu. Takım yine de teslim edilsin mi?",
   statementChargeBack: "Borç düzeltmesi",
   ownerRequired: "Müşterinin adını ya da telefonunu yazın.",
   /** Why the plan holds an hour that may be another's too. */
@@ -84,6 +89,8 @@ const SERVICE_TEXTS = Object.freeze({
     "Bu kalem stoklu bir parça değil; siparişe ya da beklemeye alınamaz.",
   orderItem:
     "Her sipariş satırı için bir {lower:workOrder} kalemi ya da bir ürün seçin.",
+  primRate: "Yüzde türünde oranı yazın.",
+  primAmount: "İş başı türünde tutarı yazın.",
   orderQuantity: "Sipariş miktarını yazın.",
   notPurchaseOrder: "Bu belge bir tedarikçi siparişi değil.",
   orderNotFinal: "Mal kabul yalnız kesinleşmiş ve kapanmamış siparişe yapılır.",
@@ -105,6 +112,14 @@ const SERVICE_TEXTS = Object.freeze({
   freeContract: "Sözleşme kapsamında; müşteriden ücret alınmaz.",
   freeRevisit: "Ücretsiz tekrar; müşteriden ücret alınmaz.",
   overDebt: "Kalan {left}, siz {amount} yazdınız.",
+  overOwed:
+    "Bu tedarikçiye borcunuz {left}, siz {amount} yazdınız. Yine de kaydedilsin mi?",
+  supplierPaidNote: "{name} ödemesi",
+  externalReturnDay:
+    "Dönüş günü, gönderildiği günden önce ya da bugünden sonra olamaz.",
+  externalExpectedDay: "Beklenen dönüş günü geçmiş bir gün olamaz.",
+  noSupport: "Bu {object} için destek süresi süren bir {workOrder} yok.",
+  goAgain: "{day}: iş yapılamadı, {next} gününe alındı.",
   refundNote: "{code} için alınan para geri verildi",
   moneyMoved: "{code} için alınan para doğru müşteriye yazıldı",
   refundTakenNote: "{code} için geri verilen para yeniden alındı",
@@ -123,6 +138,10 @@ const SERVICE_TEXTS = Object.freeze({
   statementAll: "Başlangıçtan bugüne",
   statementCollection: "Tahsilat",
   statementRefund: "Geri verilen para",
+  statementGoods: "Mal kabul",
+  statementReturn: "İade",
+  statementPaid: "Ödeme",
+  statementTakenBack: "{type} iptali",
   statementInvoice: "Fatura",
   /** The e-document recorded for an invoice, after its number on the statement. */
   statementEDocument: "e-Belge",
@@ -215,8 +234,11 @@ const SERVICE_TEXTS = Object.freeze({
     "Kapanmış ya da iptal edilmiş {lower:workOrder.dat} {lower:custody} alınamaz. {term:custody} {lower:workOrder} olmadan ya da yeni bir {lower:workOrder} açarak alınır.",
   staffCommissionEntry:
     "Prim satırı onaylı aylık primden gelir; silinemez ve elle değiştirilmez.",
+  commissionPaid:
+    "{name} bu primi almış. Önce Personel'de yapılan ödemeyi silin, sonra onayı geri alın.",
   staffPaymentNote: "{kind} · {name}",
   contractEndBeforeStart: "Sözleşmenin bitişi başlangıcından önce olamaz.",
+  contractDebtRemoved: "Sözleşme borcu silindi",
   contractRenewEnd:
     "Yeni bitiş günü sözleşmenin bugünkü bitişinden sonra olmalı.",
   contractVisitWorkType:
@@ -258,6 +280,8 @@ const SERVICE_TEXTS = Object.freeze({
     "Ölçüm girmek için iş emrine önce {term:object.acc} ekleyin.",
   measurementFields: "Bir ölçüm formu en çok yedi alan alır.",
   packageIncluded: "(pakete dahil)",
+  /** The part a model's repair price includes. */
+  priceIncluded: "(fiyata dahil)",
   /** What a job uses of a part beyond its package, a line among the services. */
   packageOver: "Paket aşımı: {part}",
 });

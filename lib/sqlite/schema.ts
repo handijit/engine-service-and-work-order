@@ -248,6 +248,15 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     description:
       "What a work order's customer was let off: a percent of their part, and an amount over it in the job's prices (with their VAT or without it, as they are). `settled` is what the job was to come to with it: what was left unpaid is let off to the kuruş where the VAT's rounding cannot say it.",
   }),
+  table("service_earlier_match", {
+    class: "main",
+    columns: {
+      credit_id: requiredRef("party_movement"),
+      debit_id: requiredRef("party_movement"),
+    },
+    description:
+      "The payments of a job that an earlier version closed another debt of the customer with: what they closed stays closed, whatever is written of the job since.",
+  }),
   table("service_work_order_amount", {
     class: "derived",
     key: ["work_order_id"],
@@ -400,6 +409,7 @@ type ServiceTableName =
   | "service_work_order_fault"
   | "service_work_order_vat"
   | "service_work_order_discount"
+  | "service_earlier_match"
   | "service_work_order_amount"
   | "service_package"
   | "service_package_use"

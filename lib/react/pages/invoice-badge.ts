@@ -17,7 +17,7 @@ const invoiceBadge = (row: InvoiceMoney): ReturnType<typeof invoiceStatus> => {
   if (row.open_amount === 0) return { label: "Ödendi", tone: "success" };
   if (row.open_amount < row.payable)
     return { label: "Kısmen ödendi", tone: "warning" };
-  return { label: "Kesildi", tone: "info" };
+  return { label: "Ödenmedi", tone: "warning" };
 };
 
 export { invoiceBadge };

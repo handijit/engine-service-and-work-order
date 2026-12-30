@@ -5,12 +5,13 @@ import type {
   DocumentDiscount,
   LineInput,
 } from "@handijitcom/domain-commercial-document";
+import { mulDiv } from "@handijitcom/decimal";
+import { lineNet } from "@handijitcom/domain-work-order";
 import type {
   WorkOrderCoverage,
   WorkOrderLine,
 } from "@handijitcom/domain-work-order";
 
-import { earlierJobSql } from "./earlier-jobs";
 import { splitPayers } from "./payer-split";
 import type { PlanLine } from "./payer-split";
 import { SERVICE_TABLE } from "./schema";
@@ -180,11 +181,22 @@ const percentOff = (rate: number | null, whole: number): number =>
         { rate } as DocumentDiscount
       ).totals.documentDiscount;
 
-/** One line's amount after its discount, without its VAT (kuruş): what its paper's row says. */
-const lineBase = (line: PricedLine, pricesIncludeVat: boolean): number =>
-  // Lira amounts depend on no day.
-  calculated([line], pricesIncludeVat, "2000-01-01").result.lines[0]
-    ?.base as number;
+/**
+ * One line's amount after its discount, without its VAT (kuruş): what its paper's row says
+ * (`line-base.test.ts` holds it to the document's own calculation).
+ */
+const lineBase = (line: PricedLine, pricesIncludeVat: boolean): number => {
+  // Only an earlier version's line has a discount of its own: the document rounds it its own way.
+  if (line.discountRate > 0)
+    // Lira amounts depend on no day.
+    return calculated([line], pricesIncludeVat, "2000-01-01").result.lines[0]
+      ?.base as number;
+  const net = lineNet(line, "TRY");
+  // The VAT inside the price is rounded, the rest is the amount (domain-tax's rule 7).
+  return pricesIncludeVat
+    ? net - mulDiv(net, line.vatRate, 10_000 + line.vatRate)
+    : net;
+};
 
 /**
  * A job's amounts (engine document section 5.2, KDV). Its lines and its labour are priced as they
@@ -280,8 +292,8 @@ const orderAmounts = (world: ServiceWorld): OrderAmounts => {
     /** What the discount takes of the parts: a line's own, a share's as the lines it is of are. */
     const partOff = own.reduce((sum, line, index) => {
       const base =
-        (full.result.lines[index]?.base ?? 0) -
-        (less.result.lines[index]?.base ?? 0);
+        (full.result.lines[index] as { base: number }).base -
+        (less.result.lines[index] as { base: number }).base;
       if (line.kind === "line")
         return lines.find(({ id }) => id === line.line.id)?.kind === "part"
           ? sum + base
@@ -307,27 +319,6 @@ const orderAmounts = (world: ServiceWorld): OrderAmounts => {
       discount: less.totals.documentDiscount,
       discountName: discountNameOf(row),
     };
-  };
-
-  const told = context.db.prepare(
-    `SELECT a.labour_net AS labour, a.part_net AS part, a.net, a.vat, a.gross,
-        (SELECT COUNT(*) FROM workorder_line l
-          WHERE l.work_order_id = a.work_order_id AND l.deleted_at IS NULL) AS lines
-       FROM service_work_order_amount a WHERE a.work_order_id = ? AND ${earlierJobSql("a.work_order_id")}`
-  );
-  /**
-   * An earlier version rounded a job's VAT over the whole job, an invoice does by the line: while
-   * the work is the same, what the reports told stays, a kuruş off its lines' or not.
-   */
-  const isToldAlready = (orderId: string, amount: OrderAmount): boolean => {
-    const row = told.get(orderId) as
-      (OrderAmount & { lines: number }) | undefined;
-    return (
-      row !== undefined &&
-      row.labour === amount.labour &&
-      row.part === amount.part &&
-      Math.abs(row.vat - amount.vat) <= row.lines
-    );
   };
 
   const of: OrderAmounts["of"] = (orderId) =>
@@ -367,7 +358,6 @@ const orderAmounts = (world: ServiceWorld): OrderAmounts => {
       amountOf(orderId, isVatIncluded(orderId), true).net,
     write: (orderId) => {
       const amount = of(orderId);
-      if (isToldAlready(orderId, amount)) return;
       context.db
         .prepare(
           `INSERT INTO service_work_order_amount

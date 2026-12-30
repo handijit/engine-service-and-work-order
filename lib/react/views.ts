@@ -1,5 +1,8 @@
 import type { Discount } from "@handijitcom/app-kit";
-import { workOrderStatus } from "@handijitcom/engine-service-and-work-order";
+import {
+  DEFAULT_PARTS_TABS,
+  workOrderStatus,
+} from "@handijitcom/engine-service-and-work-order";
 import type { ServiceProgramProfile } from "@handijitcom/engine-service-and-work-order";
 import { formatMoney, formatPhone } from "@handijitcom/ui";
 
@@ -19,8 +22,9 @@ type WorkOrderRow = {
   readonly staff: string;
   /** Null for a cancelled one: nobody owes it. */
   readonly total: number | null;
-  /** What was done, in a few words; null while nothing is written. */
+  /** What was done, in one line ("Yağ değişimi +2") and whole; null while nothing is written. */
   readonly work: string | null;
+  readonly workAll: string | null;
   readonly meter: number | null;
   readonly paid: number;
   readonly remaining: number;
@@ -40,6 +44,7 @@ type LastJob = {
   readonly id: string;
   readonly day: string;
   readonly work: string | null;
+  readonly workAll: string | null;
   readonly total: number | null;
 };
 
@@ -92,6 +97,14 @@ type WorkOrderTab = {
 const isFieldProgram = (
   profile: Pick<ServiceProgramProfile, "intake">
 ): boolean => profile.intake === undefined;
+
+/**
+ * Parça ve stok's tabs: after a program's orders, whom it buys from and what it owes them.
+ */
+const partsTabsOf = ({
+  partsTabs = DEFAULT_PARTS_TABS,
+}: Pick<ServiceProgramProfile, "partsTabs">): readonly string[] =>
+  partsTabs.flatMap((tab) => (tab === "orders" ? [tab, "suppliers"] : [tab]));
 
 /**
  * The list's tabs: a workshop's jobs are under way ("Onarımda", in the sector's word) or handed
@@ -160,6 +173,13 @@ const objectText = (row: {
 const phoneText = (phone: string | null): string =>
   phone === null || phone === "" ? "" : formatPhone(phone);
 
+/** Whether a field job is still to be gone to: done, waiting for its part or cancelled, it is not. */
+const isToGo = ({
+  workOrder,
+}: {
+  readonly workOrder: { readonly status: string };
+}): boolean => ["open", "in_progress"].includes(workOrder.status);
+
 /** One line of a work order's facts beside its references (the customer is a link). */
 const workOrderMeta = (row: WorkOrderRow): string =>
   [
@@ -174,10 +194,12 @@ export {
   countOf,
   isDiscountOpen,
   isFieldProgram,
+  isToGo,
   listWorkOrders,
   objectText,
   phoneText,
   OPEN_STATES,
+  partsTabsOf,
   WAITING_STATES,
   workOrderMeta,
   workOrderTabsOf,

@@ -337,3 +337,34 @@ describe("catalog: brands and fault codes (section 3.1)", () => {
     SLOW
   );
 });
+
+describe("a part's shelf and level", () => {
+  it(
+    "is taken off its shelf, and stands among those that are not low",
+    () => {
+      const pad = save(world, "catalog.product", {
+        code: "FB-01",
+        name: "Fren balatası",
+        kind: "stock",
+        shelf: "A-1",
+      });
+      expect(pad.shelf).toBe("A-1");
+      expect(
+        save(world, "catalog.product", {
+          id: pad.id,
+          version: pad.version,
+          shelf: "",
+        }).shelf
+      ).toBeNull();
+      const listed = (low: boolean): number =>
+        (
+          world.call("catalog.product:list", {
+            filters: { "low-stock": low },
+          }) as Page
+        ).total;
+      expect(listed(false)).toBe(1);
+      expect(listed(true)).toBe(0);
+    },
+    SLOW
+  );
+});

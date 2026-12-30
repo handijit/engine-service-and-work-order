@@ -42,6 +42,7 @@ const ServiceRecordDialog = ({
   filters,
   more,
   hints,
+  editors,
   onClose,
   onSaved,
 }: {
@@ -67,6 +68,8 @@ const ServiceRecordDialog = ({
 } & Pick<ComponentProps<typeof RecordFormDialog>, "more"> & {
     /** A field's line in this form; one still being read is left out. */
     readonly hints?: Readonly<Record<string, string | undefined>>;
+    /** The program's own editor of a field. */
+    readonly editors?: ComponentProps<typeof RecordFormDialog>["renderField"];
   }): ReactElement => {
   const { bridge, profile } = useService();
   const definition = useMemo(() => {
@@ -138,6 +141,7 @@ const ServiceRecordDialog = ({
       title={title}
       submitLabel={submitLabel}
       {...(more === undefined ? {} : { more })}
+      {...(editors === undefined ? {} : { renderField: editors })}
       hints={Object.fromEntries(
         Object.entries(hints ?? {}).flatMap(([field, hint]) =>
           hint === undefined ? [] : [[field, hint]]

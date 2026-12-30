@@ -4,6 +4,7 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { describe, expect, it } from "vitest";
 
 import {
+  questionOf,
   refusalOf,
   rowOf,
   save,
@@ -104,6 +105,46 @@ const movements = (world: TestWorld) =>
   }>(world.call("billing.movements", {})).rows;
 
 describe("personnel: the staff ledger (tek hesap)", () => {
+  it(
+    "asks before it pays more than the till holds, and pays once it is answered yes",
+    () => {
+      const world = createTestWorld({
+        now: () => Date.parse("2026-12-23T09:00:00.000Z"),
+      });
+      try {
+        const payment = {
+          staff: create(world),
+          kind: "salary_payment",
+          amount: tl(2_000),
+          date: "2026-12-23",
+          method: "cash",
+        };
+        expect(
+          questionOf(world.call("personnel.payment.record", payment))
+        ).toEqual({
+          accept: "insufficient_balance",
+          message: expect.stringContaining("Yine de kaydedilsin mi?") as string,
+        });
+        expect(movements(world)).toEqual([]);
+        valueOf(
+          world.call("personnel.payment.record", {
+            ...payment,
+            accept: ["insufficient_balance"],
+          })
+        );
+        expect(
+          movements(world).map(({ accountKind, amount }) => [
+            accountKind,
+            amount,
+          ])
+        ).toEqual([["cash", -tl(2_000)]]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
   it(
     "takes an advance of a closed till day back today; that day stays as counted",
     () => {
@@ -340,6 +381,9 @@ describe("personnel: the staff ledger (tek hesap)", () => {
             entitlement: tl(30_400),
             paid: tl(25_400),
             remaining: tl(5_000),
+            jobs: 0,
+            work: 0,
+            lastJobOn: null,
           },
         ]);
         expect(summary.counts).toEqual({ active: 1, left: 0 });
@@ -555,6 +599,35 @@ describe("personnel: the staff ledger (tek hesap)", () => {
         // Carried in from November, December's salary on its first day.
         expect(month).toContain("Devreden");
         expect(month).toContain("62.000,00 TL");
+
+        // Between two days: a whole month's days are the month, and what is before them is carried.
+        const account = (days: object): Ledger =>
+          valueOf<Ledger>(
+            world.call("personnel.ledger", { staff: usta, ...days })
+          );
+        const whole = account({ month: "2026-12" });
+        const days = account({ from: "2026-12-01", to: "2026-12-31" });
+        expect(days.rows).toEqual(whole.rows);
+        expect(days.opening).toBe(whole.opening);
+        expect(days.totals).toEqual(whole.totals);
+        const none = account({ from: "2026-12-02" });
+        expect(none.rows).toEqual([]);
+        expect(none.opening).toBe(whole.totals.remaining);
+        expect(none.totals.remaining).toBe(whole.totals.remaining);
+        expect(account({ to: "2026-11-30" }).totals.remaining).toBe(
+          whole.opening
+        );
+        expect(
+          JSON.stringify(
+            valueOf(
+              world.call("outputs.render", {
+                output: "staff-statement",
+                record: usta,
+                params: { from: "2026-12-01", to: "2026-12-15" },
+              })
+            )
+          )
+        ).toContain("01.12.2026 – 15.12.2026");
       } finally {
         world.close();
       }
@@ -646,6 +719,15 @@ describe("personnel: the staff ledger (tek hesap)", () => {
         });
         // Approved once.
         expect(refusalOf(approve([])).code).toBe("PERIOD_LOCKED");
+        // Taken back, it is counted from its jobs again and can be approved once more.
+        const { id, version } = valueOf<{
+          period: { id: string; version: number };
+        }>(month("2026-12")).period;
+        valueOf(world.call("commission.period.reopen", { id, version }));
+        expect(valueOf(month("2026-12"))).toMatchObject({
+          period: { status: "computed" },
+        });
+        valueOf(approve([]));
         // A period of other days covers a part of November: said, not hidden.
         valueOf(
           world.call("commission.period.compute", {
@@ -1089,3 +1171,48 @@ describe("personnel: the staff ledger (tek hesap)", () => {
     SLOW
   );
 });
+
+it(
+  "sums what was paid and spent between two days",
+  () => {
+    const world = createTestWorld({
+      now: () => Date.parse("2026-12-20T09:00:00.000Z"),
+    });
+    try {
+      const staff = create(world, { name: "Cemal", salary: tl(40_000) });
+      const common = {
+        staff,
+        date: "2026-12-10",
+        method: "cash",
+        accept: ["insufficient_balance"],
+      };
+      valueOf(
+        world.call("personnel.payment.record", {
+          ...common,
+          kind: "advance",
+          amount: tl(5_000),
+        })
+      );
+      valueOf(
+        world.call("personnel.expense.record", {
+          ...common,
+          paidBy: "business",
+          expenseType: "meal",
+          amount: tl(300),
+        })
+      );
+      expect(
+        valueOf<Ledger>(
+          world.call("personnel.ledger", {
+            staff,
+            from: "2026-12-05",
+            to: "2026-12-15",
+          })
+        ).totals
+      ).toMatchObject({ paid: tl(5_000), businessExpenses: tl(300) });
+    } finally {
+      world.close();
+    }
+  },
+  SLOW
+);

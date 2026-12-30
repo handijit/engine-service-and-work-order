@@ -18,12 +18,8 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 
 import { Reference, sayError, useOpen, useService, wallText } from "../kit";
-import {
-  isDiscountOpen,
-  isFieldProgram,
-  objectText,
-  workOrderStatus,
-} from "../views";
+import { OneLine } from "../row-parts";
+import { isDiscountOpen, isFieldProgram, workOrderStatus } from "../views";
 import type { WorkOrderRow } from "../views";
 
 /** An amount, or a dash where nothing was asked for or nothing is left. */
@@ -142,27 +138,41 @@ const useJobColumns = ({
       className: "hd-service-nowrap",
       isAlwaysVisible: true,
       // The record of this list is the job: its plate opens it too, not the vehicle.
+      // A long serial number has its device under it, not beside it.
       render: (row: WorkOrderRow) => (
-        <Reference
-          text={objectText(row) || row.code}
-          onOpen={open("work-order", row.id)}
-        />
+        <>
+          <Reference
+            text={row.objectCode || row.objectName || row.code}
+            onOpen={open("work-order", row.id)}
+          />
+          {row.objectCode === "" || row.objectName === "" ? null : (
+            <div className="hd-service-line__note">{row.objectName}</div>
+          )}
+        </>
       ),
     },
     {
       key: "customer",
       label: "Müşteri",
+      // A long name takes the row's second line, as the vehicle beside it does.
+      isWrapped: true,
       className: "hd-service-name",
       isAlwaysVisible: true,
-      render: (row: WorkOrderRow) => row.customer || "–",
+      render: (row: WorkOrderRow) => (
+        <Reference
+          text={row.customer}
+          onOpen={open("customer", row.customerId)}
+        />
+      ),
     },
     {
       key: "work",
       label: "Yapılan iş",
-      className: "hd-service-words",
       isAlwaysVisible: true,
       isFilled: (row: WorkOrderRow) => row.work !== null,
-      render: (row: WorkOrderRow) => row.work ?? "–",
+      render: (row: WorkOrderRow) => (
+        <OneLine text={row.work} all={row.workAll} />
+      ),
     },
     {
       key: "total",

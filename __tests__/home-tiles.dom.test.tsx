@@ -10,9 +10,11 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { formatMoney } from "@handijitcom/ui";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { programBar } from "../lib/react/bar";
 import { homeTiles, loadHome } from "../lib/react/home-tiles";
 import { ServiceProvider, todayIso } from "../lib/react/kit";
 import { BillingPage } from "../lib/react/pages/billing";
@@ -29,6 +31,9 @@ import { save, setLabour, SLOW, valueOf } from "./support/world";
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({
@@ -187,6 +192,7 @@ const pageOf = (route: ServiceRoute): ReactElement => {
         <BillingPage
           tab={route.tab ?? "invoices"}
           isToday={route.isToday === true}
+          {...(route.till === undefined ? {} : { till: route.till })}
         />
       );
     default:
@@ -308,4 +314,119 @@ describe("Bugün's figures and the lists they open", () => {
     },
     SLOW
   );
+});
+
+describe("the figures under every screen and the lists they open", () => {
+  const profileOf = (tiles: readonly HomeTileId[], isStorage = false) =>
+    ({
+      ...PROFILE,
+      menu: [...PROFILE.menu, "parts"],
+      home: { tiles, nextUp: isStorage ? "storage" : "work-orders" },
+    }) as never;
+  const run = (async (channel: string, input: unknown) => {
+    const answer = world.call(channel, input);
+    return "rows" in (answer as object) ? answer : valueOf(answer);
+  }) as never;
+
+  it("are the trade's own first, then the money and the parts", () => {
+    const idsOf = (profile: never): string[] =>
+      programBar(profile).items.map(({ id }) => id);
+    expect(idsOf(profileOf(["inside", "parts"]))).toEqual([
+      "inside",
+      "receivables",
+      "payables",
+      "cash",
+      "bank",
+      "low",
+    ]);
+    expect(idsOf(profileOf(["calls.urgent", "field.today"]))).toEqual([
+      "field",
+      "recalls",
+      "receivables",
+      "payables",
+      "cash",
+      "bank",
+      "low",
+    ]);
+    expect(idsOf(profileOf(["storage.out"], true))).toEqual([
+      "kept",
+      "free",
+      "appointments",
+      "receivables",
+      "cash",
+      "bank",
+    ]);
+  });
+
+  it("are not known when their read fails", async () => {
+    const figures = await programBar(profileOf(["inside"])).read((() =>
+      Promise.reject(new Error("closed"))) as never);
+    expect(Object.values(figures)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it.each([
+    ["inside", ["inside"], false],
+    ["low", ["inside"], false],
+    ["appointments", ["storage.out"], true],
+  ] as const)(
+    "%s is as many as the rows of its list",
+    async (id, tiles, isStorage) => {
+      const bar = programBar(profileOf(tiles, isStorage));
+      const figure = (await bar.read(run))[id];
+      expect(figure).toBeGreaterThan(0);
+      show(bar.items.find((item) => item.id === id)?.open as ServiceRoute);
+      await waitFor(() => expect(rows()).toBe(figure));
+    },
+    SLOW
+  );
+
+  it.each([
+    ["receivables", 1],
+    ["cash", 1],
+  ] as const)(
+    "%s is the sum its list says",
+    async (id, count) => {
+      const bar = programBar(profileOf(["inside"]));
+      const figure = (await bar.read(run))[id] as number;
+      expect(figure).toBeGreaterThan(0);
+      show(bar.items.find((item) => item.id === id)?.open as ServiceRoute);
+      await waitFor(() => expect(rows()).toBe(count));
+      expect(document.body.textContent).toContain(formatMoney(figure));
+    },
+    SLOW
+  );
+
+  it("opens Kasa ve banka with the till's movements only", async () => {
+    const customer = save(world, "party.account", {
+      name: "Can Demir",
+      kind: "individual",
+    }).id;
+    valueOf(
+      world.call("billing.payment.collect", {
+        account: customer,
+        amount: 5000,
+        method: "wire_transfer",
+        accept: ["over_debt"],
+      })
+    );
+    const bar = programBar(profileOf(["inside"]));
+    expect(await bar.read(run)).toMatchObject({ cash: 1000, bank: 5000 });
+    show({ view: "billing", tab: "money", till: "bank" });
+    await waitFor(() => expect(rows()).toBe(1));
+    const chip = await screen.findByRole("button", {
+      name: /Banka.*kaldır/u,
+    });
+    await act(async () => {
+      fireEvent.click(chip);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(rows()).toBe(2));
+  });
 });

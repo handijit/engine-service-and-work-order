@@ -14,6 +14,9 @@ import { rowOf, save, SLOW, valueOf } from "./support/world";
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({

@@ -401,12 +401,12 @@ describe("the order rules (a card, print in sight) in the engine's screens", () 
       /id: "print",\s*label: "Yazdır"/u
     );
     expect(screen("pages/customers.tsx")).toContain(
-      'label: "Bu ayın servis dökümünü yazdır"'
+      'label: "Servis dökümü yazdır"'
     );
     expect(screen("pages/customers.tsx")).toContain(
       'label: "Arama listesini yazdır"'
     );
-    expect(isPrint("period", "Bu ayın servis dökümünü yazdır")).toBe(true);
+    expect(isPrint("period", "Servis dökümü yazdır")).toBe(true);
     expect(isPrint("call-list", "Arama listesini yazdır")).toBe(true);
   });
 });

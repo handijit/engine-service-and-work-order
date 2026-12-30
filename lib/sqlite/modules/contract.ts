@@ -425,6 +425,14 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
     });
   };
 
+  /** Takes an accrual line back from what the customer owes, on the day it is taken back. */
+  const removeDebt = (line: string): void => {
+    billingSchedule.reverseAccrual(
+      line as never,
+      world.texts.contractDebtRemoved
+    );
+  };
+
   /** A month's last day (`YYYY-MM` → `YYYY-MM-31`, `-30`, `-29`, `-28`). */
   const monthEnd = (value: string): string =>
     addDays(`${monthAfter(value)}-01`, -1);
@@ -788,9 +796,11 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
         version,
         reason: text(500).min(1),
         on: day.optional(),
+        /** What it wrote on the customer's debt and nobody paid any of goes with it. */
+        removeDebt: z.boolean().optional(),
       }),
       undo: "Sözleşme feshedildi",
-      run: ({ id: contractId, version: read, reason, on }) => {
+      run: ({ id: contractId, version: read, reason, on, ...said }) => {
         const contract = contracts.contracts.setStatus(contractId, {
           status: "terminated",
           reason,
@@ -799,6 +809,9 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
         });
         ensureSchedule(contract);
         cancelOrdersOf(contract.id);
+        if (said.removeDebt === true)
+          for (const line of accrualsOf(contract.id))
+            if (line.open === line.amount) removeDebt(line.id);
         return {};
       },
     }),
@@ -884,6 +897,14 @@ const contractOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({ period: month.optional() }).optional(),
       run: (input) =>
         accrualPreview(input?.period ?? world.today().slice(0, 7)),
+    }),
+    "contract.accrual.remove": operation({
+      input: z.object({ id }),
+      write: true,
+      run: ({ id: line }) => {
+        removeDebt(line);
+        return {};
+      },
     }),
     "contract.accrual.run": operation({
       input: z.object({ period: month.optional() }).optional(),

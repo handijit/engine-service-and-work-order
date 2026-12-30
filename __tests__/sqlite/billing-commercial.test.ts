@@ -1,3 +1,4 @@
+import { SERVICE_MODULE_CODES } from "@handijitcom/engine-service-and-work-order";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,6 +13,7 @@ import {
   setLabour,
   SLOW,
   valueOf,
+  writer,
 } from "../support/world";
 import type { Row } from "../support/world";
 
@@ -308,6 +310,18 @@ describe("billing: the payers' drafts, the period report and the Settings lists"
         })
       );
       expect(report.paper).toBe("A4-landscape");
+      // Without days it is every job there was, and the paper says from when to when.
+      expect(
+        valueOf<Printed>(
+          world.call("outputs.render", {
+            output: "period-report",
+            record: fleet.id,
+            params: {},
+          })
+        ).html
+      ).toContain(fleetOrder.code as string);
+      // It names the customer, never its id.
+      expect(report.html).not.toContain(fleet.id);
       expect(report.html).toContain(fleetOrder.code as string);
       const excel = valueOf<{
         fileName: string;
@@ -520,4 +534,170 @@ describe("work order summaries without the workorder module", () => {
     },
     SLOW
   );
+});
+
+describe("what an invoice's paper says it is for", () => {
+  // A device program's: a device may have no number.
+  beforeEach(() => {
+    world.close();
+    world = createTestWorld({
+      now: () => Date.parse("2026-11-12T09:00:00.000Z"),
+      modules: SERVICE_MODULE_CODES.filter((code) => code !== "vehicle"),
+    });
+    ({ type, account: owner } = orderSetup(world));
+  });
+  const typed = (code: string, name: string): string =>
+    save(world, "asset.object", {
+      type: rowOf(
+        world.call("asset.type:save", {
+          code: `T${String(name.length)}${code}`,
+          name: "Cihaz",
+        })
+      ).id,
+      code,
+      name,
+      owner: owner.id,
+    }).id;
+  const invoiceOf = (object?: string): { job: Row; html: () => string } => {
+    const job = save(world, "workorder.work-order", {
+      type: type.id,
+      account: owner.id,
+      ...(object === undefined ? {} : { object }),
+    });
+    setLabour(world, job.id, { unitPrice: 1_000_000 });
+    const [invoice] = deliver(world, job.id, { invoice: true }).invoices;
+    // An invoice of an earlier version has no note.
+    const file = writer(world);
+    file
+      .prepare(
+        "UPDATE commercialdocument_document SET note = NULL WHERE id = ?"
+      )
+      .run(invoice as string);
+    file.close();
+    return {
+      job,
+      html: () =>
+        valueOf<Printed>(
+          world.call("outputs.render", {
+            output: "invoice",
+            record: invoice,
+            params: {},
+          })
+        ).html,
+    };
+  };
+
+  it(
+    "is read from the job where an earlier version wrote no note",
+    () => {
+      const plain = invoiceOf();
+      expect(plain.html()).toContain(plain.job.code as string);
+      const file = writer(world);
+      file
+        .prepare(
+          "UPDATE commercialdocument_document SET origin_type = NULL, origin_id = NULL"
+        )
+        .run();
+      file.close();
+      expect(plain.html()).not.toContain(plain.job.code as string);
+      const named = invoiceOf(typed("SN-77", "Arçelik"));
+      expect(named.html()).toContain(`SN-77 · ${named.job.code as string}`);
+      const nameless = invoiceOf(typed("", "Bosch"));
+      expect(nameless.html()).toContain(nameless.job.code as string);
+      // A file's name is its customer's where the device has no number.
+      expect(
+        valueOf<{ fileName: { of: string } }>(
+          world.call("outputs.render", {
+            output: "work-order",
+            record: nameless.job.id,
+            params: {},
+          })
+        ).fileName.of
+      ).toBe(rowOf(world.call("party.account:get", owner.id)).name);
+    },
+    SLOW
+  );
+
+  it(
+    "is read from the job where its note does not name the device",
+    () => {
+      const job = save(world, "workorder.work-order", {
+        type: type.id,
+        account: owner.id,
+        object: typed("", "Bosch"),
+      });
+      setLabour(world, job.id, { unitPrice: 1_000_000 });
+      valueOf(
+        world.call("workorder.change", {
+          workOrder: job.id,
+          discount: { rate: 1000 },
+        })
+      );
+      const [invoice] = deliver(world, job.id, { invoice: true }).invoices;
+      expect(
+        valueOf<Printed>(
+          world.call("outputs.render", {
+            output: "invoice",
+            record: invoice,
+            params: {},
+          })
+        ).html
+      ).toContain(job.code as string);
+      expect(
+        valueOf<{ before: object[] }>(
+          world.call("billing.invoice.lines", { invoice })
+        ).before.length
+      ).toBeGreaterThan(1);
+    },
+    SLOW
+  );
+
+  it("covers no day of a customer who had no job", () => {
+    expect(
+      valueOf<Printed>(
+        world.call("outputs.render", {
+          output: "period-report",
+          record: owner.id,
+          params: {},
+        })
+      ).html
+    ).toContain("12.11.2026");
+  });
+});
+
+describe("an invoice", () => {
+  it("is found by a plate typed without its spaces", () => {
+    const car = save(world, "vehicle.profile", {
+      plate: "34 ABC 123",
+      owner: owner.id,
+    }).object as string;
+    const job = save(world, "workorder.work-order", {
+      type: type.id,
+      account: owner.id,
+      object: car,
+    });
+    setLabour(world, job.id, { unitPrice: 1_000_000 });
+    deliver(world, job.id, { invoice: true });
+    expect(
+      (world.call("billing.invoice:list", { search: "34abc123" }) as Page).total
+    ).toBe(1);
+  });
+});
+
+it("prints an invoice's note as it was typed, though it begins as the job's does", () => {
+  const order = orderOf(owner.id);
+  const [draft] = valueOf<string[]>(
+    world.call("billing.invoice.fromWorkOrder", { workOrder: order.id })
+  ) as [string];
+  const { version } = rowOf(world.call("billing.invoice:get", draft));
+  save(world, "billing.invoice", {
+    id: draft,
+    version,
+    note: "İş emri teslim edilirken kontrol edildi",
+  });
+  expect(
+    valueOf<Printed>(
+      world.call("outputs.render", { output: "invoice", record: draft })
+    ).html
+  ).toContain("İş emri teslim edilirken kontrol edildi");
 });

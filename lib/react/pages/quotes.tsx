@@ -12,6 +12,7 @@ import {
   useNavigation,
   WriteFormDialog,
   WriteButton,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   OPEN_QUOTE_STATES,
@@ -51,6 +52,7 @@ import type { ReactElement } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  usePageTab,
   fieldError,
   Reference,
   saveCell,
@@ -190,7 +192,7 @@ const QuotesTab = ({
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const [isNew, setNew] = useState(false);
   const list = useRows<QuoteRow>("sales.quote.list", { search });
   const saveQuote = useCellSave("sales.quote", list.reload);
@@ -233,7 +235,12 @@ const QuotesTab = ({
               key: "number",
               label: "Teklif no",
               isAlwaysVisible: true,
-              render: (row) => row.number ?? "Taslak",
+              render: (row) => (
+                <Reference
+                  text={row.number ?? "Taslak"}
+                  onOpen={open("quote", row.id)}
+                />
+              ),
             },
             {
               key: "customer",
@@ -1186,12 +1193,18 @@ type QuoteDialog =
  * (Teklifi yazdır: numbered, printed); a given quote is decided (Kabul edildi with its job and
  * deposit, Düşünüyor, Reddedildi, Kaybedildi) or revised.
  */
-const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
+const QuotePage = ({
+  id,
+  tab: initialTab,
+}: {
+  readonly id: string;
+  readonly tab?: string;
+}): ReactElement => {
   const { call, print, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState("lines");
+  const [tab, setTab] = usePageTab({ view: "quote", id }, initialTab, "lines");
   const [dialog, setDialog] = useState<QuoteDialog | null>(null);
   const [isBusy, setBusy] = useState(false);
   const load = useLoad(() => call<Quote>("sales.quote.get", { id }), [id]);
@@ -1450,6 +1463,8 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
         columns={[
           {
             key: "description",
+            isWrapped: true,
+            className: "hd-service-words",
             label: "Açıklama",
             isAlwaysVisible: true,
             render: (row) => row.description,
@@ -1716,6 +1731,8 @@ const QuotePage = ({ id }: { readonly id: string }): ReactElement => {
                           },
                           {
                             key: "description",
+                            isWrapped: true,
+                            className: "hd-service-words",
                             label: "Açıklama",
                             render: (row) => row.description,
                           },

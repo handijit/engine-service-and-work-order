@@ -2,6 +2,7 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { partLine } from "../support/parts";
 import {
   deliver,
   refusalOf,
@@ -150,6 +151,22 @@ describe("a debt written by hand", () => {
     SLOW
   );
 
+  it("is read as it stands now, whichever of its rows it is opened from", () => {
+    const id = charge();
+    const read = (): unknown =>
+      valueOf(world.call("party.charge.get", { charge: id }));
+    now = "2026-11-20T09:00:00.000Z";
+    valueOf(change(id, { amount: 70_000 }));
+    // The day it was written and the day it was corrected: both rows name it.
+    const rows = statement();
+    expect(rows.length).toBeGreaterThan(1);
+    expect(new Set(rows.map((row) => row.documentId))).toEqual(new Set([id]));
+    // Corrected on a later day it is that day's debt: the days before keep what was owed.
+    expect(read()).toMatchObject({ amount: 70_000, date: "2026-11-20" });
+    valueOf(world.call("party.charge.reverse", { charge: id }));
+    expect(read()).toBeNull();
+  });
+
   it(
     "asks before what was collected of it becomes the customer's money",
     () => {
@@ -279,6 +296,14 @@ describe("what the lists say of a customer and their vehicle", () => {
         unitPrice: 10_000_000,
         name: "Motor indirme",
       });
+      const gasket = save(world, "catalog.product", {
+        code: "CNT",
+        name: "Conta",
+        kind: "stock",
+        unit: "adet",
+        sale_price: 5_000,
+      });
+      partLine(world, workOrder.id, gasket.id, 10_000);
       deliver(world, workOrder.id);
       const total = balance();
       pay(25_000);
@@ -286,7 +311,13 @@ describe("what the lists say of a customer and their vehicle", () => {
       expect(seen()).toMatchObject({
         codes: ["34 ABC 123"],
         turnover: total,
-        lastJob: { work: "Motor indirme", day: "2026-11-12", total },
+        // The list says the first of them on one line; the whole is under the pointer.
+        lastJob: {
+          work: "Conta +1",
+          workAll: "Conta, Motor indirme",
+          day: "2026-11-12",
+          total,
+        },
         lastPayment: { day: "2026-11-12", amount: 25_000 },
       });
       const { rows } = valueOf<{ rows: Record<string, unknown>[] }>(
@@ -325,15 +356,27 @@ describe("what the lists say of a customer and their vehicle", () => {
         name,
         kind: "stock",
         unit: "adet",
+        sale_price: 100,
         ...(min === null ? {} : { min_stock: min }),
       });
     part("Balata", 20_000);
     part("Yağ", null);
     part("Buji", 0);
+    // More used than there was: it runs out whatever its least is.
+    const lamp = part("Ampul", null);
+    const order = save(world, "workorder.work-order", {
+      type: save(world, "workorder.type", { code: "AMP", name: "Ampul" }).id,
+      account: save(world, "party.account", {
+        name: "Ali Kaya",
+        kind: "individual",
+      }).id,
+    });
+    partLine(world, order.id, lamp.id, 10_000);
+    deliver(world, order.id);
     const { rows, total } = world.call("catalog.product:list", {
       filters: { "low-stock": true },
     }) as { rows: Row[]; total: number };
-    expect(total).toBe(1);
-    expect(rows.map((row) => row.name)).toEqual(["Balata"]);
+    expect(total).toBe(2);
+    expect(rows.map((row) => row.name)).toEqual(["Ampul", "Balata"]);
   });
 });

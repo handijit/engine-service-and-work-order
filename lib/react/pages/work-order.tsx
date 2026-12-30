@@ -4,6 +4,7 @@ import {
   TableCard,
   useNavigation,
   WriteButton,
+  useTabTitle,
 } from "@handijitcom/app-kit/react";
 import {
   createAttachmentClient,
@@ -36,6 +37,7 @@ import type { ComponentProps, ReactElement } from "react";
 import { useMemo, useState } from "react";
 
 import {
+  usePageTab,
   instantOf,
   Reference,
   sayError,
@@ -61,7 +63,6 @@ import { MeasurementsTab, useMeasurementFormCount } from "./measurements";
 import { DeliveryDialog, PlanDialog } from "./work-order-dialogs";
 import { JobBar } from "./job-bar";
 import { phoneText } from "../views";
-import { VehicleHistoryDialog } from "./vehicle-history";
 import { JobCard } from "./job-card";
 import type { JobHead } from "./job-card";
 import {
@@ -200,8 +201,10 @@ const WorkOrderPage = ({
   const { call, bridge, term, profile, has } = service;
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(
-    initialTab === undefined || initialTab === "lines" ? "lines" : "info"
+  const [tab, setTab] = usePageTab(
+    { view: "work-order", id },
+    initialTab === undefined || initialTab === "lines" ? initialTab : "info",
+    "lines"
   );
   // `round` reads everything again; a part written reads the page around the parts again.
   const [round, setRound] = useState(0);
@@ -220,12 +223,12 @@ const WorkOrderPage = ({
     | { kind: "renew" }
     | { kind: "external-send" }
     | { kind: "warranty" }
+    | { kind: "return" }
     | { kind: "external-return"; job: External }
     | { kind: "message" }
     | null
   >(null);
   const [isBusy, setBusy] = useState(false);
-  const [isHistory, setHistory] = useState(false);
   // The photos as the panel last read them, until the page is read again.
   const [hasPairs, setHasPairs] = useState<boolean | null>(null);
   const load = useLoad(async () => {
@@ -591,7 +594,7 @@ const WorkOrderPage = ({
             ? [
                 {
                   id: "proforma",
-                  label: "Proforma hazırla",
+                  label: "Teklif (proforma) yazdır",
                   open: () => proforma(),
                 },
               ]
@@ -695,7 +698,8 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          ...(!isField && ["open", "in_progress"].includes(order.status)
+          ...(!isField &&
+          ["open", "in_progress", "awaiting_parts"].includes(order.status)
             ? [
                 {
                   id: "external",
@@ -733,7 +737,7 @@ const WorkOrderPage = ({
           !isReady &&
           order.status !== "cancelled"
             ? [
-                order.coverage_type === "warranty"
+                ["warranty", "free_revisit"].includes(order.coverage_type)
                   ? {
                       id: "paid",
                       label: "Ücretliye çevir",
@@ -744,6 +748,18 @@ const WorkOrderPage = ({
                       label: "Garantili yap",
                       onSelect: () => setDialog({ kind: "warranty" }),
                     },
+              ]
+            : []),
+          // A repair back in its support period, found out after the intake: free from now on.
+          ...(profile.qualityClasses === true &&
+          order.coverage_type === "paid" &&
+          ["open", "in_progress", "awaiting_parts"].includes(order.status)
+            ? [
+                {
+                  id: "return",
+                  label: "Garantili dönüş yap",
+                  onSelect: () => setDialog({ kind: "return" }),
+                },
               ]
             : []),
           ...(isOver || isReady
@@ -763,6 +779,14 @@ const WorkOrderPage = ({
       : [head?.object?.code ?? "", objectName]
           .filter((part) => part !== "")
           .join(" · ") || order.code;
+  // The open tab has room for the plate and whose it is, not for the model between them.
+  useTabTitle(
+    order === null
+      ? null
+      : [head?.object?.code || objectName, head?.customer?.name ?? ""]
+          .filter(Boolean)
+          .join(" · ") || order.code
+  );
   // A past day's job entered as handed over takes its lines afterwards, until its invoice.
   const isPastOpen =
     (head?.past?.deliveredOn ?? null) !== null && isOver && issued.length === 0;
@@ -778,7 +802,12 @@ const WorkOrderPage = ({
       key: "number",
       label: "Fatura no",
       isAlwaysVisible: true,
-      render: (row) => row.number ?? "Taslak",
+      render: (row) => (
+        <Reference
+          text={row.number ?? "Taslak"}
+          onOpen={open("invoice", row.id)}
+        />
+      ),
     },
     {
       key: "party",
@@ -847,14 +876,10 @@ const WorkOrderPage = ({
                   )}
                   {head.object === null ? null : (
                     <>
-                      <Reference
-                        text={`${term("object")} kartı`}
-                        onOpen={open("object", head.object.id)}
-                      />
-                      {" · "}
+                      {/* Its page opens at what was done to it; its card is beside it. */}
                       <Reference
                         text={`${term("object")} geçmişi`}
-                        onOpen={() => setHistory(true)}
+                        onOpen={open("object", head.object.id)}
                       />
                       {" · "}
                     </>
@@ -891,7 +916,6 @@ const WorkOrderPage = ({
           {
             id: "lines",
             label: "İş",
-            count: parts.length + services.length,
             frame: "cards",
             content:
               order === null || head === null || work.data === null ? null : (
@@ -976,7 +1000,7 @@ const WorkOrderPage = ({
                     {listed.length + proformas.length === 0 ? (
                       <ContentCard title="Fatura ve tahsilat">
                         <p className="hd-service-line__note">
-                          {`Henüz fatura yok. ${isField ? "İşi bitir" : "Teslim et"} penceresinde Fatura kes işaretlenince kesilir; öncesinde Proforma hazırla ile teklif verilir.`}
+                          {`Henüz fatura yok. ${isField ? "İşi bitir" : "Teslim et"} penceresinde Fatura kes işaretlenince kesilir; teklif vermek için Diğer işlemler › Belgeler'den Teklif (proforma) yazdır'a basın.`}
                         </p>
                       </ContentCard>
                     ) : (
@@ -1225,6 +1249,23 @@ const WorkOrderPage = ({
             }}
           />
           <ConfirmDialog
+            isOpen={dialog?.kind === "return"}
+            title="Garantili dönüş yapılsın mı?"
+            description="Müşteriden ücret alınmaz; yazılmış fiyatlar 0 olur."
+            confirmLabel="Garantili dönüş yap"
+            onClose={() => setDialog(null)}
+            onConfirm={async () => {
+              if (!(await isSaved())) return;
+              try {
+                await call("warranty.returnJob.set", { workOrder: order.id });
+                toast.success("Garantili dönüş olarak işaretlendi.");
+              } catch (cause) {
+                toast.error(sayError(cause));
+              }
+              reload();
+            }}
+          />
+          <ConfirmDialog
             isOpen={dialog?.kind === "waiting"}
             title={
               isField
@@ -1241,14 +1282,6 @@ const WorkOrderPage = ({
           />
         </>
       )}
-      {isHistory && head?.object != null ? (
-        <VehicleHistoryDialog
-          object={head.object.id}
-          title={`${head.object.code} · ${term("object")} geçmişi`}
-          current={id}
-          onClose={() => setHistory(false)}
-        />
-      ) : null}
     </>
   );
 };

@@ -34,7 +34,11 @@ describe("the printed outputs (section 6.4)", () => {
     expect(excel.length).toBeGreaterThan(0);
     for (const code of excel) {
       // A screen writes the output's Excel file.
-      expect(screens).toMatch(new RegExp(`excel\\(\\{\\s*output: "${code}"`));
+      expect(screens).toMatch(
+        new RegExp(
+          `excel\\(\\{\\s*output: "${code}"|output: "${code}"[\\s\\S]{0,900}excel\\(output\\)`
+        )
+      );
     }
   });
 });

@@ -204,7 +204,16 @@ type ServiceRegistry = {
    * A work order's part lines changed (a line written, the order moved):
    * `parts` opens and closes their waits to follow them. Null while `parts` is off.
    */
-  readonly parts: { sync: ((workOrder: string) => void) | null };
+  readonly parts: {
+    sync: ((workOrder: string) => void) | null;
+    /** What the shelf holds of a card already, as it is opened. */
+    enter:
+      | ((stock: {
+          readonly product: string;
+          readonly quantity: number;
+        }) => unknown)
+      | null;
+  };
   /**
    * The customer account (ORTAK §17, `billing` registers it): a work order's debt set again as it
    * changes, its unpaid part and payment day, the account line of a printout. Null while
@@ -300,6 +309,9 @@ type ServiceRegistry = {
    */
   readonly staffLedger: {
     postCommission: ((posting: CommissionPosting) => void) | null;
+    /** Takes a period's payables back from the people's accounts; refused for one paid already. */
+    withdrawCommission:
+      ((periodId: string, staffIds: readonly string[]) => void) | null;
   };
   /**
    * A person's prim by period, the latest first, with the work orders each comes from
@@ -340,7 +352,7 @@ type CommissionPosting = {
 
 /** A statement row's document as the module that owns its source names it. */
 type StatementSource = {
-  readonly document: "contract";
+  readonly document: "contract" | "goods" | "bought" | "part";
   readonly documentId: string;
   readonly number: string;
   readonly label: string;
@@ -548,7 +560,7 @@ const createServiceWorld = (
     subjects: new Map(),
     workOrders: { summaries: null },
     stock: { defaultWarehouse: null },
-    parts: { sync: null },
+    parts: { sync: null, enter: null },
     debts: { port: null },
     settle: { order: null, finish: null },
     invoices: { has: null, issue: null, cancel: null },
@@ -564,7 +576,7 @@ const createServiceWorld = (
     tiles: [],
     scans: [],
     recipient: { of: null },
-    staffLedger: { postCommission: null },
+    staffLedger: { postCommission: null, withdrawCommission: null },
     commission: { ofStaff: null },
   };
   /** The past day whose work is being written (`onDay`), else null. */
@@ -701,6 +713,8 @@ const createServiceWorld = (
   kept.service = createSafekeepingService(facts, {
     timeZone,
     texts: safekeepingTexts(term),
+    // The same car's set is on the shelf already: a second one is taken in only when told so.
+    ask: { sameAsset: true },
   });
   const permissionRegistry = mergePermissions(
     SERVICE_PERMISSIONS,

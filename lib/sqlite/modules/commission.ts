@@ -1,6 +1,7 @@
 import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { instantToZonedTime } from "@handijitcom/date";
 import {
+  COMMISSION_TEXTS,
   pickRule,
   statementDocumentData,
   statementTemplate,
@@ -35,6 +36,24 @@ import type { ModuleOps } from "../operation";
 import { fieldOf, textOf } from "../values";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
+
+/** The statement's headings as the staff member who gets it says them. */
+const STATEMENT_TEXTS: typeof COMMISSION_TEXTS = {
+  ...COMMISSION_TEXTS,
+  statement: {
+    ...COMMISSION_TEXTS.statement,
+    status: "Onay",
+    printedAt: "Yazdırma tarihi",
+    reference: "İş",
+    note: "Yapılan iş",
+    base: "İşçilik (KDV hariç)",
+    earned: "Hak edilen",
+    amount: "Bu ay yazılan",
+    payable: "Toplam prim",
+    total: "Ayın toplam primi",
+    empty: "Bu ay prim yok.",
+  },
+};
 
 const id = z.string().min(1);
 const version = z.number().int().min(1);
@@ -150,6 +169,8 @@ type ReturnRow = {
 const REPAIR_TYPE = "repairType";
 const SERVICE = "service";
 
+/** What a rule needs filled in, by its field: how it is asked for. */
+const ASKED_TEXT = { rate: "primRate", amount: "primAmount" } as const;
 /** The methods a new rule has; the others pay the jobs of the earlier versions alone. */
 const METHODS: readonly string[] = COMMISSION_METHOD_OPTIONS.map(
   ({ value }) => value
@@ -229,6 +250,13 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
         (value(field) as string[] | null) ?? [];
       const method = value("method") as Rule["method"];
       const isToday = METHODS.includes(method);
+      // A percentage needs its rate, a prim a job its amount: said on the field itself.
+      const asked = method === "percent" ? "rate" : "amount";
+      if (isToday && !((value(asked) as number | null) ?? 0))
+        throw serviceError("INVALID", world.texts[ASKED_TEXT[asked]], {
+          fields: [{ field: asked, message: world.texts[ASKED_TEXT[asked]] }],
+          details: { reason: "required" },
+        });
       const employee = textOf(value("employee"));
       return commission.rules.save({
         ...(previous === null
@@ -584,7 +612,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
       code: "commission-statement",
       module: "commission",
       // The package's template, installed under its own key.
-      layouts: { A4: statementTemplate() },
+      layouts: { A4: statementTemplate(STATEMENT_TEXTS) },
       data: (periodId, company, params) => {
         const statement = commission.statement.get(
           requiredPeriod(periodId).id,
@@ -603,7 +631,9 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
           ...data,
           entries: data.entries.map((entry, index) => ({
             ...entry,
-            lines: entry.lines.map((line, at) => {
+            lines: entry.lines.flatMap((line, at) => {
+              // A labour that costs nothing and pays nothing has no line of its own.
+              if (line.baseAmount === 0 && line.amount === 0) return [];
               const source = (
                 statement.entries[index] as (typeof statement.entries)[number]
               ).lines[
@@ -688,6 +718,20 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
             details: { reason: "commissionChanged" },
           });
         return approve(period.id, period.version);
+      },
+    }),
+    // "Onayı geri al": the month is counted from its jobs again, and leaves the people's accounts.
+    "commission.period.reopen": operation({
+      input: z.object({ id, version }),
+      write: true,
+      run: (input) => {
+        const { entries } = commission.statement.get(input.id);
+        const reopened = commission.periods.reopen(input.id, input.version);
+        world.registry.staffLedger.withdrawCommission?.(
+          input.id,
+          entries.map(({ staffId }) => staffId)
+        );
+        return reopened;
       },
     }),
     // A month ("Ayın primini hesapla"): its period, if it has one, with each person's prim and the

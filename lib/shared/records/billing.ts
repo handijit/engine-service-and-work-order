@@ -105,6 +105,7 @@ const INVOICE = defineRecord({
     defaultSort: { field: "date", direction: "desc" },
     filters: [
       { id: "status", label: "Durum", field: "status", kind: "choice" },
+      { id: "date", label: "Tarih", field: "date", kind: "date-range" },
       {
         id: "account",
         label: { term: "account" },

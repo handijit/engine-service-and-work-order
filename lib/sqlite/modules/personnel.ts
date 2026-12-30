@@ -23,6 +23,7 @@ import {
 import type { StaffEntryKind } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { lineFigures } from "../finished-jobs";
 import { ACCEPT, operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound } from "../world";
@@ -38,6 +39,7 @@ const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const amount = z.number().int().positive().max(100_000_000_000);
 const method = z.enum(["cash", "transfer"]);
 const text = z.string().trim().max(500);
+const dayText = (value: string): string => value.split("-").reverse().join(".");
 
 /**
  * The source of a prim entry: a person's statement of an approved period (domain-commission's
@@ -50,6 +52,21 @@ const STAFF_CATEGORY = "Personel";
 const PAGE = 500;
 /** The most months an account is read over (domain-employee's `ledger.months` limit). */
 const MAX_MONTHS = 240;
+
+/** The days of an account: a month, two days (either left open), or every day there was. */
+type AccountDays = {
+  readonly month?: string | undefined;
+  readonly from?: string | undefined;
+  readonly to?: string | undefined;
+};
+/** What adds to what a person is owed, and what takes it down (domain-employee's `TOTAL_OF`). */
+const ENTITLEMENTS: readonly StaffEntryKind[] = [
+  "salary",
+  "commission",
+  "own_expense",
+  "adjustment",
+];
+const PAYMENTS: readonly StaffEntryKind[] = ["advance", "salary_payment"];
 
 /** A movement of a person's account as the Hesap tab and the statement list it. */
 type StaffLedgerRow = {
@@ -233,6 +250,52 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
     };
   };
 
+  /**
+   * The account between two days, either left open: the same movements in the order of their days,
+   * `opening` what the days before them left. Whole and single months are the month's own.
+   */
+  const accountOf = (
+    staffId: string,
+    { month: chosen, from, to }: AccountDays
+  ) => {
+    if (chosen !== undefined) return ledgerOf(staffId, chosen);
+    const every = ledgerOf(staffId, null);
+    if (from === undefined && to === undefined) return every;
+    const start = from ?? "";
+    const end = to ?? "9999-12-31";
+    let remaining = every.opening;
+    const placed = [...every.rows]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((row) => {
+        remaining += row.signed;
+        return { ...row, remaining };
+      });
+    const rows = placed.filter(({ date }) => date >= start && date <= end);
+    const opening =
+      placed.filter(({ date }) => date < start).at(-1)?.remaining ??
+      every.opening;
+    const sum = (
+      of: readonly StaffEntryKind[],
+      value: (row: StaffLedgerRow) => number
+    ): number =>
+      rows
+        .filter(({ kind }) => of.includes(kind))
+        .reduce((total, row) => total + value(row), 0);
+    return {
+      month: null,
+      from: from ?? `${every.from}-01`,
+      to: to ?? world.today(),
+      opening,
+      rows,
+      totals: {
+        entitlement: sum(ENTITLEMENTS, ({ signed }) => signed),
+        paid: sum(PAYMENTS, ({ signed }) => -signed),
+        businessExpenses: sum(["business_expense"], ({ amount }) => amount),
+        remaining: rows.at(-1)?.remaining ?? opening,
+      },
+    };
+  };
+
   /** A month's figures of a person: that month's entitlement and payments, what is left. */
   const figuresOf = (staffId: string, at: string) => {
     // domain-employee answers every month asked, an empty one with zeros.
@@ -341,6 +404,27 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
       }
     };
 
+    world.registry.staffLedger.withdrawCommission = (periodId, staffIds) => {
+      for (const staffId of staffIds) {
+        const entry = ledger.bySource(
+          COMMISSION_STATEMENT,
+          `${periodId}:${staffId}`
+        );
+        if (entry === null) continue;
+        ledger.remove(entry.id, entry.version);
+        // Paid it already, the person would be left owing it.
+        if (remainingAt(staffId, thisMonth()) < 0)
+          throw serviceError(
+            "BLOCKED",
+            world.texts.commissionPaid.replace(
+              "{name}",
+              requiredStaff(staffId).name
+            ),
+            { details: { reason: "commissionPaid" } }
+          );
+      }
+    };
+
     world.registry.outputs.set("staff-statement", {
       code: "staff-statement",
       module: "personnel",
@@ -350,11 +434,23 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
         const chosen = month.safeParse(params.month).success
           ? (params.month as string)
           : null;
-        const account = ledgerOf(card.id, chosen);
+        const [from, to] = [params.from, params.to].map((each) =>
+          day.safeParse(each).success ? (each as string) : undefined
+        );
+        const isDays = from !== undefined || to !== undefined;
+        const account = accountOf(card.id, {
+          month: chosen ?? undefined,
+          from,
+          to,
+        });
         // domain-employee lists the salaries newest first: the one in effect is the first begun.
         const salary = ledger
           .salaries(card.id)
-          .find((each) => each.validFrom <= (chosen ?? thisMonth()));
+          .find(
+            (each) =>
+              each.validFrom <=
+              (chosen ?? (to === undefined ? thisMonth() : monthOf(to)))
+          );
         const owes = account.totals.remaining < 0;
         return {
           company,
@@ -365,9 +461,11 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
             monthlySalary: salary?.amount ?? 0,
           },
           period:
-            chosen === null
-              ? `${monthName(account.from)} – ${monthName(account.to)}`
-              : monthName(chosen),
+            chosen !== null
+              ? monthName(chosen)
+              : isDays
+                ? `${dayText(account.from)} – ${dayText(account.to)}`
+                : `${monthName(account.from)} – ${monthName(account.to)}`,
           opening: account.opening,
           rows: account.rows.map((row) => ({
             date: row.date,
@@ -405,6 +503,7 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
         const at = input?.month ?? thisMonth();
         const status = input?.status ?? "active";
         const search = input?.search?.trim() ?? "";
+        const worked = lineFigures(world, "person", [`${at}-01`, `${at}-31`]);
         const cards = new Map(
           employees.staff
             .list({ status: "all", limit: 500 })
@@ -434,6 +533,9 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
               entitlement: figures.entitlement,
               paid: figures.paid,
               remaining: row.remaining,
+              jobs: worked.get(row.staffId)?.jobs ?? 0,
+              work: worked.get(row.staffId)?.net ?? 0,
+              lastJobOn: worked.get(row.staffId)?.lastOn ?? null,
             };
           });
         const counts = { active: 0, left: 0 };
@@ -502,9 +604,18 @@ const personnelOperations = (world: ServiceWorld): ModuleOps => {
       },
     }),
     "personnel.ledger": operation({
-      input: z.object({ staff: id, month: month.nullable().optional() }),
-      run: ({ staff, month: chosen }) =>
-        ledgerOf(requiredStaff(staff).id, chosen ?? null),
+      input: z.object({
+        staff: id,
+        month: month.nullable().optional(),
+        from: day.optional(),
+        to: day.optional(),
+      }),
+      run: ({ staff, month: chosen, from, to }) =>
+        accountOf(requiredStaff(staff).id, {
+          month: chosen ?? undefined,
+          from,
+          to,
+        }),
     }),
     "personnel.commission": operation({
       input: z.object({ staff: id }),

@@ -1,6 +1,7 @@
 import { addDays } from "@handijitcom/date";
 import { createStore } from "@handijitcom/data/sqlite";
 import { OBJECT_ENTITY } from "@handijitcom/domain-asset";
+import type { Item } from "@handijitcom/domain-safekeeping";
 import type { RecordServiceRow } from "@handijitcom/engine-kit";
 import {
   CALL_LIST_TEMPLATE,
@@ -23,7 +24,10 @@ import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 import { shownCode } from "../object-card";
 import {
+  bookedFor,
   deferredWork,
+  PAPER_SOURCE,
+  paperName,
   LINE_SOURCE,
   maintenanceOperations,
 } from "./maintenance";
@@ -140,6 +144,8 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       const work = deferredWork(world, raw.source_id);
       return plate === "" ? work : `${work} (${plate})`;
     }
+    if (raw.source_type === PAPER_SOURCE)
+      return `${paperName(raw.source_id)} (${objectOf(raw.object_id).plate})`;
     const plan = db
       .prepare(
         `SELECT r.name AS name, o.code AS code, o.id AS object FROM asset_plan_rule r
@@ -190,6 +196,7 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       phone: phoneOf(raw.account_id),
       invited_at: raw.invited_at,
       appointment: raw.appointment_id,
+      booked_for: bookedFor(world, raw.appointment_id),
       work_order: raw.work_order_id,
     };
   };
@@ -393,6 +400,42 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
       }))
         rows.update(raw.id, raw.version, { status: "converted" });
     });
+  /** The rows of a set, whatever became of them. */
+  const ofSet = (itemId: string): readonly RecallRaw[] =>
+    rows.list({
+      where: "deleted_at IS NULL AND source_type = ? AND source_id = ?",
+      params: [ITEM_SOURCE, itemId],
+    });
+  if (world.isModuleOn("recall")) {
+    /** A hand-back taken back: the calls it closed wait again. */
+    world.engine.context.events.on("safekeeping.item.returned", (raised) => {
+      for (const raw of ofSet((raised as unknown as { id: string }).id))
+        if (raw.status === "converted")
+          rows.update(raw.id, raw.version, {
+            work_order_id: null,
+            status:
+              raw.appointment_id !== null
+                ? "booked"
+                : raw.invited_at === null
+                  ? "listed"
+                  : "invited",
+          });
+    });
+    /** A set written on another car: its calls go to that car's owner. */
+    world.engine.context.events.on("safekeeping.item.assigned", (raised) => {
+      const itemId = (raised as unknown as { id: string }).id;
+      const item = world.services.safekeeping.get(itemId as never) as Item;
+      for (const raw of ofSet(itemId))
+        rows.update(raw.id, raw.version, {
+          account_id: item.accountId,
+          object_id: (item.asset as { id: string }).id,
+        });
+    });
+    world.engine.context.events.on("safekeeping.item.discarded", (raised) => {
+      for (const raw of ofSet((raised as unknown as { id: string }).id))
+        rows.remove(raw.id, raw.version);
+    });
+  }
 
   if (world.isModuleOn("recall")) {
     world.registry.outputs.set("call-list", {
@@ -486,6 +529,28 @@ const recallOperations = (world: ServiceWorld): ModuleOps => {
           status: "booked",
           ...(appointment === undefined ? {} : { appointment_id: appointment }),
         }).version;
+      },
+    }),
+    // "Aradım" pressed on the wrong row, and one who wants no call this season.
+    "recall.markListed": operation({
+      input: z.object({ id, version }),
+      write: true,
+      run: ({ id: rowId, version: stored }) => {
+        const raw = requiredRow(rowId);
+        if (!["invited", "dismissed"].includes(raw.status)) wrongStatus();
+        return rows.update(rowId, stored, {
+          status: "listed",
+          invited_at: null,
+        }).version;
+      },
+    }),
+    "recall.dismiss": operation({
+      input: z.object({ id, version }),
+      write: true,
+      run: ({ id: rowId, version: stored }) => {
+        const raw = requiredRow(rowId);
+        if (!["listed", "invited"].includes(raw.status)) wrongStatus();
+        return rows.update(rowId, stored, { status: "dismissed" }).version;
       },
     }),
     // The next season appointment's place by the day's capacity (Sezon daveti's Randevu ver).

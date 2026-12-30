@@ -105,7 +105,11 @@ it(
     const id = card(OLD);
     const [quote, given] = [quoteOf(id), quoteOf(id)];
     const [call, closed] = [callOf(id), callOf(id)];
-    const another = callOf(id, { name: "Oğlu Can", phone: "0544 000 00 00" });
+    const another = callOf(id, {
+      name: "Oğlu Can",
+      phone: "0544 000 00 00",
+      accept: ["keep_phone"],
+    });
     give(given);
     valueOf(
       world.call("request.markLost", {

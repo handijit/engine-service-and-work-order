@@ -5,6 +5,9 @@ import type { ServiceWorld } from "./world";
 /** The labour names offered as one is typed. */
 const NAMES_OFFERED = 100;
 
+/** The last lines written are read for them, some years of a workshop's: never all there are. */
+const LINES_READ = 20_000;
+
 /** One of something (`Qty4`). */
 const ONE = 10_000;
 
@@ -104,7 +107,8 @@ const labourOf = (world: ServiceWorld): Labour => {
         world.engine.context.db
           .prepare(
             `SELECT description AS name FROM workorder_line
-              WHERE deleted_at IS NULL AND description <> ''
+              WHERE rowid > (SELECT MAX(rowid) FROM workorder_line) - ${String(LINES_READ)}
+                AND deleted_at IS NULL AND description <> ''
                 AND (kind = 'labour' OR (kind = 'service' AND item_id IS NULL))
                 AND description <> ?
               GROUP BY description ORDER BY COUNT(*) DESC, MAX(id) DESC LIMIT ?`

@@ -11,6 +11,8 @@ type Statement = {
   rows: { date: string; debit: number; credit: number; balance: number }[];
 };
 
+/** A daily report tells no day still to come: what it told on the day of the test. */
+const TOLD = { from: "2026-11-01", to: "2026-11-25" };
 const NOVEMBER = { from: "2026-11-01", to: "2026-11-30" };
 const DECEMBER = { from: "2026-12-01", to: "2026-12-31" };
 
@@ -176,7 +178,7 @@ describe("the days before a change", () => {
       const collected = (day: string): unknown =>
         days("R01", { from: day, to: day })[0]?.collected;
       const november = statement(NOVEMBER);
-      const summary = days("R01", NOVEMBER);
+      const summary = days("R01", TOLD);
       const till = days("R31", NOVEMBER);
       expect(collected("2026-11-25")).toBe(500_000);
       expect(till).toHaveLength(2);
@@ -184,7 +186,7 @@ describe("the days before a change", () => {
       on("2026-12-03");
       const same = collect(50_000);
       valueOf(world.call("billing.payment.cancel", { payment }));
-      expect(days("R01", NOVEMBER)).toEqual(summary);
+      expect(days("R01", TOLD)).toEqual(summary);
       expect(days("R31", NOVEMBER)).toEqual(till);
       expect(collected("2026-12-03")).toBe(50_000 - 300_000);
       // Cancelled on the day it was taken: on neither side.
@@ -231,12 +233,12 @@ describe("the days before a change", () => {
         world.call("billing.cashSession.close", { session, counted: 300_000 })
       );
       const rows = reportPageRows;
-      const summary = rows("R01", NOVEMBER);
+      const summary = rows("R01", TOLD);
       const till = rows("R31", NOVEMBER);
       const november = statement(NOVEMBER);
       on("2026-12-03");
       valueOf(world.call("billing.payment.cancel", { payment }));
-      expect(rows("R01", NOVEMBER)).toEqual(summary);
+      expect(rows("R01", TOLD)).toEqual(summary);
       expect(rows("R31", NOVEMBER)).toEqual(till);
       expect(statement(NOVEMBER)).toEqual(november);
       expect(lines(DECEMBER)).toEqual([["2026-12-03", 300_000, 0]]);

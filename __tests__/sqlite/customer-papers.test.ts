@@ -47,6 +47,7 @@ const NOT_OF_A_JOB = [
   "period-report",
   "purchase-order",
   "staff-statement",
+  "supplier-statement",
 ];
 
 /** What an output of the firm's own is asked with. */

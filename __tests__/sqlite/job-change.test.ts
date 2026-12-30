@@ -250,8 +250,8 @@ describe("a job corrected on its own screen", () => {
 });
 
 describe("the discount of a whole job", () => {
-  const priced = (unitPrice = 10_000_000): string => {
-    const job = intake(car("34 ABC 123", customer("Ali Can").id).id);
+  const priced = (unitPrice = 10_000_000, plate = "34 ABC 123"): string => {
+    const job = intake(car(plate, customer("Ali Can").id).id);
     setLabour(world, job, { unitPrice });
     return job;
   };
@@ -271,17 +271,16 @@ describe("the discount of a whole job", () => {
     more: { deductible?: number; cap?: number } = {}
   ): Row => {
     const insurer = customer("Güven Sigorta");
-    valueOf(
-      world.call("workorder.coverage.save", {
-        workOrder: job,
-        version: 1,
-        type: "insurance",
-        payer: insurer.id,
-        cap: null,
-        deductible: null,
-        ...more,
-      })
-    );
+    const { version } = rowOf(world.call("workorder.work-order:get", job));
+    save(world, "workorder.work-order", {
+      id: job,
+      version,
+      coverage_type: "insurance",
+      payer: insurer.id,
+      cap_amount: null,
+      deductible: null,
+      ...more,
+    });
     return insurer;
   };
 
@@ -382,6 +381,67 @@ describe("the discount of a whole job", () => {
   );
 
   it(
+    "is taken off the customer's share of each rate and off what the insurer does not cover",
+    () => {
+      const job = priced();
+      part(job, 5_000_000, { vatRate: 1000 });
+      part(job, 2_000_000, { description: "Cila" });
+      const file = writer(world);
+      file
+        .prepare(
+          "UPDATE workorder_line SET coverage_included = 0 WHERE description = 'Cila'"
+        )
+        .run();
+      file.close();
+      insured(job, { deductible: 30_000 });
+      valueOf(change(job, { discount: { rate: 1000 } }));
+      // 300,00 of the covered and 200,00 of their own: a tenth of 500,00.
+      expect(linesOf(job)).toMatchObject({
+        amount: { before: 170_000, discount: 5_000, gross: 165_000 },
+        money: { total: 45_000 },
+      });
+      const {
+        labour,
+        part: parts,
+        net,
+      } = linesOf(job).amount as unknown as {
+        labour: number;
+        part: number;
+        net: number;
+      };
+      expect(labour + parts).toBe(net);
+    },
+    SLOW
+  );
+
+  it("is nothing where the insurer pays all of it", () => {
+    const job = priced();
+    valueOf(change(job, { discount: { rate: 1000 } }));
+    insured(job);
+    expect(linesOf(job)).toMatchObject({
+      amount: { before: 100_000, discount: 0, gross: 100_000 },
+      money: { total: 0 },
+    });
+  });
+
+  it("is said on the jobs' list, a percent as it was written", () => {
+    const percent = priced();
+    const amount = priced(undefined, "34 ABC 124");
+    valueOf(change(percent, { discount: { rate: 1000 } }));
+    valueOf(change(amount, { discount: { amount: 5_000 } }));
+    const { rows } = valueOf<{ rows: { id: string; discount: object }[] }>(
+      world.call("workorder.view.list", {
+        limit: 50,
+        from: "2020-01-01",
+        to: "2100-01-01",
+      })
+    );
+    const said = new Map(rows.map(({ id, discount }) => [id, discount]));
+    expect(said.get(percent)).toEqual({ rate: 1000 });
+    expect(said.get(amount)).toEqual({ amount: 5_000 });
+  });
+
+  it(
     "takes it off every line, each at its VAT",
     () => {
       const job = priced();
@@ -410,6 +470,23 @@ describe("the discount of a whole job", () => {
     },
     SLOW
   );
+
+  it("leaves the debt at what was paid to the kuruş, whatever its VAT rounds to", () => {
+    const job = priced(39_200);
+    for (const [vatRate, unitPrice] of [
+      [1000, 29_500],
+      [2000, 17_900],
+      [100, 1_100],
+      [1000, 29_500],
+    ] as const)
+      part(job, unitPrice, { vatRate });
+    deliver(world, job, {
+      vatIncluded: false,
+      payment: { amount: 282, method: "cash" },
+      letOff: true,
+    });
+    expect(moneyOf(job)).toMatchObject({ total: 282, remaining: 0 });
+  });
 
   it(
     "is never over the job, and says why a job handed over or given up keeps its own",

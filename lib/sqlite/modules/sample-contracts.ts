@@ -6,7 +6,7 @@ import type { SampleCall, SampleContext } from "./sample-script";
  * A maintenance contract of the sample (section 10, kombi servis: three): whose (a customer's
  * index among the twenty, or the fleet), its period fee in lira, how it is paid, how often its
  * objects are visited, how long ago its year began, and whether its latest fee is left unpaid
- * (the list's "Tahakkuk gecikti").
+ * (the list's "Ödemesi gecikti").
  */
 type SampleContract = {
   readonly customer: number | "fleet";

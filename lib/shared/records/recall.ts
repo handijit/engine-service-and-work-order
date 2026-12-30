@@ -7,6 +7,7 @@ const RECALL_REASON_OPTIONS = Object.freeze([
   { value: "maintenance", label: "Periyodik bakım" },
   { value: "renewal", label: "Sözleşme yenileme" },
   { value: "season", label: "Sezon" },
+  { value: "paper", label: "Muayene ve sigorta" },
 ] as const);
 
 /** Where a recall row stands (section 3.1 `service_recall.status`). */

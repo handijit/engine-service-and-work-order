@@ -172,7 +172,112 @@ const factsOf = (world: TestWorld): Record<string, unknown> => {
   };
 };
 
+/**
+ * What the version told, its jobs' totals as they are now where only the VAT's rounding was the
+ * version's own (over the whole job, never by the line as the debt): a kuruş at most.
+ */
+const toldAsOwed = <Facts extends Row>(told: Facts, now: Row): Facts => {
+  const totals = now.jobTotals as Record<string, readonly number[]>;
+  return {
+    ...told,
+    jobTotals: Object.fromEntries(
+      Object.entries(told.jobTotals as typeof totals).map(([code, was]) => {
+        const is = totals[code] ?? [];
+        const isRounding =
+          is[0] === was[0] &&
+          Math.abs((is[1] as number) - (was[1] as number)) <= 1 &&
+          (is[2] as number) - (was[2] as number) ===
+            (is[1] as number) - (was[1] as number);
+        return [code, isRounding ? is : was];
+      })
+    ),
+  };
+};
+
+/** How many records each of the tables has now. */
+const countsOf = (
+  world: TestWorld,
+  tables: readonly string[]
+): Record<string, number> =>
+  Object.fromEntries(
+    tables.map((table) => [
+      table,
+      (
+        world.read<{ n: number }>(`SELECT COUNT(*) AS n FROM "${table}"`) as [
+          { n: number },
+        ]
+      )[0].n,
+    ])
+  );
+
+/** A job as its lists tell it: what it comes to, what is left of it and where it stands. */
+type EarlierJob = {
+  id: string;
+  code: string;
+  status: string;
+  total: number;
+  open: number;
+};
+const JOBS_SQL = `SELECT w.id AS id, w.code AS code, w.status AS status,
+    COALESCE(SUM(m.amount), 0) AS total, COALESCE(SUM(o.open_amount), 0) AS open
+  FROM workorder_work_order w
+  LEFT JOIN party_movement m ON m.source_type = 'workorder.work_order' AND m.source_id = w.id
+    AND m.side = 'debit' AND m.reversal_of IS NULL AND m.reversed_by IS NULL
+  LEFT JOIN party_open_item o ON o.movement_id = m.id
+ WHERE w.deleted_at IS NULL GROUP BY w.id ORDER BY w.code`;
+/** Today's two stages of the ones 1.x had before the work was over. */
+const STAGES: Readonly<Record<string, string>> = {
+  planned: "open",
+  open: "in_progress",
+  awaiting_approval: "in_progress",
+  en_route: "in_progress",
+};
+
+/** Each job of the version's own file, its stage by today's names. */
+const jobsBefore = (version: string): EarlierJob[] => {
+  const hasStages = Number(version.split(".")[0]) < 15;
+  return readEarlier<EarlierJob>(version, JOBS_SQL).map((job) => ({
+    ...job,
+    status: hasStages ? (STAGES[job.status] ?? job.status) : job.status,
+  }));
+};
+/** The same of an open file. */
+const jobsNow = (world: TestWorld): EarlierJob[] =>
+  world.read<EarlierJob>(JOBS_SQL).map((job) => ({ ...job }));
+
+type Told = {
+  total: number;
+  received: number;
+  remaining: number;
+  toReturn: number;
+};
+/** The jobs whose Toplam, Alınan and Kalan do not agree on their page: none. */
+const unevenJobs = (world: TestWorld): object[] =>
+  jobsNow(world).flatMap(({ id, code, status }) => {
+    const told = valueOf<Told>(
+      world.call("workorder.money", { workOrder: id })
+    );
+    return status === "cancelled" ||
+      told.total === told.remaining + told.received - told.toReturn
+      ? []
+      : [{ code, ...told }];
+  });
+
+/** The accounts whose open debts and credits do not add up to their balance: none. */
+const unevenAccounts = (world: TestWorld): Row[] =>
+  world.read(
+    `SELECT b.account_id FROM party_balance b WHERE b.debit - b.credit <> (
+       SELECT coalesce(sum(CASE side WHEN 'debit' THEN open_amount ELSE -open_amount END), 0)
+         FROM party_open_item o WHERE o.account_id = b.account_id AND o.currency = b.currency)`
+  );
+
 export {
+  countsOf,
+  jobsBefore,
+  jobsNow,
+  unevenAccounts,
+  unevenJobs,
+  toldAsOwed,
   EARLIER_NOW,
   EARLIER_VERSIONS,
   earlierOf,

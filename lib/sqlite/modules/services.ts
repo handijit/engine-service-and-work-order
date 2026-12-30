@@ -9,6 +9,7 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { lineFigures } from "../finished-jobs";
 import { operation } from "../operation";
 import type { OperationSpec } from "../operation";
 import { SERVICE_TABLE } from "../schema";
@@ -200,6 +201,20 @@ const serviceOperations = (
         return { rows, total: rows.length };
       },
     }),
+    // How often each was done this month, what it came to and when it was done last: read once for
+    // the page, apart from the list a job's service is looked up in.
+    "catalog.service.figures": operation({
+      input: z.object({}).optional(),
+      run: () => {
+        const month = world.today().slice(0, 7);
+        return [
+          ...lineFigures(world, "service", [
+            `${month}-01`,
+            `${month}-31`,
+          ]).values(),
+        ];
+      },
+    }),
     "catalog.service.get": operation({
       input: z.object({ id }),
       run: ({ id: serviceId }) => viewOf(serviceOf(serviceId)),
@@ -228,7 +243,7 @@ const serviceOperations = (
         model: z.string().trim().max(80).nullable().optional(),
         qualityClass: z.string().min(1).nullable().optional(),
         supportDays: z.number().int().min(0).max(36_500).nullable().optional(),
-        /** A new card is a montaj paketi (its code `MP-`); a saved one stays what it is. */
+        /** Its price includes its parts: a montaj paketi (its code `MP-`), a model price with its part. */
         isPackage: z.boolean().optional(),
       }),
       undo: "Hizmet kaydedildi",
@@ -298,7 +313,9 @@ const serviceOperations = (
                 })),
         };
         if (before === null) {
-          const code = nextCode(input.isPackage === true ? "MP" : "H");
+          const code = nextCode(
+            input.isPackage === true && model === "" ? "MP" : "H"
+          );
           const made = product.products.save({
             id: null,
             code,
@@ -316,6 +333,9 @@ const serviceOperations = (
           if (input.isPackage === true) packages.insert({ product_id: made });
           return made;
         }
+        // A price that takes its part along from now on ("Stoktan düşecek parça").
+        if (input.isPackage === true && !isPackage(before.id))
+          packages.insert({ product_id: before.id });
         return product.products.save({
           ...before,
           version: input.version ?? before.version,

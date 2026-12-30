@@ -1,22 +1,27 @@
 import { WriteFormDialog } from "@handijitcom/app-kit/react";
 import {
   ChipGroup,
+  Combobox,
   DataTable,
   Field,
   FormGrid,
   FormGridItem,
+  formatMoney,
   Input,
   MoneyInput,
   toast,
 } from "@handijitcom/ui";
+import { modelKey } from "@handijitcom/engine-service-and-work-order";
 import type { QualityClass } from "@handijitcom/engine-service-and-work-order";
 import { numberCell, selectCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { sayError, useService, WholeNumberInput } from "../kit";
+import type { Page } from "../kit";
+import { useSearch } from "../use-search";
 import { classLabel, supportDaysOf, supportDaysText } from "../quality";
-import type { Service } from "./services";
+import type { Part, Service } from "./services";
 import { priceColumn, toKurus, toPrice4, useServiceSave } from "./services";
 import { rateOf, rateText, VAT_PROBLEM, VatField } from "./vat-field";
 
@@ -122,10 +127,13 @@ const ModelPricesTable = ({
 const ModelPriceDialog = ({
   price,
   classes,
+  others,
   onClose,
   onSaved,
 }: {
   readonly price?: ModelPrice;
+  /** The prices already kept: the same model, repair and class is one price. */
+  readonly others: readonly ModelPrice[];
   readonly classes: readonly QualityClass[];
   readonly onClose: () => void;
   readonly onSaved: () => void;
@@ -151,6 +159,30 @@ const ModelPriceDialog = ({
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
+  const own = price?.parts.find((part) => !part.isGone);
+  const [part, setPart] = useState<string | null>(own?.product ?? null);
+  const [found, setFound] = useState<readonly Part[]>([]);
+  const partSearch = useSearch<Page<Part>>();
+  const searchParts = (text: string): void =>
+    partSearch.run(
+      call<Page<Part>>("catalog.product:list", {
+        ...(text === "" ? {} : { search: text }),
+        filters: { kind: ["stock"] },
+        limit: 30,
+      }),
+      (page) => {
+        if (page !== null) setFound(page.rows);
+      }
+    );
+  useEffect(() => searchParts(""), []); // eslint-disable-line react-hooks/exhaustive-deps -- once
+  const same = others.find(
+    (each) =>
+      each.id !== price?.id &&
+      modelKey(each.name) === modelKey(name) &&
+      modelKey(each.model ?? "") === modelKey(model) &&
+      each.qualityClass === qualityClass
+  );
+  const isPartChanged = part !== (own?.product ?? null);
   const classDays =
     classes.find((each) => each.code === qualityClass)?.supportDays ?? null;
   const submit = async (): Promise<void> => {
@@ -161,7 +193,11 @@ const ModelPriceDialog = ({
         : {}),
       ...(name.trim() === ""
         ? { name: "Onarımı yazın (ör. Ekran değişimi)." }
-        : {}),
+        : same === undefined
+          ? {}
+          : {
+              name: `Bu onarımın fiyatı kayıtlı: ${formatMoney(toKurus(same.price))}. Listede satırına basıp değiştirin.`,
+            }),
       ...(amount === null ? { price: "Fiyatı yazın." } : {}),
       ...(vatRate === undefined ? { vat: VAT_PROBLEM } : {}),
     };
@@ -187,13 +223,14 @@ const ModelPriceDialog = ({
               workType: price.workType,
               workHours: price.workHours,
               description: price.description,
-              parts: price.parts
-                .filter((part) => !part.isGone)
-                .map((part) => ({
-                  product: part.product,
-                  quantity: part.quantity,
-                })),
             }),
+        // Its part comes along in the price: it leaves the stock and asks for no money of its own.
+        ...(isPartChanged
+          ? {
+              isPackage: true,
+              parts: part === null ? [] : [{ product: part, quantity: 10_000 }],
+            }
+          : {}),
       });
       toast.success("Model fiyatı kaydedildi.");
       onSaved();
@@ -217,6 +254,7 @@ const ModelPriceDialog = ({
       isDirty={
         model !== (price?.model ?? "") ||
         name !== (price?.name ?? "") ||
+        isPartChanged ||
         (price === undefined
           ? amount !== null
           : amount !== toKurus(price.price))
@@ -263,7 +301,10 @@ const ModelPriceDialog = ({
                   label: each.label,
                 }))}
                 value={qualityClass}
-                onChange={(code) => setPicked({ code })}
+                onChange={(code) => {
+                  // Pressing the chosen one again takes nothing away.
+                  if (code !== null) setPicked({ code });
+                }}
               />
             )}
           </Field>
@@ -292,6 +333,40 @@ const ModelPriceDialog = ({
           >
             {(props) => (
               <WholeNumberInput {...props} value={days} onChange={setDays} />
+            )}
+          </Field>
+        </FormGridItem>
+        <FormGridItem span={12}>
+          <Field
+            label="Stoktan düşecek parça"
+            hint="Fiyata dahildir; bu fiyat işe eklenince parça da gelir ve stoktan düşer."
+          >
+            {(props) => (
+              <Combobox<string>
+                id={props.id}
+                label="Stoktan düşecek parça"
+                options={[
+                  ...(own === undefined ||
+                  found.some(({ id }) => id === own.product)
+                    ? []
+                    : [{ id: own.product, code: own.code, name: own.name }]),
+                  ...found,
+                ].map((each) => ({
+                  value: each.id,
+                  label: each.name,
+                  description: each.code,
+                }))}
+                value={part}
+                onChange={setPart}
+                onSearch={searchParts}
+                isLoading={partSearch.isLoading}
+                labels={{
+                  placeholder: "Parça seçin",
+                  searchPlaceholder: "Ad ya da kodla arayın",
+                  emptyMessage: "Bulunamadı.",
+                  clearLabel: "Seçimi kaldır",
+                }}
+              />
             )}
           </Field>
         </FormGridItem>

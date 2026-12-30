@@ -18,6 +18,9 @@ import { SLOW } from "./support/world";
 
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({
@@ -117,7 +120,7 @@ const TAB_IDS: Readonly<Record<string, readonly string[]>> = {
   Personel: ["active", "left", "rules"],
   Müşteriler: ["customers", "debtors", "objects"],
   "İş emirleri": ["open", "over", "all", "types"],
-  "Parça ve stok": ["products", "movements", "to-order", "orders", "receive"],
+  "Parça ve stok": ["products", "to-order", "orders", "movements"],
   Atölye: ["calendar", "appointments"],
 };
 

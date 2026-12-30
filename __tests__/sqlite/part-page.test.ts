@@ -261,6 +261,14 @@ describe("the part page (ux/oto-servis.md 1.3)", () => {
           note: "Sayımda bulundu",
         }),
       ]);
+      // Every day there was, until the user narrows them.
+      const within = (days: { from?: string; to?: string }): number =>
+        valueOf<{ total: number }>(
+          world.call("parts.part.movements", { product: card.id, ...days })
+        ).total;
+      expect(within({ from: "2026-11-12", to: "2026-11-12" })).toBe(2);
+      expect(within({ to: "2026-11-11" })).toBe(0);
+      expect(within({ from: "2026-11-13" })).toBe(0);
       // The settings: an existing shelf is reused; a cleared shelf and level leave none.
       valueOf(settings(card.id, { shelf: "B-02", critical: null }));
       expect(view(card.id)).toMatchObject({

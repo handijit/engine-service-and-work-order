@@ -1,13 +1,15 @@
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import { workText } from "@handijitcom/engine-kit/sqlite";
 
+import { elsewhereSql } from "./elsewhere";
 import { orderAmounts, typedDiscount } from "./order-amount";
 import type { ServiceWorld } from "./world";
 
 /** What the lists say of a job beside its own card (KABUK-VE-CIKTI K). */
 type JobFigures = {
-  /** What was done, in a few words ("Yağ değişimi, Balata +2"); null while nothing is written. */
+  /** What was done, in one line ("Yağ değişimi +2") and whole; null while nothing is written. */
   readonly work: string | null;
+  readonly workAll: string | null;
   /** The kilometres (hours) read on it. */
   readonly meter: number | null;
   /** What was taken for it and what is still owed, of all its payers (kuruş). */
@@ -35,12 +37,14 @@ const OWN = `SELECT t.source_id AS job, t.kind AS kind, p.id AS id, p.amount AS 
 
 /**
  * What was taken for each job (as `jobMoney` counts one, but of all its payers): its own payments
- * whole, what the customers' other payments closed of it, less what was given back.
+ * but what they closed of other debts, what the customers' other payments closed of it, less what was given back.
  */
 const PAID_SQL = `WITH debt AS (${DEBTS}), own AS (${OWN}),
   closing AS (SELECT job, id FROM debt UNION SELECT job, id FROM own WHERE kind = 'refund'),
   part AS (
-    SELECT job, amount FROM own WHERE kind <> 'refund' AND side = 'credit'
+    SELECT job, amount - CASE WHEN (SELECT status FROM workorder_work_order WHERE id = job) = 'cancelled'
+        THEN 0 ELSE ${elsewhereSql("own.job", "own.id")} END AS amount
+      FROM own WHERE kind <> 'refund' AND side = 'credit'
     UNION ALL SELECT job, -amount FROM own WHERE kind = 'refund'
     UNION ALL SELECT c.job, a.amount FROM closing c
       JOIN party_allocation a ON a.debit_id = c.id AND a.reversal_of IS NULL AND a.reversed_by IS NULL
@@ -62,16 +66,17 @@ const DISCOUNT_SQL = `SELECT work_order_id AS id, rate, amount FROM service_work
 
 const NOTHING: JobFigures = {
   work: null,
+  workAll: null,
   meter: null,
   paid: 0,
   remaining: 0,
   discount: null,
 };
 
-/** What was done on each job in a few words, one query for them all; none for one with nothing. */
+/** What was done on each job, by name, one query for them all; none for one with nothing. */
 const jobWork =
   (world: ServiceWorld) =>
-  (ids: readonly string[]): ReadonlyMap<string, string> => {
+  (ids: readonly string[]): ReadonlyMap<string, readonly string[]> => {
     const words = new Map<string, string[]>();
     for (const { id, kind, text } of world.engine.context.db
       .prepare(WORK_SQL)
@@ -88,10 +93,18 @@ const jobWork =
     return new Map(
       [...words].map(([id, all]) => {
         const named = all.filter((text) => text !== "");
-        return [id, named.length > 0 ? workText(named) : world.texts.labour];
+        return [id, named.length > 0 ? named : [world.texts.labour]];
       })
     );
   };
+
+/** A list's words for them: the first of them and how many more there are, and all of them. */
+const listWork = (
+  names: readonly string[] | undefined
+): { readonly work: string | null; readonly workAll: string | null } =>
+  names === undefined
+    ? { work: null, workAll: null }
+    : { work: workText(names, 1), workAll: workText(names, names.length) };
 
 /**
  * What a list says of its jobs beside their cards: one query of each kind for the whole page,
@@ -111,7 +124,7 @@ const jobFigures = (
     const add = (id: string, more: Partial<JobFigures>): void => {
       found.set(id, { ...(found.get(id) ?? NOTHING), ...more });
     };
-    for (const [id, work] of workOf(ids)) add(id, { work });
+    for (const [id, names] of workOf(ids)) add(id, listWork(names));
     for (const { id, value } of read<{ id: string; value: number }>(METER_SQL))
       add(id, { meter: value });
     for (const { id, paid } of read<{ id: string; paid: number }>(PAID_SQL))
@@ -144,4 +157,4 @@ type JobTotals = {
 };
 
 export type { JobFigures, JobTotals };
-export { jobFigures, jobWork };
+export { jobFigures, jobWork, listWork };

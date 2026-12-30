@@ -1,15 +1,18 @@
-import { parsePrice } from "@handijitcom/app-kit";
+import { EVERY_DAY, parsePrice } from "@handijitcom/app-kit";
+import type { Period } from "@handijitcom/app-kit";
 import {
   ContentCard,
   ListPage,
   Page,
   PatternState,
+  PeriodPicker,
   RecordPage,
   TableCard,
   useLanding,
   useNavigation,
   WriteButton,
   WriteFormDialog,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   STAFF_EXPENSE_PAYER_OPTIONS,
@@ -45,7 +48,10 @@ import type { ReactElement } from "react";
 import { Fragment, useState } from "react";
 
 import {
+  usePageTab,
   DayField,
+  isNarrowed,
+  periodDays,
   Reference,
   sayError,
   todayIso,
@@ -57,6 +63,7 @@ import {
 import { ServiceRecordDialog } from "../record-dialog";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
+import { filledColumns } from "./job-columns";
 import { PrimRulesSection } from "./prim-rules";
 import type { ServiceRoute } from "../routes";
 
@@ -70,6 +77,10 @@ type StaffRow = {
   readonly entitlement: number;
   readonly paid: number;
   readonly remaining: number;
+  /** The jobs the person worked on in the month, what that work came to without VAT, and the last. */
+  readonly jobs: number;
+  readonly work: number;
+  readonly lastJobOn: string | null;
 };
 type Summary = {
   readonly month: string;
@@ -197,29 +208,26 @@ const kurusOf = (text: string): number | null => {
   return price === null ? null : Math.round(price / 100);
 };
 
-/** A month picker of the page's header or a table's toolbar. */
+/** The month picker of the page's header. */
 const MonthPicker = ({
   value,
   onChange,
-  withAll = false,
 }: {
-  readonly value: string | null;
-  readonly onChange: (month: string | null) => void;
-  /** Offers "Tümü" (from the start) first. */
-  readonly withAll?: boolean;
+  readonly value: string;
+  readonly onChange: (month: string) => void;
 }): ReactElement => (
-  <Select<string>
-    label="Ay"
-    size="sm"
-    align="end"
-    options={[
-      ...(withAll ? [{ value: "all", label: "Tümü" }] : []),
-      ...monthOptions(),
-    ]}
-    value={value ?? "all"}
-    onChange={(month) => onChange(month === "all" ? null : month)}
-    testId="month-picker"
-  />
+  // As wide as a filter of the toolbar: "Aralık 2026" is read whole.
+  <div className="hd-service-filters">
+    <Select<string>
+      label="Ay"
+      size="sm"
+      align="end"
+      options={monthOptions()}
+      value={value}
+      onChange={onChange}
+      testId="month-picker"
+    />
+  </div>
 );
 
 /** The dialogs a page of Personel opens. */
@@ -242,6 +250,7 @@ const PersonnelPage = ({
 }): ReactElement => {
   const { call, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const land = useLanding<ServiceRoute>();
   // After the states: how a job's prim is counted (TASARIM section 2).
   const panels: readonly PagePanel[] = has("commission")
@@ -251,7 +260,7 @@ const PersonnelPage = ({
   // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
   const tab = panel?.id ?? (initial === "left" ? "left" : "active");
   const [month, setMonth] = useState(thisMonth());
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [round, setRound] = useState(0);
   const load = useLoad(
@@ -385,12 +394,15 @@ const PersonnelPage = ({
           onRowActivate={(row) =>
             navigation.navigate({ view: "person", id: row.id })
           }
-          columns={[
+          columns={filledColumns<StaffRow>(rows, [
             {
               key: "name",
               label: "Ad",
+              className: "hd-service-name",
               isAlwaysVisible: true,
-              render: (row) => row.name,
+              render: (row) => (
+                <Reference text={row.name} onOpen={open("person", row.id)} />
+              ),
             },
             {
               key: "title",
@@ -437,7 +449,33 @@ const PersonnelPage = ({
               isAlwaysVisible: true,
               render: (row) => remainingText(row.remaining),
             },
-          ]}
+            {
+              key: "jobs",
+              label: "Bu ay yaptığı iş",
+              isNumeric: true,
+              readOnly: "computed",
+              isFilled: (row) => row.jobs !== 0,
+              render: (row) => (row.jobs === 0 ? "–" : String(row.jobs)),
+            },
+            {
+              key: "work",
+              isWrapped: true,
+              className: "hd-service-words",
+              label: "İşçilik (KDV hariç)",
+              isNumeric: true,
+              readOnly: "computed",
+              isFilled: (row) => row.work !== 0,
+              render: (row) => (row.work === 0 ? "–" : formatMoney(row.work)),
+            },
+            {
+              key: "last",
+              label: "Bu ayki son işi",
+              className: "hd-service-nowrap",
+              isFilled: (row) => row.lastJobOn !== null,
+              render: (row) =>
+                row.lastJobOn === null ? "–" : formatDate(row.lastJobOn),
+            },
+          ])}
         />
       </ListPage>
       <PersonnelDialogs
@@ -1239,8 +1277,10 @@ const PersonPage = ({
   const { call, has, print, lower, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initial ?? "account");
-  const [month, setMonth] = useState<string | null>(thisMonth());
+  const [tab, setTab] = usePageTab({ view: "person", id }, initial, "account");
+  // Every day until the user narrows it; the figures are of the month those days end in.
+  const [period, setPeriod] = useTabState<Period>("period", EVERY_DAY);
+  const month = period.to?.slice(0, 7) ?? thisMonth();
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<
     | Dialog
@@ -1254,13 +1294,14 @@ const PersonPage = ({
     () =>
       call<Person>("personnel.person", {
         staff: id,
-        month: month ?? thisMonth(),
+        month,
       }),
     [id, month, round]
   );
   const ledger = useLoad(
-    () => call<Ledger>("personnel.ledger", { staff: id, month }),
-    [id, month, round]
+    () =>
+      call<Ledger>("personnel.ledger", { staff: id, ...periodDays(period) }),
+    [id, period.from, period.to, round]
   );
   const prim = useLoad(
     () =>
@@ -1282,7 +1323,8 @@ const PersonPage = ({
     setDialog(null);
     setRound((value) => value + 1);
   };
-  const movements = ledger.data?.rows ?? [];
+  // The newest on top, each with what was left after it.
+  const movements = [...(ledger.data?.rows ?? [])].reverse();
   const isLeft = data?.card.status === "left";
   const tabs = [
     {
@@ -1295,7 +1337,7 @@ const PersonPage = ({
           {data === null ? null : <FiguresCard figures={data.figures} />}
           <TableCard
             title="Hareketler"
-            toolbar={<MonthPicker value={month} onChange={setMonth} withAll />}
+            toolbar={<PeriodPicker value={period} onChange={setPeriod} />}
             totals={
               ledger.data === null ? undefined : (
                 <TotalsList
@@ -1338,7 +1380,11 @@ const PersonPage = ({
               label="Hareketler"
               rows={movements}
               getRowKey={(row) => row.id ?? `salary-${row.month}`}
-              emptyMessage="Bu ayda hareket yok."
+              emptyMessage={
+                isNarrowed(period)
+                  ? "Bu tarihlerde hareket yok."
+                  : "Henüz hareket yok."
+              }
               columns={[
                 {
                   key: "date",
@@ -1353,6 +1399,8 @@ const PersonPage = ({
                 },
                 {
                   key: "description",
+                  isWrapped: true,
+                  className: "hd-service-words",
                   label: "Açıklama",
                   render: (row) =>
                     [
@@ -1632,7 +1680,7 @@ const PersonPage = ({
               print({
                 output: "staff-statement",
                 record: id,
-                ...(month === null ? {} : { params: { month } }),
+                ...(isNarrowed(period) ? { params: periodDays(period) } : {}),
               }),
           },
         ]}
@@ -1655,10 +1703,7 @@ const PersonPage = ({
         ]}
         tabs={tabs}
         activeTabId={tab}
-        onTabChange={(next) => {
-          setTab(next);
-          navigation.replace({ view: "person", id, tab: next });
-        }}
+        onTabChange={setTab}
         isLoading={person.isLoading && data === null}
         error={person.error ?? ledger.error}
         onRetry={() => setRound((value) => value + 1)}
@@ -1858,9 +1903,27 @@ const CommissionMonthPage = (): ReactElement => {
       toast.error(sayError(cause));
     }
     // Approved, its statement is there to print; refused, the prim as it stands now.
+    setAsked(null);
     load.reload();
     setSaving(false);
   };
+  const [asked, setAsked] = useState<"approve" | "reopen" | null>(null);
+  const reopen = async (): Promise<void> => {
+    if (period === null) return;
+    try {
+      await call("commission.period.reopen", {
+        id: period.id,
+        version: period.version,
+      });
+      toast.success(`${result?.label ?? ""} prim onayı geri alındı.`);
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    setAsked(null);
+    load.reload();
+  };
+  /** The month still goes on: a job done after the approval is not in it. */
+  const isUnfinished = month >= todayIso().slice(0, 7);
   return (
     <Page
       title="Ayın primini hesapla"
@@ -1879,7 +1942,7 @@ const CommissionMonthPage = (): ReactElement => {
         <>
           <span data-testid="commission-lock">
             {isApproved
-              ? "Bu ayın primi onaylandı ve her kişinin hesabına geçti; onaylı prim değişmez."
+              ? "Bu ayın primi onaylandı ve her kişinin hesabına geçti; sonradan değişen iş primi değiştirmez."
               : "Onaylayınca her kişinin primi hesabına alacak olarak geçer ve ay kilitlenir; ödeme Personel'den Ödeme yap ile yapılır."}
           </span>
           <span className="hd-service-actions">
@@ -1898,11 +1961,20 @@ const CommissionMonthPage = (): ReactElement => {
                 Prim dökümünü yazdır
               </WriteButton>
             )}
+            {period?.status === "approved" ? (
+              <WriteButton
+                type="button"
+                variant={UIVariant.SECONDARY}
+                onClick={() => setAsked("reopen")}
+              >
+                Onayı geri al
+              </WriteButton>
+            ) : null}
             {isApproved ? null : (
               <WriteButton
                 type="button"
                 disabled={entries.length === 0 || isSaving || load.isLoading}
-                onClick={() => approve()}
+                onClick={() => setAsked("approve")}
               >
                 Primi onayla
               </WriteButton>
@@ -1911,6 +1983,23 @@ const CommissionMonthPage = (): ReactElement => {
         </>
       }
     >
+      <ConfirmDialog
+        isOpen={asked === "approve"}
+        title={`${result?.label ?? ""} primi onaylansın mı?`}
+        description={`${isUnfinished ? "Bu ay daha bitmedi; onaydan sonra biten işlerin primi bu aya yazılmaz. " : ""}Toplam ${formatMoney(result?.totalAmount ?? 0)} kişilerin hesabına geçer.`}
+        confirmLabel="Primi onayla"
+        kind="warning"
+        onClose={() => setAsked(null)}
+        onConfirm={approve}
+      />
+      <ConfirmDialog
+        isOpen={asked === "reopen"}
+        title={`${result?.label ?? ""} prim onayı geri alınsın mı?`}
+        description="Prim kişilerin hesabından çıkar ve ay işlerden yeniden hesaplanır."
+        confirmLabel="Onayı geri al"
+        onClose={() => setAsked(null)}
+        onConfirm={reopen}
+      />
       <TableCard
         title="Kişi başına prim"
         totals={

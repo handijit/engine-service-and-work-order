@@ -21,6 +21,9 @@ import { save, SLOW, valueOf } from "./support/world";
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({
@@ -139,10 +142,11 @@ const choose = async (
   text: string,
   label: RegExp
 ): Promise<void> => {
-  await press(within(dialog).getByRole("combobox", { name: /ya da müşteri/u }));
-  fireEvent.change(await screen.findByPlaceholderText(/ad ya da telefon/u), {
-    target: { value: text },
+  const field = within(dialog).getByRole("combobox", {
+    name: /ya da müşteri/u,
   });
+  await press(field);
+  fireEvent.change(field, { target: { value: text } });
   await press(await screen.findByRole("option", { name: label }));
 };
 const book = (dialog: HTMLElement): Promise<void> =>

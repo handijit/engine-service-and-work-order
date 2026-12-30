@@ -16,6 +16,10 @@ type ChargeBefore = Charge & { readonly account: string };
 type Charges = {
   /** Writes a new one and answers its id. */
   readonly write: (account: string, charge: Charge) => string;
+  /** Writes one under an id of its own (a kept set's fee): one of a record. */
+  readonly put: (id: string, account: string, charge: Charge) => void;
+  /** What stands under an id, or null. */
+  readonly of: (id: string) => ChargeBefore | null;
   readonly change: (
     id: string,
     charge: Charge,
@@ -94,6 +98,14 @@ const createCharges = (world: ServiceWorld): Charges => {
       const id = newId();
       set(account, id, charge);
       return id;
+    },
+    put: (id, account, charge) => set(account, id, charge),
+    of: (id) => {
+      const row = rowOf.get(id) as
+        (ChargeBefore & { isLive: number }) | undefined;
+      if (row === undefined || row.isLive === 0) return null;
+      const { account, amount, date, description } = row;
+      return { account, amount, date, description };
     },
     change: replace,
     reverse: (id, accept) => replace(id, null, accept),

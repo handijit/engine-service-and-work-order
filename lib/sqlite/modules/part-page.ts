@@ -142,6 +142,56 @@ const partPageOperations = (
     }
   };
 
+  /** Stock that came outside an order, or stood on the shelf before the card was opened. */
+  const enterStock = ({
+    product: productId,
+    quantity,
+    shelf,
+    note,
+  }: {
+    readonly product: string;
+    readonly quantity: number;
+    readonly shelf?: string | undefined;
+    readonly note?: string | undefined;
+  }) => {
+    const { card, variantId } = stocked(productId);
+    if (card.tracking !== "none")
+      throw serviceError("WRONG_STATUS", world.texts.partTracked, {
+        details: { reason: "partTracked" },
+      });
+    const warehouseId = mainWarehouse();
+    const policy = policyOf(variantId);
+    const locationId =
+      shelf === undefined || shelf === ""
+        ? (policy?.defaultLocationId ?? null)
+        : shelfNamed(shelf);
+    if (locationId !== null && (policy?.defaultLocationId ?? null) === null)
+      savePolicy(variantId, { defaultLocationId: locationId });
+    const [movement] = stock.post(null, [
+      {
+        variantId: variantId as never,
+        warehouseId: warehouseId as never,
+        locationId: locationId as never,
+        direction: 1,
+        quantity: quantity as never,
+        kind: "opening",
+        // Without a purchase price the stock comes in at the average, which stays.
+        unitCost: costOf(
+          (card.variants[0] as { purchasePrice: number | null }).purchasePrice
+        ) as never,
+        isManual: true,
+        ...(note === undefined || note === "" ? {} : { note }),
+      },
+    ]);
+    // A line waiting for this part reserves it now (S07).
+    world.services.workOrders.retryReservations({
+      itemId: variantId,
+      warehouseId,
+    });
+    return { movement };
+  };
+  if (world.isModuleOn("parts")) world.registry.parts.enter = enterStock;
+
   return {
     "parts.part.view": operation({
       input: z.object({ product: id }),
@@ -235,7 +285,7 @@ const partPageOperations = (
             onOrder: onOrderOf(variantId),
             available: onHand - reserved,
           },
-          belowCritical: critical !== null && onHand < critical,
+          belowCritical: onHand < (critical ?? 0),
           locations,
         };
       },
@@ -243,10 +293,13 @@ const partPageOperations = (
     "parts.part.movements": operation({
       input: z.object({
         product: id,
+        /** The days read; left out, every day there was. */
+        from: z.iso.date().optional(),
+        to: z.iso.date().optional(),
         offset: z.number().int().min(0).default(0),
         limit: z.number().int().min(1).max(1000).default(200),
       }),
-      run: ({ product: productId, offset, limit }) => {
+      run: ({ product: productId, from, to, offset, limit }) => {
         const { variantId } = headOf(productId);
         const page = readPage<MovementRaw>(db, {
           select: `m.id AS id, m.date AS date, m.kind AS kind, m.direction AS direction,
@@ -272,8 +325,8 @@ const partPageOperations = (
               AND cn.deleted_at IS NULL AND m.reverses_id IS NULL
             LEFT JOIN party_account a ON a.id = m.source_id`,
           where: {
-            sql: "m.deleted_at IS NULL AND m.variant_id = ?",
-            params: [variantId],
+            sql: "m.deleted_at IS NULL AND m.variant_id = ? AND m.date >= ? AND m.date <= ?",
+            params: [variantId, from ?? "", to ?? "9999-12-31"],
           },
           orderBy: "m.date DESC, m.occurred_at DESC, m.id",
           offset,
@@ -362,44 +415,7 @@ const partPageOperations = (
         note: z.string().trim().max(200).optional(),
       }),
       write: true,
-      run: ({ product: productId, quantity, shelf, note }) => {
-        const { card, variantId } = stocked(productId);
-        if (card.tracking !== "none")
-          throw serviceError("WRONG_STATUS", world.texts.partTracked, {
-            details: { reason: "partTracked" },
-          });
-        const warehouseId = mainWarehouse();
-        const policy = policyOf(variantId);
-        const locationId =
-          shelf === undefined || shelf === ""
-            ? (policy?.defaultLocationId ?? null)
-            : shelfNamed(shelf);
-        if (locationId !== null && (policy?.defaultLocationId ?? null) === null)
-          savePolicy(variantId, { defaultLocationId: locationId });
-        const [movement] = stock.post(null, [
-          {
-            variantId: variantId as never,
-            warehouseId: warehouseId as never,
-            locationId: locationId as never,
-            direction: 1,
-            quantity: quantity as never,
-            kind: "opening",
-            // Without a purchase price the stock comes in at the average, which stays.
-            unitCost: costOf(
-              (card.variants[0] as { purchasePrice: number | null })
-                .purchasePrice
-            ) as never,
-            isManual: true,
-            ...(note === undefined || note === "" ? {} : { note }),
-          },
-        ]);
-        // A line waiting for this part reserves it now (S07).
-        world.services.workOrders.retryReservations({
-          itemId: variantId,
-          warehouseId,
-        });
-        return { movement };
-      },
+      run: enterStock,
     }),
     // Parça etiketi and Raf etiketi: the barcode package's documents, filled here.
     "parts.label.render": operation({

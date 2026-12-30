@@ -1,15 +1,21 @@
 import { EVERY_DAY } from "@handijitcom/app-kit";
 import type { Period } from "@handijitcom/app-kit";
-import { ProgramRefusalError } from "@handijitcom/app-kit";
+import {
+  formatPrice,
+  formatQuantity,
+  ProgramRefusalError,
+} from "@handijitcom/app-kit";
 import {
   ContentCard,
   ListPage,
   RecordPage,
+  TableCard,
   useLanding,
   useNavigation,
   WriteButton,
   WriteFormDialog,
   PeriodPicker,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import type { Kurus } from "@handijitcom/decimal";
 import { formatCashDifference } from "@handijitcom/domain-treasury";
@@ -31,18 +37,17 @@ import {
   Modal,
   MoneyInput,
   ReadOnlyValue,
-  StatusBadge,
   toast,
   TotalsList,
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
+import type { DataTableColumn } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
 import {
   DayField,
-  Reference,
   sayError,
   todayIso,
   useLoad,
@@ -52,76 +57,19 @@ import {
   isNarrowed,
   periodDays,
 } from "../kit";
+import { ListFilter } from "../list-filter";
 import type { ServiceRoute } from "../routes";
 import { useBrandClaims } from "./brand-claims";
 import { CancelPaymentDialog, CollectFor } from "./account";
 import type { AccountStateRow } from "./account";
 import { useEInvoice } from "./e-invoice";
 import { invoiceBadge } from "./invoice-badge";
-
-type Invoice = {
-  readonly id: string;
-  readonly version: number;
-  readonly number: string | null;
-  readonly date: string;
-  readonly account: string | null;
-  readonly party_name: string;
-  readonly status: string;
-  readonly payable: number;
-  readonly open_amount: number;
-  readonly note: string | null;
-  readonly work_order: string | null;
-  /** Whose debt it is of; another than `account` when it was made out to somebody else. */
-  readonly payer: string | null;
-  readonly subtotal?: number;
-  readonly vat_total?: number;
-  /** The e-document recorded for it (ORTAK §13). */
-  readonly e_document_number?: string | null;
-  /** The job's plate or device, as people read it; empty for a job of none. */
-  readonly object?: string;
-  readonly objectId?: string | null;
-};
-
-/** What is owed of a job that is over: its invoice, or the job itself while it has none. */
-type Unpaid = Invoice & {
-  /** The job's number, on a job without an invoice. */
-  readonly code?: string;
-};
-
-type Collection = {
-  readonly id: string;
-  readonly date: string;
-  readonly amount: number;
-  readonly method: string | null;
-  readonly customerId: string | null;
-  readonly customer: string;
-  readonly description: string | null;
-  /** `collection` or `down_payment`. */
-  readonly kind: string;
-  readonly isCancelled: number;
-  /** What was given back of it. */
-  readonly returned: number;
-};
-
-/** A movement of the till or the bank (`billing.movements`). */
-type Money = {
-  readonly id: string;
-  readonly date: string;
-  readonly account: string;
-  readonly kind: string;
-  readonly amount: number;
-  readonly method: string | null;
-  readonly party: string;
-  readonly description: string;
-  readonly isReversal: boolean;
-  /** A payment taken back after its till day closed. */
-  readonly isPaymentCancel: boolean;
-  /** What a deleted customer or vehicle took out of it since, signed like the amount. */
-  readonly removed: number;
-  /** Written by hand here (Para girişi, Para çıkışı), and whether it was taken back. */
-  readonly isTillEntry: boolean;
-  readonly isReversed: boolean;
-};
+import {
+  useCollectionColumns,
+  useInvoiceColumns,
+  useMoneyColumns,
+} from "./money-columns";
+import type { Collection, Invoice, Money, Unpaid } from "./money-columns";
 
 /** A closed day of a till (`billing.cashSession.closed`). */
 type ClosedDay = {
@@ -136,55 +84,20 @@ type ClosedDay = {
   readonly isLast: number;
 };
 
-/** A movement's kind in words; the engine's `expense` is the staff's money (Personel). */
-const MONEY_KINDS: Readonly<Record<string, string>> = {
-  collection: "Tahsilat",
-  down_payment: "Kapora",
-  refund: "Para iadesi",
-  expense: "Personel",
-  payment: "Ödeme",
-  income: "Gelir",
-  opening: "Açılış",
-  transfer: "Virman",
-  adjustment: "Düzeltme",
-};
-
-/** The same taken back. */
-const TAKEN_BACK: Readonly<Record<string, string>> = {
-  collection: "Tahsilat iptali",
-  down_payment: "Tahsilat iptali",
-  refund: "Para iadesi geri alındı",
-  transfer: "Virman iptali",
-};
-
-/** What a movement of the till is called. */
-const moneyKind = ({
-  kind,
-  isReversal,
-  isPaymentCancel,
-  isTillEntry,
-  amount,
-}: Money): string =>
-  isTillEntry
-    ? isReversal
-      ? "Geri alındı"
-      : amount > 0
-        ? "Para girişi"
-        : "Para çıkışı"
-    : isPaymentCancel
-      ? "Tahsilat iptali"
-      : isReversal
-        ? (TAKEN_BACK[kind] ?? "Ödeme iptali")
-        : (MONEY_KINDS[kind] ?? "Diğer");
-
-const METHODS: Readonly<Record<string, string>> = {
-  cash: "Nakit",
-  card: "Kredi kartı",
-  wire_transfer: "Havale",
-  eft: "EFT",
-  cheque: "Çek",
-  promissory_note: "Senet",
-  other: "Diğer",
+/** What an invoice is of, and the sums before its subtotal (`billing.invoice.lines`). */
+type InvoiceLines = {
+  readonly lines: readonly {
+    readonly id: string;
+    readonly description: string;
+    readonly quantity: number;
+    readonly unit: string | null;
+    readonly unit_price: number;
+    readonly amount: number;
+  }[];
+  readonly before: readonly {
+    readonly label: string;
+    readonly amount: number;
+  }[];
 };
 
 const TABS = [
@@ -194,6 +107,32 @@ const TABS = [
   { id: "money", label: "Kasa ve banka" },
 ] as const;
 
+/** What says the sum of a tab's list. */
+const TOTALS: Readonly<Record<string, string>> = {
+  invoices: "billing.invoiceTotals",
+  unpaid: "billing.unpaidTotals",
+  collections: "workorder.view.collectionTotals",
+  money: "billing.movementTotals",
+};
+type Totals = {
+  readonly count: number;
+  readonly amount: number;
+  readonly open: number;
+  readonly in: number;
+  readonly out: number;
+};
+/** "40 fatura · 142.300,00 TL · kalan 21.480,00 TL". */
+const totalsText = (tab: string, sums: Totals): string => {
+  const count = sums.count.toLocaleString("tr-TR");
+  if (tab === "money")
+    return `${count} hareket · giren ${formatMoney(sums.in)} · çıkan ${formatMoney(sums.out)}`;
+  if (tab === "collections")
+    return `${count} tahsilat · ${formatMoney(sums.amount)}`;
+  return `${count} ${tab === "unpaid" ? "kayıt" : "fatura"} · ${formatMoney(sums.amount)}${
+    sums.open === 0 ? "" : ` · kalan ${formatMoney(sums.open)}`
+  }`;
+};
+
 /**
  * Kasa ve faturalar (ListPage): the invoices (all, unpaid), the collections, every movement of
  * the till and the bank (the staff's payments and the business's staff costs among them); the
@@ -202,44 +141,60 @@ const TABS = [
 const BillingPage = ({
   tab: initial,
   isToday = false,
+  till,
 }: {
   readonly tab?: string;
+  /** Kasa ve banka with the till's or the bank's movements only. */
+  readonly till?: "cash" | "bank";
   /** Tahsilatlar opens on today's. */
   readonly isToday?: boolean;
 }): ReactElement => {
-  const { call, print, has, lower, term, profile } = useService();
+  const { call, print, has, lower, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
-  const open = useOpen();
   // The route holds the tab: what heads the page stays while its lists change.
   const tab = initial ?? "invoices";
   const [isListingClosed, setListingClosed] = useState(false);
   const [cancelling, setCancelling] = useState<Collection | null>(null);
   const [entering, setEntering] = useState<"in" | "out" | null>(null);
   const [removing, setRemoving] = useState<Money | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const [round, setRound] = useState(0);
   const asked = { search };
-  // Every day until the user narrows it.
-  const [period, setPeriod] = useState<Period>(
-    isToday ? { from: todayIso(), to: todayIso() } : EVERY_DAY
-  );
+  // Every day until the user narrows it; today's only while the route asks for them.
+  const [chosen, setChosen] = useTabState<Period>("period", EVERY_DAY);
+  const period = isToday ? { from: todayIso(), to: todayIso() } : chosen;
+  const setPeriod = (next: Period): void => {
+    setChosen(next);
+    // Asked for today's again (Bugün's figure), it opens on today's again.
+    if (isToday) navigation.replace({ view: "billing", tab });
+  };
   const takenOn = periodDays(period);
-  const invoices = useRows<Invoice>("billing.invoice:list", asked, [round]);
-  const unpaid = useRows<Unpaid>("billing.unpaid", asked, [round]);
-  const collections = useRows<Collection>(
-    "workorder.view.collections",
-    { ...asked, ...takenOn },
+  const days = { ...asked, ...takenOn };
+  const ofTill = tab === "money" && till !== undefined ? { till } : {};
+  const invoices = useRows<Invoice>(
+    "billing.invoice:list",
+    { ...asked, ...(isNarrowed(period) ? { filters: { date: takenOn } } : {}) },
     [round]
   );
-  const taken = useLoad(
+  const unpaid = useRows<Unpaid>("billing.unpaid", days, [round]);
+  const collections = useRows<Collection>("workorder.view.collections", days, [
+    round,
+  ]);
+  const money = useRows<Money>("billing.movements", { ...days, ...ofTill }, [
+    round,
+    till,
+  ]);
+  const sums = useLoad(
     () =>
-      call<{ count: number; amount: number }>(
-        "workorder.view.collectionTotals",
-        { ...(search === "" ? {} : { search }), ...takenOn }
-      ),
-    [round, search, period.from, period.to]
+      TOTALS[tab] === undefined
+        ? Promise.resolve(null)
+        : call<Totals>(TOTALS[tab], {
+            ...(search === "" ? {} : { search }),
+            ...takenOn,
+            ...ofTill,
+          }).then((read) => ({ of: tab, text: totalsText(tab, read) })),
+    [tab, round, search, period.from, period.to, till]
   );
-  const money = useRows<Money>("billing.movements", asked, [round]);
   const held = useLoad(
     () =>
       call<{ cash: number; bank: number; pos: number }>(
@@ -278,6 +233,12 @@ const BillingPage = ({
     claims: claims.load.data?.rows.length,
   };
   const rows: readonly Unpaid[] = (tab === "unpaid" ? unpaid : invoices).rows;
+  const invoiceColumns = useInvoiceColumns(rows, tab === "unpaid");
+  const collectionColumns = useCollectionColumns(
+    collections.rows,
+    setCancelling
+  );
+  const moneyColumns = useMoneyColumns(money.rows, setRemoving);
   const current =
     tab === "claims"
       ? claims.load
@@ -319,25 +280,31 @@ const BillingPage = ({
           activeId: tab,
           onChange: (id) => {
             setSearch("");
+            setPeriod(EVERY_DAY);
             navigation.replace({ view: "billing", tab: id });
           },
         }}
         search={{
           value: search,
           onChange: setSearch,
-          placeholder: `Fatura no, müşteri ya da ${lower("object")}`,
+          placeholder:
+            tab === "money"
+              ? "Müşteri, kişi ya da açıklama"
+              : tab === "collections"
+                ? `Müşteri, iş emri no ya da ${lower("object")}`
+                : tab === "claims"
+                  ? `Müşteri ya da ${lower("workOrder")} no`
+                  : tab === "unpaid"
+                    ? `Fatura ya da iş no, müşteri ya da ${lower("object")}`
+                    : `Fatura no, müşteri ya da ${lower("object")}`,
         }}
         isLoading={current.isLoading && current.data === null}
-        {...("foot" in current ? current.foot : {})}
-        {...(tab === "collections" &&
-        collections.rows.length > 0 &&
-        taken.data !== null
-          ? {
-              footer: {
-                ...collections.foot.footer,
-                count: `${String(taken.data.count)} tahsilat · ${formatMoney(taken.data.amount)}`,
-              },
-            }
+        {...("foot" in current
+          ? current.rows.length > 0 && sums.data?.of === tab
+            ? {
+                footer: { ...current.foot.footer, count: sums.data.text },
+              }
+            : current.foot
           : {})}
         error={current.error}
         onRetry={current.reload}
@@ -350,9 +317,7 @@ const BillingPage = ({
                 ? money.rows.length === 0
                 : rows.length === 0
         }
-        isFiltered={
-          search !== "" || (tab === "collections" && isNarrowed(period))
-        }
+        isFiltered={search !== "" || isNarrowed(period)}
         onClearFilter={() => {
           setSearch("");
           setPeriod(EVERY_DAY);
@@ -400,24 +365,33 @@ const BillingPage = ({
                       {direction === "in" ? "Para girişi" : "Para çıkışı"}
                     </WriteButton>
                   ))}
+                  <Button
+                    type="button"
+                    variant={UIVariant.SECONDARY}
+                    onClick={() => setListingClosed(true)}
+                  >
+                    Kasa kapanışları
+                  </Button>
                 </>
               ),
-              moreActions: [
-                {
-                  id: "closed-days",
-                  label: "Kasa kapanışları",
-                  onSelect: () => setListingClosed(true),
-                },
-              ],
             }
           : {})}
         // Marka hakedişi's month and brand stand at the title's right.
         {...(tab === "claims" ? { actions: claims.actions } : {})}
         testId="billing"
       >
-        {tab === "collections" ? (
+        {tab !== "claims" ? (
           <div className="hd-service-filter">
             <PeriodPicker value={period} onChange={setPeriod} />
+            {tab === "money" && till !== undefined ? (
+              <ListFilter
+                group="Kasa / banka"
+                label={till === "cash" ? "Kasa" : "Banka"}
+                onRemove={() =>
+                  navigation.replace({ view: "billing", tab: "money" })
+                }
+              />
+            ) : null}
           </div>
         ) : null}
         {tab === "claims" ? (
@@ -427,66 +401,7 @@ const BillingPage = ({
             label="Kasa ve banka"
             rows={money.rows}
             getRowKey={(row) => row.id}
-            columns={[
-              {
-                key: "date",
-                label: "Gün",
-                render: (row) => formatDate(row.date),
-              },
-              {
-                key: "account",
-                label: "Kasa / banka",
-                render: (row) => row.account,
-              },
-              {
-                key: "kind",
-                label: "Hareket",
-                isAlwaysVisible: true,
-                render: moneyKind,
-              },
-              {
-                key: "description",
-                label: "Açıklama",
-                render: (row) =>
-                  [
-                    row.description || row.party || "–",
-                    ...(row.removed === 0
-                      ? []
-                      : [
-                          `${formatMoney(Math.abs(row.removed))} silinen kayda aitti`,
-                        ]),
-                  ].join(" · "),
-              },
-              {
-                key: "amount",
-                label: "Tutar",
-                isMoney: true,
-                readOnly: "final" as const,
-                isAlwaysVisible: true,
-                // In is plus, out is minus: one amount, never an empty money cell.
-                render: (row) => formatMoney(row.amount),
-              },
-              {
-                key: "actions",
-                srLabel: "İşlemler",
-                isPrintHidden: true,
-                render: (row) =>
-                  !row.isTillEntry || row.isReversal ? (
-                    "–"
-                  ) : row.isReversed ? (
-                    <StatusBadge tone="neutral">Geri alındı</StatusBadge>
-                  ) : (
-                    <WriteButton
-                      type="button"
-                      variant={UIVariant.SECONDARY}
-                      size={UISize.SMALL}
-                      onClick={() => setRemoving(row)}
-                    >
-                      Sil
-                    </WriteButton>
-                  ),
-              },
-            ]}
+            columns={moneyColumns}
           />
         ) : tab === "collections" ? (
           <DataTable<Collection>
@@ -496,75 +411,7 @@ const BillingPage = ({
             onRowActivate={(row) =>
               print({ output: "receipt", record: row.id })
             }
-            columns={[
-              {
-                key: "date",
-                label: "Tarih",
-                render: (row) => formatDate(row.date),
-              },
-              {
-                key: "customer",
-                label: "Müşteri",
-                isAlwaysVisible: true,
-                render: (row) => (
-                  <Reference
-                    text={row.customer}
-                    onOpen={open("customer", row.customerId)}
-                  />
-                ),
-              },
-              {
-                key: "method",
-                label: "Ödeme yolu",
-                render: (row) => METHODS[row.method ?? ""] ?? "–",
-              },
-              {
-                key: "kind",
-                label: "Tür",
-                render: (row) => MONEY_KINDS[row.kind],
-              },
-              {
-                key: "status",
-                className: "hd-service-nowrap",
-                label: "Durum",
-                render: (row) =>
-                  row.isCancelled === 1 ? (
-                    <StatusBadge tone="neutral">İptal</StatusBadge>
-                  ) : row.returned > 0 ? (
-                    <StatusBadge tone="warning">
-                      {`${formatMoney(row.returned)} geri verildi`}
-                    </StatusBadge>
-                  ) : (
-                    <StatusBadge tone="success">Alındı</StatusBadge>
-                  ),
-              },
-              {
-                key: "amount",
-                label: "Tutar",
-                isMoney: true,
-                readOnly: "final" as const,
-                isAlwaysVisible: true,
-                render: (row) => formatMoney(row.amount),
-              },
-              {
-                key: "actions",
-                srLabel: "İşlemler",
-                isPrintHidden: true,
-                render: (row) =>
-                  row.isCancelled === 1 ? (
-                    "–"
-                  ) : (
-                    <Button
-                      type="button"
-                      variant={UIVariant.SECONDARY}
-                      size={UISize.SMALL}
-                      onClick={() => setCancelling(row)}
-                    >
-                      Tahsilatı iptal et
-                    </Button>
-                  ),
-              },
-            ]}
+            columns={collectionColumns}
           />
         ) : (
           <DataTable<Unpaid>
@@ -580,81 +427,7 @@ const BillingPage = ({
                 id: row.id,
               })
             }
-            columns={[
-              {
-                key: "number",
-                label: tab === "unpaid" ? "Fatura ya da iş" : "Fatura no",
-                isAlwaysVisible: true,
-                render: (row) => row.code ?? row.number ?? "Taslak",
-              },
-              // A business without e-documents has no column of them.
-              ...(rows.some((row) => (row.e_document_number ?? null) !== null)
-                ? [
-                    {
-                      key: "e_document",
-                      label: "e-Belge no",
-                      render: (row: Unpaid) => row.e_document_number ?? "–",
-                    },
-                  ]
-                : []),
-              {
-                key: "date",
-                label: "Tarih",
-                render: (row) => formatDate(row.date),
-              },
-              {
-                key: "customer",
-                label: "Müşteri",
-                render: (row) => (
-                  <Reference
-                    text={row.party_name}
-                    onOpen={open("customer", row.account)}
-                  />
-                ),
-              },
-              {
-                key: "object",
-                label: term("object"),
-                className: "hd-service-nowrap",
-                render: (row) => (
-                  <Reference
-                    text={row.object ?? ""}
-                    onOpen={open("object", row.objectId ?? null)}
-                  />
-                ),
-              },
-              {
-                key: "status",
-                label: "Durum",
-                render: (row) => {
-                  const status =
-                    row.code === undefined
-                      ? invoiceBadge(row)
-                      : ({
-                          label: "Fatura kesilmedi",
-                          tone: "neutral",
-                        } as const);
-                  return (
-                    <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-                  );
-                },
-              },
-              {
-                key: "payable",
-                label: "Tutar",
-                isMoney: true,
-                readOnly: "final" as const,
-                render: (row) => formatMoney(row.payable),
-              },
-              {
-                key: "open",
-                label: "Kalan",
-                isMoney: true,
-                readOnly: "computed" as const,
-                isAlwaysVisible: true,
-                render: (row) => formatMoney(row.open_amount),
-              },
-            ]}
+            columns={invoiceColumns}
           />
         )}
       </ListPage>
@@ -897,9 +670,7 @@ const ClosedDaysDialog = ({
                 >
                   Geri al
                 </WriteButton>
-              ) : (
-                "–"
-              ),
+              ) : null,
           },
         ]}
       />
@@ -907,7 +678,38 @@ const ClosedDaysDialog = ({
   );
 };
 
-/** An invoice (RecordPage): its amounts, what is left, the collection and the printout. */
+/** The rows of an invoice, as its paper lists them; VAT stands in the totals only. */
+const LINE_COLUMNS: DataTableColumn<InvoiceLines["lines"][number]>[] = [
+  {
+    key: "description",
+    isWrapped: true,
+    className: "hd-service-words",
+    label: "Açıklama",
+    isAlwaysVisible: true,
+    render: (row) => row.description,
+  },
+  {
+    key: "quantity",
+    label: "Miktar",
+    align: "end",
+    render: (row) =>
+      formatQuantity(row.quantity as never, 2, row.unit ?? undefined),
+  },
+  {
+    key: "unitPrice",
+    label: "Birim fiyat",
+    align: "end",
+    render: (row) => formatPrice(row.unit_price as never),
+  },
+  {
+    key: "amount",
+    label: "Tutar",
+    isMoney: true,
+    render: (row) => formatMoney(row.amount),
+  },
+];
+
+/** An invoice (RecordPage): its lines, its amounts, what is left, the collection and the printout. */
 const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
   const { call, term, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
@@ -917,6 +719,9 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
   const [round, setRound] = useState(0);
   const load = useLoad(async () => {
     const invoice = await call<Invoice>("billing.invoice:get", id);
+    const content = await call<InvoiceLines>("billing.invoice.lines", {
+      invoice: id,
+    });
     const order =
       invoice.work_order === null
         ? null
@@ -937,6 +742,7 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
         : await call<{ name: string }>("party.account:get", invoice.payer);
     return {
       ...invoice,
+      ...content,
       workOrderCode: order?.code ?? null,
       payerName: payer?.name ?? null,
       owed: account?.balance ?? invoice.open_amount,
@@ -1075,29 +881,56 @@ const InvoicePage = ({ id }: { readonly id: string }): ReactElement => {
                           value={invoice.note ?? "–"}
                         />
                       </FormGridItem>
-                      <FormGridItem span={6}>
-                        <TotalsList
-                          items={[
-                            {
-                              term: "Ara toplam",
-                              description: formatMoney(invoice.subtotal ?? 0),
-                            },
-                            {
-                              term: "KDV",
-                              description: formatMoney(invoice.vat_total ?? 0),
-                            },
-                            {
-                              term: "Toplam",
-                              description: formatMoney(invoice.payable),
-                            },
-                            {
-                              term: "Kalan",
-                              description: formatMoney(invoice.open_amount),
-                            },
-                          ]}
-                        />
-                      </FormGridItem>
                     </FormGrid>
+                  </ContentCard>
+                  <TableCard title="Faturada yazanlar">
+                    <DataTable
+                      label="Faturada yazanlar"
+                      rows={invoice.lines}
+                      getRowKey={(row) => row.id}
+                      columns={LINE_COLUMNS}
+                    />
+                  </TableCard>
+                  <ContentCard title="Tutar">
+                    <div className="hd-service-totals">
+                      <TotalsList
+                        items={[
+                          ...invoice.before.map(({ label, amount }) => ({
+                            term: label,
+                            description: formatMoney(amount),
+                          })),
+                          {
+                            term: "Ara toplam (KDV hariç)",
+                            description: formatMoney(invoice.subtotal ?? 0),
+                          },
+                          {
+                            term: "KDV",
+                            description: formatMoney(invoice.vat_total ?? 0),
+                          },
+                          {
+                            term: "Toplam",
+                            description: formatMoney(invoice.payable),
+                            isTotal: true,
+                          },
+                          // Nothing is paid or left of a draft yet.
+                          ...(invoice.status === "draft"
+                            ? []
+                            : [
+                                {
+                                  term: "Ödenen",
+                                  description: formatMoney(
+                                    invoice.payable - invoice.open_amount
+                                  ),
+                                },
+                                {
+                                  term: "Kalan",
+                                  description: formatMoney(invoice.open_amount),
+                                  isTotal: true,
+                                },
+                              ]),
+                        ]}
+                      />
+                    </div>
                   </ContentCard>
                   {eInvoice.card}
                 </>

@@ -68,7 +68,7 @@ const CustomerField = ({
     <Field label={label} isRequired error={error ?? undefined}>
       {(props) => (
         <Combobox<string>
-          id={props.id}
+          {...props}
           label={label}
           options={options}
           value={value}

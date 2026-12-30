@@ -96,30 +96,43 @@ describe("every reference is a link", () => {
 
   it("draws each named record as a link on the screens", () => {
     // Lists: a work order's number and vehicle open the job, its customer the customer.
-    expect(screen("pages/work-orders.tsx")).toMatch(
+    expect(screen("pages/job-columns.tsx")).toMatch(
       /open\("work-order", row\.id\)[\s\S]*open\("customer", row\.customerId\)/u
     );
     // The work order: its customer and its vehicle in the head.
-    const order = screen("pages/work-order.tsx");
-    expect(order).toMatch(/open\("customer", head\.customer\.id\)/u);
-    expect(order).toMatch(/open\("object", head\.object\.id\)/u);
-    // Invoices and collections, the invoice's Özet (Müşteri, İşin ödeyeni, İş emri).
+    for (const order of ["work-order", "job-card"].map((name) =>
+      screen(`pages/${name}.tsx`)
+    )) {
+      expect(order).toMatch(/open\("customer", head\.customer\.id\)/u);
+      expect(order).toMatch(/open\("object", (head\.)?object\??\.id\)/u);
+    }
+    // Invoices and collections; the invoice's own customer, payer and work order.
+    const money = screen("pages/money-columns.tsx");
+    expect(money).toMatch(/open\("customer", row\.account\)/u);
+    expect(money).toMatch(/open\("customer", row\.customerId\)/u);
     const billing = screen("pages/billing.tsx");
-    expect(billing.match(/open\("customer", /gu)).toHaveLength(4);
-    expect(billing).toMatch(/open\("work-order", invoice\.work_order\)/u);
-    // The vehicles' customer, a customer's work orders' vehicle, the vehicle's customer.
-    const customers = screen("pages/customers.tsx");
-    expect(customers).toMatch(/open\("customer", row\.ownerId\)/u);
-    expect(customers).toMatch(/open\("object", row\.objectId\)/u);
-    expect(customers).toMatch(/open\("customer", object\.ownerId\)/u);
+    for (const link of ["account", "payer", "work_order"])
+      expect(billing).toContain(`, invoice.${link})`);
+    // The customers and the vehicles, a vehicle's customer in the list and on its page.
+    const people = screen("pages/party-columns.tsx");
+    for (const link of [
+      '"customer", row.id',
+      '"customer", row.account',
+      '"object", row.id',
+      '"customer", row.ownerId',
+    ])
+      expect(people).toContain(`open(${link})`);
+    expect(screen("pages/customers.tsx")).toMatch(
+      /open\("customer", object\.ownerId\)/u
+    );
     // Stock movements' and the to-order lines' work order, the supplier orders' supplier.
     const parts = screen("pages/parts.tsx");
     expect(parts).toMatch(/open\("work-order", row\.workOrderId\)/u);
     expect(parts).toMatch(/open\("work-order", row\.workOrder\)/u);
-    expect(parts).toMatch(/open\("customer", row\.account\)/u);
-    // Bugün's rows (app-kit 4.3.1's `references`): the vehicle, which opens the job, and the customer.
+    expect(parts).toMatch(/open\("supplier", row\.account\)/u);
+    // Bugün's rows open the job, their customer the customer.
     expect(screen("pages/today.tsx")).toMatch(
-      /references: \[[\s\S]*view: "work-order"[\s\S]*view: "customer"/u
+      /references: \[[\s\S]*view: "customer"[\s\S]*view: "work-order"/u
     );
     // Personel: the prim's work orders, the month's ustas.
     const personnel = screen("pages/personnel.tsx");
@@ -163,15 +176,16 @@ describe("the crumbs and the balance (7.2)", () => {
     ).toHaveLength(1);
     const customers = screen("pages/customers.tsx");
     expect(customers).not.toMatch(/"Bakiye"|`Bakiye /u);
-    // The list's Borç and Borçlular' Borç (twice: overdue in its badge); the card's is on top.
-    expect(customers.match(/formatBalance\(/gu)).toHaveLength(3);
+    // The list's debt in words.
+    const people = screen("pages/party-columns.tsx");
+    expect(people).toMatch(/formatBalance\(row\.balance/u);
     // 7.3: no amount is shown signed, and a column that may hold words is no money column.
     const personnel = screen("pages/personnel.tsx");
     expect(personnel).toMatch(/Math\.abs\(row\.signed\)/u);
     expect(personnel).not.toMatch(/formatMoney\(row\.signed\)|Hesap özeti/u);
     expect(SERVICE_OUTPUTS["staff-statement"]?.name).toBe("Hesap dökümü");
-    expect(customers).toMatch(
-      /label: "Borç",\s*\/\/[^\n]*\n\s*isNumeric: true/u
+    expect(people).toMatch(
+      /label: "Kalan borç",\s*\/\/[^\n]*\n\s*isNumeric: true/u
     );
   });
 });

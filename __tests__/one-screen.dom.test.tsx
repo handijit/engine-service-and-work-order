@@ -3,7 +3,7 @@ import { ReadOnlyProvider } from "@handijitcom/app-kit/react";
 import { serviceWriteChannels } from "@handijitcom/engine-service-and-work-order";
 import { createTestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,9 @@ import { deliver, save, setLabour, SLOW, valueOf } from "./support/world";
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({
@@ -184,15 +187,23 @@ describe("the month's prim", () => {
         version: rule.version,
         rate: 2000,
       });
-      await click(screen.getByRole("button", { name: "Primi onayla" }));
+      const approve = async (): Promise<void> => {
+        await click(screen.getByRole("button", { name: "Primi onayla" }));
+        await click(
+          within(await screen.findByRole("dialog")).getByRole("button", {
+            name: "Primi onayla",
+          })
+        );
+      };
+      await approve();
       await vi.waitFor(() => expect(total()).toContain("166,67"));
       expect(periods()).toBe(0);
 
-      await click(screen.getByRole("button", { name: "Primi onayla" }));
+      await approve();
       expect(await screen.findByRole("button", printing)).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Primi onayla" })).toBeNull();
       expect(screen.getByTestId("commission-lock").textContent).toContain(
-        "onaylı prim değişmez"
+        "sonradan değişen iş primi değiştirmez"
       );
       expect(
         valueOf<{ period: { status: string }; totalAmount: number }>(

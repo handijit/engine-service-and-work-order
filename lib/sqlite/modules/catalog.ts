@@ -80,6 +80,14 @@ const assertFree = (
     });
 };
 
+/** What the stock of a part comes to on the list. */
+type StockFigures = {
+  readonly id: string;
+  readonly quantity: number;
+  readonly value: number;
+  readonly lastUsed: string;
+};
+
 /**
  * The catalog module (`catalog`): domain-product's cards, the brands and fault codes of
  * section 3.1, and `catalog.faultCode.lookup`. The supplier price list import
@@ -101,10 +109,37 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
   const isCostMissing = db.prepare(
     `SELECT ${costMissing("p")} AS missing FROM product_product p WHERE p.id = ?`
   );
+  // What a page of the parts list says of the stock (ux/oto-servis.md 1): what the real warehouses
+  // hold of each, what that cost, and the last day one was given to a job or sold.
+  const lastOut = (kind: string): string =>
+    `(SELECT m.date FROM stock_movement m
+       WHERE m.kind = '${kind}' AND m.direction = -1 AND m.variant_id = v.id
+         AND m.deleted_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM stock_movement back WHERE back.reverses_id = m.id)
+       ORDER BY m.date DESC LIMIT 1)`;
+  const stockOfPage = db.prepare(
+    `SELECT id, SUM(quantity) AS quantity,
+        -- Quantities and costs in ten-thousandths; the value in kuruş.
+        CAST(ROUND(SUM(quantity * cost) / 1000000.0) AS INTEGER) AS value,
+        MAX(COALESCE(last_issue, ''), COALESCE(last_sale, '')) AS lastUsed
+      FROM (SELECT v.product_id AS id, COALESCE(c.avg_cost, 0) AS cost,
+          COALESCE((SELECT SUM(s.quantity) FROM stock_summary s
+            JOIN stock_warehouse w ON w.id = s.warehouse_id
+            WHERE s.variant_id = v.id AND w.kind <> 'virtual'), 0) AS quantity,
+          ${lastOut("issue")} AS last_issue, ${lastOut("sale")} AS last_sale
+        FROM product_variant v LEFT JOIN stock_item_cost c ON c.variant_id = v.id
+        WHERE v.product_id IN (SELECT value FROM json_each(?)))
+      GROUP BY id`
+  );
   // The parts' own warehouse; without stock (`parts` off) a card has no level to keep.
   const { policyOf, savePolicy, shelfNamed, shelfOf } = partPolicy(
     world.services,
     () => world.registry.stock.defaultWarehouse?.() as string
+  );
+  const onHand = db.prepare(
+    `SELECT MAX(0, COALESCE(SUM(s.quantity), 0)) AS quantity FROM stock_summary s
+       JOIN stock_warehouse w ON w.id = s.warehouse_id AND w.kind <> 'virtual'
+      WHERE s.variant_id = ?`
   );
   const keepsLevel = (card: ProductDetail): boolean =>
     card.trackStock && world.registry.stock.defaultWarehouse !== null;
@@ -143,6 +178,11 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
             supplier: policyOf(variantOf(card))?.supplierId ?? null,
           }
         : { min_stock: null, shelf: null, supplier: null }),
+      // A tracked part's stock is entered with its serials, never as a number.
+      opening_stock:
+        keepsLevel(card) && card.tracking === "none"
+          ? (onHand.get(variantOf(card)) as { quantity: number }).quantity
+          : null,
       cost_missing:
         (isCostMissing.get(card.id) as { missing: number }).missing === 1,
     };
@@ -319,6 +359,9 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
           : {}),
       });
     }
+    const opening = (value("opening_stock") ?? 0) as number;
+    if (previous === null && opening > 0)
+      world.registry.parts.enter?.({ product: id, quantity: opening });
     return id;
   };
   const productOps = world.bridge(PRODUCT, {
@@ -353,22 +396,25 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
         offset,
         limit,
       });
-      // The parts list shows what the shop holds of each (ux/oto-servis.md 1: "stok
-      // miktarıyla"), its real warehouses summed; a card that keeps no stock has none.
-      const held = db.prepare(
-        `SELECT COALESCE(SUM(s.quantity), 0) AS quantity FROM stock_summary s
-         JOIN product_variant v ON v.id = s.variant_id
-         JOIN stock_warehouse w ON w.id = s.warehouse_id
-         WHERE v.product_id = ? AND w.kind <> 'virtual'`
+      const stock = new Map(
+        (
+          stockOfPage.all(
+            JSON.stringify(page.rows.map((row) => row.id))
+          ) as unknown as StockFigures[]
+        ).map((figures) => [figures.id, figures])
       );
       return {
         rows: page.rows.map((row) => {
           const card = getProduct(row.id) as RecordServiceRow;
+          const keepsNone = (STOCKLESS_KINDS as readonly unknown[]).includes(
+            card.kind
+          );
+          const figures = stock.get(row.id) as StockFigures;
           return {
             ...card,
-            on_hand: (STOCKLESS_KINDS as readonly unknown[]).includes(card.kind)
-              ? null
-              : (held.get(row.id) as { quantity: number }).quantity,
+            on_hand: keepsNone ? null : figures.quantity,
+            stock_value: keepsNone ? null : figures.value,
+            last_used: figures.lastUsed || null,
           };
         }),
         total: page.total,

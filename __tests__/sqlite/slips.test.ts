@@ -173,6 +173,9 @@ describe("the intake and the delivery slip", () => {
         expect(text).toContain("Tespit Balata bitmiş");
         expect(text).toContain("Disk taşlama");
         expect(text).toContain("Fren balatası");
+        // What one costs stands between how many and what they come to.
+        expect(text).toMatch(/Parça Miktar .*Fiyat Tutar/);
+        expect(text).toMatch(/Fren balatası 1 (?:– )*100,00 100,00 TL/);
       }
       // Its lines are the job's as they were: nothing to correct.
       keep("delivery-receipt", full);

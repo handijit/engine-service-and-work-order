@@ -186,27 +186,23 @@ type PartsTabId =
   | "packages"
   | "movements"
   | "to-order"
-  | "orders"
-  | "receive";
+  | "orders";
 
 const PARTS_TAB_IDS: readonly PartsTabId[] = Object.freeze([
   "products",
   "model-prices",
   "packages",
-
-  "movements",
   "to-order",
   "orders",
-  "receive",
+  "movements",
 ]);
 
 /** The oto servis tabs (`ux/oto-servis.md` section 1), every program's unless it names its own. */
 const DEFAULT_PARTS_TABS: readonly PartsTabId[] = Object.freeze([
   "products",
-  "movements",
   "to-order",
   "orders",
-  "receive",
+  "movements",
 ]);
 
 /** A service program's profile. */

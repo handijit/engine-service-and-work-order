@@ -1,7 +1,7 @@
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import { z } from "zod";
 
-import { REFUNDED_SQL } from "../documents";
+import { REFUNDED_SQL, spacedPlate } from "../documents";
 import { RETURNED_SQL } from "../job-money";
 import { doneWorkSql } from "../finished-jobs";
 import { jobFigures } from "../job-figures";
@@ -173,7 +173,11 @@ const collectionsWhere = ({
       : { sql: "m.date <= ?", params: [to] },
     search === undefined || search.trim() === ""
       ? { sql: "", params: [] }
-      : searchClause("a.search", search),
+      : // The customer's card (a phone too), or what the money was taken for (a job, a plate).
+        searchClause(
+          "(COALESCE(a.search, '') || ' ' || customfield_fold(COALESCE(m.party_name, '') || ' ' || COALESCE(m.description, '')))",
+          spacedPlate(search)
+        ),
   ]);
 
 const viewsOperations = (world: ServiceWorld): ModuleOps => {
@@ -208,7 +212,12 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
       { sql: "w.deleted_at IS NULL", params: [] },
       inClause("w.status", statuses),
       sameAs("w.customer_account_id", account),
-      sameAs("w.object_id", object),
+      object === undefined
+        ? { sql: "", params: [] }
+        : {
+            sql: "w.object_type = 'asset.object' AND w.object_id = ?",
+            params: [object],
+          },
       from === undefined
         ? { sql: "", params: [] }
         : { sql: "w.opened_on >= ?", params: [from] },
@@ -230,8 +239,21 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
       }),
       run: ({ limit, offset, ...asked }) => {
         const vehicle = vehicleJoin();
-        const page = readPage<Omit<WorkOrderView, keyof JobFigures>>(db, {
-          select: `w.id AS id, w.version AS version, w.code AS code, w.status AS status,
+        const from = `${JOBS_FROM} ${vehicle.join}`;
+        const orderBy = "w.opened_on DESC, w.code DESC";
+        // Which jobs first: what a row says is read of the page's, not of every job sorted.
+        const page = readPage<{ id: string }>(db, {
+          select: "w.id AS id",
+          from,
+          where: jobsWhere(asked),
+          orderBy,
+          offset,
+          limit,
+        });
+        const ids = page.rows.map((row) => row.id);
+        const rows = db
+          .prepare(
+            `SELECT w.id AS id, w.version AS version, w.code AS code, w.status AS status,
             CASE t.workshop WHEN 1 THEN 'workshop' ELSE 'field' END AS flow,
             COALESCE((SELECT r.name FROM scheduling_plan p
                 JOIN scheduling_allocation al ON al.owner_type = 'scheduling.plan' AND al.owner_id = p.id
@@ -248,17 +270,14 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
             COALESCE(c.phone, '') AS phone, w.object_id AS objectId,
             COALESCE(service_object_code(o.id, o.code), '') AS objectCode,
             COALESCE(${vehicle.name}, '') AS objectName, t.name AS typeName,
-            w.complaint AS complaint`,
-          from: `${JOBS_FROM} ${vehicle.join}`,
-          where: jobsWhere(asked),
-          orderBy: "w.opened_on DESC, w.code DESC",
-          offset,
-          limit,
-        });
-        const figuresOf = figures(page.rows.map((row) => row.id));
+            w.complaint AS complaint
+              FROM ${from} WHERE w.id IN (SELECT value FROM json_each(?)) ORDER BY ${orderBy}`
+          )
+          .all(JSON.stringify(ids)) as Omit<WorkOrderView, keyof JobFigures>[];
+        const figuresOf = figures(ids);
         return {
           ...page,
-          rows: page.rows.map((row) => ({ ...row, ...figuresOf(row.id) })),
+          rows: rows.map((row) => ({ ...row, ...figuresOf(row.id) })),
         };
       },
     }),
@@ -310,7 +329,7 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
             (SELECT t.name FROM asset_type t WHERE t.id = o.type_id) AS type, a.id AS ownerId,
             COALESCE(a.version, 0) AS ownerVersion, COALESCE(a.name, '') AS owner, COALESCE(c.phone, '') AS phone,
             (SELECT MAX(w.opened_on) FROM workorder_work_order w
-              WHERE w.object_id = o.id AND w.deleted_at IS NULL) AS lastVisit`,
+              WHERE w.object_type = 'asset.object' AND w.object_id = o.id AND w.deleted_at IS NULL) AS lastVisit`,
           from: `asset_object o ${vehicle.join}
             LEFT JOIN party_account a ON a.id = ${ownerOf}
             LEFT JOIN party_contact c ON c.id = a.contact_id`,
@@ -514,7 +533,7 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
                FROM workorder_work_order w
                  LEFT JOIN party_account a ON a.id = w.customer_account_id
                  LEFT JOIN service_work_order_amount t ON t.work_order_id = w.id
-               WHERE w.object_id = ? AND w.deleted_at IS NULL
+               WHERE w.object_type = 'asset.object' AND w.object_id = ? AND w.deleted_at IS NULL
                ORDER BY w.opened_on DESC, w.code_key DESC`
           )
           .all(object) as (Omit<

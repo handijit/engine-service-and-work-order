@@ -6,6 +6,7 @@ import {
   useNavigation,
   WriteFormDialog,
   WriteButton,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   accrualStatus,
@@ -16,6 +17,7 @@ import {
   VISIT_FREQUENCY_OPTIONS,
   visitStatus,
   workOrderStatus,
+  yearlyFee,
 } from "@handijitcom/engine-service-and-work-order";
 import type { RecordAction } from "@handijitcom/app-kit/react";
 import type { ContractShownStatus } from "@handijitcom/engine-service-and-work-order";
@@ -46,6 +48,7 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 
 import {
+  usePageTab,
   DayField,
   DecimalField,
   readSetting,
@@ -179,6 +182,14 @@ const yearAfter = (day: string): string => {
 };
 
 /** The fee and how often it is charged ("1.000,00 TL · Aylık"). */
+/** Under a period's fee, what the customer pays in a year of it. */
+const yearlyText = (amount: string, terms: string): string => {
+  const fee = kurusOf(amount);
+  return fee === null || fee === 0
+    ? "Her ödeme döneminde müşterinin borcuna yazılır."
+    : `Her ödeme döneminde borca yazılır. Yılda toplam ${formatMoney(yearlyFee(fee, terms))}.`;
+};
+
 const feeText = (row: Pick<ContractRow, "amount" | "paymentTerms">): string =>
   row.amount === 0
     ? "Bedelsiz"
@@ -207,7 +218,7 @@ const useContractKinds = (): Load<readonly string[]> => {
 /**
  * Müşteriler ve cihazlar > Sözleşmeler (ListPage, `ux/service-and-work-order.md` section 2):
  * the customers' contracts, their days left and their state; "Yeni sözleşme" and the month's
- * accrual (K7: "Tahakkuk et") beside the title. Drawn by the Müşteriler page with its own title
+ * accrual (K7: "Bedelleri borca yaz") beside the title. Drawn by the Müşteriler page with its own title
  * and tabs.
  */
 const ContractsTab = ({
@@ -228,7 +239,7 @@ const ContractsTab = ({
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<"new" | "accrual" | null>(null);
   // Visits only where a contract kind covers objects (not a tyre hotel's storage fees).
@@ -256,7 +267,7 @@ const ContractsTab = ({
             variant={UIVariant.SECONDARY}
             onClick={() => setDialog("accrual")}
           >
-            Tahakkuk et
+            Bedelleri borca yaz
           </Button>
         }
         tabs={tabs}
@@ -275,7 +286,7 @@ const ContractsTab = ({
           title: "Henüz sözleşme yok.",
           description: visits
             ? "Bakım sözleşmesini müşterisi, süresi, bedeli ve kapsamdaki cihazlarıyla açın; ziyaretleri program planlar."
-            : "Saklama sözleşmesini müşterisi, süresi ve dönem bedeliyle açın; dönem bedelleri Tahakkuk et ile müşterinin hesabına yazılır.",
+            : "Saklama sözleşmesini müşterisi, süresi ve dönem bedeliyle açın; dönem bedelleri Bedelleri borca yaz düğmesiyle müşterinin borcuna geçer.",
           action: { label: "Yeni sözleşme", onClick: () => setDialog("new") },
         }}
         testId="contracts"
@@ -292,7 +303,9 @@ const ContractsTab = ({
               key: "code",
               label: "No",
               isAlwaysVisible: true,
-              render: (row) => row.code,
+              render: (row) => (
+                <Reference text={row.code} onOpen={open("contract", row.id)} />
+              ),
             },
             {
               key: "customer",
@@ -386,28 +399,6 @@ const useCustomerObjects = (
   return { objects: load.data?.rows ?? [], load };
 };
 
-/** The accounts to buy from, as a select's choices. */
-const useSuppliers = (): {
-  readonly options: readonly { value: string; label: string }[];
-  readonly load: Load<unknown>;
-} => {
-  const { call } = useService();
-  const load = useLoad(
-    () =>
-      call<Page<{ id: string; name: string }>>("party.account:list", {
-        limit: 1000,
-      }),
-    []
-  );
-  return {
-    options: (load.data?.rows ?? []).map((row) => ({
-      value: row.id,
-      label: row.name,
-    })),
-    load,
-  };
-};
-
 /** One of a few choices as chips; one is always chosen. */
 const ChoiceField = ({
   label,
@@ -444,7 +435,8 @@ const ChoiceField = ({
 /**
  * Yeni sözleşme (FormDialog 640): the customer, its term, its period fee and how it is paid,
  * how often its objects are visited and which of them it covers (all of them chosen; a storage
- * contract has neither). Saved as a draft; its page's next step puts it in force.
+ * contract has neither). A storage contract is in force once saved; one with visits is a draft whose
+ * page puts it in force after its objects are seen to.
  */
 const ContractDialog = ({
   account: fixed,
@@ -465,7 +457,7 @@ const ContractDialog = ({
   const [startsOn, setStartsOn] = useState(todayIso());
   const [endsOn, setEndsOn] = useState(yearAfter(todayIso()));
   const [amount, setAmount] = useState("");
-  const [paymentTerms, setPaymentTerms] = useState("monthly");
+  const [paymentTerms, setPaymentTerms] = useState("yearly");
   const [frequency, setFrequency] = useState("yearly");
   const { objects, load: objectsRead } = useCustomerObjects(account);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
@@ -484,23 +476,33 @@ const ContractDialog = ({
     }
     setSaving(true);
     try {
-      const saved = await call<{ id: string }>("contract.save", {
-        account,
-        kind,
-        startsOn,
-        endsOn,
-        amount: fee,
-        paymentTerms,
-        ...(isStorage(kind)
-          ? {}
-          : {
-              frequency,
-              objects: objects
-                .filter((object) => !left.has(object.id))
-                .map((object) => object.id),
-            }),
-      });
-      toast.success("Sözleşme kaydedildi.");
+      const saved = await call<{ id: string; version: number }>(
+        "contract.save",
+        {
+          account,
+          kind,
+          startsOn,
+          endsOn,
+          amount: fee,
+          paymentTerms,
+          ...(isStorage(kind)
+            ? {}
+            : {
+                frequency,
+                objects: objects
+                  .filter((object) => !left.has(object.id))
+                  .map((object) => object.id),
+              }),
+        }
+      );
+      if (isStorage(kind))
+        await call("contract.activate", {
+          id: saved.id,
+          version: saved.version,
+        });
+      toast.success(
+        isStorage(kind) ? "Sözleşme yürürlükte." : "Sözleşme kaydedildi."
+      );
       onSaved(saved.id);
     } catch (cause) {
       setError(sayError(cause));
@@ -568,7 +570,7 @@ const ContractDialog = ({
         <FormGridItem span={6}>
           <Field
             label="Dönem bedeli (TL)"
-            hint="Her ödeme döneminde müşterinin borcuna yazılır."
+            hint={yearlyText(amount, paymentTerms)}
           >
             {(props) => (
               <Input
@@ -639,7 +641,7 @@ const ContractDialog = ({
 };
 
 /**
- * Tahakkuk et (FormDialog 640, a table of the month's lines): the month's fees of the contracts
+ * Bedelleri borca yaz (FormDialog 640, a table of the month's lines): the month's fees of the contracts
  * in force, each once (K7); a month done says so and charges nothing again.
  */
 const AccrualDialog = ({
@@ -684,13 +686,13 @@ const AccrualDialog = ({
     <WriteFormDialog
       isOpen
       onClose={onClose}
-      title="Sözleşme tahakkuku"
-      submitLabel="Tahakkuk et"
+      title="Sözleşme bedelleri"
+      submitLabel="Borca yaz"
       onSubmit={submit}
       isSubmitting={isSaving}
       reads={[preview]}
       isSubmitDisabled={rows.length === 0}
-      submitDisabledReason="Bu ayın tahakkuku yapılmış; yazılacak bedel yok."
+      submitDisabledReason="Bu ayın bedelleri yazılmış; yazılacak bedel yok."
       error={error}
       // A table of the month's lines beside its one field: the standard width (640).
       size="standard"
@@ -766,8 +768,8 @@ const AccrualDialog = ({
 };
 
 /**
- * A contract (RecordPage, section 2): Özet, Kapsam, Ziyaretler, Tahakkuk (a storage contract:
- * Özet and Tahakkuk). Its next step follows its state: a draft comes into force, a renewal due or
+ * A contract (RecordPage, section 2): Özet, Kapsam, Ziyaretler, Borca yazılanlar (a storage contract:
+ * Özet and Borca yazılanlar). Its next step follows its state: a draft comes into force, a renewal due or
  * an ended one is renewed, a late fee is collected, one in force takes another object into its
  * scope.
  */
@@ -782,7 +784,11 @@ const ContractPage = ({
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initialTab ?? "summary");
+  const [tab, setTab] = usePageTab(
+    { view: "contract", id },
+    initialTab,
+    "summary"
+  );
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<
     | "edit"
@@ -794,6 +800,9 @@ const ContractPage = ({
     | "remove"
     | null
   >(null);
+  const [debt, setDebt] = useState<ContractDetail["accruals"][number] | null>(
+    null
+  );
   const [isActivating, setActivating] = useState(false);
   const load = useLoad(
     () => call<ContractDetail>("contract.get", { id }),
@@ -833,12 +842,28 @@ const ContractPage = ({
         version: contract.version,
       });
       toast.success(`${contract.code} silindi.`);
-      land({ view: "customers", tab: "contracts" });
+      land({ view: "customers", tab: "contracts" }, "replace");
     } catch (cause) {
       toast.error(sayError(cause));
       setDialog(null);
     }
   };
+  const removeDebt = async (): Promise<void> => {
+    if (debt === null) return;
+    try {
+      await call("contract.accrual.remove", { id: debt.id });
+      toast.success(`${debt.label} borcu silindi.`);
+      reload();
+    } catch (cause) {
+      toast.error(sayError(cause));
+    } finally {
+      setDebt(null);
+    }
+  };
+  /** What the contract wrote on the customer's debt and nobody paid any of. */
+  const unpaidDebt = (contract?.accruals ?? [])
+    .filter((line) => line.open === line.amount)
+    .reduce((sum, line) => sum + line.open, 0);
   const isDraft = contract?.shown === "draft";
   const isInForce = contract?.status === "active";
   const canRenew =
@@ -1097,6 +1122,7 @@ const ContractPage = ({
                           {
                             key: "object",
                             label: term("object"),
+                            className: "hd-service-nowrap",
                             isAlwaysVisible: true,
                             render: (row) =>
                               [row.objectCode, row.objectName]
@@ -1124,6 +1150,8 @@ const ContractPage = ({
                           },
                           {
                             key: "note",
+                            isWrapped: true,
+                            className: "hd-service-words",
                             label: "Not",
                             render: (row) => row.note || "–",
                           },
@@ -1207,6 +1235,7 @@ const ContractPage = ({
                           {
                             key: "object",
                             label: term("object"),
+                            className: "hd-service-nowrap",
                             render: (row) => (
                               <Reference
                                 text={[row.objectCode, row.objectName]
@@ -1267,15 +1296,15 @@ const ContractPage = ({
           {
             id: "accruals",
             frame: "cards",
-            label: "Tahakkuk",
+            label: "Borca yazılanlar",
             count: contract?.accruals.length ?? 0,
             content: (
               <TableCard>
                 <DataTable<ContractDetail["accruals"][number]>
-                  label="Tahakkuk"
+                  label="Borca yazılanlar"
                   rows={contract?.accruals ?? []}
                   getRowKey={(row) => row.id}
-                  emptyMessage="Henüz borca yazılmış bedel yok; ay başında Sözleşmeler > Tahakkuk et ile yazılır."
+                  emptyMessage="Henüz borca yazılmış bedel yok; ay başında Sözleşmeler sayfasındaki Bedelleri borca yaz düğmesiyle yazılır."
                   columns={[
                     {
                       key: "period",
@@ -1322,6 +1351,20 @@ const ContractPage = ({
                         );
                       },
                     },
+                    {
+                      key: "remove",
+                      srLabel: "İşlemler",
+                      render: (row) => (
+                        <WriteButton
+                          type="button"
+                          variant={UIVariant.SECONDARY}
+                          size={UISize.SMALL}
+                          onClick={() => setDebt(row)}
+                        >
+                          Borcu sil
+                        </WriteButton>
+                      ),
+                    },
                   ]}
                 />
               </TableCard>
@@ -1365,13 +1408,15 @@ const ContractPage = ({
           title="Sözleşmeyi feshet"
           submitLabel="Feshet"
           withDay
+          unpaidDebt={unpaidDebt}
           onClose={() => setDialog(null)}
-          onSubmit={async ({ reason, day }) => {
+          onSubmit={async ({ reason, day, removesDebt }) => {
             await call("contract.terminate", {
               id: contract.id,
               version: contract.version,
               reason,
               on: day,
+              ...(removesDebt ? { removeDebt: true } : {}),
             });
             toast.success("Sözleşme feshedildi.");
             reload();
@@ -1396,6 +1441,19 @@ const ContractPage = ({
           }}
         />
       ) : null}
+      <ConfirmDialog
+        isOpen={debt !== null}
+        title="Sözleşme borcu silinsin mi?"
+        description={
+          debt === null
+            ? ""
+            : `${debt.label} için yazılan ${formatMoney(debt.amount)} müşterinin borcundan düşülür.${debt.open < debt.amount ? " Ödediği tutar hesabında alacağı olarak kalır." : ""}`
+        }
+        confirmLabel="Borcu sil"
+        variant="destructive"
+        onClose={() => setDebt(null)}
+        onConfirm={removeDebt}
+      />
       <ConfirmDialog
         isOpen={dialog === "remove"}
         title="Sözleşme silinsin mi?"
@@ -1510,6 +1568,7 @@ const ContractEditDialog = ({
         <FormGridItem span={6}>
           <DecimalField
             label="Dönem bedeli (TL)"
+            hint={yearlyText(amount, paymentTerms)}
             value={amount}
             onChange={setAmount}
           />
@@ -1821,6 +1880,7 @@ const ReasonDialog = ({
   submitLabel,
   withDay = false,
   withLostTo = false,
+  unpaidDebt = 0,
   onClose,
   onSubmit,
 }: {
@@ -1828,16 +1888,20 @@ const ReasonDialog = ({
   readonly submitLabel: string;
   readonly withDay?: boolean;
   readonly withLostTo?: boolean;
+  /** What was written on the customer's debt and not paid (kuruş): whether it goes too is asked. */
+  readonly unpaidDebt?: number;
   readonly onClose: () => void;
   readonly onSubmit: (values: {
     reason: string;
     day: string;
     lostTo: string;
+    removesDebt: boolean;
   }) => Promise<void>;
 }): ReactElement => {
   const [reason, setReason] = useState("");
   const [day, setDay] = useState(todayIso());
   const [lostTo, setLostTo] = useState("");
+  const [removesDebt, setRemovesDebt] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const submit = async (): Promise<void> => {
@@ -1849,7 +1913,12 @@ const ReasonDialog = ({
     }
     setSaving(true);
     try {
-      await onSubmit({ reason: reason.trim(), day, lostTo: lostTo.trim() });
+      await onSubmit({
+        reason: reason.trim(),
+        day,
+        lostTo: lostTo.trim(),
+        removesDebt,
+      });
     } catch (cause) {
       setError(sayError(cause));
       setSaving(false);
@@ -1874,6 +1943,15 @@ const ReasonDialog = ({
               isRequired
               value={day}
               onChange={setDay}
+            />
+          </FormGridItem>
+        ) : null}
+        {unpaidDebt > 0 ? (
+          <FormGridItem span={12}>
+            <Checkbox
+              label={`Yazılmış ${formatMoney(unpaidDebt)} borç da silinsin`}
+              checked={removesDebt}
+              onChange={(event) => setRemovesDebt(event.target.checked)}
             />
           </FormGridItem>
         ) : null}
@@ -1906,10 +1984,4 @@ const ReasonDialog = ({
   );
 };
 
-export {
-  ContractDialog,
-  ContractPage,
-  ContractsTab,
-  CustomerField,
-  useSuppliers,
-};
+export { ContractDialog, ContractPage, ContractsTab, CustomerField };

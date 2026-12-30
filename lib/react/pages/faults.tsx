@@ -196,6 +196,8 @@ const FaultCodesSection = (): ReactElement => {
               },
               {
                 key: "description",
+                isWrapped: true,
+                className: "hd-service-words",
                 label: "Açıklama",
                 render: (row) => row.description,
                 edit: textCell({

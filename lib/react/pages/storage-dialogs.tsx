@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { readSetting, sayError, useLoad, useService } from "../kit";
 import { seasonLabel } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
+import { useMoneyNow } from "./storage-money";
 
 /** The company as a ready text names it. */
 type Company = { readonly name?: string; readonly phone?: string | null };
@@ -32,7 +33,10 @@ const NOTICE_CHANNELS = [
   { value: "in_person", label: "Yüz yüze" },
 ] as const;
 
-/** Teslim et (FormDialog 480): the set's label scanned; a wrong one is refused, nothing written. */
+/**
+ * Teslim et: what the owner owes with the set's fee, whether it is paid, then the set goes. Its
+ * label may be scanned; another set's is refused and nothing is written.
+ */
 const ReleaseDialog = ({
   item,
   label,
@@ -44,50 +48,112 @@ const ReleaseDialog = ({
   readonly onClose: () => void;
   readonly onReleased: () => void;
 }): ReactElement => {
-  const { call, term } = useService();
+  const { call } = useService();
+  const load = useLoad(
+    () =>
+      call<{ item: StoredItem; owed: number }>("safekeeping.view.get", {
+        id: item,
+      }),
+    [item]
+  );
+  return load.data === null ? (
+    <WriteFormDialog
+      isOpen
+      onClose={onClose}
+      title="Teslim et"
+      submitLabel="Teslim et"
+      onSubmit={() => undefined}
+      reads={[load]}
+      size="compact"
+      testId="release-dialog"
+    >
+      {null}
+    </WriteFormDialog>
+  ) : (
+    <ReleaseForm
+      item={load.data.item}
+      owed={load.data.owed}
+      label={label}
+      onClose={onClose}
+      onReleased={onReleased}
+    />
+  );
+};
+
+const ReleaseForm = ({
+  item,
+  owed,
+  label,
+  onClose,
+  onReleased,
+}: {
+  readonly item: StoredItem;
+  readonly owed: number;
+  readonly label: string;
+  readonly onClose: () => void;
+  readonly onReleased: () => void;
+}): ReactElement => {
+  const { ask, term } = useService();
   const [scan, setScan] = useState("");
   const [handedTo, setHandedTo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
+  const money = useMoneyNow({
+    label: "Saklama ücreti",
+    owed,
+    // A fee paid already is no part of what is left.
+    written: Math.min(item.fee, owed),
+    isWritten: item.fee > 0,
+  });
   const submit = async (): Promise<void> => {
-    if (scan.trim() === "") {
-      setError(`Etiketi okutun ya da ${label} yazın.`);
-      return;
-    }
+    if (!money.check()) return;
     setSaving(true);
     try {
-      await call("safekeeping.release", {
-        item,
-        labelScan: scan.trim(),
+      const done = await ask("safekeeping.handOver", {
+        item: item.id,
+        ...(scan.trim() === "" ? {} : { labelScan: scan.trim() }),
         ...(handedTo.trim() === "" ? {} : { handedTo: handedTo.trim() }),
+        ...(money.fee === 0 ? {} : { fee: money.fee }),
+        ...(money.payment === null ? {} : { payment: money.payment }),
+        // "Almadım" was chosen: the debt was seen.
+        accept: ["in_debt"],
       });
-      toast.success(`${term("custody")} teslim edildi.`);
-      onReleased();
+      if (done !== undefined) {
+        toast.success(`${term("custody")} teslim edildi.`);
+        onReleased();
+        return;
+      }
     } catch (cause) {
       setError(sayError(cause));
-      setSaving(false);
     }
+    setSaving(false);
   };
   return (
     <WriteFormDialog
       isOpen
       onClose={onClose}
       title={`${term("custody")} teslim et`}
-      description={`Etiket: ${label}`}
+      description={`${label} · ${[item.objectCode, item.account]
+        .filter((text) => text !== "")
+        .join(" · ")}${item.bin === null ? "" : ` · Göz ${item.bin}`}`}
       submitLabel="Teslim et"
       onSubmit={submit}
       isSubmitting={isSaving}
+      isDirty={money.isTouched || scan !== "" || handedTo !== ""}
       error={error}
       size="compact"
       testId="release-dialog"
     >
       <FormGrid>
-        <FormGridItem span={12}>
-          <Field label="Okutulan etiket" isRequired>
+        {money.fields}
+        <FormGridItem span={6}>
+          <Field
+            label="Etiket"
+            hint="Doğru takım mı diye okutabilir ya da yazabilirsiniz."
+          >
             {(props) => (
               <Input
                 {...props}
-                autoFocus
                 autoComplete="off"
                 value={scan}
                 onChange={(event) => setScan(event.target.value)}
@@ -95,7 +161,7 @@ const ReleaseDialog = ({
             )}
           </Field>
         </FormGridItem>
-        <FormGridItem span={12}>
+        <FormGridItem span={6}>
           <Field label="Teslim alan">
             {(props) => (
               <Input
@@ -136,6 +202,25 @@ const PlaceDialog = ({
       }),
     [item.id]
   );
+  // Another set's bin is offered too: the two change places.
+  const taken = useLoad(
+    () =>
+      isMove
+        ? call<{
+            cells: readonly {
+              id: string;
+              code: string;
+              item: { id: string; label: string } | null;
+            }[];
+          }>("safekeeping.occupancy", { weeks: 1 })
+        : Promise.resolve({ cells: [] }),
+    [isMove]
+  );
+  const others = (taken.data?.cells ?? []).flatMap((cell) =>
+    cell.item === null || cell.item.id === item.id
+      ? []
+      : [{ id: cell.id, code: cell.code, item: cell.item }]
+  );
   const bins = free.data ?? [];
   // The bin suggested first, until another is chosen.
   const bin = picked === undefined ? (bins[0]?.id ?? null) : picked.bin;
@@ -143,18 +228,31 @@ const PlaceDialog = ({
     if (bin === null) {
       setError(
         bins.length === 0
-          ? "Boş göz yok. Raf düzeni sekmesinden yeni blok ekleyin."
+          ? isMove
+            ? "Boş göz yok. Yer değiştireceği takımın gözünü seçin."
+            : "Boş göz yok. Raf ve kurallar sekmesinden yeni blok ekleyin."
           : "Bir göz seçin."
       );
       return;
     }
     setSaving(true);
     try {
-      const placed = await call<{ bin: string }>("safekeeping.move", {
-        item: item.id,
-        bin,
-      });
-      toast.success(`${item.label} ${placed.bin} gözüne kondu.`);
+      const other = others.find((each) => each.id === bin)?.item;
+      const placed =
+        other === undefined
+          ? await call<{ bin: string }>("safekeeping.move", {
+              item: item.id,
+              bin,
+            })
+          : await call<{ bin: string }>("safekeeping.swap", {
+              item: item.id,
+              other: other.id,
+            });
+      toast.success(
+        other === undefined
+          ? `${item.label} ${placed.bin} gözüne kondu.`
+          : `${item.label} ${placed.bin} gözüne, ${other.label} onun yerine kondu.`
+      );
       if (!isMove)
         await print({
           output: "label",
@@ -179,7 +277,7 @@ const PlaceDialog = ({
       onSubmit={submit}
       isSubmitting={isSaving}
       error={error}
-      reads={[free]}
+      reads={[free, taken]}
       size="compact"
       testId="place-dialog"
     >
@@ -194,10 +292,16 @@ const PlaceDialog = ({
               <Combobox<string>
                 id={props.id}
                 label="Göz"
-                options={bins.map((each) => ({
-                  value: each.id,
-                  label: each.code,
-                }))}
+                options={[
+                  ...bins.map((each) => ({
+                    value: each.id,
+                    label: each.code,
+                  })),
+                  ...others.map((each) => ({
+                    value: each.id,
+                    label: `${each.code} · ${each.item.label} ile yer değiştir`,
+                  })),
+                ]}
                 value={bin}
                 onChange={(id) => setPicked({ bin: id })}
                 labels={{

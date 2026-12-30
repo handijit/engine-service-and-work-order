@@ -15,9 +15,8 @@ const PART_WAIT_STATUS_OPTIONS = Object.freeze([
 /**
  * Parça bekleme (`parts.wait`, screen `parts-waiting`): a work order line waiting for its part
  * (section 3.1 `service_part_wait`, one a line among live rows). A purchase order's draft opens
- * it as ordered, `parts.wait.update` opens it for a line by hand; a goods receipt marks it
- * arrived. The state, its reason, the expected day and the supplier change through the record
- * as through `parts.wait.update` (event `parts.wait.changed`); a wait is opened by its line itself
+ * it as ordered; a goods receipt marks it arrived. The state, its reason, the expected day and the
+ * supplier change through the record (event `parts.wait.changed`); a wait is opened by its line itself
  * (a part without its stock), so the screen starts none. Its line's id rides on the row (`line`)
  * for the save, never shown.
  */

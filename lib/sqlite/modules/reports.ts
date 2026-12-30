@@ -1,3 +1,4 @@
+import { COMMERCIAL_DOCUMENT_TEXTS } from "@handijitcom/domain-commercial-document";
 import { periodFileDetail } from "@handijitcom/app-kit";
 import { instantToZonedTime } from "@handijitcom/date";
 import { PARTY_TEXTS } from "@handijitcom/domain-party";
@@ -43,6 +44,7 @@ import {
 import { readReport, runReport } from "@handijitcom/report/sqlite";
 import { z } from "zod";
 
+import { OBJECT_NAME_SQL } from "../object-name";
 import {
   COLLECTED_SQL,
   INVOICE_DAYS_SQL,
@@ -248,6 +250,26 @@ const daysOf = (values: FilterValues): [string, string] => {
   return [from, range.to ?? from];
 };
 
+/** An invoice line's unit as a printed page writes it ("adet"), a code of its own as it is. */
+const UNIT_NAME_SQL = `CASE l.unit_code ${Object.entries(
+  COMMERCIAL_DOCUMENT_TEXTS.print.units
+)
+  .map(([unit, name]) => `WHEN '${unit}' THEN '${name}'`)
+  .join(" ")} ELSE COALESCE(l.unit_code, '') END`;
+
+/** What a row of `Usta performansı` is read as. */
+const PERFORMANCE_COLUMNS = [
+  "id",
+  "employee",
+  "name",
+  "name_sort",
+  "currency",
+  "jobs",
+  "hours",
+  "labour_net",
+  "returns",
+] as const;
+
 const COUNT = {
   key: "count",
   label: "Adet",
@@ -438,6 +460,7 @@ const report = (
 
 const serviceReports = ({
   forgetNames,
+  rowsOf,
   settlePlans,
   today,
   treadMin,
@@ -446,6 +469,11 @@ const serviceReports = ({
   readonly today: () => string;
   /** Starts a reading's own list of the objects' shown codes (`service_object_name`) afresh. */
   readonly forgetNames: () => void;
+  /** Reads a query's rows now: a report of a few rows is worked out once, not for its totals again. */
+  readonly rowsOf: (
+    sql: string,
+    params: readonly (string | number | null)[]
+  ) => readonly object[];
   /** Works out the plans' days an undo took away, before a report's own SQL reads them. */
   readonly settlePlans: () => void;
   /** The tread a tyre set is worn at (`safekeeping.treadMin`, `Qty4` mm). */
@@ -461,7 +489,9 @@ const serviceReports = ({
       description: `Gün gün giren, tamamlanan, teslim edilen ve gün sonunda bekleyen işler; kasaya giren tahsilat.${REOPENED_NOTE}`,
       keywords: "kabul teslim kasa",
       source: (values) => {
-        const [from, to] = daysOf(values);
+        const [from, last] = daysOf(values);
+        // A day still to come has nothing to tell.
+        const to = last > today() ? today() : last;
         const type = (values.type as string | undefined) ?? null;
         const typed = `(? IS NULL OR w.type_id = ?)`;
         const finishTyped = `(? IS NULL OR f.type_id = ?)`;
@@ -532,7 +562,7 @@ const serviceReports = ({
         money("collected", "Tahsilat", "TRY"),
       ],
       filters: [period("", "Dönem", "required"), TYPE_SOURCE],
-      sort: { key: "day", direction: "asc" },
+      sort: { key: "day", direction: "desc" },
     }),
     report("workorder", "R02", {
       title: "Açık işler",
@@ -601,10 +631,23 @@ const serviceReports = ({
               JOIN workorder_line l ON l.id = pw.work_order_line_id
               JOIN workorder_work_order w ON w.id = l.work_order_id ${ORDER_JOINS}
               LEFT JOIN party_account s ON s.id = pw.supplier_account_id
-              WHERE pw.deleted_at IS NULL AND ${resource.sql}) q
+              WHERE pw.deleted_at IS NULL AND ${resource.sql}
+              -- "Parça bekliyor" said of a job whose part nobody wrote.
+              UNION ALL SELECT w.id, ${ORDER_COLUMNS}, 'Parçası yazılmamış', '', '',
+                'to_order', ${labelSql("'to_order'", PART_WAIT_STATUS_OPTIONS)}, '',
+                (SELECT service_day(MAX(x.occurred_at)) FROM workflow_transition x
+                  WHERE x.subject_type = '${WORK_ORDER_TYPE}' AND x.subject_id = w.id
+                    AND x.to_state = 'awaiting_parts' AND x.deleted_at IS NULL),
+                NULL, NULL, NULL, 1
+              FROM workorder_work_order w ${ORDER_JOINS}
+              WHERE w.deleted_at IS NULL AND w.status = 'awaiting_parts' AND ${resource.sql}
+                AND NOT EXISTS (SELECT 1 FROM service_part_wait pw
+                  JOIN workorder_line l ON l.id = pw.work_order_line_id
+                  WHERE l.work_order_id = w.id AND l.deleted_at IS NULL
+                    AND pw.deleted_at IS NULL)) q
             -- One given up on the day it began was never waited for.
             WHERE q.dropped_on IS NULL OR q.dropped_on > q.since`,
-          params: [today(), ...resource.params],
+          params: [today(), ...resource.params, ...resource.params],
         };
       },
       rowKey: "id",
@@ -753,7 +796,7 @@ const serviceReports = ({
       source: () => {
         settlePlans();
         return {
-          sql: `SELECT r.id AS id, service_object_code(o.id, o.code) AS object, o.name AS object_name, r.name AS plan,
+          sql: `SELECT r.id AS id, service_object_code(o.id, o.code) AS object, ${OBJECT_NAME_SQL} AS object_name, r.name AS plan,
             r.name_sort AS plan_sort, ${labelSql("r.kind", PLAN_KIND_OPTIONS)} AS kind, s.due_on AS due_on,
             s.forecast_on AS forecast_on, s.remind_on AS remind_on,
             CAST(julianday(s.due_on) - julianday(?) AS INTEGER) AS days_left,
@@ -1038,8 +1081,8 @@ const serviceReports = ({
       source: (values) => {
         const [from, to] = daysOf(values);
         const type = (values.type as string | undefined) ?? null;
-        return {
-          sql: `WITH part AS (${finishLinesSql(
+        const rows = rowsOf(
+          `WITH part AS (${finishLinesSql(
             `f.id AS finish_id, f.step AS step, f.return_job AS return_job, w.currency AS currency,
               l.employee_id AS employee_id,
               CASE l.unit_code WHEN 'HUR' THEN l.quantity ELSE 0 END AS quantity, ${FINISH_LINE_NET_SQL} AS net`,
@@ -1056,7 +1099,14 @@ const serviceReports = ({
               lab.hours AS hours, lab.net AS labour_net, lab.returns AS returns
             FROM lab JOIN employee_staff e ON e.id = lab.employee_id`,
           // The jobs that stand, then the ones taken back.
-          params: [from, to, type, type, from, to, type, type],
+          [from, to, type, type, from, to, type, type]
+        );
+        // A row a person: every line of the period is priced once for them and their total.
+        return {
+          sql: `SELECT ${PERFORMANCE_COLUMNS.map(
+            (key) => `r.value ->> '${key}' AS ${key}`
+          ).join(", ")} FROM json_each(?) r`,
+          params: [JSON.stringify(rows)],
         };
       },
       rowKey: "id",
@@ -1175,40 +1225,45 @@ const serviceReports = ({
     report("billing", "R26", {
       title: "Kapora ve kalan tahsilat",
       description:
-        "İşlerde alınan kapora, borca uygulanmayan kısmı, kesilen fatura ve işin ödenmemiş kısmı.",
+        "İşlerde alınan kapora, müşterinin sizde duran parası (iptal edilen işlerinki de), kesilen fatura ve işin ödenmemiş kısmı.",
       keywords: "kapora avans alacak",
       source: (values) => {
         forgetNames();
         const resource = resourceOf(values);
         return {
           // The deposits and the invoices are added up once, by the job; the rest is the job's own.
-          sql: `WITH dep AS MATERIALIZED (SELECT m.source_id AS wo, SUM(m.amount) AS taken,
-                SUM(oi.open_amount) AS unapplied
+          sql: `WITH dep AS MATERIALIZED (SELECT m.source_id AS wo,
+                SUM(CASE WHEN m.kind = 'down_payment' THEN m.amount ELSE 0 END) AS taken,
+                SUM(COALESCE(oi.open_amount, 0)) AS unapplied
               FROM treasury_movement m
               LEFT JOIN party_open_item oi ON oi.movement_id = m.party_movement_id
               WHERE m.source_type = '${WORK_ORDER_TYPE}' AND m.deleted_at IS NULL
-                AND m.kind = 'down_payment' AND m.reversed_by IS NULL AND m.reversal_of IS NULL
-                AND NOT ${REFUNDED_SQL}
+                AND m.kind IN ('down_payment', 'collection') AND m.reversed_by IS NULL
+                AND m.reversal_of IS NULL AND NOT ${REFUNDED_SQL}
               GROUP BY m.source_id),
             inv AS MATERIALIZED (SELECT d.origin_id AS wo, SUM(d.payable_amount) AS invoiced
               FROM commercialdocument_document d
               WHERE d.origin_type = '${WORK_ORDER_TYPE}' AND d.origin_id IS NOT NULL
                 AND d.type = 'sales_invoice' AND ${STANDS_SQL}
-              GROUP BY d.origin_id)
+              GROUP BY d.origin_id),
+            -- From the few open debts to their jobs.
+            owed AS MATERIALIZED (SELECT m.source_id AS wo, SUM(oi.open_amount) AS remaining
+              FROM party_open_item oi CROSS JOIN party_movement m ON m.id = oi.movement_id
+              WHERE m.source_type = '${WORK_ORDER_TYPE}' AND m.side = 'debit'
+                AND m.reversal_of IS NULL AND m.reversed_by IS NULL
+              GROUP BY m.source_id)
             SELECT w.id AS id, ${NAMED_COLUMNS}, w.opened_on AS opened_on, tot.gross AS gross,
               COALESCE(dep.taken, 0) AS deposit, COALESCE(dep.unapplied, 0) AS unapplied,
               COALESCE(inv.invoiced, 0) AS invoiced,
-              COALESCE((SELECT SUM(oi.open_amount) FROM party_movement m
-                JOIN party_open_item oi ON oi.movement_id = m.id
-                WHERE m.source_type = '${WORK_ORDER_TYPE}' AND m.source_id = w.id
-                  AND m.side = 'debit' AND m.reversal_of IS NULL AND m.reversed_by IS NULL
-              ), 0) AS remaining,
+              COALESCE(owed.remaining, 0) AS remaining,
               w.currency AS currency, 1 AS count
             FROM workorder_work_order w ${ORDER_JOINS}
             JOIN service_work_order_amount tot ON tot.work_order_id = w.id
             LEFT JOIN dep ON dep.wo = w.id LEFT JOIN inv ON inv.wo = w.id
-            WHERE w.deleted_at IS NULL AND w.status <> 'cancelled'
-              AND (dep.wo IS NOT NULL OR inv.wo IS NOT NULL) AND ${resource.sql}`,
+            LEFT JOIN owed ON owed.wo = w.id
+            WHERE w.deleted_at IS NULL AND (COALESCE(dep.unapplied, 0) > 0
+                OR (w.status <> 'cancelled'
+                  AND (COALESCE(dep.taken, 0) > 0 OR inv.wo IS NOT NULL))) AND ${resource.sql}`,
           params: [...resource.params],
         };
       },
@@ -1218,7 +1273,7 @@ const serviceReports = ({
         day("opened_on", "Açılış"),
         money("gross", `${WORK_ORDER} toplamı`),
         money("deposit", "Kapora"),
-        money("unapplied", "Uygulanmayan kapora"),
+        money("unapplied", "Müşteriden kalan para"),
         money("invoiced", "Faturalanan"),
         money("remaining", "Kalan tahsilat"),
         COUNT,
@@ -1287,7 +1342,7 @@ const serviceReports = ({
           COALESCE(p.code, l.item_code, '') AS item_code, l.description AS description,
           COALESCE(${labelSql("p.kind", PRODUCT_KIND_OPTIONS)},
             ${labelSql("wl.kind", LINE_KIND_OPTIONS)}, '') AS kind_label,
-          e.step * l.quantity AS quantity, COALESCE(l.unit_code, '') AS unit,
+          e.step * l.quantity AS quantity, ${UNIT_NAME_SQL} AS unit,
           e.step * l.base_amount AS net, e.step * l.vat_amount AS vat, d.currency AS currency
         FROM (${INVOICE_DAYS_SQL}) e JOIN commercialdocument_document d ON d.id = e.document_id
         JOIN commercialdocument_line l ON l.document_id = d.id
@@ -1392,7 +1447,7 @@ const serviceReports = ({
       title: "Ölçüm karşılaştırması",
       description: `Formların ölçüm alanları, ${OBJECT_LOWER} ve yıla göre; normal aralığın dışında kalanlar işaretli.`,
       keywords: "ölçüm form sınır",
-      source: `SELECT an.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object, COALESCE(o.name, '') AS object_name,
+      source: `SELECT an.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object, ${OBJECT_NAME_SQL} AS object_name,
           COALESCE((SELECT json_extract(f.value, '$.label') ||
               CASE WHEN COALESCE(json_extract(f.value, '$.unit'), '') = '' THEN ''
                 ELSE ' (' || json_extract(f.value, '$.unit') || ')' END
@@ -1529,7 +1584,7 @@ const serviceReports = ({
       sort: { key: "due_on", direction: "asc" },
     }),
     report("contract", "R25", {
-      title: "Sözleşme tahakkuk ve tahsilatı",
+      title: "Sözleşme bedelleri ve tahsilatı",
       description:
         "Sözleşme bedelinin dönem satırları: tutar, ödenen, kalan; vadesi geçenler gecikme gününe göre.",
       keywords: "sözleşme tahakkuk tahsilat geciken yaşlandırma borç",
@@ -1745,6 +1800,8 @@ const reportOperations = (
       forgetNames: () => {
         names.clear();
       },
+      rowsOf: (sql, params) =>
+        world.engine.context.db.prepare(sql).all(...params) as object[],
       settlePlans: () => {
         world.services.asset.plans.settle();
       },

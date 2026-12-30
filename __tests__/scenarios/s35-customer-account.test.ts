@@ -247,6 +247,11 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
       expect(printed).toContain("Kalan borç");
       expect(printed).toContain("1.000,00 TL borçlu");
       expect(printed).toContain("01.11.2026 – 30.11.2026");
+      // A range has what came before it; the last line says what is owed.
+      expect(printed).toContain("Devreden");
+      expect(printed).toMatch(
+        /Toplam borcunuz<\/td><td class="num">1\.000,00 TL/u
+      );
       expect(
         valueOf<Printed>(
           world.call("outputs.render", {
@@ -272,7 +277,7 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
             record: customer.id,
           })
         ).html
-      ).toContain("Başlangıçtan bugüne");
+      ).toMatch(/Başlangıçtan bugüne(?![\s\S]*Devreden)/u);
       const excel = valueOf<{
         fileName: unknown;
         tables: { rows: unknown[][] }[];
@@ -364,19 +369,13 @@ describe("S35: Güncel borç and the collection (ORTAK §17)", () => {
       line(order.id, 12_000);
       expect(stateOf(customer.id).workshop).toBe(72_000);
       // The fleet pays the covered lines: the debt moves to it.
-      valueOf(
-        world.call("workorder.coverage.save", {
-          workOrder: order.id,
-          version: (
-            world.read<{ version: number }>(
-              "SELECT version FROM workorder_coverage WHERE work_order_id = ?",
-              order.id
-            )[0] as { version: number }
-          ).version,
-          type: "fleet",
-          payer: fleet.id,
-        })
-      );
+      save(world, "workorder.work-order", {
+        id: order.id,
+        version: rowOf(world.call("workorder.work-order:get", order.id))
+          .version,
+        coverage_type: "fleet",
+        payer: fleet.id,
+      });
       expect(balanceOf(fleet.id)).toBe(72_000);
       expect(balanceOf(customer.id)).toBe(50_000);
       // The record's coverage fields too: back to paid by the customer.

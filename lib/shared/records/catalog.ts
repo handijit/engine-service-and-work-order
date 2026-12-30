@@ -74,7 +74,7 @@ const PRODUCT = defineRecord({
     },
     sale_price: {
       kind: "number",
-      label: "Satış fiyatı",
+      label: "Satış fiyatı (KDV dahil)",
       scale: "price4",
       min: 0,
     },
@@ -117,6 +117,13 @@ const PRODUCT = defineRecord({
     barcode: { kind: "code", label: "Barkod" },
     oem_code: { kind: "code", label: "OEM / üretici parça no" },
     equivalent_code: { kind: "code", label: "Muadil no" },
+    // Written with a new card only: what is on the shelf already. Read, it is the stock on hand.
+    opening_stock: {
+      kind: "number",
+      label: "Elinizde kaç adet var",
+      scale: "qty4",
+      min: 0,
+    },
     // Under it the part is on "Azalan parça"; the stock settings of its main warehouse keep it.
     min_stock: { kind: "number", label: "En az stok", scale: "qty4", min: 0 },
     // Where it stands; a new one is made.
@@ -189,6 +196,7 @@ const PRODUCT = defineRecord({
       "barcode",
       "oem_code",
       "equivalent_code",
+      "opening_stock",
       "min_stock",
       "shelf",
       "supplier",

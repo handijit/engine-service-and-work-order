@@ -3,7 +3,14 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { orderSetup } from "../support/parts";
-import { deliver, save, setLabour, SLOW, valueOf } from "../support/world";
+import {
+  deliver,
+  rowOf,
+  save,
+  setLabour,
+  SLOW,
+  valueOf,
+} from "../support/world";
 import type { Row } from "../support/world";
 
 type Printed = { html: string };
@@ -163,16 +170,13 @@ describe("the job's own money on its papers", () => {
           account: customer.id,
         });
         setLabour(world, free.id, { unitPrice: 5_000_000 });
-        valueOf(
-          world.call("workorder.coverage.save", {
-            workOrder: free.id,
-            version: 1,
-            type: coverage,
-            payer: customerOf().id,
-            cap: null,
-            deductible: null,
-          })
-        );
+        save(world, "workorder.work-order", {
+          id: free.id,
+          version: rowOf(world.call("workorder.work-order:get", free.id))
+            .version,
+          coverage_type: coverage,
+          payer: customerOf().id,
+        });
         expect(paperOf("work-order", free.id), coverage).toContain(words);
       }
     },

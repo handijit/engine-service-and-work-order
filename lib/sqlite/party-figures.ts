@@ -1,7 +1,7 @@
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 
 import { REFUNDED_SQL } from "./documents";
-import { jobWork } from "./job-figures";
+import { jobWork, listWork } from "./job-figures";
 import { ACCRUAL_SOURCE } from "./debt";
 import type { ServiceWorld } from "./world";
 
@@ -12,8 +12,9 @@ const OF_PAGE = "SELECT value FROM json_each(?1)";
 type LastJob = {
   readonly id: string;
   readonly day: string;
-  /** What was done, in a few words; null while nothing is written. */
+  /** What was done, in one line and whole; null while nothing is written. */
   readonly work: string | null;
+  readonly workAll: string | null;
   /** What it came to; null for a cancelled one. */
   readonly total: number | null;
 };
@@ -62,14 +63,15 @@ const NO_OBJECT: ObjectFigures = {
 };
 
 /** The last job of each record that has one, cancelled ones only where there is no other. */
-const lastJobSql = (column: string): string =>
+const lastJobSql = (column: "customer_account_id" | "object_id"): string =>
   `SELECT owner, id, day, total FROM (
      SELECT w.${column} AS owner, w.id AS id, w.opened_on AS day,
        CASE w.status WHEN 'cancelled' THEN NULL ELSE COALESCE(t.gross, 0) END AS total,
        ROW_NUMBER() OVER (PARTITION BY w.${column}
          ORDER BY w.status = 'cancelled', w.opened_on DESC, w.code_key DESC) AS place
      FROM workorder_work_order w LEFT JOIN service_work_order_amount t ON t.work_order_id = w.id
-    WHERE w.${column} IN (${OF_PAGE}) AND w.deleted_at IS NULL) WHERE place = 1`;
+    WHERE ${column === "object_id" ? "w.object_type = 'asset.object' AND " : ""}w.${column} IN (${OF_PAGE})
+      AND w.deleted_at IS NULL) WHERE place = 1`;
 
 /** Reads one query of a kind for a whole page, never one a row. */
 const reader =
@@ -95,16 +97,16 @@ const gather = <Figures>(
 const addLastJobs = (
   world: ServiceWorld,
   ids: readonly string[],
-  column: string,
+  column: "customer_account_id" | "object_id",
   add: (id: string, more: { lastJob: LastJob }) => void
 ): void => {
   const jobs = reader(
     world,
     ids
-  )<Omit<LastJob, "work"> & { owner: string }>(lastJobSql(column));
+  )<Omit<LastJob, "work" | "workAll"> & { owner: string }>(lastJobSql(column));
   const work = jobWork(world)(jobs.map(({ id }) => id));
   for (const { owner, ...job } of jobs)
-    add(owner, { lastJob: { ...job, work: work.get(job.id) ?? null } });
+    add(owner, { lastJob: { ...job, ...listWork(work.get(job.id)) } });
 };
 
 const accountFigures =
@@ -179,7 +181,7 @@ const objectFigures =
     for (const { id, spent } of read<{ id: string; spent: number }>(
       `SELECT w.object_id AS id, SUM(t.gross) AS spent FROM workorder_work_order w
          JOIN service_work_order_amount t ON t.work_order_id = w.id
-        WHERE w.object_id IN (${OF_PAGE}) AND w.deleted_at IS NULL AND w.status <> 'cancelled'
+        WHERE w.object_type = 'asset.object' AND w.object_id IN (${OF_PAGE}) AND w.deleted_at IS NULL AND w.status <> 'cancelled'
         GROUP BY w.object_id`
     ))
       add(id, { spent });
@@ -187,7 +189,7 @@ const objectFigures =
       `SELECT w.object_id AS id, SUM(o.open_amount) AS remaining FROM workorder_work_order w
          JOIN party_movement m ON m.source_type = '${WORK_ORDER_TYPE}' AND m.source_id = w.id
          JOIN party_open_item o ON o.movement_id = m.id AND o.side = 'debit'
-        WHERE w.object_id IN (${OF_PAGE}) AND w.deleted_at IS NULL GROUP BY w.object_id`
+        WHERE w.object_type = 'asset.object' AND w.object_id IN (${OF_PAGE}) AND w.deleted_at IS NULL GROUP BY w.object_id`
     ))
       add(id, { remaining });
     addLastJobs(world, ids, "object_id", add);

@@ -12,6 +12,7 @@ import type { ServiceRefusalCode } from "@handijitcom/engine-service-and-work-or
 import { z } from "zod";
 
 import { jobAddress } from "../job-address";
+import { COLLECTED_SQL } from "../documents";
 import { doneWorkSql } from "../finished-jobs";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
@@ -43,6 +44,8 @@ type FieldJob = {
   readonly complaint: string;
   readonly workDone: string;
   readonly type: string;
+  /** What was taken for it (kuruş). */
+  readonly collected: number;
 };
 
 type JobRaw = {
@@ -66,6 +69,7 @@ type JobRaw = {
   starts_at: string | null;
   ends_at: string | null;
   resources: string | null;
+  collected: number;
 };
 
 /** What the field return makes of a job: done, waiting for a part, or not done today. */
@@ -111,7 +115,10 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       w.origin_type AS origin_type, w.origin_id AS origin_id, w.object_id AS object_id,
       o.code AS object_code, o.name AS object_name, y.name AS type_name,
       w.completed_on AS completed_on, p.starts_at AS starts_at, p.ends_at AS ends_at,
-      p.resources AS resources
+      p.resources AS resources,
+      (SELECT COALESCE(SUM(m.amount), 0) FROM treasury_movement m
+        WHERE m.source_type = '${WORK_ORDER_TYPE}' AND m.source_id = w.id AND ${COLLECTED_SQL})
+        AS collected
     FROM workorder_work_order w
     JOIN workorder_type y ON y.id = w.type_id
     JOIN party_account a ON a.id = w.customer_account_id
@@ -168,6 +175,7 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     complaint: raw.complaint,
     workDone: raw.work_done,
     type: raw.type_name,
+    collected: raw.collected,
   });
 
   /** The field jobs planned on a day, a technician's or everyone's, in their order. */
@@ -203,7 +211,7 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       .prepare(
         `SELECT w.completed_on AS completed_on, ${doneWorkSql("w")} AS work_done,
             w.complaint AS complaint FROM workorder_work_order w
-          WHERE object_id = ? AND id <> ? AND deleted_at IS NULL AND completed_on IS NOT NULL
+          WHERE object_type = 'asset.object' AND object_id = ? AND id <> ? AND deleted_at IS NULL AND completed_on IS NOT NULL
           ORDER BY completed_on DESC LIMIT 1`
       )
       .get(job.device.id, job.workOrder.id) as
@@ -214,6 +222,8 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     return `${row.completed_on.split("-").reverse().join(".")} · ${done}`;
   };
 
+  /** A day as people write it. */
+  const dayText = (iso: string): string => iso.split("-").reverse().join(".");
   /** A wall time as the printouts write it (`20.12.2026 10:00`), "" for none. */
   const whenOf = (wall: string): string =>
     wall === ""
@@ -324,6 +334,63 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     });
   }
 
+  /** Not done today (nobody home): the same person goes at the same hour of the day said, and the job says so. */
+  const goAgain = (workOrder: string, said: string | undefined): void => {
+    const { startsAt, endsAt } = jobById(workOrder);
+    // One nobody planned is still waiting to be planned.
+    if (startsAt === "") return;
+    const planned = startsAt.slice(0, 10);
+    const today = world.today();
+    const next = said ?? addDays(planned > today ? planned : today, 1);
+    const { resources } = db
+      .prepare(`${SELECT} WHERE w.id = ?`)
+      .get(workOrder) as JobRaw;
+    call("planning.assign", {
+      workOrder,
+      // One planned has somebody.
+      resources: (
+        JSON.parse(resources as string) as { resourceId: string }[]
+      ).map(({ resourceId }) => resourceId),
+      startsAt: `${next}${startsAt.slice(10)}`,
+      durationMin: (Date.parse(endsAt) - Date.parse(startsAt)) / 60_000,
+      // Two jobs at one hour are sorted out on the plan, not at the day's end.
+      accept: ["busy"],
+    });
+    const { note } = db
+      .prepare(
+        "SELECT COALESCE(note, '') AS note FROM workorder_work_order WHERE id = ?"
+      )
+      .get(workOrder) as { note: string };
+    call("workorder.change", {
+      workOrder,
+      note: [
+        note,
+        world.texts.goAgain
+          .replace("{day}", dayText(planned))
+          .replace("{next}", dayText(next)),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    });
+  };
+
+  /** A job nobody priced costs what was taken for it at the door: its labour, VAT included. */
+  const priceByTaken = (workOrder: string, collected: number): void => {
+    if (collected === 0) return;
+    const { amount, lines } = call<{
+      amount: { before: number };
+      lines: readonly unknown[];
+    }>("workorder.line.list", { workOrder });
+    const coverage = world.services.workOrders.getCoverage({
+      workOrderId: workOrder,
+    });
+    // One in warranty or under a contract is free: what was taken stays the customer's.
+    if (amount.before !== 0 || coverage?.type !== "paid") return;
+    if (lines.length === 0)
+      call("workorder.change", { workOrder, vatIncluded: true });
+    call("workorder.labour.save", { workOrder, unitPrice: collected * 100 });
+  };
+
   /** Writes one job's return: what was done, then its end (with what was collected) or its wait. */
   const returnOne = (row: {
     workOrder: string;
@@ -331,12 +398,17 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     workDone: string;
     collected: number;
     method: "cash" | "card" | "wire_transfer";
+    next?: string | undefined;
   }): void => {
-    if (row.outcome === "skip") return;
     const { workOrder } = row;
+    if (row.outcome === "skip") {
+      goAgain(workOrder, row.next);
+      return;
+    }
     if (row.workDone !== "")
       call("workorder.labour.save", { workOrder, workDone: row.workDone });
     if (row.outcome === "done") {
+      priceByTaken(workOrder, row.collected);
       call("workorder.deliver", {
         workOrder,
         version: jobById(workOrder).workOrder.version,
@@ -381,6 +453,8 @@ const fieldOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
               workDone: z.string().trim().max(2000).default(""),
               collected: z.number().int().min(0).default(0),
               method: z.enum(["cash", "card", "wire_transfer"]).default("cash"),
+              /** The day a job not done today is gone to again; the day after when it is not said. */
+              next: day.optional(),
             })
           )
           .min(1)

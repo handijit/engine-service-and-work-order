@@ -19,6 +19,7 @@ const safekeepingTexts = (
     items: {
       notFound: `${word} bulunamadı; silinmiş olabilir. Listeyi yenileyip yeniden seçin.`,
       closed: `Bu ${lower} {status}; değiştirilemez.`,
+      sameAsset: `${word} zaten var ({labels}). Yine de yeni kayıt açılsın mı?`,
     },
     labels: {
       empty: "Etiketi okutun ya da yazın.",
@@ -63,6 +64,7 @@ const safekeepingPrintTexts = (
       itemLabelName: `${word} etiketi (60 × 40 mm)`,
       itemLabelLargeName: `${word} etiketi (100 × 50 mm)`,
       goods: word,
+      verifiedOverride: "Ekrandan seçildi",
       releaseFooter: "Eksiksiz teslim aldım.",
       pickCount: `${word} sayısı`,
     },

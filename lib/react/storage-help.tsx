@@ -73,12 +73,12 @@ const storageHelp = (
     {
       id: "storage-grid",
       title: "Raf doluluğu ve boş göz",
-      summary: `${storage} > Raf doluluğu: her blokta raflar ve gözler.`,
+      summary: `${storage} > Raflar: her blokta raflar ve gözler.`,
       body: (
         <p>
-          Raf doluluğu sekmesi her bloğun raflarını ve gözlerini gösterir: dolu
-          gözde takımın etiketi, boş gözde Boş yazar. Üstte toplam, dolu ve boş
-          göz sayısı ile ilk boş gözler durur. Bloklar ve raflar Raf düzeni
+          Raflar sekmesi her bloğun raflarını ve gözlerini gösterir: dolu gözde
+          takımın etiketi, boş gözde Boş yazar. Üstte toplam, dolu ve boş göz
+          sayısı ile ilk boş gözler durur. Bloklar ve raflar Raf ve kurallar
           sekmesinde tanımlanır.
         </p>
       ),
@@ -106,12 +106,12 @@ const storageHelp = (
     {
       id: "storage-racks",
       title: "Raf düzenini tanımlamak",
-      summary: `${storage} > Raf düzeni: blok, raf ve göz sayısı.`,
+      summary: `${storage} > Raf ve kurallar: blok, raf ve göz sayısı.`,
       body: (
         <p>
-          Raf düzeni sekmesinde blok ekleyin: bloğun adını (A), raf sayısını ve
-          her raftaki göz sayısını yazın. Gözler A-01-01 biçiminde adlanır. Boş
-          blok kaldırılabilir; takım duran blok kaldırılmaz.
+          Raf ve kurallar sekmesinde blok ekleyin: bloğun adını (A), raf
+          sayısını ve her raftaki göz sayısını yazın. Gözler A-01-01 biçiminde
+          adlanır. Boş blok kaldırılabilir; takım duran blok kaldırılmaz.
         </p>
       ),
       keywords: ["raf düzeni", "blok", "göz"],

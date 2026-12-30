@@ -476,6 +476,23 @@ const INVARIANTS: readonly Invariant<World>[] = [
           };
         };
         const sum = lines.reduce((all, line) => all + line.net, 0);
+        // What was paid for a cancelled job stays the customer's money and may have closed another
+        // debt of theirs since; of any other job none of it can.
+        const [{ spent, status }] = state.read<{
+          spent: number;
+          status: string;
+        }>(
+          `SELECT w.status AS status, CASE WHEN w.status <> 'cancelled' THEN 0 ELSE COALESCE((
+               SELECT SUM(a.amount) FROM treasury_movement t
+                 JOIN party_allocation a ON a.credit_id = t.party_movement_id
+                   AND a.reversal_of IS NULL AND a.reversed_by IS NULL
+                 JOIN party_movement d ON d.id = a.debit_id
+                  AND d.source_type <> 'treasury.movement'
+                WHERE t.source_id = w.id AND t.deleted_at IS NULL AND t.reversal_of IS NULL
+                  AND t.reversed_by IS NULL AND t.kind <> 'refund'), 0) END AS spent
+             FROM workorder_work_order w WHERE w.id = ?`,
+          order
+        ) as [{ spent: number; status: string }];
         const [money] = state.read<{
           gross: number;
           debt: number;
@@ -503,9 +520,10 @@ const INVARIANTS: readonly Invariant<World>[] = [
             : [`order ${order}: total ${String(total)} ≠ ${String(sum)}`]),
           // Toplam, Alınan and Kalan always agree on the job's screen.
           ...(job.remaining === Math.max(0, job.total - job.received) &&
-          (job.remaining === 0 || job.toReturn === 0)
+          (job.remaining === 0 || job.toReturn === 0) &&
+          job.total + spent === job.remaining + job.received - job.toReturn
             ? []
-            : [`order ${order}: ${JSON.stringify(job)}`]),
+            : [`order ${order}: ${JSON.stringify({ spent, status, ...job })}`]),
           ...(money === undefined ||
           (money.gross === money.debt &&
             (money.invoiced === null ||
@@ -694,20 +712,21 @@ const run = (steps: readonly WorldStep[], log?: (line: string) => void) =>
 // counter, the workshop, the till and the tyre hotel, section 3.4's promises
 // checked after every step.
 describe("S29: random worlds keep section 3.4's promises", () => {
-  it(
-    "keeps every invariant over 200 seeds",
-    () => {
+  // In four parts: a fault names its quarter, and no part holds the run up for long.
+  it.each([1, 51, 101, 151])(
+    "keeps every invariant over 50 seeds from %i on",
+    (first) => {
       expect(
         checkWorlds({
-          seeds: Array.from({ length: 200 }, (_, index) => index + 1),
+          seeds: Array.from({ length: 50 }, (_, index) => first + index),
           length: 40,
           ops: OPS,
           run,
         })
       ).toEqual([]);
     },
-    // 8.0 posts each work order's debt on the customer's ledger inside its writes (about 5 min
-    // here, twice that on a shared CI runner).
-    20 * SLOW
+    // Each work order's debt is posted on the customer's ledger inside its writes: a part takes
+    // over a minute here alone, five beside other runs with coverage on.
+    10 * SLOW
   );
 });

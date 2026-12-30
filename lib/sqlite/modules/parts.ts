@@ -15,7 +15,6 @@ import type {
 } from "@handijitcom/engine-kit";
 import {
   PART_WAIT,
-  PART_WAIT_STATUS_OPTIONS,
   PURCHASE_ORDER,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
@@ -26,10 +25,14 @@ import {
   documentRecordOps,
   documentRow,
   ensureSeries,
+  PURCHASE_DISPATCH_TYPE,
+  PURCHASE_ORDER_TYPE,
   requiredDocument,
   STANDS_SQL,
 } from "../documents";
 import { costOf } from "../cost";
+import { createSupplierDebts, nameSupplierRows } from "../supplier-debt";
+import { supplierOperations } from "./suppliers";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { allOf, inClause, readPage } from "@handijitcom/engine-kit/sqlite";
@@ -46,9 +49,6 @@ const version = z.number().int().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const qty = z.number().int().positive();
 
-/** domain-commercial-document's types the module writes. */
-const PURCHASE_ORDER_TYPE = "purchase_order";
-const PURCHASE_DISPATCH_TYPE = "purchase_dispatch";
 /** A product variant's and a warehouse's polymorphic types (a document line's item and store). */
 const VARIANT_TYPE = "product.variant";
 const WAREHOUSE_TYPE = "stock.warehouse";
@@ -59,7 +59,6 @@ const SUPPLIER_TYPE = "party.account";
 
 /** The states of a wait that still wait (the others ended). */
 const WAITING = ["to_order", "ordered", "in_transit"] as const;
-const WAIT_STATUSES = PART_WAIT_STATUS_OPTIONS.map((option) => option.value);
 
 type WaitRaw = {
   id: string;
@@ -107,6 +106,8 @@ type ToOrderLine = {
 const partsOperations = (world: ServiceWorld): ModuleOps => {
   const { stock, workOrders, documents, product } = world.services;
   const db = world.engine.context.db;
+  const suppliers = createSupplierDebts(world);
+  nameSupplierRows(world);
   const waits = createStore<WaitRaw>(
     world.engine.context.data,
     SERVICE_TABLE.service_part_wait
@@ -215,7 +216,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
     };
   };
   type WaitPatch = {
-    supplier?: string | null | undefined;
+    supplier: string | null;
     status?: string | undefined;
     reason?: string | null | undefined;
     expectedOn?: string | null | undefined;
@@ -228,9 +229,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
   ): WaitRaw => {
     const line = stockedLine(lineId);
     const columns = {
-      ...(patch.supplier === undefined
-        ? {}
-        : { supplier_account_id: patch.supplier }),
+      supplier_account_id: patch.supplier,
       ...(patch.status === undefined ? {} : { status: patch.status }),
       ...(patch.reason === undefined
         ? {}
@@ -251,12 +250,7 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
           ...columns,
         })
       );
-    if (stored === undefined)
-      throw serviceError("INVALID", world.texts.versionRequired, {
-        fields: [{ field: "version", message: world.texts.versionRequired }],
-        details: { reason: "versionRequired" },
-      });
-    return changed(waits.update(wait.id, stored, columns));
+    return changed(waits.update(wait.id, stored as number, columns));
   };
   const waitOps = world.bridge(PART_WAIT as never, {
     list: ({ filters, offset, limit }) => {
@@ -342,7 +336,12 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
     world.registry.outputs.set("purchase-order", {
       code: "purchase-order",
       module: "parts",
-      layouts: { A4: commercialDocumentTemplates().offer },
+      layouts: {
+        A4: {
+          ...commercialDocumentTemplates().offer,
+          name: "Tedarikçi siparişi",
+        },
+      },
       data: (orderId, company) =>
         commercialDocumentPrintData(requiredOrder(orderId), { company }),
       excel: (orderId) => {
@@ -374,6 +373,17 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
     return order !== null && order.status === "draft";
   };
 
+  /** What a warehouse holds of a part that no job has reserved; never below zero. */
+  const freeOf = (variant: string, warehouse: string): number =>
+    (
+      db
+        .prepare(
+          `SELECT MAX(0, COALESCE(SUM(quantity - reserved), 0)) AS free FROM stock_summary
+           WHERE variant_id = ? AND warehouse_id = ?`
+        )
+        .get(variant, warehouse) as { free: number }
+    ).free;
+
   /**
    * The lines that wait for stock: counted part lines of orders not locked that hold none (of
    * one work order, or of all).
@@ -394,11 +404,18 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
          ORDER BY l.created_at, l.id`
       )
       .all(VARIANT_TYPE, orderId, orderId) as { id: string; code: string }[];
+    // What is free on the shelf goes to the lines in their order: only the rest is ordered.
+    const free = new Map<string, number>();
     return rows.flatMap(({ id: lineId, code }) => {
       // Every line the query reads is a stocked part line: it has its stock.
       const lineStock = workOrders.lineStock({ id: lineId }) as LineStock;
       if (!lineStock.toOrder) return [];
       const line = stockedLine(lineId);
+      const needed = line.quantity - lineStock.issued;
+      const place = `${line.itemId} ${line.warehouseId}`;
+      const onShelf = free.get(place) ?? freeOf(line.itemId, line.warehouseId);
+      const taken = Math.min(needed, onShelf);
+      free.set(place, onShelf - taken);
       const wait = waitOf(lineId);
       // A wait that went on, or one already on a purchase order's draft, is not
       // offered again.
@@ -421,7 +438,8 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
           product: cardOfVariant(line.itemId).id,
           variant: line.itemId,
           warehouse: line.warehouseId,
-          quantity: line.quantity - lineStock.issued,
+          // A line the shelf covers by now is still ordered whole, as it was asked for.
+          quantity: needed - taken || needed,
           supplier: wait?.supplier_account_id ?? policy?.supplierId ?? null,
           wait:
             wait === undefined ? null : { id: wait.id, status: wait.status },
@@ -498,6 +516,289 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
           ).id
       );
 
+  const DRAFT_INPUT = z.object({
+    items: z
+      .array(
+        z.object({
+          supplier: id,
+          line: id.optional(),
+          product: id.optional(),
+          quantity: qty.optional(),
+          warehouse: id.optional(),
+          unitPrice: z.number().int().min(0).optional(),
+        })
+      )
+      .min(1),
+    deliveryDate: day.optional(),
+  });
+  const ISSUE_INPUT = z.object({ id, version });
+  const RECEIVE_INPUT = z.object({
+    order: id,
+    lines: z
+      .array(
+        z.object({
+          line: id,
+          quantity: qty,
+          /** What one costs without VAT (`Price4`), when the paper says other than the order. */
+          unitPrice: z.number().int().min(0).optional(),
+          serials: z.array(z.string().trim().min(1)).optional(),
+          lot: z.string().trim().min(1).optional(),
+          expiresOn: day.optional(),
+        })
+      )
+      .min(1),
+    supplierDocument: z.string().optional(),
+  });
+  const draftOrders = ({
+    items,
+    deliveryDate,
+  }: z.output<typeof DRAFT_INPUT>): string[] => {
+    // As the list offers them: less what the shelf already has.
+    const offered = new Map(
+      toOrderLines().map((line) => [line.line, line.quantity])
+    );
+    const planned = items.map((item, index) => {
+      const field = `items.${String(index)}`;
+      if ((item.line === undefined) === (item.product === undefined))
+        throw serviceError("INVALID", world.texts.orderItem, {
+          fields: [{ field, message: world.texts.orderItem }],
+          details: { reason: "orderItem" },
+        });
+      const line = item.line === undefined ? null : stockedLine(item.line);
+      const card =
+        line === null
+          ? (product.products.get(item.product as string) ??
+            notFound(world, `${field}.product`, "productNotFound"))
+          : cardOfVariant(line.itemId);
+      const variant = card.variants[0] as (typeof card.variants)[number];
+      const quantity =
+        item.quantity ??
+        (line === null
+          ? undefined
+          : (offered.get(line.id) ??
+            line.quantity -
+              (workOrders.lineStock({ id: line.id }) as LineStock).issued));
+      if (quantity === undefined || quantity <= 0)
+        throw serviceError("INVALID", world.texts.orderQuantity, {
+          fields: [
+            {
+              field: `${field}.quantity`,
+              message: world.texts.orderQuantity,
+            },
+          ],
+          details: { reason: "required" },
+        });
+      return {
+        supplier: item.supplier,
+        line,
+        input: {
+          item: { type: VARIANT_TYPE, id: variant.id },
+          itemCode: card.code,
+          description: line?.description ?? card.name,
+          quantity,
+          unitCode: line?.unitCode ?? cardUnitCode(world, card.baseUnitId),
+          unitPrice: item.unitPrice ?? variant.purchasePrice ?? 0,
+          vatRate: card.vat.purchase.rate as never,
+          tracksStock: true,
+          warehouse: {
+            type: WAREHOUSE_TYPE,
+            id: line?.warehouseId ?? item.warehouse ?? mainWarehouse(),
+          },
+          origin: line === null ? null : { type: LINE_TYPE, id: line.id },
+        },
+      };
+    });
+    const suppliers = [...new Set(planned.map((item) => item.supplier))];
+    return suppliers.map((supplier) => {
+      const mine = planned.filter((item) => item.supplier === supplier);
+      const order = documents.createDraft({
+        type: PURCHASE_ORDER_TYPE,
+        date: world.today(),
+        accountId: supplier,
+        ...(deliveryDate === undefined ? {} : { deliveryDate }),
+        lines: mine.map((item) => item.input) as never,
+      });
+      mine.forEach((item, index) => {
+        if (item.line === null) return;
+        const wait = updateWait(item.line.id, waitOf(item.line.id)?.version, {
+          // Still to order until the order is issued: only its draft is made.
+          supplier,
+          ...(deliveryDate === undefined ? {} : { expectedOn: deliveryDate }),
+        });
+        waits.update(wait.id, wait.version, {
+          purchase_document_id: order.id,
+          purchase_line_id: (order.lines[index] as { id: string }).id,
+        });
+      });
+      return order.id;
+    });
+  };
+  const issueOrder = ({
+    id: orderId,
+    version: seen,
+  }: z.output<typeof ISSUE_INPUT>) => {
+    requiredOrder(orderId);
+    const order = documents.finalize(orderId, seen);
+    // Its lines' waits are ordered now, no longer only drafted.
+    for (const wait of waits.list({
+      where: "purchase_document_id = ? AND status = 'to_order'",
+      params: [order.id],
+    }))
+      changed(waits.update(wait.id, wait.version, { status: "ordered" }));
+    return { id: order.id, number: order.number };
+  };
+  /** What came of an order: its goods receipt, the stock, what is owed for it and the lines that waited. */
+  const receive = ({
+    order: orderId,
+    lines,
+    supplierDocument,
+  }: z.output<typeof RECEIVE_INPUT>) => {
+    const order = requiredOrder(orderId);
+    if (order.status !== "final")
+      throw serviceError("WRONG_STATUS", world.texts.orderNotFinal, {
+        details: { reason: "orderNotFinal" },
+      });
+    const received = lines.map((given, index) => {
+      const field = `lines.${String(index)}`;
+      const source = order.lines.find((line) => line.id === given.line);
+      if (source === undefined || source.item === null)
+        throw serviceError("INVALID", world.texts.receiveLine, {
+          fields: [
+            { field: `${field}.line`, message: world.texts.receiveLine },
+          ],
+          details: { reason: "receiveLine" },
+        });
+      const card = cardOfVariant(source.item.id);
+      const serials = given.serials ?? [];
+      if (
+        card.tracking === "serial" &&
+        serials.length * ONE_UNIT !== given.quantity
+      )
+        throw serviceError("INVALID", world.texts.serialCount, {
+          fields: [
+            { field: `${field}.serials`, message: world.texts.serialCount },
+          ],
+          details: { reason: "serialCount" },
+        });
+      if (card.tracking === "lot" && given.lot === undefined)
+        throw serviceError("INVALID", world.texts.lotRequired, {
+          fields: [{ field: `${field}.lot`, message: world.texts.lotRequired }],
+          details: { reason: "lotRequired" },
+        });
+      return { given, source, card };
+    });
+    const draft = documents.createDraft({
+      type: PURCHASE_DISPATCH_TYPE,
+      date: world.today(),
+      accountId: order.accountId,
+      ...(supplierDocument === undefined
+        ? {}
+        : { externalRef: supplierDocument }),
+      lines: received.map(({ given, source }) => ({
+        item: source.item,
+        itemCode: source.itemCode,
+        description: source.description,
+        quantity: given.quantity,
+        unitCode: source.unitCode,
+        unitPrice: given.unitPrice ?? source.unitPrice,
+        vatRate: source.vatRate,
+        tracksStock: true,
+        warehouse: source.warehouse,
+        sourceLineId: source.id,
+        ...(given.serials === undefined
+          ? {}
+          : { serialNumbers: given.serials }),
+        ...(given.lot === undefined ? {} : { lotCode: given.lot }),
+      })) as never,
+    });
+    const dispatch = documents.finalize(draft.id, draft.version);
+    // The package moves no stock (its `stock: "in"` is the engine's to post): a receipt
+    // movement per line, per serial for a serial-tracked part, at the order's unit price.
+    const movements = received.flatMap(
+      ({ given, source, card }, index): Record<string, unknown>[] => {
+        const line = dispatch.lines[index] as (typeof dispatch.lines)[number];
+        const variantId = (source.item as { id: string }).id;
+        const warehouseId = (source.warehouse as { id: string }).id;
+        // An order line of a part without a purchase price says 0: no cost is known.
+        const unitCost = costOf(line.unitPrice);
+        const base = {
+          variantId,
+          warehouseId,
+          // The goods go onto the part's shelf (its stock settings, 8.1).
+          locationId: stock.policies.defaultLocation(
+            variantId as never,
+            warehouseId as never
+          ),
+          direction: 1 as const,
+          kind: "receipt",
+          unitCost,
+          sourceLineId: line.id,
+          date: dispatch.date,
+        };
+        if (card.tracking === "serial")
+          return (given.serials as string[]).map((serialNo) => ({
+            ...base,
+            quantity: ONE_UNIT,
+            serialId: stock.serials.register({
+              variantId: variantId as never,
+              serialNo,
+              ...(unitCost === null ? {} : { unitCost: unitCost as never }),
+            }),
+          }));
+        return [
+          {
+            ...base,
+            quantity: given.quantity,
+            ...(given.lot === undefined
+              ? {}
+              : {
+                  lotId: stock.lots.getOrCreate({
+                    productId: card.id as never,
+                    lotNo: given.lot,
+                    ...(unitCost === null
+                      ? {}
+                      : { unitCost: unitCost as never }),
+                    expiresOn: given.expiresOn ?? null,
+                  }),
+                }),
+          },
+        ];
+      }
+    );
+    stock.post(
+      { type: DOCUMENT_TYPE, id: dispatch.id } as never,
+      movements as never
+    );
+    suppliers.goods({
+      id: dispatch.id,
+      account: order.accountId as string,
+      date: dispatch.date,
+      number: dispatch.number as string,
+      amount: dispatch.totals.payable,
+      paper: supplierDocument ?? "",
+    });
+    // The lines waiting for these goods reserve in the order they were added (S07).
+    const reserved = [
+      ...new Set(
+        received.map(
+          ({ source }) =>
+            `${(source.item as { id: string }).id}|${(source.warehouse as { id: string }).id}`
+        )
+      ),
+    ].reduce((count, key) => {
+      const [itemId, warehouseId] = key.split("|") as [string, string];
+      return count + workOrders.retryReservations({ itemId, warehouseId });
+    }, 0);
+    return {
+      receipt: { id: dispatch.id, number: dispatch.number },
+      reserved,
+      arrived: arriveReserved(),
+      // ux/oto-servis.md 1.7: the order stays in "Parça bekliyor" until the user says "Parça
+      // geldi, devam".
+      resumed: [],
+    };
+  };
+
   const handwritten = operationTable(world, "parts", {
     ...partPageOperations(world, mainWarehouse),
     ...stockCorrectionOperations(world, mainWarehouse),
@@ -512,109 +813,22 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
           ]);
         return [...groups.entries()].map(([supplier, lines]) => ({
           supplier,
+          name:
+            supplier === null
+              ? null
+              : (
+                  world.services.party.accounts.get(supplier) as {
+                    name: string;
+                  }
+                ).name,
           lines,
         }));
       },
     }),
     "parts.purchaseOrder.draft": operation({
-      input: z.object({
-        items: z
-          .array(
-            z.object({
-              supplier: id,
-              line: id.optional(),
-              product: id.optional(),
-              quantity: qty.optional(),
-              warehouse: id.optional(),
-              unitPrice: z.number().int().min(0).optional(),
-            })
-          )
-          .min(1),
-        deliveryDate: day.optional(),
-      }),
+      input: DRAFT_INPUT,
       undo: "Sipariş taslağı hazırlandı",
-      run: ({ items, deliveryDate }) => {
-        const planned = items.map((item, index) => {
-          const field = `items.${String(index)}`;
-          if ((item.line === undefined) === (item.product === undefined))
-            throw serviceError("INVALID", world.texts.orderItem, {
-              fields: [{ field, message: world.texts.orderItem }],
-              details: { reason: "orderItem" },
-            });
-          const line = item.line === undefined ? null : stockedLine(item.line);
-          const card =
-            line === null
-              ? (product.products.get(item.product as string) ??
-                notFound(world, `${field}.product`, "productNotFound"))
-              : cardOfVariant(line.itemId);
-          const variant = card.variants[0] as (typeof card.variants)[number];
-          const quantity =
-            item.quantity ??
-            (line === null
-              ? undefined
-              : line.quantity -
-                (workOrders.lineStock({ id: line.id }) as LineStock).issued);
-          if (quantity === undefined || quantity <= 0)
-            throw serviceError("INVALID", world.texts.orderQuantity, {
-              fields: [
-                {
-                  field: `${field}.quantity`,
-                  message: world.texts.orderQuantity,
-                },
-              ],
-              details: { reason: "required" },
-            });
-          return {
-            supplier: item.supplier,
-            line,
-            input: {
-              item: { type: VARIANT_TYPE, id: variant.id },
-              itemCode: card.code,
-              description: line?.description ?? card.name,
-              quantity,
-              unitCode: line?.unitCode ?? cardUnitCode(world, card.baseUnitId),
-              unitPrice: item.unitPrice ?? variant.purchasePrice ?? 0,
-              vatRate: card.vat.purchase.rate as never,
-              tracksStock: true,
-              warehouse: {
-                type: WAREHOUSE_TYPE,
-                id: line?.warehouseId ?? item.warehouse ?? mainWarehouse(),
-              },
-              origin: line === null ? null : { type: LINE_TYPE, id: line.id },
-            },
-          };
-        });
-        const suppliers = [...new Set(planned.map((item) => item.supplier))];
-        return suppliers.map((supplier) => {
-          const mine = planned.filter((item) => item.supplier === supplier);
-          const order = documents.createDraft({
-            type: PURCHASE_ORDER_TYPE,
-            date: world.today(),
-            accountId: supplier,
-            ...(deliveryDate === undefined ? {} : { deliveryDate }),
-            lines: mine.map((item) => item.input) as never,
-          });
-          mine.forEach((item, index) => {
-            if (item.line === null) return;
-            const wait = updateWait(
-              item.line.id,
-              waitOf(item.line.id)?.version,
-              {
-                // Still to order until the order is issued: only its draft is made.
-                supplier,
-                ...(deliveryDate === undefined
-                  ? {}
-                  : { expectedOn: deliveryDate }),
-              }
-            );
-            waits.update(wait.id, wait.version, {
-              purchase_document_id: order.id,
-              purchase_line_id: (order.lines[index] as { id: string }).id,
-            });
-          });
-          return order.id;
-        });
-      },
+      run: draftOrders,
     }),
     "parts.purchaseOrder.lines": operation({
       input: z.object({ id }),
@@ -639,7 +853,8 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
                FROM commercialdocument_document d
                JOIN commercialdocument_line l ON l.document_id = d.id
                JOIN commercialdocument_line ol ON ol.id = l.source_line_id
-               WHERE ol.document_id = ? AND l.deleted_at IS NULL AND ${STANDS_SQL}
+               WHERE ol.document_id = ? AND ol.deleted_at IS NULL AND l.deleted_at IS NULL
+                 AND ${STANDS_SQL}
                GROUP BY d.id, d.number, d.date, d.external_ref
                ORDER BY d.date, d.number`
             )
@@ -654,6 +869,8 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
               description: line.description,
               product: card.id,
               quantity: line.quantity,
+              unitPrice: line.unitPrice,
+              vatRate: line.vatRate,
               received: (received.get(line.id) as { quantity: number })
                 .quantity,
               tracking: card.tracking,
@@ -663,191 +880,55 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       },
     }),
     "parts.purchaseOrder.issue": operation({
-      input: z.object({ id, version }),
+      input: ISSUE_INPUT,
       write: true,
-      run: ({ id: orderId, version: seen }) => {
-        requiredOrder(orderId);
-        const order = documents.finalize(orderId, seen);
-        // Its lines' waits are ordered now, no longer only drafted.
-        for (const wait of waits.list({
-          where: "purchase_document_id = ? AND status = 'to_order'",
-          params: [order.id],
-        }))
-          changed(waits.update(wait.id, wait.version, { status: "ordered" }));
-        return { id: order.id, number: order.number };
-      },
-    }),
-    "parts.wait.update": operation({
-      input: z.object({
-        line: id,
-        version: version.optional(),
-        supplier: id.nullable().optional(),
-        status: z.enum(WAIT_STATUSES as [string, ...string[]]).optional(),
-        reason: z.string().nullable().optional(),
-        expectedOn: day.nullable().optional(),
-      }),
-      undo: "Parça bekleme değişti",
-      run: ({ line, version: stored, ...patch }) =>
-        updateWait(line, stored, patch).id,
+      run: issueOrder,
     }),
     "parts.receive": operation({
+      input: RECEIVE_INPUT,
+      write: true,
+      run: receive,
+    }),
+    "parts.receiveUnordered": operation({
       input: z.object({
-        order: id,
+        supplier: id,
         lines: z
           .array(
             z.object({
-              line: id,
+              product: id,
               quantity: qty,
+              /** What one costs without VAT (`Price4`); left out, its card's purchase price. */
+              unitPrice: z.number().int().min(0).optional(),
               serials: z.array(z.string().trim().min(1)).optional(),
               lot: z.string().trim().min(1).optional(),
-              expiresOn: day.optional(),
             })
           )
           .min(1),
         supplierDocument: z.string().optional(),
       }),
       write: true,
-      run: ({ order: orderId, lines, supplierDocument }) => {
-        const order = requiredOrder(orderId);
-        if (order.status !== "final")
-          throw serviceError("WRONG_STATUS", world.texts.orderNotFinal, {
-            details: { reason: "orderNotFinal" },
-          });
-        const received = lines.map((given, index) => {
-          const field = `lines.${String(index)}`;
-          const source = order.lines.find((line) => line.id === given.line);
-          if (source === undefined || source.item === null)
-            throw serviceError("INVALID", world.texts.receiveLine, {
-              fields: [
-                { field: `${field}.line`, message: world.texts.receiveLine },
-              ],
-              details: { reason: "receiveLine" },
-            });
-          const card = cardOfVariant(source.item.id);
-          const serials = given.serials ?? [];
-          if (
-            card.tracking === "serial" &&
-            serials.length * ONE_UNIT !== given.quantity
-          )
-            throw serviceError("INVALID", world.texts.serialCount, {
-              fields: [
-                { field: `${field}.serials`, message: world.texts.serialCount },
-              ],
-              details: { reason: "serialCount" },
-            });
-          if (card.tracking === "lot" && given.lot === undefined)
-            throw serviceError("INVALID", world.texts.lotRequired, {
-              fields: [
-                { field: `${field}.lot`, message: world.texts.lotRequired },
-              ],
-              details: { reason: "lotRequired" },
-            });
-          return { given, source, card };
+      // Its order is written, given and received at once: the goods are kept as any others are.
+      run: ({ supplier, lines, supplierDocument }) => {
+        const [draft] = draftOrders({
+          items: lines.map(({ product: card, quantity, unitPrice }) => ({
+            supplier,
+            product: card,
+            quantity,
+            ...(unitPrice === undefined ? {} : { unitPrice }),
+          })),
+        }) as [string];
+        issueOrder({ id: draft, version: requiredOrder(draft).version });
+        const order = requiredOrder(draft);
+        return receive({
+          order: order.id,
+          lines: lines.map(({ quantity, serials, lot }, index) => ({
+            line: (order.lines[index] as { id: string }).id,
+            quantity,
+            ...(serials === undefined ? {} : { serials }),
+            ...(lot === undefined ? {} : { lot }),
+          })),
+          ...(supplierDocument === undefined ? {} : { supplierDocument }),
         });
-        const draft = documents.createDraft({
-          type: PURCHASE_DISPATCH_TYPE,
-          date: world.today(),
-          accountId: order.accountId,
-          ...(supplierDocument === undefined
-            ? {}
-            : { externalRef: supplierDocument }),
-          lines: received.map(({ given, source }) => ({
-            item: source.item,
-            itemCode: source.itemCode,
-            description: source.description,
-            quantity: given.quantity,
-            unitCode: source.unitCode,
-            unitPrice: source.unitPrice,
-            vatRate: source.vatRate,
-            tracksStock: true,
-            warehouse: source.warehouse,
-            sourceLineId: source.id,
-            ...(given.serials === undefined
-              ? {}
-              : { serialNumbers: given.serials }),
-            ...(given.lot === undefined ? {} : { lotCode: given.lot }),
-          })) as never,
-        });
-        const dispatch = documents.finalize(draft.id, draft.version);
-        // The package moves no stock (its `stock: "in"` is the engine's to post): a receipt
-        // movement per line, per serial for a serial-tracked part, at the order's unit price.
-        const movements = received.flatMap(
-          ({ given, source, card }, index): Record<string, unknown>[] => {
-            const line = dispatch.lines[
-              index
-            ] as (typeof dispatch.lines)[number];
-            const variantId = (source.item as { id: string }).id;
-            const warehouseId = (source.warehouse as { id: string }).id;
-            // An order line of a part without a purchase price says 0: no cost is known.
-            const unitCost = costOf(source.unitPrice);
-            const base = {
-              variantId,
-              warehouseId,
-              // The goods go onto the part's shelf (its stock settings, 8.1).
-              locationId: stock.policies.defaultLocation(
-                variantId as never,
-                warehouseId as never
-              ),
-              direction: 1 as const,
-              kind: "receipt",
-              unitCost,
-              sourceLineId: line.id,
-              date: dispatch.date,
-            };
-            if (card.tracking === "serial")
-              return (given.serials as string[]).map((serialNo) => ({
-                ...base,
-                quantity: ONE_UNIT,
-                serialId: stock.serials.register({
-                  variantId: variantId as never,
-                  serialNo,
-                  ...(unitCost === null ? {} : { unitCost: unitCost as never }),
-                }),
-              }));
-            return [
-              {
-                ...base,
-                quantity: given.quantity,
-                ...(given.lot === undefined
-                  ? {}
-                  : {
-                      lotId: stock.lots.getOrCreate({
-                        productId: card.id as never,
-                        lotNo: given.lot,
-                        ...(unitCost === null
-                          ? {}
-                          : { unitCost: unitCost as never }),
-                        expiresOn: given.expiresOn ?? null,
-                      }),
-                    }),
-              },
-            ];
-          }
-        );
-        stock.post(
-          { type: DOCUMENT_TYPE, id: dispatch.id } as never,
-          movements as never
-        );
-        // The lines waiting for these goods reserve in the order they were added (S07).
-        const reserved = [
-          ...new Set(
-            received.map(
-              ({ source }) =>
-                `${(source.item as { id: string }).id}|${(source.warehouse as { id: string }).id}`
-            )
-          ),
-        ].reduce((count, key) => {
-          const [itemId, warehouseId] = key.split("|") as [string, string];
-          return count + workOrders.retryReservations({ itemId, warehouseId });
-        }, 0);
-        return {
-          receipt: { id: dispatch.id, number: dispatch.number },
-          reserved,
-          arrived: arriveReserved(),
-          // ux/oto-servis.md 1.7: the order stays in "Parça bekliyor" until the user says "Parça
-          // geldi, devam".
-          resumed: [],
-        };
       },
     }),
     "parts.serial.assign": operation({
@@ -952,9 +1033,11 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
             },
           ] as never
         );
+        suppliers.returned(movement as string, serial.id, supplier);
         return movement as string;
       },
     }),
+    ...supplierOperations(world, suppliers),
   });
 
   return { ...waitOps, ...orderOps, ...handwritten };

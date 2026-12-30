@@ -4,6 +4,7 @@ import {
   ListPage,
   PeriodPicker,
   useNavigation,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   inSentence,
@@ -72,14 +73,14 @@ const WorkOrdersPage = ({
   // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
   const tab: string = initial ?? tabs[0]?.id ?? "open";
   const panel = panels.find((each) => each.id === tab);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const counts = useLoad(
     () => call<Record<string, number>>("workorder.view.counts", {}),
     []
   );
   const current = tabs.find((each) => each.id === tab);
   // Every day until the user narrows it.
-  const [period, setPeriod] = useState<Period>(EVERY_DAY);
+  const [period, setPeriod] = useTabState<Period>("period", EVERY_DAY);
   const asked =
     panel !== undefined
       ? null

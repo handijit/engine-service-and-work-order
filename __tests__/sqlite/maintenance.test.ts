@@ -418,6 +418,8 @@ describe("Bakımı gelenler: the edges", () => {
         valueOf(plain.call("maintenance.called", { plan }));
         expect(list().find((row) => row.plate === "34 BBB 222")).toMatchObject({
           isBooked: true,
+          // That appointment is gone.
+          bookedFor: null,
         });
         // The booked car comes in: its work order converts the row; it leaves the list.
         const type = save(plain, "workorder.type", {
@@ -560,6 +562,138 @@ describe("Bakımı gelenler: the edges", () => {
         })
       );
       expect(standing()).toBe(before - 1);
+    },
+    SLOW
+  );
+
+  it(
+    "reminds a vehicle's inspection and insurance, puts one off and takes one off the list",
+    () => {
+      const object = vehicle("34 MUA 034", "0532 111 22 33");
+      const card = world.read<{ id: string }>(
+        "SELECT id FROM vehicle_profile WHERE deleted_at IS NULL"
+      )[0] as { id: string };
+      const write = (days: Record<string, string>): void => {
+        const { version } = rowOf(
+          world.call("vehicle.profile:get", card.id)
+        ) as { version: number };
+        save(world, "vehicle.profile", { id: card.id, version, ...days });
+      };
+      write({
+        inspection_due_on: "2027-01-05",
+        traffic_insurance_ends_on: "2026-12-10",
+        // One that ended long ago was renewed and never written.
+        casco_ends_on: "2026-05-01",
+      });
+      type Paper = { work: string; dueOn: string; isOverdue: boolean };
+      const works = () =>
+        (due() as unknown as Paper[]).map(({ work, dueOn, isOverdue }) => [
+          work,
+          dueOn,
+          isOverdue,
+        ]);
+      const inspection = ["Muayene bitiyor", "2027-01-05", false];
+      expect(works()).toEqual([
+        ["Trafik sigortası bitiyor", "2026-12-10", true],
+        inspection,
+      ]);
+      const of = (paper: string) => ({ object, paper });
+      valueOf(
+        world.call("maintenance.dismiss", of("traffic_insurance_ends_on"))
+      );
+      expect(works()).toEqual([inspection]);
+      valueOf(world.call("maintenance.called", of("inspection_due_on")));
+      expect(due()[0]?.calledAt).not.toBeNull();
+      valueOf(
+        world.call("maintenance.postpone", {
+          ...of("inspection_due_on"),
+          until: "2026-12-25",
+        })
+      );
+      expect(works()).toEqual([]);
+      clock += 8 * DAY;
+      expect(works()).toEqual([inspection]);
+      // Its reminder is named by the paper and the plate.
+      expect(
+        world
+          .call<{ rows: { title: string }[] }>("recall.recall:list", {})
+          .rows.map(({ title }) => title)
+      ).toContain("Muayene (34 MUA 034)");
+      // Renewed: the new day is a year ahead.
+      write({ inspection_due_on: "2028-01-05" });
+      expect(works()).toEqual([]);
+    },
+    SLOW
+  );
+});
+
+describe("a vehicle nobody owns", () => {
+  it(
+    "is not reminded of its papers, and no call can be written on it",
+    () => {
+      const { object } = save(world, "vehicle.profile", {
+        plate: "34 SAH 001",
+        inspection_due_on: "2026-12-20",
+      });
+      expect(due().map(({ plate }) => plate)).toEqual([]);
+      expect(
+        refusalOf(
+          world.call("maintenance.called", {
+            object,
+            paper: "inspection_due_on",
+          })
+        )
+      ).toMatchObject({ code: "NOT_FOUND", reason: "recallNotFound" });
+    },
+    SLOW
+  );
+});
+
+describe("a maintenance call's appointment", () => {
+  it(
+    "deleted, the vehicle is on the list again",
+    () => {
+      const object = vehicle("34 ABC 123", "0532 111 22 33");
+      valueOf(world.call("maintenance.plans.ensure", {}));
+      const owner = rowOf(
+        world.call(
+          "vehicle.profile:get",
+          world.read<{ id: string }>("SELECT id FROM vehicle_profile")[0]?.id
+        )
+      ).owner;
+      const appointment = save(world, "planning.appointment", {
+        starts_at: "2026-12-20T10:00",
+        ends_at: "2026-12-20T11:00",
+        account: owner,
+        object,
+        resources: [],
+      });
+      save(world, "vehicle.profile", {
+        ...world.read<{ id: string; version: number }>(
+          "SELECT id, version FROM vehicle_profile"
+        )[0],
+        inspection_due_on: "2026-12-22",
+      });
+      valueOf(
+        world.call("maintenance.booked", {
+          object,
+          paper: "inspection_due_on",
+          appointment: appointment.id,
+        })
+      );
+      const status = (): unknown =>
+        world.read("SELECT status, appointment_id FROM service_recall");
+      expect(status()).toEqual([
+        { status: "booked", appointment_id: appointment.id },
+      ]);
+      expect(
+        world.call("planning.appointment:remove", {
+          id: appointment.id,
+          version: rowOf(world.call("planning.appointment:get", appointment.id))
+            .version,
+        })
+      ).toMatchObject({ ok: true });
+      expect(status()).toEqual([{ status: "listed", appointment_id: null }]);
     },
     SLOW
   );

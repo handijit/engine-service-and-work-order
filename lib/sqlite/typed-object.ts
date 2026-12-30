@@ -80,7 +80,7 @@ const takeObject = (
   world: ServiceWorld,
   call: Call,
   objectId: string,
-  typed: Partial<TypedObject> | undefined,
+  typed: TypedObject | undefined,
   accept: readonly string[]
 ): { readonly object: string; readonly account: string | null } => {
   const { asset, party } = world.services;
@@ -88,7 +88,7 @@ const takeObject = (
   if (card === null) return notFound(world, "object", "objectNotFound");
   const now = asset.ownership.current(objectId).owner?.party.id ?? null;
   if (typed === undefined) return { object: objectId, account: now };
-  const owner = typed.owner ?? { name: "", phone: "" };
+  const { owner } = typed;
   const holder = now === null ? null : party.accounts.get(now);
   const row =
     holder === null
@@ -133,8 +133,8 @@ const takeObject = (
       ownerSetter(world)(objectId, account);
   }
   const vehicle = world.services.vehicles.byObject(objectId as never);
-  const said = (value: string | undefined, old: string): boolean =>
-    value !== undefined && value !== "" && value !== old;
+  const said = (value: string, old: string): boolean =>
+    value !== "" && value !== old;
   if (vehicle !== null) {
     if (said(typed.make, vehicle.make) || said(typed.model, vehicle.model))
       call("vehicle.profile:save", {

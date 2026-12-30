@@ -9,6 +9,7 @@ import {
   periodRule,
   VISIT_FREQUENCY_OPTIONS,
   visitStatus,
+  yearlyFee,
 } from "@handijitcom/engine-service-and-work-order";
 import { describe, expect, it } from "vitest";
 
@@ -16,7 +17,7 @@ import { describe, expect, it } from "vitest";
 describe("the contract's words and rules", () => {
   it("names each shown status with its tone, an unknown one as it is", () => {
     expect(contractStatus("overdue")).toEqual({
-      label: "Tahakkuk gecikti",
+      label: "Ödemesi gecikti",
       tone: "danger",
     });
     expect(contractStatus("renewal_due").tone).toBe("warning");
@@ -29,7 +30,7 @@ describe("the contract's words and rules", () => {
       "Yürürlükte",
       "Yenileme yaklaşıyor",
       "Yenilendi",
-      "Tahakkuk gecikti",
+      "Ödemesi gecikti",
       "Bitti",
       "Feshedildi",
       "Yenilenmedi",
@@ -87,5 +88,15 @@ describe("the contract's words and rules", () => {
     expect(monthLabel("2026-12")).toBe("Aralık 2026");
     expect(monthLabel("2027-01")).toBe("Ocak 2027");
     expect(monthLabel("2027-13")).toBe("2027-13");
+  });
+});
+
+describe("a period's fee in a year", () => {
+  it("is taken as many times as the period comes, once for an unknown one", () => {
+    expect(
+      ["monthly", "quarterly", "yearly", "yok"].map((terms) =>
+        yearlyFee(100, terms)
+      )
+    ).toEqual([1200, 400, 100, 100]);
   });
 });

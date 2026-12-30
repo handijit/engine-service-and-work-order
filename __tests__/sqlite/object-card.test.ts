@@ -107,6 +107,23 @@ describe("an object as people read it", () => {
           expect(text).not.toContain("Kilometre");
           expect(text).not.toMatch(/\d km/);
         }
+        // Sent out: the slip and the list name the car as people read it, and no empty field.
+        const { id: sent } = valueOf<{ id: string }>(
+          world.call("workorder.external.send", {
+            workOrder: unread,
+            destination: "Usta Rektefiye",
+          })
+        );
+        const slip = textOf(render("external-dispatch", sent).html);
+        expect(slip).toContain("Servis ya da şube Usta Rektefiye");
+        expect(slip).toContain("Plaka 34 ORN 100");
+        expect(slip).toContain("Fiat Egea");
+        expect(slip).not.toContain("–");
+        expect(
+          valueOf<{ rows: { device: string }[] }>(
+            world.call("workorder.external.list", { tab: "sent" })
+          ).rows[0]?.device
+        ).toContain("34 ORN 100");
         // Nobody took it yet: only its signature names one. The shop's own paper is not signed.
         const delivery = textOf(render("delivery-receipt", order).html);
         expect(delivery.match(/Teslim alan/g)).toHaveLength(1);

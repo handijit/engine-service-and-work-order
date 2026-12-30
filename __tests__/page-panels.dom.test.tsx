@@ -21,6 +21,9 @@ import { SLOW, valueOf } from "./support/world";
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({
@@ -163,7 +166,7 @@ const PAGES = [
   },
   {
     view: "storage",
-    after: ["Raf düzeni", "Kurallar"],
+    after: ["Raf ve kurallar"],
     open: ["Yeni blok", "Kış sezonu başlangıcı"],
     draw: (tab?: string) => <StoragePage key={tab} tab={tab as never} />,
   },

@@ -73,6 +73,8 @@ type Line = {
   /** `Qty4`; hours on an earlier version's labour row (`HUR`). */
   readonly quantity: number;
   readonly unitCode?: string | null;
+  /** The quality class its card had (Model fiyatları). */
+  readonly partClass?: string | null;
   /** `Pct2`: an earlier version's row alone has one. */
   readonly discountRate?: number;
   /** The customer pays this row of a job another pays for (an earlier version's). */
@@ -84,6 +86,10 @@ type Line = {
   readonly stock: { readonly toOrder: boolean } | null;
   /** What its montaj paketi includes of a part line (`Qty4`); null for a line of none. */
   readonly included: number | null;
+  /** The part lines that came with a service. */
+  readonly brought: readonly string[];
+  /** A new row's own rate (`Pct2`), its card's. */
+  readonly vatRate?: number;
 };
 
 /** The customer's money of the job (kuruş), as `workorder.money` answers it too. */
@@ -94,6 +100,8 @@ type JobMoney = {
   readonly remaining: number;
   /** Taken over what the job comes to. */
   readonly toReturn: number;
+  /** What was taken for the job and closed another debt of the customer. */
+  readonly elsewhere: number;
   /** What the customer owes in all, this job among it. */
   readonly balance: number;
 };
@@ -103,8 +111,8 @@ type JobLines = {
   readonly lines: readonly Line[];
   /** Whether the job's prices are typed with their VAT in them ("KDV dahil"). */
   readonly isVatIncluded: boolean;
-  /** An earlier version's job: a card's price comes to it without its VAT. */
-  readonly isPricedNet: boolean;
+  /** The business's rate (`Pct2`), a row of no card's. */
+  readonly vatRate: number;
   /** What the job comes to (kuruş): its lines as typed, what is let off, its VAT, the whole. */
   readonly amount: {
     readonly before: number;
@@ -123,9 +131,60 @@ type JobLines = {
   }[];
 };
 
+/** What the rows still being typed come to (kuruş), and the VAT that comes on top of them. */
+type Typed = {
+  readonly parts: number;
+  readonly services: number;
+  /** What the labour being typed is over the saved one. */
+  readonly labour: number;
+  readonly vat: number;
+};
+const NOTHING_TYPED: Typed = { parts: 0, services: 0, labour: 0, vat: 0 };
+
+/** The job with the rows being typed in its sums, as it will be once they are saved. */
+const withTyped = (data: JobLines, typed: Typed): JobLines => {
+  const net = typed.parts + typed.services + typed.labour;
+  if (net === 0) return data;
+  const { amount, discount, money } = data;
+  const before = amount.before + net;
+  // A percent is taken of the new rows too; an amount stays as it is.
+  const off =
+    discount !== null && "rate" in discount
+      ? Math.round((net * discount.rate) / 10_000)
+      : 0;
+  const kept = (net - off) / net;
+  const vat = Math.round(
+    (typed.vat + (typed.labour * data.vatRate) / 10_000) * kept
+  );
+  const gross = amount.gross + net - off + (data.isVatIncluded ? 0 : vat);
+  const more = gross - amount.gross;
+  // Another payer's part is not worked out here: the job's own total alone moves.
+  const isCustomers = money.total === amount.gross;
+  const owed = money.remaining - money.toReturn + (isCustomers ? more : 0);
+  return {
+    ...data,
+    amount: {
+      ...amount,
+      before,
+      discount: amount.discount + off,
+      vat: amount.vat + vat,
+      gross,
+    },
+    money: {
+      ...money,
+      total: money.total + (isCustomers ? more : 0),
+      remaining: Math.max(0, owed),
+      toReturn: Math.max(0, -owed),
+    },
+  };
+};
+
 /** The lines of a job and the way they are written. */
 type JobWork = {
+  /** As it is saved, with the rows being typed in its sums. */
   readonly data: JobLines | null;
+  readonly typed: Typed;
+  readonly setTyped: (typed: Partial<Typed>) => void;
   readonly parts: readonly Line[];
   readonly services: readonly Line[];
   readonly labour: Line | undefined;
@@ -202,10 +261,18 @@ const useJobWork = (
     [read]
   );
   const draftsRef = useRef<(() => Promise<string | null>) | null>(null);
+  const [typed, setTypedRows] = useState(NOTHING_TYPED);
+  const setTyped = useCallback(
+    (rows: Partial<Typed>): void =>
+      setTypedRows((current) => ({ ...current, ...rows })),
+    []
+  );
   const lines = data?.lines ?? NO_LINES;
   return {
     draftsRef,
-    data,
+    data: data === null ? null : withTyped(data, typed),
+    typed,
+    setTyped,
     parts: lines.filter((line) => line.kind === "part"),
     services: lines.filter((line) => line.kind === "service"),
     labour: lines.find((line) => line.kind === "labour"),
@@ -318,6 +385,7 @@ const EMPTY_ROW: PartRow = {
   net: 0,
   stock: null,
   included: null,
+  brought: [],
 };
 
 /** What a row's change comes to at once, before it is saved. */
@@ -325,6 +393,14 @@ const counted = <Row extends PartRow>(row: Row): Row => ({
   ...row,
   net: netOf(row.quantity, row.unitPrice ?? 0),
 });
+
+/** The rows of a table still being typed: one nobody typed in is not saved. */
+const typedRows = (
+  items: readonly { readonly row: PartRow; readonly isTouched: boolean }[]
+): readonly PartRow[] =>
+  items.filter(({ isTouched }) => isTouched).map(({ row }) => row);
+const netOfRows = (rows: readonly PartRow[]): number =>
+  rows.reduce((sum, { net }) => sum + net, 0);
 
 type Change<Row> = (
   row: Row,
@@ -379,6 +455,18 @@ const removeColumn = <Row extends PartRow>(
   ),
 });
 
+/**
+ * A card's price as the job's prices are typed: without its VAT on a job whose VAT comes on top, so
+ * the customer pays what the card says either way.
+ */
+const cardPriceOf = <Price extends number | null>(
+  { price, vatRate }: { readonly price: Price; readonly vatRate: number },
+  job: JobLines | null
+): number | Price =>
+  price !== null && job?.isVatIncluded === false
+    ? withoutVat(price, vatRate)
+    : price;
+
 type PartsProps = {
   readonly workOrder: string;
   readonly work: JobWork;
@@ -401,11 +489,8 @@ const usePartRows = ({
   const { write, data } = work;
   const warehouses = data?.warehouses ?? [];
   const hasWarehouses = warehouses.length > 1;
-  /** The card's price as the job's prices are typed. */
   const priceOf = (option: PartOption | null): number | null =>
-    option?.price != null && data?.isPricedNet === true
-      ? withoutVat(option.price, option.vatRate)
-      : (option?.price ?? null);
+    option === null ? null : cardPriceOf(option, data);
   const change = (
     row: PartRow,
     fields: Readonly<Record<string, unknown>>
@@ -486,6 +571,7 @@ const usePartRows = ({
               productId: option?.value ?? null,
               description: option?.label ?? value ?? "",
               warehouseId: option?.isStocked === true ? "" : null,
+              ...(option === null ? {} : { vatRate: option.vatRate }),
               unitPrice: priceOf(option) ?? row.unitPrice,
             }),
         })
@@ -600,12 +686,17 @@ type ServiceCard = {
   readonly workTypeName: string | null;
   /** `Price4`. */
   readonly price: number;
+  /** The rate it sells with (`Pct2`). */
+  readonly vat: { readonly rate: number };
   readonly isPackage: boolean;
   /** A model price's device model and its part's quality class (Model fiyatları). */
   readonly model?: string | null;
   readonly qualityClass?: string | null;
 };
-type ServiceOption = ComboboxOption & { readonly price: number };
+type ServiceOption = ComboboxOption & {
+  readonly price: number;
+  readonly vatRate: number;
+};
 
 /** A saved service, or one still being typed: `cardPrice` is what its card asks for it. */
 type ServiceRow = PartRow & { readonly cardPrice?: number };
@@ -648,8 +739,9 @@ const useServiceSearch = (device: string) => {
       .filter(Boolean)
       .join(" · "),
     price: each.price,
+    vatRate: each.vat.rate,
   }));
-  return { options, search, isLoading, isModelPriced };
+  return { options, classes, search, isLoading, isModelPriced };
 };
 
 /**
@@ -667,9 +759,9 @@ const useServiceRows = ({
   readonly onRemove: (row: ServiceRow) => void;
 }) => {
   const { call } = useService();
-  const { options, search, isLoading, isModelPriced } =
+  const { options, classes, search, isLoading, isModelPriced } =
     useServiceSearch(device);
-  const { write } = work;
+  const { write, data } = work;
   const drafts = useDraftRows<ServiceRow>({
     blank: () => EMPTY_SERVICE,
     missing: (row) =>
@@ -736,14 +828,17 @@ const useServiceRows = ({
     },
     freeLabel: "Yazdığınız gibi eklenir",
     onSave: () => null,
-    set: (row, value, option) =>
-      counted({
+    set: (row, value, option) => {
+      const price = option === null ? null : cardPriceOf(option, data);
+      return counted({
         ...row,
         productId: option?.value ?? null,
         description: option?.label ?? value ?? "",
-        unitPrice: option?.price ?? row.unitPrice,
-        ...(option === null ? {} : { cardPrice: option.price }),
-      }),
+        ...(option === null ? {} : { vatRate: option.vatRate }),
+        unitPrice: price ?? row.unitPrice,
+        ...(price === null ? {} : { cardPrice: price }),
+      });
+    },
   });
   // A saved row keeps its card and its parts: only its words are changed.
   const renamed = textCell<ServiceRow>({
@@ -764,6 +859,18 @@ const useServiceRows = ({
           (slot.onDraftChange === undefined ? renamed : picked).draw(slot),
       }),
     },
+    ...(isModelPriced
+      ? [
+          {
+            key: "class",
+            label: "Kalite",
+            render: (row: ServiceRow) =>
+              (row.partClass ?? null) === null
+                ? ""
+                : classLabel(classes, row.partClass),
+          },
+        ]
+      : []),
     {
       key: "quantity",
       label: "Miktar",
@@ -848,6 +955,13 @@ const LabourFields = ({
     (kurus) => save({ unitPrice: toPrice(kurus ?? 0) }),
     "İşçilik"
   );
+  // What is typed is in the sums at once.
+  const { setTyped } = work;
+  const labourOver =
+    (amount.value ?? 0) - toKurus(labour === undefined ? 0 : labour.unitPrice);
+  useEffect(() => {
+    setTyped({ labour: labourOver });
+  }, [setTyped, labourOver]);
   const workers = [
     ...new Set(
       [...services, ...(labour === undefined ? [] : [labour])].flatMap(
@@ -1017,10 +1131,7 @@ const WorkOrderLines = ({
   readonly device: string;
 }): ReactElement => {
   const { call, lower } = useService();
-  const [removed, setRemoved] = useState<Pick<
-    Line,
-    "id" | "kind" | "description"
-  > | null>(null);
+  const [removed, setRemoved] = useState<PartRow | null>(null);
   const { columns, drafts } = usePartRows({
     workOrder,
     work,
@@ -1036,7 +1147,44 @@ const WorkOrderLines = ({
   });
   const { parts, write } = work;
   const isService = removed?.kind === "service";
+  /** The names of the parts that came with the service being removed. */
+  const broughtRows = parts.filter(
+    ({ id }) => removed?.brought.includes(id) === true
+  );
+  const brought = broughtRows.map(({ description }) => description);
+  /** A package's parts have no price of their own: they always go with it. */
+  const isPackage = broughtRows.some(({ included }) => included !== null);
+  const remove = async (withParts: boolean): Promise<void> => {
+    if (removed === null) return;
+    const { id } = removed;
+    const problem = await write((line) =>
+      call("workorder.line.remove", {
+        id,
+        version: line(id).version,
+        ...(withParts ? { withParts } : {}),
+      })
+    );
+    if (problem !== null) toast.error(problem);
+    setRemoved(null);
+  };
   const settleParts = drafts.settle;
+  // What is typed is in the sums at once.
+  const { setTyped, data } = work;
+  const defaultRate = data?.vatRate ?? 0;
+  const vatOf = (rows: readonly PartRow[]): number =>
+    rows.reduce(
+      (sum, { net, vatRate = defaultRate }) =>
+        sum + Math.round((net * vatRate) / 10_000),
+      0
+    );
+  const typedParts = typedRows(drafts.items);
+  const typedServices = typedRows(services.drafts.items);
+  const partsNet = netOfRows(typedParts);
+  const servicesNet = netOfRows(typedServices);
+  const typedVat = vatOf([...typedParts, ...typedServices]);
+  useEffect(() => {
+    setTyped({ parts: partsNet, services: servicesNet, vat: typedVat });
+  }, [setTyped, partsNet, servicesNet, typedVat]);
   const settleServices = services.drafts.settle;
   const { draftsRef } = work;
   const unreadable = useUnreadableCheck();
@@ -1142,21 +1290,49 @@ const WorkOrderLines = ({
         save={() => savedWork(work)}
       />
       <ConfirmDialog
-        isOpen={removed !== null}
+        isOpen={removed !== null && brought.length === 0}
         title={isService ? "Hizmet silinsin mi?" : "Parça silinsin mi?"}
-        description={`${removed?.description ?? ""} ${lower("workOrder.abl")} çıkarılır.${isService && parts.length > 0 ? " Onunla gelen parçalar Parçalar’da kalır." : ""}`}
+        description={`${removed?.description ?? ""} ${lower("workOrder.abl")} çıkarılır.`}
         confirmLabel={isService ? "Hizmeti sil" : "Parçayı sil"}
         variant="destructive"
         onClose={() => setRemoved(null)}
-        onConfirm={async () => {
-          if (removed === null) return;
-          const { id } = removed;
-          const problem = await write((line) =>
-            call("workorder.line.remove", { id, version: line(id).version })
-          );
-          if (problem !== null) toast.error(problem);
-          setRemoved(null);
-        }}
+        onConfirm={() => remove(false)}
+      />
+      <Modal
+        isOpen={removed !== null && brought.length > 0}
+        onClose={() => setRemoved(null)}
+        title={isPackage ? "Paket silinsin mi?" : "Hizmet silinsin mi?"}
+        description={`${removed?.description ?? ""} ile gelen ${brought.length === 1 ? "parça" : `${String(brought.length)} parça`} ${isPackage ? "de paketle birlikte silinir." : "da silinsin mi?"} ${brought.join(", ")}`}
+        size="compact"
+        testId="remove-service"
+        footer={
+          <>
+            {isPackage ? (
+              <Button
+                type="button"
+                variant={UIVariant.SECONDARY}
+                onClick={() => setRemoved(null)}
+              >
+                Vazgeç
+              </Button>
+            ) : (
+              <WriteButton
+                type="button"
+                variant={UIVariant.SECONDARY}
+                onClick={() => remove(false)}
+              >
+                Yalnız hizmeti sil
+              </WriteButton>
+            )}
+            <WriteButton
+              type="button"
+              variant={UIVariant.DANGER}
+              onClick={() => remove(true)}
+            >
+              {isPackage ? "Paketi sil" : "Parçalarıyla sil"}
+            </WriteButton>
+          </>
+        }
       />
     </>
   );

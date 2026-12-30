@@ -14,9 +14,13 @@ import { safekeepingUndoLabels } from "../safekeeping-texts";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 import { TODAYS_APPOINTMENTS_SQL } from "./planning";
+import type { KeptSets } from "./kept-sets";
 import { searchAny } from "./views";
 
 const id = z.string().min(1);
+
+/** A set waiting this many days is not collected (domain-safekeeping's first notice step). */
+const UNCOLLECTED_DAYS = 7;
 
 /** A kept item as the storage screens show it (Lastik deposu, a set's page, Bugün). */
 type StoredItem = {
@@ -57,6 +61,8 @@ type StoredItem = {
   readonly advice: readonly ("tread" | "age")[];
   /** The tyres' age in whole years from their DOT week, null without one. */
   readonly ageYears: number | null;
+  /** "Saklama ücreti", 0 when none was written. */
+  readonly fee: number;
 };
 
 /** A block of the rack layout (Lastik deposu › Raf düzeni): its shelves and their bins. */
@@ -100,7 +106,8 @@ const two = (value: number): string => String(value).padStart(2, "0");
  */
 const storageOperations = (
   world: ServiceWorld,
-  warehouse: () => string
+  warehouse: () => string,
+  kept: Pick<KeptSets, "feeOf" | "debtOf">
 ): Record<string, OperationSpec> => {
   const { safekeeping, stock } = world.services;
   const db = world.engine.context.db;
@@ -173,7 +180,20 @@ const storageOperations = (
       closedOn: item.closedAt === null ? null : dayOf(item.closedAt),
       advice,
       ageYears,
+      fee: kept.feeOf(item.id),
     };
+  };
+  /** The car's owner today when the set stands in another's name; null else. */
+  const carOwnerOf = (item: Item): { id: string; name: string } | null => {
+    const party =
+      item.asset === null
+        ? undefined
+        : world.services.asset.ownership.current(item.asset.id).owner?.party;
+    const owner =
+      party === undefined || party.id === item.accountId
+        ? null
+        : world.services.party.accounts.get(party.id);
+    return owner === null ? null : { id: owner.id, name: owner.name };
   };
   const required = (itemId: string): Item =>
     safekeeping.get(itemId as never) ?? notFound(world, "item", "itemNotFound");
@@ -233,6 +253,8 @@ const storageOperations = (
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)
           .optional(),
+        /** What is searched for is found among the sets handed back too. */
+        withReleased: z.boolean().default(false),
         limit: z.number().int().min(1).max(1000).default(200),
         offset: z.number().int().min(0).default(0),
       }),
@@ -242,6 +264,7 @@ const storageOperations = (
         object,
         account,
         plannedOut,
+        withReleased,
         limit,
         offset,
       }) => {
@@ -250,10 +273,17 @@ const storageOperations = (
           from: `safekeeping_item i JOIN safekeeping_position p ON p.item_id = i.id
             JOIN party_account a ON a.id = i.account_id
             LEFT JOIN party_contact c ON c.id = a.contact_id
-            LEFT JOIN asset_object o ON o.id = i.asset_id`,
+            LEFT JOIN asset_object o ON o.id = i.asset_id
+            LEFT JOIN stock_location b ON b.id = p.bin_location_id`,
           where: allOf([
             { sql: "i.deleted_at IS NULL", params: [] },
-            inClause("p.status", statuses ?? [...OPEN_STATUSES]),
+            inClause(
+              "p.status",
+              statuses ?? [
+                ...OPEN_STATUSES,
+                ...(withReleased ? (["released"] as const) : []),
+              ]
+            ),
             object === undefined
               ? { sql: "", params: [] }
               : { sql: "i.asset_id = ?", params: [object] },
@@ -269,12 +299,13 @@ const storageOperations = (
                   const any = searchAny(["a.search", "o.search"], search);
                   const text = `%${search.trim().replace(/\s+/g, "").toLocaleUpperCase("tr-TR")}%`;
                   return {
-                    sql: `${any.sql} OR UPPER(i.label_code) LIKE ? OR REPLACE(UPPER(COALESCE(i.tire_size, '')), ' ', '') LIKE ?`,
-                    params: [...any.params, text, text],
+                    sql: `${any.sql} OR UPPER(i.label_code) LIKE ? OR REPLACE(UPPER(COALESCE(i.tire_size, '')), ' ', '') LIKE ?
+                      OR UPPER(COALESCE(b.code, '')) LIKE ?`,
+                    params: [...any.params, text, text, text],
                   };
                 })(),
           ]),
-          orderBy: "p.received_at DESC, i.id",
+          orderBy: "p.status = 'released', p.received_at DESC, i.id",
           offset,
           limit,
         });
@@ -290,6 +321,10 @@ const storageOperations = (
         const item = required(itemId);
         return {
           item: view(item),
+          /** What its owner owes in all today. */
+          owed: kept.debtOf(item.accountId),
+          /** Whose its car is now, when that is somebody else (the car was sold). */
+          carOwner: carOwnerOf(item),
           // A set received on a past day: the day it was written.
           enteredOn: past.enteredOn("item_id", item.id),
           history: safekeeping.history(item.id).map((event) => ({
@@ -343,6 +378,7 @@ const storageOperations = (
           uncollected: safekeeping.uncollected({
             warehouseId: warehouse() as never,
             today,
+            minDays: UNCOLLECTED_DAYS,
           }).rows.length,
           freeBins: grid.free,
           bins: grid.bins,

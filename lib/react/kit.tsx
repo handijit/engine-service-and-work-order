@@ -120,6 +120,11 @@ const ANSWERS: Readonly<Record<string, QuestionWords>> = {
     no: "Tutarı düzelt",
     field: "Tutar",
   },
+  over_owed: {
+    yes: "Fazlasını da ödedim",
+    no: "Tutarı düzelt",
+    field: "Tutar",
+  },
   same_customer: {
     yes: "Evet, aynı kişi",
     no: "Hayır, yeni müşteri",
@@ -406,8 +411,13 @@ type RecordView =
   | "person"
   | "part"
   | "purchase-order"
+  | "supplier"
   | "call"
-  | "quote";
+  | "quote"
+  | "contract"
+  | "service"
+  | "package"
+  | "storage-item";
 
 /**
  * `open(view, id)`: what opens that record's page, for a `Reference`; nothing without an id.
@@ -461,8 +471,6 @@ type TypedField = {
   readonly isRequired?: boolean;
   readonly error?: ComponentProps<typeof Field>["error"];
   readonly hint?: ComponentProps<typeof Field>["hint"];
-  /** Shown, not changed. */
-  readonly readOnly?: boolean;
 };
 
 /** A day in a form, up to `max` when it is given. */
@@ -472,7 +480,11 @@ const DayField = ({
   max,
   readOnly = false,
   ...field
-}: TypedField & { readonly max?: string }): ReactElement => (
+}: TypedField & {
+  readonly max?: string;
+  /** Shown, not changed. */
+  readonly readOnly?: boolean;
+}): ReactElement => (
   <Field {...field}>
     {(props) => (
       <DateField
@@ -613,6 +625,38 @@ const periodDays = ({
   ...(from === null ? {} : { from }),
   ...(to === null ? {} : { to }),
 });
+/** A screen whose route names its tab, without the tab: a list page, or a record's page. */
+type TabbedScreen =
+  | Omit<
+      Extract<ServiceRoute, { readonly id: string; readonly tab?: string }>,
+      "tab"
+    >
+  | {
+      readonly view: Exclude<
+        Extract<ServiceRoute, { readonly tab?: string }>,
+        { readonly id: string }
+      >["view"];
+    };
+
+/**
+ * The tab of a page, kept in the route: Geri comes back to the one that was open. Shown at once; a
+ * route that names another tab since (a link to the same page) opens that one.
+ */
+const usePageTab = (
+  page: TabbedScreen,
+  asked: string | undefined,
+  first: string
+): readonly [string, (tab: string) => void] => {
+  const navigation = useNavigation<ServiceRoute>();
+  const [shown, setShown] = useState({ asked, tab: asked ?? first });
+  if (shown.asked !== asked) setShown({ asked, tab: asked ?? first });
+  const show = (tab: string): void => {
+    setShown({ asked, tab });
+    navigation.replace({ ...page, tab } as ServiceRoute);
+  };
+  return [shown.tab, show];
+};
+
 /** Whether a period leaves some days out. */
 const isNarrowed = ({ from, to }: Period): boolean =>
   from !== null || to !== null;
@@ -672,6 +716,7 @@ export {
   useCellSave,
   useLoad,
   useOpen,
+  usePageTab,
   usePhoneSave,
   useRows,
   useService,

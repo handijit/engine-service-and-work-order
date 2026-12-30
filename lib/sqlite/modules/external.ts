@@ -6,6 +6,7 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { objectCard } from "../object-card";
 import { operation, operationTable } from "../operation";
 import { orderFlow } from "../order-flow";
 import type { ModuleOps } from "../operation";
@@ -42,6 +43,9 @@ type ExternalRow = {
   readonly workOrder: { readonly id: string; readonly code: string };
   readonly customer: { readonly id: string; readonly name: string };
   readonly device: string;
+  /** The object's id and what is wrong with it, for the slip. */
+  readonly object: string | null;
+  readonly complaint: string;
   readonly kind: string;
   readonly vendor: { readonly id: string; readonly name: string } | null;
   readonly destination: string;
@@ -108,7 +112,8 @@ const externalOperations = (world: ServiceWorld): ModuleOps => {
     const order = db
       .prepare(
         `SELECT w.code AS code, w.customer_account_id AS account, c.name AS customer,
-            coalesce(nullif(o.name, ''), o.code, '') AS device
+            w.object_id AS object, w.complaint AS complaint,
+            coalesce(nullif(o.name, ''), service_object_code(o.id, o.code), '') AS device
           FROM workorder_work_order w
           JOIN party_account a ON a.id = w.customer_account_id
           JOIN party_contact c ON c.id = a.contact_id
@@ -119,6 +124,8 @@ const externalOperations = (world: ServiceWorld): ModuleOps => {
       code: string;
       account: string;
       customer: string;
+      object: string | null;
+      complaint: string;
       device: string;
     };
     const vendor =
@@ -141,6 +148,8 @@ const externalOperations = (world: ServiceWorld): ModuleOps => {
       workOrder: { id: job.work_order_id, code: order.code },
       customer: { id: order.account, name: order.customer },
       device: order.device,
+      object: order.object,
+      complaint: order.complaint,
       kind: job.kind,
       vendor,
       destination: job.destination_note,
@@ -156,8 +165,21 @@ const externalOperations = (world: ServiceWorld): ModuleOps => {
     };
   };
 
+  const refuseDay = (
+    field: string,
+    reason: "externalReturnDay" | "externalExpectedDay"
+  ): never => {
+    const message = world.texts[reason];
+    throw serviceError("INVALID", message, {
+      fields: [{ field, message }],
+      details: { reason },
+    });
+  };
+
   /** A job back: its day, the work order going on. */
   const bringBack = (job: JobRaw, returnedOn: string): JobRaw => {
+    if (returnedOn < job.sent_on || returnedOn > world.today())
+      refuseDay("returnedOn", "externalReturnDay");
     const back = rows.update(job.id, job.version, {
       status: "returned",
       returned_on: returnedOn,
@@ -174,11 +196,14 @@ const externalOperations = (world: ServiceWorld): ModuleOps => {
       layouts: { A5: EXTERNAL_DISPATCH_TEMPLATE },
       data: (jobId, company) => {
         const job = shown(requiredJob(jobId));
+        const term = world.term("object");
         return {
           company,
           document: { title: "DIŞ SERVİS SEVK FİŞİ", subtitle: job.dispatchNo },
           workOrderLabel: `${world.term("workOrder")} no`,
-          objectLabel: world.term("object"),
+          objectLabel: term,
+          objectHeading: term.toLocaleUpperCase("tr-TR"),
+          object: job.object === null ? null : objectCard(world, job.object),
           job: {
             ...job,
             kindLabel:
@@ -265,6 +290,8 @@ const externalOperations = (world: ServiceWorld): ModuleOps => {
             fields: [{ field: "vendor", message: world.texts.externalWhere }],
             details: { reason: "externalWhere" },
           });
+        if (input.expectedOn !== undefined && input.expectedOn < world.today())
+          refuseDay("expectedOn", "externalExpectedDay");
         // The work order goes to "Dış serviste" first: only work in hand is sent out.
         flow.hold(input.workOrder, "send_external");
         const number = sequences.next(EXTERNAL_SERIES.key, {

@@ -188,7 +188,7 @@ describe("messaging: the triggers (E14)", () => {
 
         // A part's wait: arrived.
         const card = partCard(world, "P-1");
-        const line = valueOf<string>(
+        valueOf(
           world.call("workorder.line.add", {
             workOrder: open().id,
             kind: "part",
@@ -200,20 +200,12 @@ describe("messaging: the triggers (E14)", () => {
         const [opened] = world.read<{ id: string }>(
           "SELECT id FROM service_part_wait"
         );
-        const wait = valueOf<string>(
-          world.call("parts.wait.update", {
-            line,
+        for (const fields of [{ wait_reason: "Yolda" }, { status: "arrived" }])
+          save(world, "parts.wait", {
+            id: opened?.id,
             version: rowOf(world.call("parts.wait:get", opened?.id)).version,
-            reason: "Yolda",
-          })
-        );
-        valueOf(
-          world.call("parts.wait.update", {
-            line,
-            version: rowOf(world.call("parts.wait:get", wait)).version,
-            status: "arrived",
-          })
-        );
+            ...fields,
+          });
         expect(
           tasks(world).filter((task) => task.kind === "messaging.inform")
         ).toHaveLength(4);

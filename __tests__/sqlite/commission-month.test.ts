@@ -316,4 +316,42 @@ describe("what a percent is taken of", () => {
     },
     SLOW
   );
+
+  it(
+    "prints a month's prim in plain words, without a line for free work",
+    () => {
+      clock = NOVEMBER;
+      const { id } = open();
+      const [usta] = world.read<{ id: string }>(
+        "SELECT id FROM employee_staff"
+      );
+      setLabour(world, id, {
+        name: "Ücretsiz bakış",
+        unitPrice: 0,
+        employee: usta?.id ?? null,
+      });
+      deliver(world, id);
+      clock = DECEMBER;
+      valueOf(
+        world.call("commission.period.compute", {
+          startsOn: "2026-11-01",
+          endsOn: "2026-11-30",
+        })
+      );
+      const [period] = world.read<{ id: string }>(
+        "SELECT id FROM commission_period"
+      );
+      const paper = valueOf<{ html: string }>(
+        world.call("outputs.render", {
+          output: "commission-statement",
+          record: period?.id,
+        })
+      ).html;
+      expect(paper).toContain("100,00");
+      expect(paper).not.toContain("Ücretsiz bakış");
+      expect(paper).toContain("Hak edilen");
+      expect(paper).not.toContain("Matrah");
+    },
+    SLOW
+  );
 });

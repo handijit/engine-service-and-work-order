@@ -3,17 +3,16 @@ import {
   ListPage,
   RulesPanel,
   useNavigation,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   intakeOf,
   recallStatus,
-  safekeepingStatus,
 } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceStatus } from "@handijitcom/engine-service-and-work-order";
 import {
   Button,
   DataTable,
-  formatDate,
   formatDateTime,
   StatusBadge,
   TableCheckbox,
@@ -22,9 +21,8 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { ListMoreAction } from "@handijitcom/app-kit/react";
-import type { DataTableColumn } from "@handijitcom/ui";
 import type { ReactElement, ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   minutesBetween,
@@ -36,16 +34,17 @@ import {
   usePhoneSave,
   useRows,
   useService,
+  wallText,
 } from "../kit";
 import type { Page } from "../kit";
 import { AppointmentDialog } from "./appointment-dialog";
 import { customerPhoneColumn, RowActions } from "../row-parts";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
+import { useSetColumns } from "./storage-columns";
 import { RacksSection, useSeasonSection } from "./settings-sections";
 import type { ServiceRoute } from "../routes";
 import { InviteTextDialog, NoticeDialog } from "./storage-dialogs";
-import { ADVICE_STATUS, adviceText, setText } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
 
 /** A season row of the recall list (`recall.recall:list`, reason `season`). */
@@ -61,6 +60,8 @@ type SeasonRow = {
   readonly title: string;
   readonly due_on: string;
   readonly status: string;
+  /** The appointment's day and time. */
+  readonly booked_for: string | null;
 };
 
 /** A row of `safekeeping.uncollected.list`. */
@@ -91,7 +92,12 @@ type Occupancy = {
     readonly code: string;
     readonly zone: string;
     readonly shelf: string | null;
-    readonly item: { readonly id: string; readonly label: string } | null;
+    readonly item: {
+      readonly id: string;
+      readonly label: string;
+      /** The plate; "" without a car. */
+      readonly object: string;
+    } | null;
   }[];
   readonly flow: readonly {
     readonly weekStart: string;
@@ -104,13 +110,13 @@ type Occupancy = {
 const TABS = ["sets", "out", "grid", "season", "uncollected"] as const;
 type TabId = (typeof TABS)[number];
 const TAB_LABELS: Readonly<Record<TabId, string>> = {
-  sets: "Saklanan takımlar",
+  sets: "Takımlar",
   out: "Bugün çıkacak",
-  grid: "Raf doluluğu",
+  grid: "Raflar",
   season: "Sezon daveti",
   uncollected: "Teslim alınmayanlar",
 };
-type PageTabId = TabId | "racks" | "rules";
+type PageTabId = TabId | "racks";
 
 /** A season row's state in the hotel's words (the set handed back ends it). */
 const seasonStatus = (status: string): ServiceStatus =>
@@ -145,27 +151,29 @@ const StoragePage = ({
   const { call, term, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  // After the lists: the racks' layout, then the season's rules (TASARIM section 2).
+  // After the lists: the racks' layout with the season's rules under it (TASARIM section 2).
   const rules = useSeasonSection();
   const panels: readonly PagePanel[] = [
-    { id: "racks", label: "Raf düzeni", content: <RacksSection /> },
     {
-      id: "rules",
-      label: "Kurallar",
+      id: "racks",
+      label: "Raf ve kurallar",
       content: (
-        <RulesPanel
-          sections={[{ id: "season", label: "Sezon ve eşikler", ...rules }]}
-        />
+        <>
+          <RacksSection />
+          <RulesPanel
+            sections={[{ id: "season", label: "Sezon ve eşikler", ...rules }]}
+          />
+        </>
       ),
     },
   ];
   // The route holds the tab: the page is drawn anew for it once unsaved rules are asked about.
-  const pageTab: PageTabId = [...TABS, "racks", "rules"].includes(initial ?? "")
+  const pageTab: PageTabId = [...TABS, "racks"].includes(initial ?? "")
     ? (initial as PageTabId)
     : "sets";
   const panel = panels.find((each) => each.id === pageTab);
   const tab: TabId = panel === undefined ? (pageTab as TabId) : "sets";
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const [round, setRound] = useState(0);
   const [inviting, setInviting] = useState<SeasonRow | null>(null);
   const [booking, setBooking] = useState<{
@@ -192,7 +200,9 @@ const StoragePage = ({
         filters: { reason: ["season"], status: ["listed", "invited"] },
         limit: 1,
       }).catch(() => ({ rows: [], total: 0 })),
-      call<readonly UncollectedRow[]>("safekeeping.uncollected.list", {}),
+      call<readonly UncollectedRow[]>("safekeeping.uncollected.list", {
+        minDays: UNCOLLECTED_DAYS,
+      }),
     ]);
     return {
       sets: sets.total,
@@ -202,12 +212,13 @@ const StoragePage = ({
       uncollected: uncollected.length,
     };
   }, [round]);
+  // What is searched for is found among the sets handed back too.
   const asked = { search };
   // Saklanan takımlar, or the sets planned to go out today (Bugün çıkacak).
   const sets = useRows<StoredItem>(
     "safekeeping.view.list",
     tab === "sets"
-      ? asked
+      ? { ...asked, withReleased: search.trim() !== "" }
       : tab === "out"
         ? { ...asked, plannedOut: todayIso() }
         : null,
@@ -230,10 +241,25 @@ const StoragePage = ({
   const uncollected = useLoad(
     () =>
       tab === "uncollected"
-        ? call<readonly UncollectedRow[]>("safekeeping.uncollected.list", {})
+        ? call<readonly UncollectedRow[]>("safekeeping.uncollected.list", {
+            minDays: UNCOLLECTED_DAYS,
+          })
         : Promise.resolve([] as readonly UncollectedRow[]),
     [tab, round]
   );
+  const setColumns = useSetColumns(sets.rows);
+  // The season's list is up to date whenever it is opened: nothing has to be pressed for it.
+  useEffect(() => {
+    if (tab !== "season") return;
+    void call<{ added: number }>("recall.scan", {}).then(
+      ({ added }) => {
+        if (added > 0) reload();
+      },
+      // The night's scan tries again; the list says what it has.
+      () => undefined
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once as the tab opens
+  }, [tab]);
   const saveSeasonPhone = usePhoneSave(season.reload);
   const saveOwnerPhone = usePhoneSave(uncollected.reload);
 
@@ -245,6 +271,20 @@ const StoragePage = ({
     try {
       await call("recall.markInvited", { id: row.id, version: row.version });
       toast.success(`${row.customer} arandı olarak işaretlendi.`);
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    reload();
+  };
+  /** A row put back on the list or taken off it. */
+  const answer = async (
+    row: SeasonRow,
+    channel: string,
+    said: string
+  ): Promise<void> => {
+    try {
+      await call(channel, { id: row.id, version: row.version });
+      toast.success(said);
     } catch (cause) {
       toast.error(sayError(cause));
     }
@@ -300,24 +340,6 @@ const StoragePage = ({
                 params: { reason: ["season"], status: ["listed", "invited"] },
               }),
           },
-          {
-            id: "scan",
-            label: "Listeyi yenile",
-            onSelect: () =>
-              call<{ added: number }>("recall.scan", {}).then(
-                (done) => {
-                  toast.success(
-                    done.added === 0
-                      ? "Listeye yeni takım eklenmedi."
-                      : `${String(done.added)} takım listeye eklendi.`
-                  );
-                  reload();
-                },
-                (cause: unknown) => {
-                  toast.error(sayError(cause));
-                }
-              ),
-          },
         ]
       : [];
 
@@ -333,9 +355,9 @@ const StoragePage = ({
           "Sezon davetinden randevu verdiğiniz takımlar randevu günü burada listelenir.",
       },
       grid: {
-        title: "Raf düzeni tanımlı değil.",
+        title: "Raflar tanımlı değil.",
         description:
-          "Raf düzeni sekmesinden blokları, rafları ve gözleri tanımlayın.",
+          "Raf ve kurallar sekmesinden blokları, rafları ve gözleri tanımlayın.",
       },
       season: {
         title: "Sezon daveti bekleyen takım yok.",
@@ -385,12 +407,12 @@ const StoragePage = ({
           onChange: setSearch,
           placeholder:
             tab === "grid"
-              ? "Göz ya da etiket"
+              ? "Göz, etiket ya da plaka"
               : tab === "season"
                 ? "Müşteri ya da telefon"
                 : tab === "uncollected"
                   ? "Etiket, müşteri ya da telefon"
-                  : "Etiket, plaka, müşteri ya da ebat",
+                  : "Etiket, plaka, müşteri, ebat ya da göz",
         }}
         moreActions={moreActions}
         {...(tab === "grid" && grid.data !== null && grid.data.bins > 0
@@ -429,7 +451,7 @@ const StoragePage = ({
             : tab === "grid"
               ? {
                   action: {
-                    label: "Raf düzenini tanımla",
+                    label: "Rafları tanımla",
                     onClick: () =>
                       navigation.navigate({
                         view: "storage",
@@ -447,7 +469,7 @@ const StoragePage = ({
             rows={sets.rows}
             getRowKey={(row) => row.id}
             onRowActivate={(row) => openSet(row.id)}
-            columns={setColumns(open)}
+            columns={setColumns}
           />
         ) : tab === "grid" ? (
           grid.data === null ? null : (
@@ -491,10 +513,15 @@ const StoragePage = ({
               {
                 key: "status",
                 label: "Durum",
+                className: "hd-service-nowrap",
                 render: (row) => {
                   const status = seasonStatus(row.status);
                   return (
-                    <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+                    <StatusBadge tone={status.tone}>
+                      {row.status === "booked" && row.booked_for !== null
+                        ? `Randevu ${wallText(row.booked_for)}`
+                        : status.label}
+                    </StatusBadge>
                   );
                 },
               },
@@ -519,6 +546,32 @@ const StoragePage = ({
                         isReading: true,
                         onPress: () => setInviting(row),
                       },
+                      ...(row.status === "invited"
+                        ? [
+                            {
+                              label: "Aranmadı olarak geri al",
+                              onPress: () =>
+                                answer(
+                                  row,
+                                  "recall.markListed",
+                                  "Geri alındı; yeniden aranacak."
+                                ),
+                            },
+                          ]
+                        : []),
+                      ...(row.status === "booked"
+                        ? []
+                        : [
+                            {
+                              label: "Bu sezon istemiyor",
+                              onPress: () =>
+                                answer(
+                                  row,
+                                  "recall.dismiss",
+                                  `${row.customer} bu sezonun listesinden çıkarıldı.`
+                                ),
+                            },
+                          ]),
                     ]}
                   />
                 ),
@@ -573,7 +626,12 @@ const StoragePage = ({
                 key: "label",
                 label: "Etiket",
                 isAlwaysVisible: true,
-                render: (row) => <strong>{row.item.label}</strong>,
+                render: (row) => (
+                  <Reference
+                    text={row.item.label}
+                    onOpen={open("storage-item", row.item.id)}
+                  />
+                ),
               },
               customerPhoneColumn<UncollectedRow>({
                 name: (row) => (
@@ -701,71 +759,6 @@ const StoragePage = ({
   );
 };
 
-/** The sets' columns: the label, the vehicle and the owner (links), the set, its bin, the advice. */
-const setColumns = (
-  open: ReturnType<typeof useOpen>
-): DataTableColumn<StoredItem>[] => [
-  {
-    key: "label",
-    label: "Etiket",
-    isAlwaysVisible: true,
-    render: (row) => <strong>{row.label}</strong>,
-  },
-  {
-    key: "object",
-    label: "Araç",
-    render: (row) => (
-      <span className="hd-service-nowrap">
-        <Reference
-          text={row.objectCode}
-          onOpen={open("object", row.objectId)}
-        />
-      </span>
-    ),
-  },
-  {
-    key: "account",
-    label: "Müşteri",
-    render: (row) => (
-      <Reference text={row.account} onOpen={open("customer", row.accountId)} />
-    ),
-  },
-  { key: "set", label: "Takım", render: (row) => setText(row) },
-  {
-    key: "bin",
-    label: "Göz",
-    render: (row) => (
-      <span className="hd-service-nowrap">{row.bin ?? "–"}</span>
-    ),
-  },
-  {
-    key: "received",
-    label: "Giriş",
-    render: (row) => formatDate(row.receivedOn),
-  },
-  {
-    key: "status",
-    label: "Durum",
-    isAlwaysVisible: true,
-    render: (row) => {
-      const status = safekeepingStatus(row.status);
-      const advice = adviceText(row);
-      return (
-        <span className="hd-service-badges">
-          <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-          {advice === null ? null : (
-            <span title={advice}>
-              <StatusBadge tone={ADVICE_STATUS.tone}>
-                {ADVICE_STATUS.label}
-              </StatusBadge>
-            </span>
-          )}
-        </span>
-      );
-    },
-  },
-];
-
 /** The rows of Raf doluluğu: each shelf of every block, its bins in order. */
 type ShelfRow = {
   readonly shelf: string;
@@ -817,19 +810,28 @@ const OccupancyGrid = ({
   const rows = shelvesOf(occupancy);
   const width = Math.max(0, ...rows.map((each) => each.bins.length));
   const matches = (cell: Occupancy["cells"][number]): boolean =>
-    search.trim() !== "" && findsText([cell.code, cell.item?.label], search);
+    search.trim() !== "" &&
+    findsText([cell.code, cell.item?.label, cell.item?.object], search);
   const cellOf = (cell: Occupancy["cells"][number] | undefined): ReactNode => {
     if (cell === undefined) return "";
     const found = matches(cell);
     if (cell.item === null)
       return <StatusBadge tone={found ? "info" : "neutral"}>Boş</StatusBadge>;
     const item = cell.item;
-    return found ? (
-      <strong>
-        <Reference text={item.label} onOpen={() => onOpen(item.id)} />
-      </strong>
-    ) : (
-      <Reference text={item.label} onOpen={() => onOpen(item.id)} />
+    // The plate is what whoever stands at the rack looks for; the label is under it.
+    const name = (
+      <Reference
+        text={item.object === "" ? item.label : item.object}
+        onOpen={() => onOpen(item.id)}
+      />
+    );
+    return (
+      <div className="hd-service-nowrap">
+        {found ? <strong>{name}</strong> : name}
+        {item.object === "" ? null : (
+          <div className="hd-service-line__note">{item.label}</div>
+        )}
+      </div>
     );
   };
   return (

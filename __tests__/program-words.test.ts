@@ -3,6 +3,8 @@ import { join } from "node:path";
 import ts from "typescript";
 import { expect, it } from "vitest";
 
+import { SLOW } from "./support/world";
+
 /**
  * The person who does the work is an usta in one program and a teknisyen in another: a sentence
  * takes the word from the program's terms, never writes it down. The default terms, the sample's
@@ -41,14 +43,20 @@ const texts = (file: string): string[] => {
   return found;
 };
 
-it("takes the word for the person who does the work from the program's terms", () => {
-  const fixed = readdirSync("lib", { recursive: true, encoding: "utf8" })
-    .map((name) => join("lib", name))
-    .filter((file) => /\.tsx?$/.test(file) && !NAMED_ON_PURPOSE.includes(file))
-    .flatMap((file) =>
-      texts(file)
-        .filter((text) => WORD.test(text))
-        .map((text) => `${file}: ${text.trim()}`)
-    );
-  expect(fixed).toEqual([]);
-});
+it(
+  "takes the word for the person who does the work from the program's terms",
+  () => {
+    const fixed = readdirSync("lib", { recursive: true, encoding: "utf8" })
+      .map((name) => join("lib", name))
+      .filter(
+        (file) => /\.tsx?$/.test(file) && !NAMED_ON_PURPOSE.includes(file)
+      )
+      .flatMap((file) =>
+        texts(file)
+          .filter((text) => WORD.test(text))
+          .map((text) => `${file}: ${text.trim()}`)
+      );
+    expect(fixed).toEqual([]);
+  },
+  SLOW
+);

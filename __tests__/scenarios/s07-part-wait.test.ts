@@ -232,4 +232,34 @@ describe("S07: a part waits, is ordered and arrives", () => {
     },
     SLOW
   );
+
+  it("lists a job waiting for a part nobody wrote", () => {
+    const world = createTestWorld({
+      now: () => Date.parse("2026-11-12T09:00:00.000Z"),
+    });
+    try {
+      const { type, account } = orderSetup(world);
+      const order = save(world, "workorder.work-order", {
+        type: type.id,
+        account: account.id,
+      });
+      valueOf(
+        world.call("workorder.partsWaiting.set", {
+          workOrder: order.id,
+          waiting: true,
+        })
+      );
+      expect(reportRows(world, "R04")).toMatchObject([
+        {
+          code: order.code,
+          part: "Parçası yazılmamış",
+          status_label: "Sipariş edilecek",
+          since: "2026-11-12",
+          waited_days: 0,
+        },
+      ]);
+    } finally {
+      world.close();
+    }
+  });
 });

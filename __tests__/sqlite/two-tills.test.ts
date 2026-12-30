@@ -81,7 +81,40 @@ it(
     expect(
       valueOf<Row[]>(world.call("billing.cashSession.closed", {}))
     ).toHaveLength(4);
+    // A day closed by mistake is open again.
+    const [last] = valueOf<Row[]>(
+      world.call("billing.cashSession.closed", {})
+    ) as [Row];
+    valueOf(world.call("billing.cashSession.reopen", { session: last.id }));
+    expect(
+      valueOf<Row[]>(world.call("billing.cashSession.closed", {}))
+    ).toHaveLength(3);
     world.close();
   },
   SLOW
 );
+
+it("says what the tills and the banks hold, and leaves out a kind the program has none of", () => {
+  const world = createTestWorld();
+  const { account } = orderSetup(world);
+  valueOf(
+    world.call("billing.payment.collect", {
+      account: account.id,
+      amount: 10_000,
+      method: "cash",
+      accept: ["over_debt"],
+    })
+  );
+  const { id } = save(world, "billing.till", { name: "Şirket kartı" });
+  const file = writer(world);
+  file
+    .prepare("UPDATE treasury_account SET kind = 'credit_card' WHERE id = ?")
+    .run(id);
+  file.close();
+  expect(valueOf(world.call("billing.cash.balances", {}))).toEqual({
+    cash: 10_000,
+    bank: 0,
+    pos: 0,
+  });
+  world.close();
+});

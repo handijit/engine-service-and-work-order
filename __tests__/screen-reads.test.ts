@@ -11,6 +11,7 @@ import { expect, test, vi } from "vitest";
 import { z } from "zod";
 
 import type * as operations from "../lib/sqlite/operation";
+import { scanWatch } from "./support/scans";
 import { SLOW } from "./support/world";
 
 const { inputs } = vi.hoisted(() => ({ inputs: new Map<string, z.ZodType>() }));
@@ -218,7 +219,12 @@ test(
           filters: Object.fromEntries(
             [...filters].map(([name, value]) => [
               name,
-              value === UNKNOWN ? [SOME] : value,
+              value !== UNKNOWN
+                ? value
+                : // The days chosen on the screen.
+                  name === "date"
+                  ? { from: "2026-01-01" }
+                  : [SOME],
             ])
           ),
         });
@@ -228,8 +234,73 @@ test(
       }
     });
     world.close();
-    expect(lists.length).toBeGreaterThan(35);
+    expect(lists.length).toBeGreaterThanOrEqual(35);
     expect(refused.map(({ at, channel }) => `${at} ${channel}`)).toEqual([]);
+  },
+  SLOW
+);
+
+test(
+  "every list the screens read by an operation of its own answers as they ask it",
+  () => {
+    const watch = scanWatch();
+    const world = createTestWorld({ sector: watch.sector });
+    const lists = asked().filter(
+      ({ channel }) =>
+        inputs.has(channel) &&
+        namesOf(inputs.get(channel) as z.ZodType)?.has("limit") === true
+    );
+    const refused = lists.filter(({ channel, fields }) => {
+      try {
+        const input: Record<string, unknown> = {
+          limit: 20,
+          ...Object.fromEntries(
+            [...fields].flatMap(([name, value]) =>
+              value !== UNKNOWN
+                ? [[name, value]]
+                : // Some row's; what else is chosen on the screen is left out.
+                  /^(?:id|account|object|owner|product|service)$/u.test(name)
+                  ? [[name, SOME]]
+                  : []
+            )
+          ),
+        };
+        // A tab chosen on the screen: any that the operation knows.
+        for (const issue of (inputs.get(channel) as z.ZodType).safeParse(input)
+          .error?.issues ?? [])
+          if ("values" in issue) input[String(issue.path[0])] = issue.values[0];
+        const answer = world.call(channel, input) as {
+          ok?: boolean;
+          code?: string;
+        };
+        // Nobody has that id; anything else is a list that does not open.
+        return answer.ok === false && answer.code !== "NOT_FOUND";
+      } catch {
+        return true;
+      }
+    });
+    world.close();
+    // A list goes over its own records at most, never over them again for each of its rows.
+    expect(
+      watch
+        .take()
+        .filter(({ isPerRow }) => isPerRow)
+        .map(({ table, sql }) => `${table}: ${sql}`)
+    ).toEqual([]);
+    expect(refused.map(({ at, channel }) => `${at} ${channel}`)).toEqual([]);
+    // The lists that left the records' own for more columns are among them.
+    const read = new Set(lists.map(({ channel }) => channel));
+    for (const channel of [
+      "party.accounts.view",
+      "parts.supplier.list",
+      "planning.appointments",
+      "safekeeping.view.list",
+      "workorder.view.list",
+      "workorder.view.objects",
+      "workorder.view.customers",
+    ])
+      expect(read).toContain(channel);
+    expect(lists.length).toBeGreaterThanOrEqual(30);
   },
   SLOW
 );

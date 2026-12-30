@@ -311,3 +311,43 @@ describe("the hours offered", () => {
     SLOW
   );
 });
+
+describe("the device a caller names", () => {
+  it(
+    "is of the only type there is, whatever it is called",
+    () => {
+      device("kombi", "Kombi");
+      const job = convert(create({ device: "Isıtıcı" }));
+      expect(
+        rowOf(world.call("asset.object:get", order(job.workOrder.id).object))
+      ).toMatchObject({ name: "Isıtıcı" });
+      // Written into another call, it is the one on record.
+      const next = create({ device: "" });
+      valueOf(
+        on("request.edit", next, {
+          name: "Elif Arslan",
+          phone: "0533 444 55 66",
+          device: "ısıtıcı",
+          description: "Yine yanmıyor",
+        })
+      );
+      expect(one(next).object?.id).toBe(order(job.workOrder.id).object);
+      expect(order(convert(next).workOrder.id).object).toBe(
+        order(job.workOrder.id).object
+      );
+    },
+    SLOW
+  );
+});
+
+it(
+  "takes the device two calls named alike from the first one's job",
+  () => {
+    device("kombi", "Kombi");
+    const [first, second] = [create(), create()];
+    const { object } = order(convert(first).workOrder.id);
+    expect(object).not.toBeNull();
+    expect(order(convert(second).workOrder.id).object).toBe(object);
+  },
+  SLOW
+);

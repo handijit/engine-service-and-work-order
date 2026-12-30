@@ -196,7 +196,7 @@ describe("sample: the frame of a program's sample data", () => {
               // coming days' appointments in turn.
               ["maintenancePlans", false],
               ["technicians", ["Kemal Usta", "Yusuf Usta"]],
-              ["appointmentNote", "Sezon değişimi randevusu (örnek)"],
+              ["appointmentNote", "Sezon değişimi (örnek)"],
             ]) as unknown as WorkshopSampleData
           ),
         },
@@ -214,10 +214,10 @@ describe("sample: the frame of a program's sample data", () => {
           )
         ).toEqual([{ n: 0 }]);
         expect(
-          untyred.read<{ note: string }>(
-            "SELECT DISTINCT note FROM scheduling_appointment WHERE deleted_at IS NULL"
+          untyred.read<{ title: string }>(
+            "SELECT DISTINCT title FROM scheduling_appointment WHERE deleted_at IS NULL"
           )
-        ).toEqual([{ note: "Sezon değişimi randevusu (örnek)" }]);
+        ).toEqual([{ title: "Sezon değişimi (örnek)" }]);
       } finally {
         untyred.close();
       }

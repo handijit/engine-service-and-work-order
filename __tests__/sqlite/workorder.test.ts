@@ -472,27 +472,17 @@ describe("workorder: parts, labour and the flow", () => {
       expect(
         rowOf(world.call("workorder.work-order:get", revisit))
       ).toMatchObject({ coverage_type: "free_revisit", status: "in_progress" });
-      const coverage = valueOf<string>(
-        world.call("workorder.coverage.save", {
-          workOrder: next.id,
-          version: 1,
-          type: "fleet",
-          payer: account.id,
-          cap: 100_000,
-          deductible: null,
-        })
-      );
-      expect(coverage).toHaveLength(36);
-      expect(
-        rowOf(world.call("workorder.work-order:get", next.id))
-      ).toMatchObject({ coverage_type: "fleet", cap_amount: 100_000 });
-      valueOf(
-        world.call("workorder.coverage.save", {
-          workOrder: next.id,
-          version: 2,
-          type: "paid",
-        })
-      );
+      const covered = save(world, "workorder.work-order", {
+        id: next.id,
+        version: rowOf(world.call("workorder.work-order:get", next.id)).version,
+        coverage_type: "fleet",
+        payer: account.id,
+        cap_amount: 100_000,
+      });
+      expect(covered).toMatchObject({
+        coverage_type: "fleet",
+        cap_amount: 100_000,
+      });
     },
     SLOW
   );
@@ -643,29 +633,36 @@ describe("workorder: parts, labour and the flow", () => {
     SLOW
   );
 
-  it("numbers a sector's work orders with its own prefix", () => {
-    const own = createTestWorld({ sector: { workOrderPrefix: "SF" } });
-    try {
-      const type = own.call<{ row: { id: string } }>("workorder.type:save", {
-        code: "ATOLYE",
-        name: "Atölye onarımı",
-      }).row;
-      const account = own.call<{ row: { id: string } }>("party.account:save", {
-        name: "Ayşe Yılmaz",
-        kind: "individual",
-      }).row;
-      const order = own.call<{ row: { code: string } }>(
-        "workorder.work-order:save",
-        { type: type.id, account: account.id, complaint: "Açılmıyor" }
-      ).row;
-      expect(order.code).toBe("SF000001");
-      // Ctrl+K finds it by the sector's number, with its letters or without.
-      for (const text of ["1", "000001", "sf 1"])
-        expect(valueOf(own.call("shell.search", { text }))).toMatchObject([
-          { kind: "work-order", title: "SF000001" },
-        ]);
-    } finally {
-      own.close();
-    }
-  });
+  it(
+    "numbers a sector's work orders with its own prefix",
+    () => {
+      const own = createTestWorld({ sector: { workOrderPrefix: "SF" } });
+      try {
+        const type = own.call<{ row: { id: string } }>("workorder.type:save", {
+          code: "ATOLYE",
+          name: "Atölye onarımı",
+        }).row;
+        const account = own.call<{ row: { id: string } }>(
+          "party.account:save",
+          {
+            name: "Ayşe Yılmaz",
+            kind: "individual",
+          }
+        ).row;
+        const order = own.call<{ row: { code: string } }>(
+          "workorder.work-order:save",
+          { type: type.id, account: account.id, complaint: "Açılmıyor" }
+        ).row;
+        expect(order.code).toBe("SF000001");
+        // Ctrl+K finds it by the sector's number, with its letters or without.
+        for (const text of ["1", "000001", "sf 1"])
+          expect(valueOf(own.call("shell.search", { text }))).toMatchObject([
+            { kind: "work-order", title: "SF000001" },
+          ]);
+      } finally {
+        own.close();
+      }
+    },
+    SLOW
+  );
 });

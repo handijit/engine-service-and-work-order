@@ -4,9 +4,11 @@ import { findsText } from "@handijitcom/engine-service-and-work-order";
 import { addDays } from "@handijitcom/date";
 import { formatLira } from "@handijitcom/tr";
 import {
+  breakdownRows,
   commercialDocumentLiveData,
   commercialDocumentPrintData,
   commercialDocumentTemplates,
+  documentRecordLines,
   untaxedLines,
 } from "@handijitcom/domain-commercial-document";
 import type {
@@ -35,6 +37,7 @@ import type {
 } from "@handijitcom/engine-kit";
 import {
   ACCOUNT_STATEMENT_TEMPLATE,
+  SUPPLIER_STATEMENT_TEMPLATE,
   DOCUMENT_SERIES,
   INVOICE,
   PROFORMA_TEMPLATE,
@@ -53,6 +56,7 @@ import { searchClause } from "@handijitcom/engine-kit/sqlite";
 import { toReportTables } from "@handijitcom/report";
 import { z } from "zod";
 
+import { OBJECT_NAME_SQL } from "../object-name";
 import {
   COLLECTED_SQL,
   documentRecordOps,
@@ -60,6 +64,7 @@ import {
   ensureSeries,
   requiredDocument,
   searchedDocuments,
+  spacedPlate,
   STANDS_SQL,
 } from "../documents";
 import { createDebts, SALES_INVOICE } from "../debt";
@@ -75,6 +80,7 @@ import {
 } from "../operation";
 import { SERVICE_TABLE } from "../schema";
 import type { ModuleOps } from "../operation";
+import type { PackagePort } from "./packages";
 import { isOnPaper, placeOf } from "../labour";
 import { discountRatesOf, orderAmounts } from "../order-amount";
 import { splitPayers } from "../payer-split";
@@ -101,7 +107,15 @@ import { pastJobs } from "../past-jobs";
 const id = z.string().min(1);
 const version = z.number().int().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** What a list of papers and its totals are asked with. */
+const DAYS_ASKED = {
+  search: z.string().max(100).optional(),
+  from: day.optional(),
+  to: day.optional(),
+};
 const kurus = z.number().int().min(0);
+/** Only the till's movements, the bank's or the card machine's. */
+const TILL_KIND = z.enum(["cash", "bank", "pos"]).optional();
 
 /** A work order line's polymorphic type: an invoice line's origin. */
 const LINE_TYPE = "workorder.line";
@@ -242,10 +256,10 @@ const dayText = (value: string): string => value.split("-").reverse().join(".");
  */
 const PERIOD_REPORT = defineReport({
   id: "service.period-report",
-  title: "Dönem servis dökümü",
+  title: "Servis dökümü",
   source: (values: FilterValues) => ({
     // By the day each job ended; one opened again goes back out on the day it was.
-    sql: `SELECT f.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object_code, COALESCE(o.name, '') AS object_name,
+    sql: `SELECT f.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object_code, ${OBJECT_NAME_SQL} AS object_name,
         w.code AS code, f.day AS completed_on, t.name AS type_name,
         ${doneWorkSql("w")} AS work_done, f.labour_net AS labour_net, f.part_net AS part_net,
         f.net AS net, f.vat AS vat, f.gross AS gross
@@ -282,7 +296,7 @@ const PERIOD_REPORT = defineReport({
     { key: "gross", label: "Toplam", kind: "money", total: "sum" },
   ],
   filters: [
-    { key: "account", label: "Hesap", type: "text" },
+    { key: "account", label: "Müşteri", type: "text" },
     { key: "from", label: "İlk gün", type: "date" },
     { key: "to", label: "Son gün", type: "date" },
   ],
@@ -513,11 +527,19 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     account: string,
     params: Readonly<Record<string, unknown>>
   ) => {
+    // A side left open is the customer's first job or today: the paper says the days it covers.
+    const first = db
+      .prepare(
+        `SELECT MIN(day) AS day FROM service_job_finish
+          WHERE deleted_at IS NULL AND (account_id = ?1 OR payer_account_id = ?1)`
+      )
+      .get(account) as { day: string | null };
+    const to = params.to ?? world.today();
     const values = {
       account,
-      from: params.from,
-      to: params.to,
-    } as FilterValues;
+      from: params.from ?? first.day ?? to,
+      to,
+    } as unknown as FilterValues;
     return {
       values,
       reading: readReport(
@@ -561,10 +583,8 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           {
             company,
             purpose: receiptPurpose(movementId),
-            partyPhone:
-              partyAccountId === null
-                ? null
-                : namedAccount(world, partyAccountId).phone,
+            // A receipt is of a customer's money: what came from no one has none.
+            partyPhone: namedAccount(world, partyAccountId as string).phone,
           }
         );
         // The receipt names who signs it.
@@ -585,13 +605,17 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       layouts: { A4: commercialDocumentTemplates().invoice },
       data: (invoiceId, company) => {
         const invoice = requiredInvoice(invoiceId);
-        const order = jobOf(invoice);
+        // Its job stands in "Ne için" as the invoice wrote it: the paper stays the same when the
+        // job or its vehicle is deleted, or the plate changes.
+        const written = jobInNote(invoice.note);
+        const order = written === null ? jobOf(invoice) : null;
         return commercialDocumentPrintData(
-          // Its job stands in "Ne için": the note that says it once more is left out.
-          order !== null && invoice.note === orderNote(order)
-            ? { ...invoice, note: null }
-            : invoice,
-          { company, purpose: order === null ? "" : purposeOf(order) }
+          written === null ? invoice : { ...invoice, note: written.rest },
+          {
+            company,
+            purpose:
+              written?.purpose ?? (order === null ? "" : purposeOf(order)),
+          }
         );
       },
       frozen: (invoiceId) => requiredInvoice(invoiceId).finalizedAt !== null,
@@ -638,6 +662,16 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         return debts.statementTable(accountId, params);
       },
     });
+    world.registry.outputs.set("supplier-statement", {
+      code: "supplier-statement",
+      module: "parts",
+      layouts: { A4: SUPPLIER_STATEMENT_TEMPLATE },
+      data: (accountId, company, params) => ({
+        company,
+        ...debts.supplierData(accountId, customerOf(accountId), params),
+      }),
+      excel: (accountId, params) => debts.supplierTable(accountId, params),
+    });
     world.registry.outputs.set("cash-close", {
       code: "cash-close",
       module: "billing",
@@ -663,7 +697,10 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             rows: [...reading.pages()].flat(),
             total: reading.total,
             totals: reading.totals,
-            filters: { values },
+            // The paper names the customer; its id is nobody's to read.
+            filters: {
+              values: { ...values, account: customerOf(account).name },
+            },
             company,
             printedAt: world.engine.context.now(),
           })
@@ -843,8 +880,15 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     const coverage = workOrders.getCoverage({
       workOrderId: order.id,
     }) as WorkOrderCoverage;
-    const lines = workOrders
-      .listLines({ workOrderId: order.id })
+    const listed = workOrders.listLines({ workOrderId: order.id });
+    const inPackage = (world.registry.packages.port as PackagePort).included(
+      listed.map(({ id: lineId }) => lineId)
+    );
+    const lines = listed
+      // A part whose price is in its package's has no line of its own on the invoice.
+      .filter(
+        (line) => !(inPackage.has(line.id) && (line.unitPrice as number) === 0)
+      )
       // A labour kept for its staff member alone is no work to charge.
       .filter((line) => isOnPaper(world, line));
     const places = new Map(lines.map((line) => [line.id, placeOf(line)]));
@@ -950,6 +994,24 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
       return draft;
     });
   };
+  /** The job an invoice's note names (`orderNote`), as "Ne için" says it, and the note's rest. */
+  const jobInNote = (
+    note: string | null
+  ): { purpose: string; rest: string | null } | null => {
+    const term = `${world.term("workOrder")} `;
+    if (note === null || !note.startsWith(term)) return null;
+    const payer = world.texts.invoicePayer.replace("{name}", "");
+    const [job, rest] = note.split(` · ${payer}`);
+    const read = /^(\S+)(?: · [^:]+: ([^(]+?)(?: \(.*\))?)?$/u.exec(
+      (job as string).slice(term.length)
+    );
+    if (read === null) return null;
+    const [, code, object] = read;
+    return {
+      purpose: [object, code].filter(Boolean).join(" · "),
+      rest: rest === undefined ? null : `${payer}${rest}`,
+    };
+  };
   /** e-Fatura or e-Arşiv by the customer, each from its own series (ORTAK §13). */
   const issueDraft = (
     draft: { id: string; version: number },
@@ -1038,12 +1100,17 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
         invoice.isInParts === 0 || Number(debts.invoiceOpen(invoice)) > 0
     );
   };
+  /** Whether a row stands on one of the days asked for. */
+  const isOnDays =
+    ({ from = "", to = "9999" }: { from?: string; to?: string }) =>
+    ({ date }: { readonly date: string }): boolean =>
+      date >= from && date <= to;
   /** The jobs handed over without an invoice whose customer still owes, the newest first. */
   const unpaidJobs = (search: string | undefined) => {
     const found = searchClause(
       `customfield_fold(w.code || ' ' || c.name || ' ' || COALESCE(j.code, '') || ' '
         || COALESCE(service_object_code(j.id, j.code), ''))`,
-      search ?? ""
+      spacedPlate(search ?? "")
     );
     return db
       .prepare(
@@ -1069,7 +1136,71 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
            ${found.sql === "" ? "" : `AND (${found.sql})`}
          GROUP BY w.id, m.account_id ORDER BY date DESC, w.code_key DESC`
       )
-      .all(...found.params) as { id: string; date: string }[];
+      .all(...found.params) as {
+      id: string;
+      date: string;
+      payable: number;
+      open_amount: number;
+    }[];
+  };
+
+  /** The movements of the tills and the bank. */
+  const MONEY_FROM = `FROM treasury_movement m
+    JOIN treasury_account a ON a.id = m.account_id AND a.kind IN ('cash', 'bank', 'pos')`;
+  const movementsWhere = ({
+    search = "",
+    from = "",
+    to = "9999",
+    till,
+  }: {
+    readonly till?: string | undefined;
+    readonly search?: string | undefined;
+    readonly from?: string | undefined;
+    readonly to?: string | undefined;
+  }) => {
+    const found = searchClause(
+      `customfield_fold(COALESCE(m.party_name, '') || ' ' || COALESCE(m.description, '')
+        || ' ' || COALESCE((SELECT n.name FROM party_account n WHERE n.id = m.party_account_id), ''))`,
+      spacedPlate(search)
+    );
+    return {
+      sql: `m.deleted_at IS NULL AND m.date >= ? AND m.date <= ?
+        ${till === undefined ? "" : "AND a.kind = ?"}
+        ${found.sql === "" ? "" : `AND (${found.sql})`}`,
+      params: [
+        from,
+        to,
+        ...(till === undefined ? [] : [till]),
+        ...found.params,
+      ],
+    };
+  };
+  /** What the account of each of these movements held once it was written, by movement. */
+  const balancesAfter = (
+    rows: readonly { readonly id: string; readonly date: string }[]
+  ): ReadonlyMap<string, number> => {
+    // The rows run from the newest to the oldest: only their days are gone through one by one.
+    const newest = rows[0]?.date ?? "";
+    const oldest = rows.at(-1)?.date ?? "";
+    return new Map(
+      (
+        db
+          .prepare(
+            `WITH earlier AS (SELECT account_id, SUM(amount) AS held FROM treasury_movement
+                WHERE deleted_at IS NULL AND date < ?1 GROUP BY account_id),
+              each AS (SELECT id, account_id, SUM(amount) OVER (PARTITION BY account_id
+                  ORDER BY date, created_at, id ROWS UNBOUNDED PRECEDING) AS moved
+                FROM treasury_movement WHERE deleted_at IS NULL AND date BETWEEN ?1 AND ?2)
+             SELECT each.id AS id, moved + COALESCE(earlier.held, 0) AS held
+               FROM each LEFT JOIN earlier ON earlier.account_id = each.account_id
+              WHERE each.id IN (SELECT value FROM json_each(?3))`
+          )
+          .all(oldest, newest, JSON.stringify(rows.map(({ id }) => id))) as {
+          id: string;
+          held: number;
+        }[]
+      ).map(({ id, held }) => [id, held])
+    );
   };
 
   const handwritten = operationTable(world, "billing", {
@@ -1104,6 +1235,21 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           account,
           name: namedAccount(world, account).name,
         }));
+      },
+    }),
+    // What an invoice is of, as its paper lists it, and what stands between the lines and the
+    // subtotal (a discount): the invoice's page.
+    "billing.invoice.lines": operation({
+      input: z.object({ invoice: id }),
+      run: ({ invoice: invoiceId }) => {
+        const invoice = requiredInvoice(invoiceId);
+        const before = breakdownRows(invoice).filter(
+          ({ kind }) => kind === "lines" || kind === "discount"
+        );
+        return {
+          lines: documentRecordLines(invoice),
+          before: before.length === 1 ? [] : before,
+        };
       },
     }),
     // The lines without VAT of the invoices still to be issued: whether their form asks why.
@@ -1398,14 +1544,18 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     // Ödenmemiş: what is owed of a job that is over, by its invoice, else by the job itself.
     "billing.unpaid": operation({
       input: z.object({
-        search: z.string().max(100).optional(),
+        ...DAYS_ASKED,
         offset: z.number().int().min(0).default(0),
         limit: z.number().int().min(1).max(1000).default(200),
       }),
-      run: ({ search, offset, limit }) => {
+      run: ({ offset, limit, ...asked }) => {
         const all = [
-          ...unpaidInvoices(search).map((row) => ({ row, isJob: false })),
-          ...unpaidJobs(search).map((row) => ({ row, isJob: true })),
+          ...unpaidInvoices(asked.search)
+            .filter(isOnDays(asked))
+            .map((row) => ({ row, isJob: false })),
+          ...unpaidJobs(asked.search)
+            .filter(isOnDays(asked))
+            .map((row) => ({ row, isJob: true })),
         ].sort((one, two) => two.row.date.localeCompare(one.row.date));
         return {
           rows: all
@@ -1414,6 +1564,53 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
               isJob ? row : invoiceRow(requiredInvoice(row.id))
             ),
           total: all.length,
+        };
+      },
+    }),
+    // What the unpaid lists come to: how many, their amounts and what is left of them.
+    "billing.unpaidTotals": operation({
+      input: z.object(DAYS_ASKED),
+      run: (asked) => {
+        const rows = [
+          ...unpaidInvoices(asked.search)
+            .filter(isOnDays(asked))
+            .map((row) => ({
+              payable: row.payable,
+              open: Number(debts.invoiceOpen(row)),
+            })),
+          ...unpaidJobs(asked.search)
+            .filter(isOnDays(asked))
+            .map((row) => ({ payable: row.payable, open: row.open_amount })),
+        ];
+        return {
+          count: rows.length,
+          amount: rows.reduce((sum, { payable }) => sum + payable, 0),
+          open: rows.reduce((sum, { open }) => sum + open, 0),
+        };
+      },
+    }),
+    // The issued invoices of the days: how many, their amounts and what is left of them.
+    "billing.invoiceTotals": operation({
+      input: z.object(DAYS_ASKED),
+      run: ({ search, from, to }) => {
+        const found = searchedDocuments(db, search);
+        const { count, amount } = db
+          .prepare(
+            `SELECT COUNT(*) AS count, COALESCE(SUM(d.payable_amount), 0) AS amount
+               FROM commercialdocument_document d
+              WHERE d.type = '${SALES_INVOICE}' AND ${STANDS_SQL}
+                AND d.date >= ? AND d.date <= ? ${found.sql}`
+          )
+          .get(from ?? "", to ?? "9999", ...found.params) as {
+          count: number;
+          amount: number;
+        };
+        return {
+          count,
+          amount,
+          open: unpaidInvoices(search)
+            .filter(isOnDays({ from, to }))
+            .reduce((sum, row) => sum + Number(debts.invoiceOpen(row)), 0),
         };
       },
     }),
@@ -1461,7 +1658,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             ...figuresOf(row.accountId),
             account: row.accountId,
             name: row.name,
-            phone: phones.get(row.accountId) ?? "",
+            phone: phones.get(row.accountId) as string,
             balance: row.balance,
             oldestOpenDate: row.oldestOpenDate,
             dueDate: row.dueDate,
@@ -1671,55 +1868,47 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     "billing.movements": operation({
       input: z
         .object({
-          from: day.optional(),
-          to: day.optional(),
-          search: z.string().max(100).optional(),
-          offset: z.number().int().min(0).optional(),
-          limit: z.number().int().min(1).max(1000).optional(),
+          ...DAYS_ASKED,
+          till: TILL_KIND,
+          offset: z.number().int().min(0).default(0),
+          limit: z.number().int().min(1).max(1000).default(300),
         })
-        .optional(),
-      run: (input) => {
-        const from = input?.from ?? null;
-        const to = input?.to ?? null;
-        const found = searchClause(
-          "customfield_fold(COALESCE(m.party_name, '') || ' ' || COALESCE(m.description, ''))",
-          input?.search ?? ""
-        );
-        const where = `m.deleted_at IS NULL AND a.kind IN ('cash', 'bank', 'pos')
-          AND (? IS NULL OR m.date >= ?) AND (? IS NULL OR m.date <= ?)
-          ${found.sql === "" ? "" : `AND (${found.sql})`}`;
-        const params = [from, from, to, to, ...found.params];
-        const total = (
-          db
-            .prepare(
-              `SELECT COUNT(*) AS n FROM treasury_movement m
-                 JOIN treasury_account a ON a.id = m.account_id WHERE ${where}`
-            )
-            .get(...params) as { n: number }
-        ).n;
+        .prefault({}),
+      run: ({ offset, limit, ...asked }) => {
+        const where = movementsWhere(asked);
+        const { total } = db
+          .prepare(`SELECT COUNT(*) AS total ${MONEY_FROM} WHERE ${where.sql}`)
+          .get(...where.params) as { total: number };
         const rows = db
           .prepare(
             `SELECT m.id AS id, m.date AS date, a.name AS account, a.kind AS accountKind,
                m.kind AS kind, m.amount AS amount, m.method AS method,
                COALESCE(m.first_amount - m.amount, 0) AS removed,
-               COALESCE(m.party_name, '') AS party, COALESCE(m.description, '') AS description,
+               COALESCE(NULLIF(m.party_name, ''), c.name, '') AS party, c.id AS customerId,
+               COALESCE(m.description, '') AS description,
                COALESCE(m.category, '') AS category, m.reversal_of IS NOT NULL AS isReversal,
                m.document_ref_type IS 'treasury.movement' AS isPaymentCancel,
                m.reversed_by IS NOT NULL AS isReversed,
                m.source_type IS '${TILL_ENTRY}' AS isTillEntry
-             FROM treasury_movement m JOIN treasury_account a ON a.id = m.account_id
-             WHERE ${where}
+             ${MONEY_FROM} LEFT JOIN party_account c ON c.id = m.party_account_id
+               AND c.deleted_at IS NULL
+             WHERE ${where.sql}
              ORDER BY m.date DESC, m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`
           )
-          .all(...params, input?.limit ?? 300, input?.offset ?? 0) as {
+          .all(...where.params, limit, offset) as {
+          id: string;
+          date: string;
           isReversal: number;
           isReversed: number;
           isPaymentCancel: number;
           isTillEntry: number;
         }[];
+        const held = balancesAfter(rows);
         return {
           rows: rows.map((row) => ({
             ...row,
+            // What its till or bank held after it, whatever is searched for.
+            balance: held.get(row.id) as number,
             isReversal: row.isReversal === 1,
             isReversed: row.isReversed === 1,
             // A payment taken back after its till day closed is written as a refund.
@@ -1728,6 +1917,27 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
           })),
           total,
         };
+      },
+    }),
+    // What came in and went out over the days asked for.
+    "billing.movementTotals": operation({
+      input: z.object({
+        ...DAYS_ASKED,
+        till: TILL_KIND,
+        /** Only what came to the business and left it: no opening, transfer or cancelled money. */
+        isReal: z.boolean().default(false),
+      }),
+      run: ({ isReal, ...asked }) => {
+        const where = movementsWhere(asked);
+        return db
+          .prepare(
+            `SELECT COUNT(*) AS count,
+               COALESCE(SUM(CASE WHEN m.amount > 0 THEN m.amount END), 0) AS "in",
+               COALESCE(-SUM(CASE WHEN m.amount < 0 THEN m.amount END), 0) AS out
+             ${MONEY_FROM} WHERE ${where.sql}
+               ${isReal ? "AND m.kind NOT IN ('opening', 'transfer') AND m.reversed_by IS NULL AND m.reversal_of IS NULL" : ""}`
+          )
+          .get(...where.params) as { count: number; in: number; out: number };
       },
     }),
   });

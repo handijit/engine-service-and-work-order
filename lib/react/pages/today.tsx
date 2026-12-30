@@ -132,8 +132,8 @@ const TodayPage = (): ReactElement => {
       ? [
           {
             id: "racks",
-            label: "Raf düzeninizi tanımlayın",
-            hint: `${profile.labels?.storage ?? term("custody.plural")} > Raf düzeni: bloklar, raflar ve gözler.`,
+            label: "Raflarınızı tanımlayın",
+            hint: `${profile.labels?.storage ?? term("custody.plural")} > Raf ve kurallar: bloklar, raflar ve gözler.`,
             isDone: (load.data?.data.storage?.bins ?? 0) > 0,
             onSelect: () =>
               navigation.navigate({ view: "storage", tab: "racks" }),
@@ -274,12 +274,12 @@ const TodayPage = (): ReactElement => {
                 meta: [
                   row.work ?? "",
                   sinceText(row.openedOn, isFieldProgram(profile)),
-                  row.total === null || row.total === 0
-                    ? ""
-                    : formatMoney(row.total),
                 ]
                   .filter(Boolean)
                   .join(" · "),
+                ...(row.total === null || row.total === 0
+                  ? {}
+                  : { amount: formatMoney(row.total) }),
                 status: workOrderStatus(row.status, term, row.flow),
                 onOpen: () =>
                   navigation.navigate({ view: "work-order", id: row.id }),
@@ -289,8 +289,7 @@ const TodayPage = (): ReactElement => {
       {...(isStorage
         ? {}
         : {
-            onShowAll: () =>
-              navigation.navigate({ view: "work-orders", tab: "all" }),
+            onShowAll: () => navigation.navigate({ view: "work-orders" }),
           })}
       emptyNextUp={{
         text: isStorage

@@ -4,7 +4,7 @@ import {
   NewRecordPage,
 } from "@handijitcom/app-kit/react";
 import { intakeOf } from "@handijitcom/engine-service-and-work-order";
-import { Alert, Field, Combobox, toast } from "@handijitcom/ui";
+import { Alert, Combobox, Field, MoneyInput, toast } from "@handijitcom/ui";
 import type { ReactElement, ReactNode } from "react";
 import { useRef, useState } from "react";
 
@@ -15,8 +15,8 @@ import { IntakeCells } from "./intake-cells";
 import { useIntakeObject } from "./intake-object";
 import { usePastDays } from "../past-days";
 import { useIntakePhotos } from "./intake-photos";
-import { fieldsOf, setCells, setProblem, tireOf } from "./storage-item";
-import type { SetFields } from "./storage-item";
+import { fieldsOf, setCells, setProblem, tireOf } from "./set-fields";
+import type { SetFields } from "./set-fields";
 import { setText } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
 
@@ -75,6 +75,8 @@ const TyreIntakeWizard = ({
   const written = useRef<{ id: string; label: string } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [isAsked, setAsked] = useState(false);
+  /** "Saklama ücreti": written on the owner's account with the set. */
+  const [fee, setFee] = useState<number | null>(null);
   const past = usePastDays({
     label: "Kabul tarihi",
     isReadOnly: received !== null,
@@ -120,6 +122,7 @@ const TyreIntakeWizard = ({
             description: [tire.size, tire.brand].filter(Boolean).join(" "),
             tire,
             ...(bin === null ? {} : { bin }),
+            fee: fee ?? 0,
             ...past.days,
           }
         );
@@ -180,7 +183,7 @@ const TyreIntakeWizard = ({
       isDirty={
         photos.isUnsaved ||
         (received === null
-          ? isTouched || past.isTouched || fields !== blank
+          ? isTouched || past.isTouched || fields !== blank || fee !== null
           : fields !== kept)
       }
       onSave={done}
@@ -227,6 +230,26 @@ const TyreIntakeWizard = ({
                         emptyMessage: "Bu kodla boş göz yok.",
                         clearLabel: "Seçimi kaldır",
                       }}
+                    />
+                  )}
+                </Field>
+              ),
+            },
+            {
+              key: "fee",
+              node: (
+                <Field
+                  label="Saklama ücreti"
+                  hint="Müşterinin borcuna yazılır; almıyorsanız boş bırakın."
+                >
+                  {(props) => (
+                    <MoneyInput
+                      {...props}
+                      minorDigits={2}
+                      currency="TL"
+                      value={fee}
+                      readOnly={received !== null}
+                      onChange={setFee}
                     />
                   )}
                 </Field>

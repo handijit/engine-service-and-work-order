@@ -32,6 +32,9 @@ import { deliver, save, setLabour, SLOW, valueOf } from "./support/world";
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({
@@ -428,6 +431,61 @@ describe("Saha dönüşü", () => {
     },
     SLOW
   );
+
+  it(
+    "writes only the jobs whose outcome was said, one nobody was home for on its next day",
+    async () => {
+      const { id: type } = save(world, "workorder.type", {
+        code: "SAHA",
+        name: "Saha",
+        flow: "field",
+      });
+      const usta = save(world, "planning.resource", {
+        name: "Hasan",
+        employee: save(world, "staff.employee", { name: "Hasan Usta" }).id,
+      }).id;
+      const orders = ["Ayşe Yılmaz", "Ali Şahin"].map((name, index) => {
+        const order = save(world, "workorder.work-order", {
+          type,
+          account: customer(name),
+        }).id;
+        valueOf(
+          world.call("planning.assign", {
+            workOrder: order,
+            resources: [usta],
+            startsAt: `2026-12-14T1${index}:00`,
+            durationMin: 60,
+          })
+        );
+        return order;
+      });
+      await show(<DayPlanPage tab="return" />);
+      const saves = () =>
+        asked.filter(({ channel }) => channel === "field.return.save");
+      const save_ = () =>
+        click(screen.getByRole("button", { name: "Saha dönüşünü kaydet" }));
+      const [first] = await screen.findAllByRole("combobox", {
+        name: /sonucu/u,
+      });
+      // Nothing is said of a job by itself.
+      await save_();
+      expect(saves()).toHaveLength(0);
+      await click(first as HTMLElement);
+      await click(
+        await screen.findByRole("option", { name: "Evde yoktu, yapılmadı" })
+      );
+      expect(
+        screen.getByLabelText<HTMLInputElement>("Yeniden gidilecek gün").value
+      ).toBe("2026-12-15");
+      await save_();
+      await rest();
+      expect(saves()).toHaveLength(1);
+      expect(saves()[0]?.input).toMatchObject({
+        rows: [{ workOrder: orders[0], outcome: "skip", next: "2026-12-15" }],
+      });
+    },
+    SLOW
+  );
 });
 
 describe("Ayarlar", () => {
@@ -571,7 +629,9 @@ describe("a form whose read is on its way or failed", () => {
           onCounted={vi.fn()}
         />
       );
-      await click(await screen.findByRole("button", { name: /Tahakkuk et/u }));
+      await click(
+        await screen.findByRole("button", { name: /Bedelleri borca yaz/u })
+      );
       await rest();
       holds("contract.accrual.preview");
       await pick(/^Ay/u, /Ocak 2027/u);
@@ -612,14 +672,32 @@ describe("a form whose read is on its way or failed", () => {
         <InvoiceDialog workOrder={order} onClose={vi.fn()} onIssued={vi.fn()} />
       );
       await pick(/^Fatura alıcısı/u, /Burak/u);
-      const field = (): HTMLElement =>
+      const field = (): HTMLInputElement =>
         screen.getByRole("combobox", { name: /^Fatura alıcısı/u });
-      await click(field());
-      fireEvent.change(screen.getByPlaceholderText(/Ad ya da telefon/u), {
-        target: { value: "Ayşe" },
-      });
-      await act(() => new Promise((done) => setTimeout(done, 600)));
-      expect(field().textContent).toContain("Burak Demir");
+      const type = async (value: string): Promise<void> => {
+        await act(async () => {
+          field().focus();
+          await Promise.resolve();
+        });
+        await click(field());
+        fireEvent.change(field(), { target: { value } });
+        await act(() => new Promise((done) => setTimeout(done, 600)));
+        await act(async () => {
+          field().blur();
+          await Promise.resolve();
+        });
+      };
+      expect(field().value).toBe("Burak Demir");
+      // The one customer the words find is the one it is made out to.
+      await type("Ayşe");
+      await waitFor(() => expect(field().value).toBe("Ayşe Yılmaz"));
+      // Nobody of that name: no invoice goes to the one chosen before it.
+      await type("Zeynep");
+      await waitFor(() =>
+        expect(field().getAttribute("aria-invalid")).toBe("true")
+      );
+      await enter();
+      expect(sent("billing.invoice.issueWorkOrder")).toEqual([]);
     },
     SLOW
   );
@@ -661,9 +739,11 @@ describe("a form whose read is on its way or failed", () => {
       expect(screen.queryByRole("combobox", { name: CODE })).toBeNull();
       await click(screen.getByRole("checkbox", { name: "Fatura kes" }));
       await rest();
-      const code = screen.getByRole("combobox", { name: CODE });
+      const code = screen.getByRole<HTMLInputElement>("combobox", {
+        name: CODE,
+      });
       // None is suggested.
-      expect(code.textContent).toContain("Seçin");
+      expect(code.value).toBe("");
       await enter();
       expect(sent("workorder.deliver")).toEqual([]);
       expect(within(dialog()).getByText(/istisna kodunu seçin/u)).toBeTruthy();

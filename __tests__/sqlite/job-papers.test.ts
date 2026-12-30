@@ -109,6 +109,17 @@ describe("a job's papers", () => {
       expect(textOf("field-form", job)).not.toContain("2.200,00");
       const { invoices } = deliver(world, job, { invoice: true });
       says(textOf("invoice", invoices[0] as string), "Genel toplam 2.200,00");
+      // The invoice's page lists the same rows; with no discount nothing stands before the subtotal.
+      const page = valueOf<{
+        lines: { description: string; amount: number }[];
+        before: unknown[];
+      }>(world.call("billing.invoice.lines", { invoice: invoices[0] }));
+      expect(page.before).toEqual([]);
+      expect(page.lines.reduce((sum, { amount }) => sum + amount, 0)).toBe(
+        220_000
+      );
+      for (const { description } of page.lines)
+        expect(textOf("invoice", invoices[0] as string)).toContain(description);
       for (const layout of ["A4", "A5", "receipt-80"]) {
         const slip = textOf("delivery-receipt", job, { layout });
         says(slip, "Toplam 2.200,00");

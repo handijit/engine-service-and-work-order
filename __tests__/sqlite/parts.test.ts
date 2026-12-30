@@ -111,26 +111,6 @@ describe("parts: the purchase order list's order", () => {
 
 describe("parts: waits, purchase orders and goods receipts", () => {
   it(
-    "opens a wait by hand for a line that holds its stock, and opens none by itself",
-    () => {
-      const card = partCard(world, "P9");
-      orderAndReceive(world, [
-        { supplier: supplier.id, product: card.id, quantity: 10_000 },
-      ]);
-      const line = partLine(world, order.id, card.id, 10_000);
-      expect(world.read("SELECT id FROM service_part_wait")).toEqual([]);
-      const wait = valueOf<string>(
-        world.call("parts.wait.update", { line, reason: "Özel sipariş" })
-      );
-      expect(rowOf(world.call("parts.wait:get", wait))).toMatchObject({
-        status: "to_order",
-        wait_reason: "Özel sipariş",
-      });
-    },
-    SLOW
-  );
-
-  it(
     "writes a unit of its own on the order's Excel as it is",
     () => {
       const card = partCard(world, "P7");
@@ -160,46 +140,28 @@ describe("parts: waits, purchase orders and goods receipts", () => {
   );
 
   it(
-    "keeps a line's wait as a record and as an operation",
+    "keeps a line's wait as a record",
     () => {
       const card = partCard(world, "P1");
       const line = partLine(world, order.id, card.id, 10_000);
-      const own = valueOf<string>(
-        world.call("workorder.line.add", {
-          workOrder: order.id,
-          description: "Müşterinin getirdiği parça",
-          quantity: 10_000,
-          unitPrice: 100,
-          vatRate: 2000,
-        })
-      );
-      expect(
-        refusalOf(world.call("parts.wait.update", { line: own }))
-      ).toMatchObject({ code: "WRONG_STATUS", reason: "lineNotStocked" });
-      expect(
-        refusalOf(world.call("parts.wait.update", { line: MISSING }))
-      ).toMatchObject({ code: "NOT_FOUND", reason: "lineNotFound" });
       // The short line's wait opened by itself, to order.
       const [opened] = world.read<{ id: string; status: string }>(
         "SELECT id, status FROM service_part_wait"
       );
       expect(opened?.status).toBe("to_order");
-      const waitId = valueOf<string>(
-        world.call("parts.wait.update", {
-          line,
-          version: rowOf(world.call("parts.wait:get", opened?.id)).version,
-          supplier: supplier.id,
-          reason: "Bayide yok",
-        })
-      );
-      expect(waitId).toBe(opened?.id);
-      expect(
-        refusalOf(world.call("parts.wait.update", { line, status: "ordered" }))
-      ).toMatchObject({ code: "INVALID", reason: "versionRequired" });
+      const waitId = opened?.id as string;
+      const change = (fields: object): Row =>
+        save(world, "parts.wait", {
+          id: waitId,
+          version: rowOf(world.call("parts.wait:get", waitId)).version,
+          ...fields,
+        });
+      change({ supplier: supplier.id, wait_reason: "Bayide yok" });
       // "Sipariş edilecek" groups by the wait's supplier.
       expect(valueOf(world.call("parts.toOrder.list", {}))).toEqual([
         {
           supplier: supplier.id,
+          name: "Yedek Parça A",
           lines: [
             expect.objectContaining({
               line,
@@ -224,14 +186,7 @@ describe("parts: waits, purchase orders and goods receipts", () => {
         wait_reason: null,
       });
       expect(moved).toMatchObject({ status: "in_transit", wait_reason: null });
-      const arrived = valueOf<string>(
-        world.call("parts.wait.update", {
-          line,
-          version: moved.version,
-          status: "arrived",
-        })
-      );
-      expect(rowOf(world.call("parts.wait:get", arrived)).arrived_at).toMatch(
+      expect(change({ status: "arrived" }).arrived_at).toMatch(
         /^2026-11-12T09:00/
       );
       expect(
@@ -246,14 +201,7 @@ describe("parts: waits, purchase orders and goods receipts", () => {
         (world.call("parts.wait:get", MISSING) as { ok: boolean }).ok
       ).toBe(false);
       // An order by the line, with no delivery day; the line's wait follows it.
-      const before = rowOf(world.call("parts.wait:get", waitId));
-      valueOf(
-        world.call("parts.wait.update", {
-          line,
-          version: before.version,
-          status: "to_order",
-        })
-      );
+      change({ status: "to_order" });
       const [drafted] = valueOf<string[]>(
         world.call("parts.purchaseOrder.draft", {
           items: [{ supplier: supplier.id, line }],
@@ -614,6 +562,65 @@ describe("parts: waits, purchase orders and goods receipts", () => {
   );
 
   it(
+    "opens a card with what is on its shelf already, once",
+    () => {
+      const card = save(world, "catalog.product", {
+        code: "P8",
+        name: "Antifriz",
+        kind: "stock",
+        unit: "adet",
+        purchase_price: 500,
+        shelf: "A1",
+        opening_stock: 40_000,
+      });
+      const onHand = (): unknown =>
+        world.read(
+          "SELECT SUM(s.quantity) AS quantity FROM stock_summary s JOIN product_variant v ON v.id = s.variant_id WHERE v.product_id = ?",
+          card.id
+        )[0];
+      expect(onHand()).toEqual({ quantity: 40_000 });
+      // Saved again it is not entered again.
+      save(world, "catalog.product", {
+        id: card.id,
+        version: card.version,
+        name: "Antifriz 3 L",
+        opening_stock: 40_000,
+      });
+      expect(onHand()).toEqual({ quantity: 40_000 });
+    },
+    SLOW
+  );
+
+  it(
+    "orders only what the shelf is short of, and the line is held once it comes",
+    () => {
+      const card = partCard(world, "P7");
+      orderAndReceive(world, [
+        { supplier: supplier.id, product: card.id, quantity: 20_000 },
+      ]);
+      const line = partLine(world, order.id, card.id, 30_000);
+      const later = partLine(world, order.id, card.id, 30_000);
+      // Two on the shelf: the first line is one short; nothing is left for the second.
+      expect(
+        valueOf<{ lines: { line: string; quantity: number }[] }[]>(
+          world.call("parts.toOrder.list")
+        ).flatMap((group) =>
+          group.lines.map((each) => [each.line, each.quantity])
+        )
+      ).toEqual([
+        [line, 10_000],
+        [later, 30_000],
+      ]);
+      orderAndReceive(world, [{ supplier: supplier.id, line }]);
+      expect(lineOf(world, order.id, line).stock).toMatchObject({
+        reserved: 30_000,
+        toOrder: false,
+      });
+    },
+    SLOW
+  );
+
+  it(
     "gives a stocked card's line no warehouse when parts is off",
     () => {
       const off = createTestWorld({
@@ -653,4 +660,44 @@ describe("parts: waits, purchase orders and goods receipts", () => {
     },
     SLOW
   );
+});
+
+it("orders a line already on a draft for all it still waits for", () => {
+  const card = partCard(world, "İKİNCİ");
+  const line = partLine(world, order.id, card.id, 20_000);
+  const draft = (): string =>
+    valueOf<string[]>(
+      world.call("parts.purchaseOrder.draft", {
+        items: [{ supplier: supplier.id, line }],
+      })
+    )[0] as string;
+  const quantityOf = (id: string): unknown =>
+    world.read(
+      "SELECT quantity FROM commercialdocument_line WHERE document_id = ?",
+      id
+    );
+  expect(quantityOf(draft())).toEqual([{ quantity: 20_000 }]);
+  expect(quantityOf(draft())).toEqual([{ quantity: 20_000 }]);
+});
+
+it("orders a line whose part is on the shelf, and says when the line is not there", () => {
+  const card = partCard(world, "RAFTA");
+  orderAndReceive(world, [
+    { supplier: supplier.id, product: card.id, quantity: 50_000 },
+  ]);
+  const line = partLine(world, order.id, card.id, 20_000);
+  const waits = () =>
+    world.read(
+      "SELECT status, supplier_account_id AS supplier FROM service_part_wait WHERE work_order_line_id = ?",
+      line
+    );
+  // It waits for nothing until it is ordered all the same.
+  expect(waits()).toEqual([]);
+  const draft = (asked: string) =>
+    world.call("parts.purchaseOrder.draft", {
+      items: [{ supplier: supplier.id, line: asked }],
+    });
+  valueOf(draft(line));
+  expect(waits()).toEqual([{ status: "to_order", supplier: supplier.id }]);
+  expect(refusalOf(draft(MISSING)).code).toBe("NOT_FOUND");
 });

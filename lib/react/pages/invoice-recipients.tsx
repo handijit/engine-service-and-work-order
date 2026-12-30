@@ -37,7 +37,9 @@ const useInvoiceQuestions = (
   readonly fields: ReactElement | null;
 } => {
   const { call } = useService();
-  const [chosen, setChosen] = useState<Readonly<Record<string, string>>>({});
+  const [chosen, setChosen] = useState<Readonly<Record<string, string | null>>>(
+    {}
+  );
   const [exemption, setExemption] = useState<string | null>(null);
   const [isChecked, setChecked] = useState(false);
   const load = useLoad(async () => {
@@ -50,25 +52,29 @@ const useInvoiceQuestions = (
   }, [workOrder, isAsked]);
   const rows = load.data?.payers ?? [];
   const untaxed = load.data?.untaxed ?? NOTHING_UNTAXED;
+  /** Whom a payer's invoice goes to: the payer until told otherwise, null while the box is emptied. */
+  const recipientOf = (payer: string): string | null =>
+    chosen[payer] === undefined ? payer : chosen[payer];
+  const isNobody = rows.some(({ account }) => recipientOf(account) === null);
   const isUnsaid = isAsked && untaxed.unsaid > 0 && exemption === null;
   return {
     answers: {
       recipients: rows.map(({ account }) => ({
         payer: account,
-        account: chosen[account] ?? account,
+        account: recipientOf(account) ?? account,
       })),
       exemption,
     },
     check: () => {
       setChecked(true);
-      return !isUnsaid;
+      return !isUnsaid && !isNobody;
     },
     load,
     fields: !isAsked ? null : (
       <>
         {rows.map((payer) => {
-          const isOther =
-            (chosen[payer.account] ?? payer.account) !== payer.account;
+          const recipient = recipientOf(payer.account);
+          const isOther = recipient !== null && recipient !== payer.account;
           return (
             <FormGridItem key={payer.account} span={12}>
               <CustomerField
@@ -77,14 +83,21 @@ const useInvoiceQuestions = (
                     ? "Fatura alıcısı"
                     : `Fatura alıcısı (${payer.name} payı)`
                 }
-                value={chosen[payer.account] ?? payer.account}
+                value={recipient}
                 // Another one chosen keeps its own name.
-                selectedName={isOther ? undefined : payer.name}
+                selectedName={
+                  recipient === payer.account ? payer.name : undefined
+                }
                 onChange={(account) =>
                   setChosen((known) => ({
                     ...known,
-                    [payer.account]: account ?? payer.account,
+                    [payer.account]: account,
                   }))
+                }
+                error={
+                  isChecked && recipient === null
+                    ? "Faturanın kime kesileceğini listeden seçin."
+                    : undefined
                 }
               />
               {isOther ? (

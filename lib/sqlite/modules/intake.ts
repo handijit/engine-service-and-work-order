@@ -82,6 +82,7 @@ const intakeOperations = (
   const supported = (line: {
     readonly description: string;
     readonly quantity: number;
+    readonly unitPrice: number;
     readonly net: number;
     readonly itemId: string | null;
     readonly partClass: string | null;
@@ -100,6 +101,7 @@ const intakeOperations = (
     return {
       description: line.description,
       quantity: line.quantity,
+      unitPrice: line.unitPrice,
       net: line.net,
       qualityClass,
       className: known?.label ?? null,
@@ -210,6 +212,7 @@ const intakeOperations = (
             services: sumOf("service"),
             labour: sumOf("labour"),
           },
+          showPrice: true,
           // The services done; a model price's has its quality class and its support period.
           services,
           hasServices: services.length > 0,
@@ -333,7 +336,7 @@ const intakeOperations = (
         // Its last visit, so the counter knows the car before opening another job.
         const lastVisit = world.engine.context.db.prepare(
           `SELECT MAX(opened_on) AS day FROM workorder_work_order
-            WHERE object_id = ? AND status <> 'cancelled' AND deleted_at IS NULL`
+            WHERE object_type = 'asset.object' AND object_id = ? AND status <> 'cancelled' AND deleted_at IS NULL`
         );
         return {
           code,
@@ -484,6 +487,7 @@ const intakeOperations = (
               ? null
               : world.registry.safekeeping.receive({
                   ...input.safekeeping,
+                  accept: input.accept,
                   workOrder: order.id,
                 });
           const plan =

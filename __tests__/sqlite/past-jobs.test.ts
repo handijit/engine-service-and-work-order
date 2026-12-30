@@ -515,7 +515,7 @@ describe("a job entered after its day", () => {
           world.call("safekeeping.view.get", { id })
         ).enteredOn;
       expect(enteredOn(keep({ receivedOn: RECEIVED }))).toBe("2026-11-12");
-      expect(enteredOn(keep({}))).toBeNull();
+      expect(enteredOn(keep({ accept: ["same_asset"] }))).toBeNull();
     },
     SLOW
   );

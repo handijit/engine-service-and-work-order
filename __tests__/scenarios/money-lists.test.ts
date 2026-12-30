@@ -67,11 +67,12 @@ const IN_PARTS = `SELECT d.id AS id FROM commercialdocument_document d
   JOIN workorder_coverage c ON c.work_order_id = w.id AND c.deleted_at IS NULL
   WHERE d.origin_type = '${WORK}' AND c.payer_account_id = w.customer_account_id`;
 
-const R26_THE_LONG_WAY = `WITH dep AS (SELECT m.source_id AS wo, SUM(m.amount) AS taken,
+const R26_THE_LONG_WAY = `WITH dep AS (SELECT m.source_id AS wo,
+      SUM(CASE WHEN m.kind = 'down_payment' THEN m.amount ELSE 0 END) AS taken,
       SUM(COALESCE(oi.open_amount, 0)) AS unapplied
     FROM treasury_movement m LEFT JOIN party_open_item oi ON oi.movement_id = m.party_movement_id
-    WHERE m.deleted_at IS NULL AND m.kind = 'down_payment' AND m.reversed_by IS NULL
-      AND NOT EXISTS (SELECT 1 FROM treasury_movement back
+    WHERE m.deleted_at IS NULL AND m.kind IN ('down_payment', 'collection')
+      AND m.reversed_by IS NULL AND NOT EXISTS (SELECT 1 FROM treasury_movement back
         WHERE back.document_ref_type = 'treasury.movement' AND back.document_ref_id = m.id
           AND back.kind = 'refund')
       AND m.reversal_of IS NULL AND m.source_type = '${WORK}'
@@ -90,8 +91,8 @@ const R26_THE_LONG_WAY = `WITH dep AS (SELECT m.source_id AS wo, SUM(m.amount) A
     COALESCE(debt.open, 0) AS remaining
   FROM workorder_work_order w JOIN service_work_order_amount tot ON tot.work_order_id = w.id
   LEFT JOIN dep ON dep.wo = w.id LEFT JOIN inv ON inv.wo = w.id LEFT JOIN debt ON debt.wo = w.id
-  WHERE w.deleted_at IS NULL AND w.status <> 'cancelled'
-    AND (dep.wo IS NOT NULL OR inv.wo IS NOT NULL) ORDER BY w.code`;
+  WHERE w.deleted_at IS NULL AND (COALESCE(dep.unapplied, 0) > 0 OR (w.status <> 'cancelled'
+    AND (COALESCE(dep.taken, 0) > 0 OR inv.wo IS NOT NULL))) ORDER BY w.code`;
 
 /** What the compared books held, so that a run of empty ones is not taken for a proof. */
 const seen = {

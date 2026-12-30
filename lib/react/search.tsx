@@ -4,7 +4,13 @@ import { useProgramClient } from "@handijitcom/app-kit/program-react";
 import { inSentence, termOf } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceProgramProfile } from "@handijitcom/engine-service-and-work-order";
 import type { ReactElement } from "react";
-import { BoxSeam, ClipboardCheck, People, Upc } from "react-bootstrap-icons";
+import {
+  Archive,
+  BoxSeam,
+  ClipboardCheck,
+  People,
+  Upc,
+} from "react-bootstrap-icons";
 
 import type { ServiceRoute } from "./routes";
 
@@ -14,6 +20,7 @@ const PAGE_OF = {
   object: "object",
   account: "customer",
   product: "part",
+  kept: "storage-item",
 } as const satisfies Readonly<Record<string, ServiceRoute["view"]>>;
 
 const ICONS = {
@@ -21,6 +28,7 @@ const ICONS = {
   object: <Upc />,
   account: <People />,
   product: <BoxSeam />,
+  kept: <Archive />,
 };
 
 /**
@@ -60,6 +68,7 @@ const ServiceSearch = ({
         object: term("object"),
         account: "Müşteri",
         product: term("part"),
+        kept: term("custody"),
       }}
       placeholder={`${names.slice(0, -1).join(", ")} ya da ${String(names.at(-1))} ara`}
     />

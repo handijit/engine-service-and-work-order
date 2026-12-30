@@ -11,6 +11,7 @@ const NAMED_BY_PACKAGE =
 /** Data made elsewhere in this package: where its name is. */
 const ELSEWHERE: Readonly<Record<string, string>> = {
   "account-statement": "debt.ts",
+  "supplier-statement": "debt.ts",
   "work-order": "modules/workorder.ts",
 };
 /** A label has no letterhead. */

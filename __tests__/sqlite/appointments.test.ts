@@ -3,6 +3,7 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  deliver,
   questionOf,
   refusalOf,
   rowOf,
@@ -293,6 +294,126 @@ describe("the calendar", () => {
           world.call("workorder.head", { id: order.id })
         ).address
       ).toBe("Bağdat Cad. 5, Kadıköy/İstanbul");
+    },
+    SLOW
+  );
+});
+
+describe("the plan's odd hours", () => {
+  it(
+    "names a refused field as the form does, and one it does not know as it is",
+    () => {
+      const refused = (input: Record<string, unknown>) =>
+        refusalOf(
+          world.call("planning.appointment:save", {
+            starts_at: "2026-11-13T10:00",
+            ends_at: "2026-11-13T11:00",
+            resources: [],
+            title: "İş",
+            ...input,
+          })
+        ).fields;
+      expect(refused({ ends_at: "2026-11-13T09:00" })).toEqual(["ends_at"]);
+      expect(refused({ note: "x".repeat(20_000) }).length).toBeGreaterThan(0);
+    },
+    SLOW
+  );
+
+  it(
+    "is written over a busy hour once that is answered, when it is moved there",
+    () => {
+      const usta = person("Cemal");
+      book({ startsAt: "2026-11-13T10:00", resource: usta });
+      const id = book({ startsAt: "2026-11-13T14:00", resource: usta });
+      const move = (accept?: string[]) =>
+        world.call("planning.appointment.move", {
+          id,
+          startsAt: "2026-11-13T10:00",
+          ...(accept === undefined ? {} : { accept }),
+        });
+      expect(questionOf(move()).accept).toBe("busy");
+      valueOf(move(["busy"]));
+      expect(one(id).starts_at).toBe("2026-11-13T10:00");
+    },
+    SLOW
+  );
+
+  it("refuses a customer of no name and no phone", () => {
+    expect(
+      refusalOf(
+        world.call("planning.appointment.write", {
+          startsAt: "2026-11-13T10:00",
+          durationMin: 60,
+          resource: null,
+          customer: { name: "", phone: "" },
+        })
+      ).code
+    ).toBe("INVALID");
+    // A phone alone is a customer: it is their name until it is known.
+    const id = book({
+      startsAt: "2026-11-13T10:00",
+      customer: { name: "", phone: "0533 444 55 66" },
+    });
+    expect(one(id)).toMatchObject({
+      customer: "0533 444 55 66",
+      phone: "+905334445566",
+    });
+  });
+});
+
+describe("a job on the plan", () => {
+  const jobOf = (): string =>
+    save(world, "workorder.work-order", {
+      type: save(world, "workorder.type", { code: "ONR", name: "Onarım" }).id,
+      account: save(world, "party.account", {
+        name: "Ahmet Demir",
+        kind: "individual",
+      }).id,
+    }).id;
+  type Suggested = {
+    startsAt: string;
+    current: { resource: string | null } | null;
+  };
+
+  it(
+    "is offered the working day's first hour in the early morning",
+    () => {
+      person("Cemal");
+      const early = createTestWorld({
+        now: () => Date.parse("2026-11-12T03:20:00.000Z"),
+      });
+      try {
+        expect(
+          valueOf<Suggested>(early.call("planning.suggestResource", {}))
+            .startsAt
+        ).toBe("2026-11-12T09:00");
+      } finally {
+        early.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
+    "ends now when it is done before its hour",
+    () => {
+      const order = jobOf();
+      valueOf(
+        world.call("planning.assign", {
+          workOrder: order,
+          resources: [person("Cemal")],
+          startsAt: "2026-11-12T10:00",
+          durationMin: 300,
+        })
+      );
+      deliver(world, order);
+      expect(
+        world.read(
+          `SELECT starts_at, ends_at FROM scheduling_plan WHERE owner_id = '${order}'`
+        )
+      ).toEqual([
+        { starts_at: "2026-11-12T10:00", ends_at: "2026-11-12T12:00" },
+      ]);
     },
     SLOW
   );

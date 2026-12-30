@@ -1,4 +1,8 @@
-import { ListPage, WriteFormDialog } from "@handijitcom/app-kit/react";
+import {
+  ListPage,
+  WriteFormDialog,
+  useTabState,
+} from "@handijitcom/app-kit/react";
 import {
   Button,
   DataTable,
@@ -21,20 +25,24 @@ import {
   sayError,
   todayIso,
   useLoad,
+  Reference,
   useOpen,
   usePhoneSave,
   useService,
+  wallText,
   WholeNumberInput,
 } from "../kit";
 import type { Page } from "../kit";
 import { MessageDialog, objectValues } from "../messages";
 import { AppointmentDialog } from "./appointment-dialog";
-import { customerPhoneColumn, RowActions } from "../row-parts";
+import { customerPhoneColumn, OneLine, RowActions } from "../row-parts";
 
 /** A row of Bakımı gelenler (`maintenance.due`). */
 type DueRow = {
   /** The vehicle's plan; null for a work an earlier version deferred to this day. */
   readonly plan: string | null;
+  /** The vehicle's inspection or insurance (its card's field); null for the others. */
+  readonly paper: string | null;
   /** That work's reminder; null for a plan. */
   readonly recall: { readonly id: string; readonly version: number } | null;
   readonly work: string;
@@ -54,6 +62,7 @@ type DueRow = {
   readonly isOverdue: boolean;
   readonly calledAt: string | null;
   readonly isBooked: boolean;
+  readonly bookedFor: string | null;
 };
 
 /** A vehicle's maintenance interval and where it stands (`maintenance.interval.get`). */
@@ -80,7 +89,11 @@ type Card = {
 
 /** What the row's call or booking is written on. */
 const subjectOf = (row: DueRow) =>
-  row.recall === null ? { plan: row.plan } : { recall: row.recall.id };
+  row.recall !== null
+    ? { recall: row.recall.id }
+    : row.paper !== null
+      ? { object: row.object, paper: row.paper }
+      : { plan: row.plan };
 
 /** Kilometres as people write them: "94.250 km". */
 const kmText = (km: number | null): string =>
@@ -140,7 +153,7 @@ const useIsMaintenanceType = (typeId: string | null): boolean => {
 const MaintenancePage = (): ReactElement => {
   const { call } = useService();
   const open = useOpen();
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const [round, setRound] = useState(0);
   const [postponing, setPostponing] = useState<DueRow | null>(null);
   const [booking, setBooking] = useState<DueRow | null>(null);
@@ -170,17 +183,16 @@ const MaintenancePage = (): ReactElement => {
     }
     setRound((value) => value + 1);
   };
-  const dismiss = async ({ work, recall }: DueRow): Promise<void> => {
+  const dismiss = async (row: DueRow): Promise<void> => {
     try {
-      await call("recall.recall:save", { ...recall, status: "dismissed" });
-      toast.success(`${work} listeden kaldırıldı.`);
+      await call("maintenance.dismiss", subjectOf(row));
+      toast.success(`${row.work} listeden kaldırıldı.`);
     } catch (cause) {
       toast.error(sayError(cause));
     }
     setRound((value) => value + 1);
   };
   const rows = due.data?.rows ?? [];
-  const hasDeferred = rows.some((row) => row.recall !== null);
   return (
     <>
       <ListPage
@@ -199,14 +211,18 @@ const MaintenancePage = (): ReactElement => {
         empty={{
           title: "Bakımı gelen araç yok.",
           description:
-            "Bakım günü 30 gün içinde gelen ya da geçen araçlar burada listelenir.",
+            "Bakımı, muayenesi ya da sigortası 30 gün içinde gelen araçlar burada listelenir.",
         }}
         testId="maintenance"
       >
         <DataTable<DueRow>
           label="Bakımı gelenler"
           rows={rows}
-          getRowKey={(row) => row.recall?.id ?? (row.plan as string)}
+          getRowKey={(row) =>
+            row.recall?.id ??
+            row.plan ??
+            `${row.object ?? ""}:${row.paper ?? ""}`
+          }
           onRowActivate={(row) =>
             (row.object === null
               ? open("customer", row.account)
@@ -222,20 +238,19 @@ const MaintenancePage = (): ReactElement => {
                   "–"
                 ) : (
                   <span className="hd-service-vehicle">
-                    <strong>{row.plate}</strong>
+                    <Reference
+                      text={row.plate}
+                      onOpen={open("object", row.object)}
+                    />
                     {row.vehicle === "" ? null : <span>{row.vehicle}</span>}
                   </span>
                 ),
             },
-            ...(hasDeferred
-              ? [
-                  {
-                    key: "work",
-                    label: "İş",
-                    render: (row: DueRow) => row.work,
-                  },
-                ]
-              : []),
+            {
+              key: "work",
+              label: "Ne için",
+              render: (row) => <OneLine text={row.work} all={row.work} />,
+            },
             customerPhoneColumn<DueRow>({
               name: (row) => row.customer,
               phone: (row) => row.phone,
@@ -243,7 +258,7 @@ const MaintenancePage = (): ReactElement => {
             }),
             {
               key: "due",
-              label: "Bakım günü",
+              label: "Günü",
               className: "hd-service-nowrap",
               render: (row) => (
                 <StatusBadge tone={row.isOverdue ? "danger" : "warning"}>
@@ -264,7 +279,9 @@ const MaintenancePage = (): ReactElement => {
               className: "hd-service-nowrap",
               render: (row) =>
                 row.isBooked
-                  ? "Randevu verildi"
+                  ? row.bookedFor === null
+                    ? "Randevu verildi"
+                    : `Randevu ${wallText(row.bookedFor)}`
                   : row.calledAt === null
                     ? "–"
                     : formatDateTime(row.calledAt),
@@ -287,7 +304,7 @@ const MaintenancePage = (): ReactElement => {
                   more={
                     row.recall === null
                       ? [
-                          ...(row.phone === null
+                          ...(row.phone === null || row.paper !== null
                             ? []
                             : [
                                 {
@@ -301,6 +318,14 @@ const MaintenancePage = (): ReactElement => {
                             isReading: true,
                             onPress: () => setPostponing(row),
                           },
+                          ...(row.paper === null
+                            ? []
+                            : [
+                                {
+                                  label: "Listeden kaldır",
+                                  onPress: () => dismiss(row),
+                                },
+                              ]),
                         ]
                       : [
                           {
@@ -418,7 +443,7 @@ const PostponeDialog = ({
     }
     setSaving(true);
     try {
-      await call("maintenance.postpone", { plan: row.plan, until });
+      await call("maintenance.postpone", { ...subjectOf(row), until });
       toast.success(`${row.plate} ${formatDate(until)} gününe ertelendi.`);
       onSaved();
     } catch (cause) {

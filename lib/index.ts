@@ -172,6 +172,7 @@ export {
   DOCUMENT_RULES,
   ACCOUNT_LINE,
   ACCOUNT_STATEMENT_TEMPLATE,
+  SUPPLIER_STATEMENT_TEMPLATE,
   CALL_LIST_TEMPLATE,
   COMPARISON_TEMPLATE,
   DELIVERY_RECEIPT_TEMPLATES,
@@ -248,6 +249,7 @@ export {
   CONTRACT_KIND_OPTIONS,
   CONTRACT_STATUS_OPTIONS,
   contractStatus,
+  yearlyFee,
   frequencyOfRule,
   monthLabel,
   monthsOf,
@@ -256,3 +258,5 @@ export {
   VISIT_FREQUENCY_OPTIONS,
   visitStatus,
 } from "./shared/contract";
+// A paper's file name as every program writes it: main reaches the pure entries by this one.
+export { outputFileName } from "@handijitcom/app-kit";

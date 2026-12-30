@@ -126,6 +126,7 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             type: type.id,
             complaint: "Bakım",
             safekeeping: { type: "tire_set", tire: { size: "205/55 r16" } },
+            accept: ["same_asset"],
             plan: {
               resources: [usta],
               startsAt: "2026-11-12T13:00",

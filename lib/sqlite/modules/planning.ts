@@ -17,6 +17,7 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { OBJECT_NAME_SQL } from "../object-name";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { fieldOf, textOf } from "../values";
@@ -549,7 +550,7 @@ const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         `SELECT w.id AS id, w.version AS version, w.code AS code, w.status AS status,
            y.workshop AS workshop,
            c.name AS account, service_object_code(o.id, o.code) AS object, o.id AS objectId,
-           COALESCE(o.name, '') AS objectName, w.planned_start AS plannedStart,
+           ${OBJECT_NAME_SQL} AS objectName, w.planned_start AS plannedStart,
            (SELECT MAX(t.occurred_at) FROM workflow_transition t
              WHERE t.subject_type = ? AND t.subject_id = w.id) AS since
          FROM workorder_work_order w
@@ -946,7 +947,8 @@ const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
             planned === undefined
               ? null
               : {
-                  resource: planned.resources[0]?.resourceId ?? null,
+                  resource: (planned.resources[0] as { resourceId: string })
+                    .resourceId,
                   startsAt: planned.startsAt,
                   minutes: minutesBetween(planned.startsAt, planned.endsAt),
                 },

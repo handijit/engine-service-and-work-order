@@ -19,10 +19,13 @@ import type { JobLines } from "./work-order-lines";
 const PaymentsDialog = ({
   payments,
   customer,
+  elsewhere,
   onClose,
   onCancelled,
 }: {
   readonly payments: readonly TakenPayment[];
+  /** What of them closed another debt of the customer. */
+  readonly elsewhere: number;
   readonly customer: string;
   readonly onClose: () => void;
   readonly onCancelled: () => void;
@@ -30,7 +33,17 @@ const PaymentsDialog = ({
   const [cancelling, setCancelling] = useState<TakenPayment | null>(null);
   return (
     <>
-      <Modal isOpen onClose={onClose} title="Alınan ödemeler" testId="payments">
+      <Modal
+        isOpen
+        onClose={onClose}
+        title="Alınan ödemeler"
+        {...(elsewhere === 0
+          ? {}
+          : {
+              description: `Bunun ${formatMoney(elsewhere)} kadarı müşterinin başka bir borcuna sayıldı.`,
+            })}
+        testId="payments"
+      >
         <DataTable<TakenPayment>
           label="Alınan ödemeler"
           rows={payments}
@@ -147,6 +160,7 @@ const JobBar = ({
       {isListing ? (
         <PaymentsDialog
           payments={payments}
+          elsewhere={money.elsewhere}
           customer={customer}
           onClose={() => setListing(false)}
           onCancelled={() => {

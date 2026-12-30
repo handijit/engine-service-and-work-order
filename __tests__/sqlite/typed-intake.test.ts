@@ -214,3 +214,128 @@ describe("a vehicle or a device typed at the counter", () => {
     SLOW
   );
 });
+
+describe("what was typed beside a vehicle or a device on record", () => {
+  const card = (id: string, channel = "vehicle.profile") =>
+    rowOf(world.call(`${channel}:get`, id));
+  const typed = (code: string, more: Record<string, unknown> = {}) => ({
+    card: {
+      code,
+      isVehicle: true,
+      owner: { name: "", phone: "" },
+      ...more,
+    },
+  });
+
+  it(
+    "is written on its card, make and model each on its own",
+    () => {
+      const { id, object } = save(world, "vehicle.profile", {
+        plate: "34 ABC 123",
+        make: "Fiat",
+        model: "Egea",
+      });
+      // Nobody owned it: who brings it does from now on.
+      const first = jobOf(
+        finish({
+          object,
+          ...typed("34 ABC 123", {
+            make: "Tofaş",
+            model: "Egea",
+            owner: { name: "", phone: "0532 111 22 33" },
+          }),
+        })
+      );
+      expect(card(id)).toMatchObject({ make: "Tofaş", model: "Egea" });
+      expect(rowOf(world.call("party.account:get", first.account)).name).toBe(
+        "0532 111 22 33"
+      );
+      // Their phone alone is the owner said again, and nothing said is the owner too.
+      for (const owner of [
+        { name: "", phone: "0532 111 22 33" },
+        { name: "", phone: "" },
+      ])
+        expect(
+          jobOf(
+            finish({
+              object,
+              ...typed("34 ABC 123", { model: "Doblo", owner }),
+              accept: ["open_job", "second_job"],
+            })
+          ).account
+        ).toBe(first.account);
+      expect(card(id)).toMatchObject({ make: "Tofaş", model: "Doblo" });
+    },
+    SLOW
+  );
+
+  it(
+    "is a device's name, kept when none was typed",
+    () => {
+      const owner = save(world, "party.account", {
+        name: "Ayşe Kaya",
+        kind: "individual",
+      });
+      const device = save(world, "asset.object", {
+        type: save(world, "asset.type", { code: "TEL", name: "Telefon" }).id,
+        code: "SN-1",
+        name: "iPhone",
+        owner: owner.id,
+      });
+      for (const [name, kept] of [
+        ["iPhone 13", "iPhone 13"],
+        ["", "iPhone 13"],
+      ] as const) {
+        valueOf(
+          finish({
+            object: device.id,
+            ...typed("SN-1", { isVehicle: false, name }),
+            accept: ["open_job", "second_job"],
+          })
+        );
+        expect(card(device.id, "asset.object").name).toBe(kept);
+      }
+      expect(refusalOf(finish({ object: "yok", ...typed("SN-1") })).code).toBe(
+        "NOT_FOUND"
+      );
+    },
+    SLOW
+  );
+
+  it("owes nothing when nobody owns it", () => {
+    save(world, "vehicle.profile", { plate: "34 SAH 001" });
+    expect(
+      valueOf<{ objects: { debt: number }[] }>(
+        world.call("intake.start", { code: "34 SAH 001" })
+      ).objects
+    ).toMatchObject([{ debt: 0 }]);
+  });
+});
+
+it("offers the customers seen last while nothing is typed, then the one whose phone is", () => {
+  const world = createTestWorld();
+  try {
+    valueOf(world.call("sample.load"));
+    const offered = valueOf<{ id: string }[]>(
+      world.call("workorder.view.customers", {})
+    );
+    expect(offered.length).toBeGreaterThan(0);
+    const [latest] = world.read<{ id: string }>(
+      `SELECT customer_account_id AS id FROM workorder_work_order
+        WHERE deleted_at IS NULL ORDER BY opened_on DESC, code_key DESC LIMIT 1`
+    );
+    expect(offered.map(({ id }) => id)).toContain(latest?.id);
+    save(world, "party.account", {
+      name: "Zehra Telefon",
+      kind: "individual",
+      phone: "0532 987 65 43",
+    });
+    expect(
+      valueOf<{ name: string }[]>(
+        world.call("workorder.view.customers", { search: "0532 987 65" })
+      ).map(({ name }) => name)
+    ).toEqual(["Zehra Telefon"]);
+  } finally {
+    world.close();
+  }
+});

@@ -1,13 +1,16 @@
-import { formatQuantity, parseQuantity } from "@handijitcom/app-kit";
+import { EVERY_DAY, formatQuantity, parseQuantity } from "@handijitcom/app-kit";
+import type { Period } from "@handijitcom/app-kit";
 import { useVatRateHint } from "@handijitcom/app-kit/program-react";
 import { vatText } from "@handijitcom/domain-product";
 import type { RecordAction } from "@handijitcom/app-kit/react";
 import type { ProductVat } from "@handijitcom/domain-product";
 import {
   ContentCard,
+  PeriodPicker,
   RecordPage,
   TableCard,
   useNavigation,
+  useTabState,
   WriteFormDialog,
   WriteButton,
 } from "@handijitcom/app-kit/react";
@@ -34,7 +37,10 @@ import type { ReactElement } from "react";
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  usePageTab,
   Reference,
+  isNarrowed,
+  periodDays,
   saveCell,
   sayError,
   useLoad,
@@ -53,6 +59,7 @@ import { ServiceRecordDialog } from "../record-dialog";
 import { correctionText, stockCell, useStockCount } from "../stock-count";
 import type { StockCounting } from "../stock-count";
 import type { ServiceRoute } from "../routes";
+import { SUPPLIER_EDITOR } from "./supplier-field";
 
 /** A part as `parts.part.view` answers it. */
 type PartView = {
@@ -200,9 +207,11 @@ const PartPage = ({
   const classes = useQualityClasses();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initialTab ?? "summary");
+  const [tab, setTab] = usePageTab({ view: "part", id }, initialTab, "summary");
   const [round, setRound] = useState(0);
   const [page, setPage] = useState(1);
+  // Every day until the user narrows it.
+  const [period, setPeriod] = useTabState<Period>("period", EVERY_DAY);
   const [dialog, setDialog] = useState<
     "enter" | "part-label" | "shelf-label" | "edit" | null
   >(null);
@@ -211,12 +220,13 @@ const PartPage = ({
       call<PartView>("parts.part.view", { product: id }),
       call<Page<PartMovement>>("parts.part.movements", {
         product: id,
+        ...periodDays(period),
         offset: (page - 1) * MOVEMENTS_PAGE,
         limit: MOVEMENTS_PAGE,
       }),
     ]);
     return { part, movements };
-  }, [id, round, page]);
+  }, [id, round, page, period.from, period.to]);
   const movementPages = Math.ceil(
     (load.data?.movements.total ?? 0) / MOVEMENTS_PAGE
   );
@@ -318,13 +328,29 @@ const PartPage = ({
                         id: "movements",
                         label: "Hareketler",
                         count: load.data?.movements.total ?? 0,
+                        frame: "cards" as const,
                         content: (
-                          <>
+                          <TableCard
+                            title="Hareketler"
+                            toolbar={
+                              <PeriodPicker
+                                value={period}
+                                onChange={(next) => {
+                                  setPage(1);
+                                  setPeriod(next);
+                                }}
+                              />
+                            }
+                          >
                             <DataTable<PartMovement>
                               label="Hareketler"
                               rows={load.data?.movements.rows ?? []}
                               getRowKey={(row) => row.id}
-                              emptyMessage="Henüz stok hareketi yok. Stok girişi ya da mal kabulle başlar."
+                              emptyMessage={
+                                isNarrowed(period)
+                                  ? "Bu tarihlerde stok hareketi yok."
+                                  : "Henüz stok hareketi yok. Stok girişi ya da mal kabulle başlar."
+                              }
                               columns={[
                                 {
                                   key: "date",
@@ -377,6 +403,8 @@ const PartPage = ({
                                 },
                                 {
                                   key: "note",
+                                  isWrapped: true,
+                                  className: "hd-service-words",
                                   label: "Not",
                                   render: (row) => row.note ?? "–",
                                   edit: textCell<PartMovement>({
@@ -420,7 +448,7 @@ const PartPage = ({
                                 onPageChange={setPage}
                               />
                             ) : null}
-                          </>
+                          </TableCard>
                         ),
                       },
                     ]
@@ -490,6 +518,7 @@ const EditPartDialog = ({
       }
       more={MORE_PART_FIELDS}
       hints={{ vat_rate: vatHint }}
+      editors={SUPPLIER_EDITOR}
       row={row}
       title={part.name}
       onClose={onClose}
@@ -622,7 +651,7 @@ const PartSummary = ({
           <ReadOnlyValue
             label="Tedarikçi"
             value={part.supplier?.name ?? "–"}
-            onOpen={open("customer", part.supplier?.id)}
+            onOpen={open("supplier", part.supplier?.id)}
           />
         </FormGridItem>
       </>

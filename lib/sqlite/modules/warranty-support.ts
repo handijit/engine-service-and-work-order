@@ -1,10 +1,15 @@
 import { addDays, daysBetween, instantToZonedTime } from "@handijitcom/date";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
+import type { WorkOrderCoverage } from "@handijitcom/domain-work-order";
 import { z } from "zod";
 
-import { qualityClassesOf } from "@handijitcom/engine-service-and-work-order";
+import {
+  qualityClassesOf,
+  serviceError,
+} from "@handijitcom/engine-service-and-work-order";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
+import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
 /** A line of a done repair that carries a support period. */
@@ -192,6 +197,71 @@ const warrantySupportOperations = (world: ServiceWorld): ModuleOps => {
     );
 
   return operationTable(world, "warranty", {
+    // "Garantili dönüş yap" on a job already open: the free return of the repair whose support
+    // still holds, as if it was said at the counter (`intake.ts` `freeReturnOf`).
+    "warranty.returnJob.set": operation({
+      input: z.object({ workOrder: z.string().min(1) }),
+      undo: "Garantili dönüş yapıldı",
+      run: ({ workOrder }) => {
+        const { workOrders } = world.services;
+        const order = () => {
+          const found = workOrders.getWorkOrder({ id: workOrder });
+          return found ?? notFound(world, "workOrder", "workOrderNotFound");
+        };
+        const { objectId } = order();
+        const support =
+          objectId === null
+            ? null
+            : longest(periodsOf([objectId]).get(objectId));
+        if (support?.isActive !== true) {
+          const message = world.texts.noSupport
+            .replace(
+              "{object}",
+              world.term("object").toLocaleLowerCase("tr-TR")
+            )
+            .replace(
+              "{workOrder}",
+              world.term("workOrder").toLocaleLowerCase("tr-TR")
+            );
+          throw serviceError("INVALID", message, {
+            details: { reason: "noSupport" },
+          });
+        }
+        for (const line of workOrders.listLines({ workOrderId: workOrder }))
+          if ((line.unitPrice as number) > 0)
+            workOrders.updateLine({
+              id: line.id,
+              version: line.version,
+              unitPrice: 0,
+            } as never);
+        workOrders.updateWorkOrder({
+          id: workOrder,
+          version: order().version,
+          parentId: support.workOrder.id,
+        });
+        // Every order the engine opens has its coverage.
+        const coverage = workOrders.getCoverage({
+          workOrderId: workOrder,
+        }) as WorkOrderCoverage;
+        workOrders.saveCoverage({
+          workOrderId: workOrder,
+          type: "free_revisit",
+          version: coverage.version,
+        });
+        workOrders.linkRepeat({
+          id: workOrder,
+          version: order().version,
+          repeatOfId: support.workOrder.id,
+        });
+        workOrders.confirmReturnJob({
+          id: workOrder,
+          version: order().version,
+          returnJob: true,
+        });
+        world.registry.settle.order?.(workOrder);
+        return {};
+      },
+    }),
     "warranty.supportPeriod.check": operation({
       input: z.object({ object: z.string().min(1) }),
       run: ({ object }) => longest(periodsOf([object]).get(object)),

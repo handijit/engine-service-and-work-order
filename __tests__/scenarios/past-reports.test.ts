@@ -508,6 +508,53 @@ describe("a day already told", () => {
 });
 
 describe("a job opened again on a later day", () => {
+  it.each([true, false])(
+    "gives back what its invoice's lines said of the usta's work, to the kuruş (VAT in the price: %s)",
+    (isVatIncluded) => {
+      const set = shop();
+      const { world, go } = set;
+      try {
+        const id = job(set, DAY, "09:00");
+        setLabour(world, id, { unitPrice: 3_333_700 });
+        for (const [quantity, unitPrice] of [
+          [23_700, 1_234_500],
+          [10_001, 777_700],
+          [3_333, 9_999_900],
+          [70_000, 100],
+        ])
+          valueOf(
+            world.call("workorder.line.add", {
+              workOrder: id,
+              kind: "service",
+              description: "Elle yazılan hizmet",
+              quantity,
+              unitPrice,
+            })
+          );
+        deliver(world, id, { invoice: true, vatIncluded: isVatIncluded });
+        const [paper] = world.read<{ base: number; lines: number }>(
+          `SELECT SUM(l.base_amount) AS base, COUNT(*) AS lines
+             FROM commercialdocument_line l JOIN commercialdocument_document d ON d.id = l.document_id
+            WHERE d.origin_id = ? AND d.type = 'sales_invoice' AND l.deleted_at IS NULL`,
+          id
+        );
+        expect(paper?.lines).toBe(5);
+        const told = (day: string) =>
+          reportRows(world, "R24", on(day))
+            .filter(({ name }) => name === "Hasan Usta")
+            .map(({ jobs, labour_net: net }) => [jobs, net]);
+        expect(told(DAY)).toEqual([[1, paper?.base]]);
+        go(LATER);
+        step(world, id, "reopen", "Eksik kaldı");
+        expect(told(DAY)).toEqual([[1, paper?.base]]);
+        expect(told(LATER)).toEqual([[-1, -Number(paper?.base)]]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
   it(
     "goes back out on that day and comes in as it ends again, in the reports, the period's list and the prim",
     () => {

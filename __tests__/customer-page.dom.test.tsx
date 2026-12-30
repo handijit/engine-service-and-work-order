@@ -24,6 +24,9 @@ import { deliver, save, setLabour, SLOW, valueOf } from "./support/world";
 
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({
@@ -206,8 +209,9 @@ describe("a customer's page", () => {
       show(<CustomerPage id={ali} tab="account" />);
       await waitFor(() => expect(statement()).toHaveLength(2));
       expect(statement().map((cells) => cells.join(" | "))).toEqual([
-        expect.stringMatching(/İş emri.*34 ABC 123.*Motor indirme.*2\.000,00/),
+        // The newest first.
         expect.stringMatching(/Tahsilat.*-1\.000,00/),
+        expect.stringMatching(/İş emri.*34 ABC 123.*Motor indirme.*2\.000,00/),
       ]);
       await press(/^Diğer işlemler/);
       await settle(() =>
@@ -233,18 +237,59 @@ describe("a customer's page", () => {
           each.textContent.includes("Çekici")
         ) as Element;
       expect(row().textContent).toMatch(/Borç.*Çekici.*250,00/);
+      // It has no number of its own, so the number's cell is empty.
+      expect(cellsOf(row()).filter((text) => text === "Borç")).toHaveLength(1);
       // Opened from its row: deleted, and put back from the message.
-      await settle(() =>
-        fireEvent.click(row().querySelector("a, button") as Element)
-      );
+      await settle(() => fireEvent.click(row()));
       const card = await screen.findByTestId("charge-card");
-      await settle(() =>
-        fireEvent.click(within(card).getByRole("button", { name: "Sil" }))
-      );
+      const remove = await within(card).findByRole("button", { name: "Sil" });
+      await settle(() => fireEvent.click(remove));
       await waitFor(() => expect(statement()).toHaveLength(2));
+      // Only the last change can be taken back: the notice of the writing closed.
+      await waitFor(() =>
+        expect(screen.getAllByRole("button", { name: "Geri al" })).toHaveLength(
+          1
+        )
+      );
       await press("Geri al");
       await waitFor(() => expect(statement()).toHaveLength(3));
       expect(row().textContent).toMatch(/250,00/);
+      // Corrected from what stands now; changed again elsewhere, its way back writes nothing.
+      await settle(() => fireEvent.click(row()));
+      const again = await screen.findByTestId("charge-card");
+      const correct = await within(again).findByRole("button", {
+        name: "Düzelt",
+      });
+      await settle(() => fireEvent.click(correct));
+      const amount = await screen.findByLabelText(/^Tutar/);
+      const form = amount.closest("dialog") as HTMLElement;
+      await settle(() =>
+        fireEvent.change(amount, {
+          target: { value: "300" },
+        })
+      );
+      await settle(() =>
+        fireEvent.click(within(form).getByRole("button", { name: "Kaydet" }))
+      );
+      await waitFor(() => expect(row().textContent).toMatch(/300,00/));
+      const { documentId } = valueOf<{
+        rows: { document: string; documentId: string }[];
+      }>(world.call("billing.statement", { account: ali })).rows.find(
+        (each) => each.document === "charge"
+      ) as { documentId: string };
+      valueOf(
+        world.call("party.charge.change", {
+          charge: documentId,
+          amount: 40_000,
+          date: "2026-12-01",
+          description: "Çekici",
+        })
+      );
+      await press("Geri al");
+      await screen.findByText("Bu borç sonradan değişti; geri alınmadı.");
+      expect(
+        valueOf(world.call("party.charge.get", { charge: documentId }))
+      ).toMatchObject({ amount: 40_000 });
     },
     SLOW
   );

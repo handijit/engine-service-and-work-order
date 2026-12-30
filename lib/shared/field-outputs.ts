@@ -15,18 +15,18 @@ const FIELD_FORM_TEMPLATE: TemplateDefinition = Object.freeze({
 <div class="hd-boxes">
 <div class="hd-field hd-field--key"><div class="hd-field__label">{{workOrderLabel}}</div><div class="hd-field__value">{{job.code}}</div></div>
 <div class="hd-field"><div class="hd-field__label">Gün ve saat</div><div class="hd-field__value">{{job.when | default:"–"}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">{{resourceLabel}}</div><div class="hd-field__value">{{job.technician | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">{{resourceLabel}}</div><div class="hd-field__value">{{job.technician}}</div></div>
 </div>
 <div class="hd-section">MÜŞTERİ VE ADRES</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{job.customer}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{job.phone | phone | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Adres</div><div class="hd-field__value hd-text">{{job.address | default:"–"}}</div></div>
+<div class="hd-field hd-field--4"><div class="hd-field__label">Adres</div><div class="hd-field__value hd-text">{{job.address}}</div></div>
 </div>
 <div class="hd-section">CİHAZ VE ŞİKÂYET</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">{{objectLabel}}</div><div class="hd-field__value">{{job.device | default:"–"}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">Seri no</div><div class="hd-field__value">{{job.serial | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Seri no</div><div class="hd-field__value">{{job.serial}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{job.complaint | default:"–"}}</div></div>
 <div class="hd-field hd-field--4"><div class="hd-field__label">Önceki müdahale</div><div class="hd-field__value hd-text">{{job.previous | default:"Kayıtlı müdahale yok"}}</div></div>
 </div>
@@ -76,19 +76,19 @@ const INSTALLATION_REPORT_TEMPLATE: TemplateDefinition = Object.freeze({
 <div class="hd-boxes">
 <div class="hd-field hd-field--key"><div class="hd-field__label">{{workOrderLabel}}</div><div class="hd-field__value">{{job.code}}</div></div>
 <div class="hd-field"><div class="hd-field__label">Kurulum tarihi</div><div class="hd-field__value">{{job.installedOn | day | default:"–"}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">{{resourceLabel}}</div><div class="hd-field__value">{{job.technician | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">{{resourceLabel}}</div><div class="hd-field__value">{{job.technician}}</div></div>
 </div>
 <div class="hd-section">MÜŞTERİ VE ADRES</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">Müşteri</div><div class="hd-field__value">{{job.customer}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Telefon</div><div class="hd-field__value">{{job.phone | phone | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Adres</div><div class="hd-field__value hd-text">{{job.address | default:"–"}}</div></div>
+<div class="hd-field hd-field--4"><div class="hd-field__label">Adres</div><div class="hd-field__value hd-text">{{job.address}}</div></div>
 </div>
 <div class="hd-section">KURULAN CİHAZ</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">{{objectLabel}}</div><div class="hd-field__value">{{job.device | default:"–"}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">Seri no</div><div class="hd-field__value">{{job.serial | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işler</div><div class="hd-field__value hd-text">{{job.workDone | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">Seri no</div><div class="hd-field__value">{{job.serial}}</div></div>
+{{#if job.workDone}}<div class="hd-field hd-field--4"><div class="hd-field__label">Yapılan işler</div><div class="hd-field__value hd-text">{{job.workDone}}</div></div>{{/if}}
 </div>
 <div class="hd-section">KONTROLLER</div>
 <ul class="hd-checks hd-checks--boxed">

@@ -3,7 +3,7 @@ import type { TemplateDefinition } from "@handijitcom/doc-template";
 /**
  * Dış servis sevk fişi (`external-dispatch`, A5; section 6.4): a device sent out for repair or to
  * another branch: the dispatch number, the place, the day it went and is expected back, the
- * package, the work order and its customer, the device.
+ * package, the work order, the object and what is wrong with it. What was not written is not printed.
  */
 const EXTERNAL_DISPATCH_TEMPLATE: TemplateDefinition = Object.freeze({
   key: "service.external-dispatch",
@@ -14,19 +14,21 @@ const EXTERNAL_DISPATCH_TEMPLATE: TemplateDefinition = Object.freeze({
 <div class="hd-boxes">
 <div class="hd-field hd-field--key"><div class="hd-field__label">Sevk no</div><div class="hd-field__value">{{job.dispatchNo}}</div></div>
 <div class="hd-field"><div class="hd-field__label">Gönderim</div><div class="hd-field__value">{{job.sentOn | day}}</div></div>
-<div class="hd-field"><div class="hd-field__label">Beklenen dönüş</div><div class="hd-field__value">{{job.expectedOn | day | default:"–"}}</div></div>
-<div class="hd-field"><div class="hd-field__label">Paket no</div><div class="hd-field__value">{{job.packageNo | default:"–"}}</div></div>
+{{#if job.expectedOn}}<div class="hd-field"><div class="hd-field__label">Beklenen dönüş</div><div class="hd-field__value">{{job.expectedOn | day}}</div></div>{{/if}}
+{{#if job.packageNo}}<div class="hd-field"><div class="hd-field__label">Paket no</div><div class="hd-field__value">{{job.packageNo}}</div></div>{{/if}}
 </div>
 <div class="hd-section">GİDEN YER</div>
 <div class="hd-boxes">
 <div class="hd-field hd-field--2"><div class="hd-field__label">Gönderim türü</div><div class="hd-field__value">{{job.kindLabel}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">Servis ya da şube</div><div class="hd-field__value">{{job.vendorName | default:"–"}}</div></div>
-<div class="hd-field hd-field--4"><div class="hd-field__label">Adres ve not</div><div class="hd-field__value hd-text">{{job.destination | default:"–"}}</div></div>
+{{#if job.vendorName}}<div class="hd-field hd-field--2"><div class="hd-field__label">Servis ya da şube</div><div class="hd-field__value">{{job.vendorName}}</div></div>
+<div class="hd-field hd-field--4"><div class="hd-field__label">Adres ve not</div><div class="hd-field__value hd-text">{{job.destination}}</div></div>{{else}}<div class="hd-field hd-field--2"><div class="hd-field__label">Servis ya da şube</div><div class="hd-field__value hd-text">{{job.destination}}</div></div>{{/if}}
 </div>
-<div class="hd-section">CİHAZ</div>
+<div class="hd-section">{{objectHeading}}</div>
 <div class="hd-boxes">
-<div class="hd-field hd-field--2"><div class="hd-field__label">{{workOrderLabel}}</div><div class="hd-field__value">{{job.workOrder.code}}</div></div>
-<div class="hd-field hd-field--2"><div class="hd-field__label">{{objectLabel}}</div><div class="hd-field__value">{{job.device | default:"–"}}</div></div>
+<div class="hd-field"><div class="hd-field__label">{{workOrderLabel}}</div><div class="hd-field__value">{{job.workOrder.code}}</div></div>
+{{#if object}}<div class="hd-field"><div class="hd-field__label">{{object.codeLabel}}</div><div class="hd-field__value">{{object.code | default:"–"}}</div></div>
+<div class="hd-field hd-field--2"><div class="hd-field__label">{{objectLabel}}</div><div class="hd-field__value">{{object.name | default:"–"}}</div></div>{{/if}}
+{{#if job.complaint}}<div class="hd-field hd-field--4"><div class="hd-field__label">Şikâyet</div><div class="hd-field__value hd-text">{{job.complaint}}</div></div>{{/if}}
 </div>
 {{> footer}}`,
 });

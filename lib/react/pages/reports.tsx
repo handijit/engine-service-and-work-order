@@ -11,10 +11,10 @@ import type {
   ReportRequest,
 } from "@handijitcom/report";
 import type { ReportViewState } from "@handijitcom/report/react";
-import { Button, UIVariant } from "@handijitcom/ui";
+import { Button, formatMoney, UIVariant } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 
-import { useLoad, useService } from "../kit";
+import { todayIso, useLoad, useService } from "../kit";
 import type { ServiceRoute } from "../routes";
 
 type Group = {
@@ -40,9 +40,21 @@ type Opened = {
  * The usta primi is Personel's (7.0): there is no prim of its own here.
  */
 const ReportsPage = (): ReactElement => {
-  const { call } = useService();
+  const { call, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const load = useLoad(() => call<Group[]>("dashboard.report.list", {}), []);
+  const month = useLoad(
+    () =>
+      call<{ in: number; out: number }>("billing.movementTotals", {
+        from: `${todayIso().slice(0, 7)}-01`,
+        to: todayIso(),
+        isReal: true,
+      }),
+    []
+  ).data;
+  // A tyre hotel's own reports come before the workshop's.
+  const isOwn = (group: Group): boolean =>
+    profile.intake?.receives === "tyre-set" && group.module === "safekeeping";
   if (load.data === null)
     return (
       <PatternState
@@ -56,7 +68,35 @@ const ReportsPage = (): ReactElement => {
   return (
     <ReportsList
       groups={[
-        ...load.data.map((group) => ({
+        ...(month === null
+          ? []
+          : [
+              {
+                id: "month",
+                title: "Bu ay",
+                reports: (
+                  [
+                    ["Giren", month.in, "Ayın başından bugüne gelen para."],
+                    ["Çıkan", month.out, "Ayın başından bugüne ödenen para."],
+                    [
+                      "Kalan",
+                      month.in - month.out,
+                      "Girenden çıkan düşülünce.",
+                    ],
+                  ] as const
+                ).map(([name, amount, description]) => ({
+                  id: name,
+                  title: `${name}: ${formatMoney(amount)}`,
+                  description,
+                  onOpen: () =>
+                    navigation.navigate({ view: "billing", tab: "money" }),
+                })),
+              },
+            ]),
+        ...[
+          ...load.data.filter(isOwn),
+          ...load.data.filter((group) => !isOwn(group)),
+        ].map((group) => ({
           id: group.module,
           title: group.label,
           reports: group.reports.map((report) => ({

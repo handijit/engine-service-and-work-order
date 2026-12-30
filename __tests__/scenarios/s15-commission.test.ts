@@ -65,6 +65,16 @@ describe("S15: a prim period from the work orders", () => {
         const mechanic = type("MEKANIK");
         const tyres = type("LASTIK");
         const electric = type("ELEKTRIK");
+        // A rule without its number says which one is missing.
+        for (const [method, field] of [
+          ["percent", "rate"],
+          ["per_job", "amount"],
+        ])
+          expect(
+            refusalOf(
+              world.call("commission.rule:save", { name: "Boş", method })
+            ).fields
+          ).toEqual([field]);
         save(world, "commission.rule", {
           name: "İşçilik %10",
           method: "percent",
@@ -255,6 +265,36 @@ describe("S15: a prim period from the work orders", () => {
         ).toBe(november.period.totalAmount);
         // December pays c nothing (the deduction carries out): no entry of 0 is written.
         expect(primOf(c.id, "2026-12")).toBe(0);
+        // Its approval taken back, December leaves the accounts; approved again it is there once.
+        const periodOf = (month: string) =>
+          valueOf<{ period: { id: string; version: number } }>(
+            world.call("commission.month", { month })
+          ).period;
+        const back = (month: string) => {
+          const { id, version } = periodOf(month);
+          return world.call("commission.period.reopen", { id, version });
+        };
+        expect(primOf(b.id, "2026-12")).toBe(15_433);
+        valueOf(back("2026-12"));
+        expect(primOf(b.id, "2026-12")).toBe(0);
+        const redone = periodOf("2026-12");
+        valueOf(world.call("commission.period.approve", redone));
+        expect(primOf(b.id, "2026-12")).toBe(15_433);
+        // One paid meanwhile is not taken from under the payment.
+        valueOf(
+          world.call("personnel.payment.record", {
+            staff: b.id,
+            kind: "salary_payment",
+            amount: primOf(b.id, "2026-11") + 15_433,
+            method: "cash",
+            date: "2027-01-02",
+            accept: ["insufficient_balance"],
+          })
+        );
+        expect(refusalOf(back("2026-12"))).toMatchObject({
+          reason: "commissionPaid",
+        });
+        expect(primOf(b.id, "2026-12")).toBe(15_433);
         // Personel's wizard reads a month by its work orders: December's deduction of c is on
         // the earlier job it takes back, January's carried deduction on no work order.
         type Month = {

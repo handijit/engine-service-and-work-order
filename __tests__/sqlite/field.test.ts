@@ -23,6 +23,7 @@ type Job = {
   device: { id: string; label: string; serial: string } | null;
   complaint: string;
   workDone: string;
+  collected: number;
 };
 type Day = { jobs: Job[]; technicians: { id: string; name: string }[] };
 type Printed = { html: string; missing: string[] };
@@ -105,10 +106,10 @@ const job = (
     );
   return order;
 };
-const day = (resource?: string): Day =>
+const day = (resource?: string, on = "2026-12-19"): Day =>
   valueOf<Day>(
     world.call("field.day", {
-      day: "2026-12-19",
+      day: on,
       ...(resource === undefined ? {} : { resource }),
     })
   );
@@ -382,6 +383,32 @@ describe("the field module", () => {
       });
       expect(status(parts).status).toBe("awaiting_parts");
       expect(status(skipped).status).toBe("open");
+      // What was done and taken is read back on the day it was done (here the day before its plan).
+      const written = day(s.cemal.id, "2026-12-18").jobs;
+      expect(written.find((each) => each.workOrder.id === done)).toMatchObject({
+        workDone: "Termostat değişti",
+        collected: 150_000,
+      });
+      // Nobody priced it: it costs what was taken, and the customer owes nothing.
+      expect(
+        valueOf<{ amount: { gross: number } }>(
+          world.call("workorder.line.list", { workOrder: done })
+        ).amount.gross
+      ).toBe(150_000);
+      // The one not done is on the next day's plan at its own hour, and says why.
+      expect(
+        day(s.cemal.id).jobs.map((each) => each.workOrder.id)
+      ).not.toContain(skipped);
+      expect(
+        world.read(
+          `SELECT starts_at, ends_at FROM scheduling_plan WHERE owner_id = '${skipped}'`
+        )
+      ).toEqual([
+        { starts_at: "2026-12-20T11:00", ends_at: "2026-12-20T12:00" },
+      ]);
+      expect(status(skipped)).toMatchObject({
+        note: "19.12.2026: iş yapılamadı, 20.12.2026 gününe alındı.",
+      });
       // A field job is told from its opening to its end, its start left out.
       const { history } = valueOf<{ history: { transition: string | null }[] }>(
         world.call("workorder.timeline", { id: done })
@@ -611,6 +638,91 @@ describe("the field module", () => {
       expect(
         rowOf(world.call("workorder.work-order:get", fromCall)).status
       ).toBe("closed");
+    },
+    SLOW
+  );
+});
+
+describe("a field return's odd ends", () => {
+  type Money = { amount: { gross: number }; lines: unknown[] };
+  const back = (...rows: object[]) =>
+    valueOf<{ ok: boolean; message: string }[]>(
+      world.call("field.return.save", { rows })
+    );
+  const read = (order: string): Money =>
+    valueOf<Money>(world.call("workorder.line.list", { workOrder: order }));
+
+  it(
+    "leaves one nobody planned waiting, and prices only what is paid for",
+    () => {
+      const s = setUp();
+      const open = (input: object = {}): string =>
+        job({ type: s.field.id, account: s.customer.id, ...input });
+      const [waiting, free, priced, named] = [
+        open(),
+        open({ coverage_type: "warranty" }),
+        open(),
+        open(),
+      ] as const;
+      setLabour(world, priced, { unitPrice: 5_000_000 });
+      // A line without a price: its labour is what was taken.
+      valueOf(
+        world.call("workorder.line.add", {
+          workOrder: named,
+          description: "Conta",
+          quantity: 10_000,
+          unitPrice: 0,
+        })
+      );
+      const done = (workOrder: string) => ({
+        workOrder,
+        outcome: "done",
+        workDone: "Yapıldı",
+        collected: 50_000,
+        method: "cash",
+      });
+      expect(
+        back(
+          { workOrder: waiting, outcome: "skip" },
+          done(free),
+          done(priced),
+          done(named)
+        )
+      ).toMatchObject([{ ok: true }, { ok: true }, { ok: true }, { ok: true }]);
+      expect(
+        rowOf(world.call("workorder.work-order:get", waiting))
+      ).toMatchObject({ status: "open" });
+      expect(read(free).amount.gross).toBe(0);
+      expect(read(priced).lines).toHaveLength(1);
+      expect(read(named).lines).toHaveLength(2);
+    },
+    SLOW
+  );
+
+  it(
+    "goes again the day after today when its own day is gone",
+    () => {
+      const s = setUp();
+      const late = job(
+        { type: s.field.id, account: s.customer.id },
+        { resource: s.cemal.id, startsAt: "2026-12-18T09:00" }
+      );
+      const old = writer(world);
+      old
+        .prepare(
+          `UPDATE scheduling_plan SET starts_at = '2026-12-15T09:00', ends_at = '2026-12-15T10:00'
+            WHERE owner_id = ?`
+        )
+        .run(late);
+      old.close();
+      expect(back({ workOrder: late, outcome: "skip" })).toMatchObject([
+        { ok: true },
+      ]);
+      expect(
+        world.read(
+          `SELECT starts_at FROM scheduling_plan WHERE owner_id = '${late}'`
+        )
+      ).toEqual([{ starts_at: "2026-12-19T09:00" }]);
     },
     SLOW
   );

@@ -29,6 +29,8 @@ type StoredItem = {
   readonly closedOn: string | null;
   readonly advice: readonly ("tread" | "age")[];
   readonly ageYears: number | null;
+  /** "Saklama ücreti", 0 when none was written. */
+  readonly fee: number;
 };
 
 /** A tyre set's seasons as people say them. */

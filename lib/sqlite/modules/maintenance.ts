@@ -35,6 +35,24 @@ const PLAN_SOURCE = "asset.plan_rule";
 /** A work order line an earlier version deferred, as a recall row's source. */
 const LINE_SOURCE = "workorder.line";
 
+/**
+ * A vehicle's inspection or insurance, as a recall row's source; its id is the vehicle's with the
+ * paper's column.
+ */
+const PAPER_SOURCE = "vehicle.paper";
+/** The days a vehicle's card keeps, each the end of a paper to be renewed. */
+const PAPERS = {
+  inspection_due_on: "Muayene",
+  traffic_insurance_ends_on: "Trafik sigortası",
+  casco_ends_on: "Kasko",
+} as const;
+type Paper = keyof typeof PAPERS;
+/** How long a paper that ended stays on the list: after it, it was renewed and not written. */
+const PAPER_LATE_DAYS = 30;
+/** The paper a recall row is about, in words. */
+const paperName = (source: string): string =>
+  PAPERS[source.split(":")[1] as Paper];
+
 /** The default interval when the sector gives none (ux/oto-servis.md 1.8: 12 ay / 10.000 km). */
 const DEFAULT_INTERVAL = { months: 12, km: 10_000 } as const;
 
@@ -49,12 +67,15 @@ type RecallRaw = {
   status: string;
   invited_at: string | null;
   postponed_until: string | null;
+  appointment_id: string | null;
 };
 
 /** A row of Bakımı gelenler. */
 type MaintenanceDue = {
-  /** The vehicle's plan; null for a deferred work. */
+  /** The vehicle's plan; null for a deferred work and a paper. */
   readonly plan: string | null;
+  /** The vehicle's inspection or insurance; null for the others. */
+  readonly paper: Paper | null;
   /** A deferred work's reminder; null for a plan. */
   readonly recall: { readonly id: string; readonly version: number } | null;
   /** What is due: the maintenance, or the work an earlier version deferred to this day. */
@@ -78,13 +99,37 @@ type MaintenanceDue = {
   /** When the customer was last called about this maintenance ("Aradım"). */
   readonly calledAt: string | null;
   readonly isBooked: boolean;
+  /** The appointment's day and time, while it stands. */
+  readonly bookedFor: string | null;
 };
+
+/** When a reminder's appointment is, by the company's wall clock; null without one that stands. */
+const bookedFor = (
+  world: ServiceWorld,
+  appointment: string | null
+): string | null =>
+  appointment === null
+    ? null
+    : ((
+        world.engine.context.db
+          .prepare(
+            "SELECT starts_at FROM scheduling_appointment WHERE id = ? AND deleted_at IS NULL"
+          )
+          .get(appointment) as { starts_at: string } | undefined
+      )?.starts_at ?? null);
 
 const id = z.string().min(1);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
-/** What a call or a booking is about: a vehicle's plan, or a deferred work's reminder. */
-const subject = z.union([z.object({ plan: id }), z.object({ recall: id })]);
+/** What a call or a booking is about: a vehicle's plan, its paper, or a deferred work's reminder. */
+const subject = z.union([
+  z.object({ plan: id }),
+  z.object({
+    object: id,
+    paper: z.enum(Object.keys(PAPERS) as [Paper, ...Paper[]]),
+  }),
+  z.object({ recall: id }),
+]);
 
 /** A deferred work in words; its line stays, though off its job. */
 const deferredWork = (world: ServiceWorld, line: string): string =>
@@ -181,6 +226,32 @@ const maintenanceOperations = (
     return missing.length;
   };
 
+  /** The recall row of the day a vehicle's paper ends: found, or listed now. */
+  const paperRow = (
+    object: string,
+    paper: Paper,
+    dueOn: string,
+    account: string | null
+  ): RecallRaw | null => {
+    const source = `${object}:${paper}`;
+    const [found] = rows.list({
+      where:
+        "deleted_at IS NULL AND source_type = ? AND source_id = ? AND due_on = ?",
+      params: [PAPER_SOURCE, source, dueOn],
+      limit: 1,
+    });
+    if (found !== undefined || account === null) return found ?? null;
+    return rows.insert({
+      source_type: PAPER_SOURCE,
+      source_id: source,
+      account_id: account,
+      object_id: object,
+      reason_code: "paper",
+      due_on: dueOn,
+      status: "listed",
+    }) as RecallRaw;
+  };
+
   /** The recall row of a plan's due day: found, or listed now. */
   const rowOf = (plan: string, dueOn: string, create: boolean) => {
     const [found] = rows.list({
@@ -221,6 +292,22 @@ const maintenanceOperations = (
   const rowFor = (given: z.output<typeof subject>): RecallRaw => {
     if ("plan" in given)
       return rowOf(given.plan, dueOf(given.plan), true) as RecallRaw;
+    if ("paper" in given) {
+      const { dueOn } = db
+        .prepare(
+          `SELECT ${given.paper} AS dueOn FROM vehicle_profile
+            WHERE object_id = ? AND deleted_at IS NULL`
+        )
+        .get(given.object) as { dueOn: string };
+      const { owner } = asset.ownership.current(given.object as never);
+      if (owner === null) return notFound(world, "object", "recallNotFound");
+      return paperRow(
+        given.object,
+        given.paper,
+        dueOn,
+        owner.party.id
+      ) as RecallRaw;
+    }
     const row = rows.get(given.recall);
     if (row?.source_type !== LINE_SOURCE)
       return notFound(world, "recall", "recallNotFound");
@@ -264,6 +351,53 @@ const maintenanceOperations = (
     };
   };
 
+  /** The vehicles' inspections and insurances that end within the reminder's days, or just did. */
+  const papers = (today: string, until: string): MaintenanceDue[] =>
+    (Object.keys(PAPERS) as Paper[]).flatMap((paper) =>
+      (
+        db
+          .prepare(
+            `SELECT object_id AS object, ${paper} AS dueOn FROM vehicle_profile
+              WHERE deleted_at IS NULL AND ${paper} BETWEEN ? AND ?`
+          )
+          .all(addDays(today, -PAPER_LATE_DAYS), until) as {
+          object: string;
+          dueOn: string;
+        }[]
+      ).flatMap(({ object, dueOn }): MaintenanceDue[] => {
+        const { owner } = asset.ownership.current(object as never);
+        if (owner === null) return [];
+        const recall = paperRow(object, paper, dueOn, null);
+        if (
+          recall !== null &&
+          (!OPEN.includes(recall.status) ||
+            (recall.postponed_until ?? "") > today)
+        )
+          return [];
+        return [
+          {
+            plan: null,
+            paper,
+            recall: null,
+            work: `${PAPERS[paper]} bitiyor`,
+            ...vehicleOf(object),
+            ...customerOf(owner.party.id),
+            dueOn,
+            nextOn: null,
+            nextKm: null,
+            forecastOn: null,
+            currentKm: null,
+            dailyKm: null,
+            lastDoneOn: null,
+            isOverdue: dueOn < today,
+            calledAt: recall?.invited_at ?? null,
+            isBooked: recall?.status === "booked",
+            bookedFor: bookedFor(world, recall?.appointment_id ?? null),
+          },
+        ];
+      })
+    );
+
   /** The works an earlier version deferred, whose day has come. */
   const deferred = (today: string): MaintenanceDue[] =>
     rows
@@ -275,6 +409,7 @@ const maintenanceOperations = (
       })
       .map((row) => ({
         plan: null,
+        paper: null,
         recall: { id: row.id, version: row.version },
         work: deferredWork(world, row.source_id),
         ...(row.object_id === null
@@ -291,6 +426,7 @@ const maintenanceOperations = (
         isOverdue: row.due_on < today,
         calledAt: row.invited_at,
         isBooked: row.status === "booked",
+        bookedFor: bookedFor(world, row.appointment_id),
       }));
 
   const list = (search: string): MaintenanceDue[] => {
@@ -322,6 +458,7 @@ const maintenanceOperations = (
         return [
           {
             plan,
+            paper: null,
             recall: null,
             work: MAINTENANCE_NAME,
             ...vehicleOf(view.objectId),
@@ -336,10 +473,11 @@ const maintenanceOperations = (
             isOverdue: dueOn < today,
             calledAt: recall?.invited_at ?? null,
             isBooked: recall?.status === "booked",
+            bookedFor: bookedFor(world, recall?.appointment_id ?? null),
           },
         ];
       })
-      .concat(deferred(today))
+      .concat(deferred(today), papers(today, until))
       .filter((row) => findsText([row.plate, row.customer, row.phone], search))
       .sort(
         (a, b) =>
@@ -371,7 +509,7 @@ const maintenanceOperations = (
             .prepare(
               `SELECT w.id AS id, COALESCE(w.completed_on, w.opened_on) AS day
                  FROM workorder_work_order w JOIN workorder_type t ON t.id = w.type_id
-                WHERE w.object_id = ? AND w.deleted_at IS NULL
+                WHERE w.object_type = 'asset.object' AND w.object_id = ? AND w.deleted_at IS NULL
                   AND w.status IN ('delivered', 'closed')
                   AND t.code IN (SELECT value FROM json_each(?))
                 ORDER BY day DESC, w.id DESC LIMIT 1`
@@ -515,9 +653,9 @@ const maintenanceOperations = (
       },
     }),
     "maintenance.postpone": operation({
-      input: z.object({ plan: id, until: day }),
+      input: subject.and(z.object({ until: day })),
       undo: "Ertelendi",
-      run: ({ plan, until }) => {
+      run: ({ until, ...given }) => {
         if (until <= world.today())
           throw serviceError(
             "INVALID",
@@ -532,9 +670,19 @@ const maintenanceOperations = (
               details: { reason: "postponePast" },
             }
           );
-        const row = rowOf(plan, dueOf(plan), true) as RecallRaw;
+        const row = rowFor(given);
         rows.update(row.id, row.version, { postponed_until: until });
         return { until };
+      },
+    }),
+    // "Listeden kaldır" of a paper: renewed elsewhere, or the customer wants none of it.
+    "maintenance.dismiss": operation({
+      input: subject,
+      undo: "Listeden kaldırıldı",
+      run: (given) => {
+        const row = rowFor(given);
+        rows.update(row.id, row.version, { status: "dismissed" });
+        return {};
       },
     }),
     "maintenance.booked": operation({
@@ -653,9 +801,12 @@ const maintenanceOperations = (
 
 export type { MaintenanceDue };
 export {
+  bookedFor,
   deferredWork,
   LINE_SOURCE,
   MAINTENANCE_KIND,
   maintenanceOperations,
+  PAPER_SOURCE,
+  paperName,
   PLAN_KIND_OPTIONS,
 };

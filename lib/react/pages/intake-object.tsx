@@ -183,7 +183,9 @@ const withObject = (
   };
   if (
     object.owner === null ||
-    (form.customer !== null && form.customer.id !== object.owner)
+    (form.customer !== null &&
+      !form.customer.isOwner &&
+      form.customer.id !== object.owner)
   )
     return filled;
   const owner = fillFields(
@@ -200,7 +202,10 @@ const withObject = (
     ...filled,
     values: owner.values,
     ofCustomer: owner.filled,
-    customer: form.customer ?? { id: object.owner, isOwner: true },
+    customer:
+      form.customer?.isOwner === false
+        ? form.customer
+        : { id: object.owner, isOwner: true },
   };
 };
 
@@ -225,6 +230,16 @@ const withoutObject = (form: Form): Form => {
   };
   return form.customer?.isOwner === true ? withoutCustomer(rest) : rest;
 };
+
+/**
+ * The form with its code being put right: the owner and the card stay, until the new code turns out
+ * to be another object's.
+ */
+const withCodeCorrected = (form: Form): Form => ({
+  ...form,
+  found: null,
+  picked: null,
+});
 
 /** The form with a customer on record in it. */
 const withCustomer = (
@@ -269,10 +284,13 @@ const useIntakeObject = (
   },
   {
     isLocked,
+    isCorrection = false,
     notice,
   }: {
     /** The record is open: the fields only show. */
     readonly isLocked: boolean;
+    /** A record kept wrong is put right: a plate typed again leaves the owner as it is. */
+    readonly isCorrection?: boolean;
     readonly notice?: (found: FoundObject) => ReactNode;
   }
 ): IntakeObject => {
@@ -362,12 +380,16 @@ const useIntakeObject = (
     }
   };
 
+  /** The customer it was started from is in the form: what the user makes of it after that stays. */
+  const isStarted = useRef(false);
   const startRead = useLoad(async () => {
-    if (initialCustomer !== undefined) {
+    // A tab that comes on view reads again.
+    if (initialCustomer !== undefined && !isStarted.current) {
       const account = await call<{ name: string; phone: string | null }>(
         "party.account:get",
         initialCustomer
       );
+      isStarted.current = true;
       await pickCustomer({
         value: initialCustomer,
         label: account.name,
@@ -584,7 +606,12 @@ const useIntakeObject = (
           }
           if (typed === code) return;
           change((now) => {
-            const rest = now.found === null ? now : withoutObject(now);
+            const rest =
+              now.found === null
+                ? now
+                : isCorrection
+                  ? withCodeCorrected(now)
+                  : withoutObject(now);
             return { ...rest, values: { ...rest.values, code: typed } };
           });
         }}

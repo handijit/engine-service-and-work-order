@@ -157,9 +157,7 @@ const knownCustomer = (
     throw serviceError(
       "INVALID",
       (has(doubted, "phone")
-        ? name === ""
-          ? world.texts.phoneOfAnother
-          : world.texts.phoneOfAnotherName
+        ? world.texts.phoneOfAnotherName
         : world.texts.nameOnRecord
       )
         .replace("{name}", doubted.name)

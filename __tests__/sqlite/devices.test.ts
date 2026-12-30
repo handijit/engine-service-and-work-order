@@ -3,6 +3,7 @@ import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testi
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { deliver, refusalOf, save, SLOW, valueOf } from "../support/world";
+import { SERVICE_MODULE_CODES } from "@handijitcom/engine-service-and-work-order";
 
 type DeviceType = {
   id: string;
@@ -421,4 +422,32 @@ describe("devices", () => {
     },
     SLOW
   );
+});
+
+it("leaves a type's own word on whether its number may be missing", () => {
+  const [kombi] = OBJECT_TYPES;
+  const strict = createTestWorld({
+    modules: SERVICE_MODULE_CODES.filter((code) => code !== "vehicle"),
+    sector: {
+      objectTypes: [
+        {
+          code: "kombi",
+          schema: {
+            ...kombi?.schema,
+            name: "Kombi",
+            identity: { code: { label: "Seri no", optional: false } },
+          },
+        },
+      ],
+    },
+  });
+  const type = (
+    strict.call("asset.type:list", {}) as { rows: { id: string }[] }
+  ).rows[0]?.id;
+  expect(
+    refusalOf(
+      strict.call("asset.object:save", { type, code: "", name: "Bosch" })
+    ).code
+  ).toBe("INVALID");
+  strict.close();
 });

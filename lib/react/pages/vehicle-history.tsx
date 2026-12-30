@@ -1,6 +1,6 @@
 import { useNavigation } from "@handijitcom/app-kit/react";
 import { workOrderStatus } from "@handijitcom/engine-service-and-work-order";
-import { DataTable, formatDate, Modal, StatusBadge } from "@handijitcom/ui";
+import { DataTable, formatDate, StatusBadge } from "@handijitcom/ui";
 import type { ReactElement } from "react";
 
 import { useLoad, useOpen, useService, Reference } from "../kit";
@@ -31,11 +31,8 @@ type Visit = {
  */
 const VehicleHistory = ({
   object,
-  current,
 }: {
   readonly object: string;
-  /** The job the history was opened from: it is on the screen already. */
-  readonly current?: string;
 }): ReactElement => {
   const { call, term, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
@@ -44,7 +41,7 @@ const VehicleHistory = ({
     () => call<readonly Visit[]>("workorder.history", { object }),
     [object]
   );
-  const rows = (load.data ?? []).filter(({ id }) => id !== current);
+  const rows = load.data ?? [];
   const columns = filledColumns<Visit>(rows, [
     {
       key: "day",
@@ -125,7 +122,9 @@ const VehicleHistory = ({
       key: "code",
       label: "No",
       isAlwaysVisible: true,
-      render: ({ code }) => code,
+      render: ({ id, code }) => (
+        <Reference text={code} onOpen={open("work-order", id)} />
+      ),
     },
   ]);
   return (
@@ -138,29 +137,9 @@ const VehicleHistory = ({
       onRowActivate={(row) =>
         navigation.navigate({ view: "work-order", id: row.id })
       }
-      emptyMessage={
-        load.error ??
-        (current === undefined ? "Henüz iş yok." : "Daha önce gelmemiş.")
-      }
+      emptyMessage={load.error ?? "Henüz iş yok."}
     />
   );
 };
 
-/** The history in a window over the job it was opened from. */
-const VehicleHistoryDialog = ({
-  object,
-  title,
-  current,
-  onClose,
-}: {
-  readonly object: string;
-  readonly title: string;
-  readonly current: string;
-  readonly onClose: () => void;
-}): ReactElement => (
-  <Modal isOpen onClose={onClose} title={title} size="lg" testId="history">
-    <VehicleHistory object={object} current={current} />
-  </Modal>
-);
-
-export { VehicleHistory, VehicleHistoryDialog };
+export { VehicleHistory };

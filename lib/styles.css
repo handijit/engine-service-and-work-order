@@ -330,6 +330,20 @@ td:last-child > .hd-service-actions {
   font-weight: 600;
 }
 
+/* A short window keeps the rows in sight: each amount beside its name, on one line. */
+@media (max-height: 799.98px) {
+  .hd-service-bar {
+    min-height: 44px;
+    padding-block: 1px;
+  }
+
+  .hd-service-bar dl > div {
+    display: flex;
+    align-items: baseline;
+    gap: var(--hd-space-2);
+  }
+}
+
 /* A line high until more is written. */
 .hd-service-job--words textarea,
 .hd-service-labour__done textarea {
@@ -361,8 +375,32 @@ td:last-child > .hd-service-actions {
   min-width: 15rem;
 }
 
+/* Words on one line: the first part is cut where it does not fit, the count of the rest stays. */
+.hd-service-one-line {
+  display: flex;
+  gap: var(--hd-space-1);
+  max-width: 13rem;
+  white-space: nowrap;
+}
+
+.hd-service-one-line > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .hd-service-name {
   min-width: 9rem;
+}
+
+/* The words of the money's table: its amounts, to their last column, stand beside them at 1280. */
+.hd-service-note {
+  min-width: 11rem;
+}
+
+.hd-service-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-2);
 }
 
 .hd-service-filter {

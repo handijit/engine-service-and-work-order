@@ -11,9 +11,13 @@ const WHOLE =
 /** What keeps a column on one line: ui's own number columns, or the engine's class. */
 const ONE_LINE = /\bis(?:Money|Numeric): true|hd-service-(?:nowrap|vehicle)/;
 
+/** A column of plates, whatever draws it. */
+const PLATES =
+  /label: (?:identity\.codeLabel|"Plaka"|"Araç")|\b(?:objectCode|plate)\b/;
+
 /** Columns of running text that name amounts among their words. */
 const TEXTS: readonly string[] = [
-  "pages/billing.tsx description",
+  "pages/money-columns.tsx description",
   "pages/personnel.tsx orders",
 ];
 
@@ -36,7 +40,8 @@ const cut = (file: string, source: string): string[] => {
       if (
         names.includes("key") &&
         draws !== undefined &&
-        WHOLE.test(draws.getText()) &&
+        (WHOLE.test(draws.getText()) ||
+          (names.includes("label") && PLATES.test(node.getText()))) &&
         !ONE_LINE.test(node.getText())
       )
         found.push(`${file} ${/key: "(\w+)"/.exec(node.getText())?.[1] ?? ""}`);

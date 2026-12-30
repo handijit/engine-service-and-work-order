@@ -12,7 +12,7 @@ import {
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { Reference, useLoad, useOpen, useService } from "../kit";
+import { usePageTab, Reference, useLoad, useOpen, useService } from "../kit";
 import type { ServiceRoute } from "../routes";
 import { ReceiveDialog } from "./parts";
 import type { OrderLines, PurchaseOrder } from "./parts";
@@ -33,7 +33,11 @@ const PurchaseOrderPage = ({
   const { call, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initialTab ?? "summary");
+  const [tab, setTab] = usePageTab(
+    { view: "purchase-order", id },
+    initialTab,
+    "summary"
+  );
   const [round, setRound] = useState(0);
   const [isReceiving, setReceiving] = useState(false);
   const load = useLoad(async () => {
@@ -73,7 +77,7 @@ const PurchaseOrderPage = ({
                 .join(" · "),
             })}
         back={{
-          label: "Tedarikçi siparişleri",
+          label: "Siparişler",
           onClick: () => navigation.navigate({ view: "parts", tab: "orders" }),
         }}
         {...(toCome
@@ -108,7 +112,7 @@ const PurchaseOrderPage = ({
                     <ReadOnlyValue
                       label="Tedarikçi"
                       value={order.party_name}
-                      onOpen={open("customer", order.account)}
+                      onOpen={open("supplier", order.account)}
                     />
                   </FormGridItem>
                   <FormGridItem span={4}>

@@ -1,50 +1,50 @@
 import {
   RecordPage,
+  useLanding,
   useNavigation,
+  WriteButton,
   WriteFormDialog,
 } from "@handijitcom/app-kit/react";
-import { safekeepingStatus } from "@handijitcom/engine-service-and-work-order";
+import type { RecordAction } from "@handijitcom/app-kit/react";
+import {
+  intakeOf,
+  objectIdentity,
+  safekeepingStatus,
+} from "@handijitcom/engine-service-and-work-order";
 import {
   Alert,
-  Checkbox,
+  ConfirmDialog,
   DataTable,
   Field,
   FormGrid,
   FormGridItem,
   formatDate,
   formatDateTime,
-  Input,
+  formatMoney,
+  MoneyInput,
   ReadOnlyValue,
-  ScaledInput,
   toast,
-  Select,
+  UIVariant,
 } from "@handijitcom/ui";
-import type { RecordAction } from "@handijitcom/app-kit/react";
-import type {} from "@handijitcom/ui";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
 import {
-  fieldError,
   Reference,
   sayError,
   useLoad,
   useOpen,
+  usePageTab,
   useService,
-  WholeNumberInput,
 } from "../kit";
 import type { ServiceRoute } from "../routes";
-import type { IntakeCell } from "./intake-cells";
+import { useIntakeObject } from "./intake-object";
+import { fieldsOf, SetCells, setProblem, tireOf } from "./set-fields";
+import type { SetFields } from "./set-fields";
 import { PlaceDialog, ReleaseDialog } from "./storage-dialogs";
-import {
-  adviceText,
-  SEASONS,
-  seasonLabel,
-  setText,
-  splitMarking,
-  treadText,
-} from "./storage-kit";
+import { adviceText, seasonLabel, setText, treadText } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
+import { SeasonChangeDialog } from "./storage-season";
 import { PhotosTab } from "./work-order";
 
 /** A line of the set's ledger (`safekeeping.view.get`). */
@@ -100,18 +100,25 @@ const StorageItemPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, bridge, term, profile, print } = useService();
+  const { ask, call, bridge, term, profile, print } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const land = useLanding<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initialTab ?? "summary");
-  const [round, setRound] = useState(0);
-  const [dialog, setDialog] = useState<"place" | "release" | "edit" | null>(
-    null
+  const [tab, setTab] = usePageTab(
+    { view: "storage-item", id },
+    initialTab,
+    "summary"
   );
+  const [round, setRound] = useState(0);
+  const [dialog, setDialog] = useState<
+    "place" | "release" | "season" | "edit" | "discard" | null
+  >(null);
   const load = useLoad(
     () =>
       call<{
         item: StoredItem;
+        owed: number;
+        carOwner: { readonly id: string; readonly name: string } | null;
         enteredOn: string | null;
         history: readonly Event[];
         notices: readonly Notice[];
@@ -145,10 +152,76 @@ const StorageItemPage = ({
     }
     reload();
   };
+  /** Yanlış teslim: the set is kept again, in its old bin when that is still free. */
+  const undoRelease = async (): Promise<void> => {
+    try {
+      const back = await call<{ bin: string | null }>(
+        "safekeeping.handOver.undo",
+        { item: id }
+      );
+      toast.success(
+        back.bin === null
+          ? "Teslim geri alındı. Eski gözü dolu; takımı rafa koyun."
+          : `Teslim geri alındı; takım ${back.bin} gözünde.`
+      );
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    reload();
+  };
+  /** The car was sold: the set goes to its owner of today, its fee and its call with it. */
+  const carOwner = load.data?.carOwner ?? null;
+  const giveToOwner = async (): Promise<void> => {
+    const { objectId, objectCode, version } = item as StoredItem;
+    const to = carOwner as { id: string; name: string };
+    try {
+      const done = await ask("safekeeping.item.assign", {
+        item: id,
+        version,
+        object: objectId as string,
+        card: {
+          code: objectCode,
+          isVehicle: objectIdentity(profile).isVehicle,
+          owner: { account: to.id, name: to.name, phone: "" },
+        },
+      });
+      if (done !== undefined) toast.success(`Takım ${to.name} adına geçti.`);
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    reload();
+  };
+  const discard = async (): Promise<void> => {
+    try {
+      const done = await ask("safekeeping.item.discard", {
+        item: id,
+        version: (item as StoredItem).version,
+      });
+      if (done !== undefined) {
+        setDialog(null);
+        toast.success("Takım silindi.");
+        land({ view: "storage" }, "replace");
+        return;
+      }
+    } catch (cause) {
+      toast.error(sayError(cause));
+    }
+    setDialog(null);
+  };
   const actions: RecordAction[] =
     item === null
       ? []
       : [
+          { id: "slip", label: "Fişi yazdır", onSelect: printSlip },
+          ...(item.status === "released"
+            ? [
+                {
+                  id: "undo-release",
+                  label: "Teslimi geri al",
+                  onSelect: undoRelease,
+                },
+              ]
+            : []),
           ...(item.status === "stored"
             ? [
                 {
@@ -189,6 +262,11 @@ const StorageItemPage = ({
                 },
               ]
             : []),
+          {
+            id: "discard",
+            label: "Takımı sil",
+            onSelect: () => setDialog("discard"),
+          },
         ];
   return (
     <>
@@ -236,14 +314,22 @@ const StorageItemPage = ({
             : isOpen
               ? {
                   nextStep: {
-                    label: "Teslim et",
-                    onClick: () => setDialog("release"),
+                    label: "Sezon değişimi",
+                    onClick: () => setDialog("season"),
                   },
                 }
               : {})}
         secondaryActions={[
+          ...(isOpen
+            ? [
+                {
+                  id: "release",
+                  label: "Teslim et",
+                  onSelect: () => setDialog("release"),
+                },
+              ]
+            : []),
           { id: "label", label: "Etiketi yazdır", onSelect: printLabel },
-          { id: "slip", label: "Fişi yazdır", onSelect: printSlip },
         ]}
         actions={actions}
         activeTabId={tab}
@@ -259,6 +345,24 @@ const StorageItemPage = ({
             content:
               item === null ? null : (
                 <FormGrid>
+                  {!isOpen || carOwner === null ? null : (
+                    <FormGridItem span={12}>
+                      <Alert
+                        tone="warning"
+                        action={
+                          <WriteButton
+                            type="button"
+                            variant={UIVariant.SECONDARY}
+                            onClick={() => giveToOwner()}
+                          >
+                            {`${carOwner.name} adına geçir`}
+                          </WriteButton>
+                        }
+                      >
+                        {`${item.objectCode} aracının sahibi ${carOwner.name}; takım ${item.account} adına duruyor.`}
+                      </Alert>
+                    </FormGridItem>
+                  )}
                   {advice === null ? null : (
                     <FormGridItem span={12}>
                       <Alert tone="warning">
@@ -320,6 +424,18 @@ const StorageItemPage = ({
                           ? formatDate(item.receivedOn)
                           : `${formatDate(item.receivedOn)} · ${formatDate(enteredOn)} tarihinde girildi`
                       }
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Saklama ücreti"
+                      value={item.fee === 0 ? "–" : formatMoney(item.fee)}
+                    />
+                  </FormGridItem>
+                  <FormGridItem span={4}>
+                    <ReadOnlyValue
+                      label="Müşterinin borcu"
+                      value={formatMoney(load.data?.owed ?? 0)}
                     />
                   </FormGridItem>
                   <FormGridItem span={4}>
@@ -409,6 +525,8 @@ const StorageItemPage = ({
                   { key: "what", label: "İşlem", render: (row) => row.what },
                   {
                     key: "detail",
+                    isWrapped: true,
+                    className: "hd-service-words",
                     label: "Ayrıntı",
                     render: (row) => row.detail || "–",
                   },
@@ -433,6 +551,36 @@ const StorageItemPage = ({
           onReleased={reload}
         />
       ) : null}
+      {dialog === "season" && item !== null ? (
+        <SeasonChangeDialog
+          item={item}
+          owed={load.data?.owed ?? 0}
+          onClose={() => setDialog(null)}
+          onDone={(received) => {
+            if (received === null) {
+              reload();
+              return;
+            }
+            setDialog(null);
+            land({ view: "storage-item", id: received }, "replace");
+          }}
+        />
+      ) : null}
+      {dialog === "discard" && item !== null ? (
+        <ConfirmDialog
+          isOpen
+          title="Takım silinsin mi?"
+          description={`${item.label} · ${setText(item)} yanlış kaydedildiyse silin${
+            item.fee === 0
+              ? "."
+              : `; ${formatMoney(item.fee)} saklama ücreti de müşterinin borcundan düşer.`
+          } Müşteri takımı aldıysa silmeyin, "Teslim et" ile çıkarın.`}
+          confirmLabel="Takımı sil"
+          variant="destructive"
+          onClose={() => setDialog(null)}
+          onConfirm={discard}
+        />
+      ) : null}
       {dialog === "edit" && item !== null ? (
         <EditSetDialog
           item={item}
@@ -444,258 +592,10 @@ const StorageItemPage = ({
   );
 };
 
-/** A tyre set's columns as typed (the wizard's step and Düzenle). */
-type SetFields = {
-  readonly marking: string;
-  readonly brand: string;
-  readonly season: string;
-  readonly pieces: string;
-  readonly weekCode: string;
-  /** Millimetres as `Qty4`, null when not measured. */
-  readonly tread: number | null;
-  readonly withRim: boolean;
-};
-
-/** A set's fields as the wizard and Düzenle start them. */
-const fieldsOf = (item?: StoredItem): SetFields => ({
-  marking:
-    item === undefined
-      ? ""
-      : [item.size ?? "", item.loadIndex ?? ""].filter(Boolean).join(" "),
-  brand: item?.brand ?? "",
-  season: item?.season ?? "summer",
-  pieces: String(item?.pieces ?? 4),
-  weekCode: item?.weekCode ?? "",
-  tread: item?.treadDepth ?? null,
-  withRim: item?.withRim ?? false,
-});
-
-/** Why the typed set cannot be kept and the field that says so, or null. */
-const setProblem = (
-  fields: SetFields
-): { readonly field: string; readonly text: string } | null => {
-  const { size } = splitMarking(fields.marking);
-  if (size === "")
-    return {
-      field: "tire.size",
-      text: "Lastik ebadını yazın (ör. 205/55 R16 91V).",
-    };
-  const pieces = Number(fields.pieces);
-  if (!Number.isInteger(pieces) || pieces < 1 || pieces > 99)
-    return { field: "pieces", text: "Adedi 1 ile 99 arasında yazın." };
-  if (fields.weekCode !== "" && !/^\d{4}$/.test(fields.weekCode))
-    return {
-      field: "tire.weekCode",
-      text: "Üretim haftasını DOT'taki dört rakamla yazın (ör. 2423: 2023'ün 24. haftası).",
-    };
-  return null;
-};
-
-/** The set's columns as the operations take them. */
-const tireOf = (
-  fields: SetFields
-): {
-  readonly size: string;
-  readonly brand: string;
-  readonly season: string;
-  readonly weekCode: string;
-  readonly treadDepth: number | null;
-  readonly withRim: boolean;
-  readonly loadIndex: string;
-} => {
-  const { size, loadIndex } = splitMarking(fields.marking);
-  return {
-    size,
-    brand: fields.brand.trim(),
-    season: fields.season,
-    weekCode: fields.weekCode.trim(),
-    treadDepth: fields.tread,
-    withRim: fields.withRim,
-    loadIndex,
-  };
-};
-
-type SetFieldsProps = {
-  readonly fields: SetFields;
-  readonly onChange: (fields: SetFields) => void;
-  readonly error: unknown;
-  /** Save was pressed: what is still wrong is said on its field too. */
-  readonly isAsked?: boolean;
-  readonly isReadOnly?: boolean;
-  /** The size is where the typing starts (a dialog of the set's own). */
-  readonly isFirst?: boolean;
-};
-
 /**
- * The set's seven fields (the intake and Düzenle): the size with its load index as the sidewall
- * writes it, the brand, the season, the count, the DOT week, the tread, the rims.
+ * Düzenle: whose the set is and of which car, its fee, and the set itself. A plate typed again
+ * finds the car on record with its owner; one not on record leaves the owner as it is.
  */
-const setCells = ({
-  fields,
-  onChange,
-  error,
-  isAsked = false,
-  isReadOnly = false,
-  isFirst = false,
-}: SetFieldsProps): readonly IntakeCell[] => {
-  const problem = isAsked ? setProblem(fields) : null;
-  const errorOf = (field: string): string | undefined =>
-    problem?.field === field ? problem.text : fieldError(error, field);
-  return [
-    {
-      key: "marking",
-      node: (
-        <Field
-          label="Ebat ve yük endeksi"
-          isRequired
-          error={errorOf("tire.size")}
-        >
-          {(props) => (
-            <Input
-              {...props}
-              autoFocus={isFirst}
-              autoComplete="off"
-              placeholder="205/55 R16 91V"
-              value={fields.marking}
-              readOnly={isReadOnly}
-              onChange={(event) =>
-                onChange({ ...fields, marking: event.target.value })
-              }
-            />
-          )}
-        </Field>
-      ),
-    },
-    {
-      key: "brand",
-      node: (
-        <Field label="Lastik markası" error={errorOf("tire.brand")}>
-          {(props) => (
-            <Input
-              {...props}
-              value={fields.brand}
-              readOnly={isReadOnly}
-              onChange={(event) =>
-                onChange({ ...fields, brand: event.target.value })
-              }
-            />
-          )}
-        </Field>
-      ),
-    },
-    {
-      key: "season",
-      node: (
-        <Field label="Sezon">
-          {(props) => (
-            <Select<string>
-              id={props.id}
-              label="Sezon"
-              options={SEASONS.map((each) => ({
-                value: each.value,
-                label: each.label,
-              }))}
-              value={fields.season}
-              isDisabled={isReadOnly}
-              onChange={(value) =>
-                onChange({ ...fields, season: value ?? "summer" })
-              }
-            />
-          )}
-        </Field>
-      ),
-    },
-    {
-      key: "pieces",
-      node: (
-        <Field label="Adet" error={errorOf("pieces")}>
-          {(props) => (
-            <WholeNumberInput
-              {...props}
-              value={fields.pieces}
-              readOnly={isReadOnly}
-              onChange={(value) => onChange({ ...fields, pieces: value })}
-            />
-          )}
-        </Field>
-      ),
-    },
-    {
-      key: "week",
-      node: (
-        <Field
-          label="Üretim haftası ve yılı (DOT)"
-          error={errorOf("tire.weekCode")}
-        >
-          {(props) => (
-            <Input
-              {...props}
-              // A code (week and year), written as it is: never grouped.
-              data-qa-code=""
-              autoComplete="off"
-              inputMode="numeric"
-              maxLength={4}
-              placeholder="2423"
-              value={fields.weekCode}
-              readOnly={isReadOnly}
-              onChange={(event) =>
-                onChange({ ...fields, weekCode: event.target.value.trim() })
-              }
-            />
-          )}
-        </Field>
-      ),
-    },
-    {
-      key: "tread",
-      node: (
-        <Field label="Diş derinliği (en az)" error={errorOf("tire.treadDepth")}>
-          {(props) => (
-            <ScaledInput
-              {...props}
-              scaleDigits={4}
-              maxFractionDigits={1}
-              min={0}
-              max={300_000}
-              suffix="mm"
-              value={fields.tread}
-              readOnly={isReadOnly}
-              onChange={(value) => onChange({ ...fields, tread: value })}
-            />
-          )}
-        </Field>
-      ),
-    },
-    {
-      key: "rim",
-      node: (
-        <div className="hd-service-tick">
-          <Checkbox
-            label="Jantlı"
-            checked={fields.withRim}
-            disabled={isReadOnly}
-            onChange={(event) =>
-              onChange({ ...fields, withRim: event.target.checked })
-            }
-          />
-        </div>
-      ),
-    },
-  ];
-};
-
-/** The set's fields in a dialog: two a row. */
-const SetFieldsGrid = (props: SetFieldsProps): ReactElement => (
-  <FormGrid>
-    {setCells({ ...props, isFirst: true }).map(({ key, node }) => (
-      <FormGridItem key={key} span={key === "rim" ? 12 : 6}>
-        {node}
-      </FormGridItem>
-    ))}
-  </FormGrid>
-);
-
-/** Düzenle (FormDialog 640): the set's seven fields. */
 const EditSetDialog = ({
   item,
   onClose,
@@ -705,22 +605,28 @@ const EditSetDialog = ({
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
-  const { call } = useService();
-  const [fields, setFields] = useState<SetFields>(fieldsOf(item));
+  const { ask, call, profile } = useService();
+  const [blank] = useState<SetFields>(() => fieldsOf(item));
+  const [fields, setFields] = useState<SetFields>(blank);
+  const [fee, setFee] = useState<number | null>(item.fee || null);
   const [error, setError] = useState<unknown>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
   const [isAsked, setAsked] = useState(false);
-  const submit = async (): Promise<void> => {
-    setAsked(true);
-    const problem = setProblem(fields);
-    if (problem !== null) {
-      setMessage(problem.text);
-      return;
-    }
-    setSaving(true);
+  const { cells, notices, reads, isTouched, resolve, refuse } = useIntakeObject(
+    intakeOf(profile),
+    {
+      code: item.objectCode === "" ? undefined : item.objectCode,
+      object: item.objectId ?? undefined,
+      customer: undefined,
+    },
+    { isLocked: false, isCorrection: true }
+  );
+  const isFeeChanged = (fee ?? 0) !== item.fee;
+  /** Writes what changed; false when a question was answered no. */
+  const write = async (): Promise<boolean> => {
     const tire = tireOf(fields);
-    try {
+    if (fields !== blank)
       await call("safekeeping.item:save", {
         id: item.id,
         version: item.version,
@@ -733,13 +639,54 @@ const EditSetDialog = ({
         with_rim: tire.withRim,
         load_index: tire.loadIndex,
       });
-      toast.success("Kaydedildi.");
-      onSaved();
+    if (isFeeChanged) {
+      const done = await ask("safekeeping.fee.set", {
+        item: item.id,
+        amount: fee ?? 0,
+      });
+      if (done === undefined) return false;
+    }
+    if (isTouched) {
+      const found = await resolve();
+      if (typeof found === "string") {
+        setMessage(found);
+        return false;
+      }
+      const { version } = await call<{ version: number }>(
+        "safekeeping.item:get",
+        item.id
+      );
+      const done = await ask("safekeeping.item.assign", {
+        item: item.id,
+        version,
+        ...(found.object === undefined ? {} : { object: found.object }),
+        card: found.card,
+      });
+      if (done === undefined) return false;
+    }
+    return true;
+  };
+  const submit = async (): Promise<void> => {
+    setAsked(true);
+    setMessage(null);
+    const problem = setProblem(fields);
+    if (problem !== null) {
+      setMessage(problem.text);
+      return;
+    }
+    setSaving(true);
+    try {
+      if (await write()) {
+        toast.success("Kaydedildi.");
+        onSaved();
+        return;
+      }
     } catch (cause) {
       setError(cause);
+      refuse(cause);
       setMessage(sayError(cause));
-      setSaving(false);
     }
+    setSaving(false);
   };
   return (
     <WriteFormDialog
@@ -749,19 +696,42 @@ const EditSetDialog = ({
       submitLabel="Kaydet"
       onSubmit={submit}
       isSubmitting={isSaving}
-      isDirty
+      isDirty={fields !== blank || isFeeChanged || isTouched}
       error={message}
+      reads={reads}
       testId="edit-set-dialog"
     >
-      <SetFieldsGrid
-        fields={fields}
-        onChange={setFields}
-        error={error}
-        isAsked={isAsked}
-      />
+      <FormGrid>
+        {cells.map(({ key, node }) => (
+          <FormGridItem key={key} span={6}>
+            {node}
+          </FormGridItem>
+        ))}
+        {notices === null ? null : (
+          <FormGridItem span={12}>{notices}</FormGridItem>
+        )}
+        <SetCells
+          fields={fields}
+          onChange={setFields}
+          error={error}
+          isAsked={isAsked}
+        />
+        <FormGridItem span={6}>
+          <Field label="Saklama ücreti">
+            {(props) => (
+              <MoneyInput
+                {...props}
+                minorDigits={2}
+                currency="TL"
+                value={fee}
+                onChange={setFee}
+              />
+            )}
+          </Field>
+        </FormGridItem>
+      </FormGrid>
     </WriteFormDialog>
   );
 };
 
-export type { SetFields };
-export { fieldsOf, setCells, setProblem, StorageItemPage, tireOf };
+export { StorageItemPage };

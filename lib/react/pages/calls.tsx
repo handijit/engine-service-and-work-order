@@ -6,6 +6,7 @@ import {
   useLanding,
   useNavigation,
   WriteFormDialog,
+  useTabState,
 } from "@handijitcom/app-kit/react";
 import {
   REQUEST_GRADES,
@@ -50,6 +51,7 @@ import {
   useLoad,
   useOpen,
   useRows,
+  usePageTab,
   useService,
   instantOf,
   wallOf,
@@ -208,10 +210,11 @@ const CallsPage = ({
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const open = useOpen();
-  const [tab, setTab] = useState(initial ?? "new");
+  const [tab, setTab] = usePageTab({ view: "calls" }, initial, "new");
   const panel = CALL_PANELS.find((each) => each.id === tab);
-  const [search, setSearch] = useState("");
-  const [isNew, setNew] = useState(opensNew);
+  const [search, setSearch] = useTabState("search", "");
+  const [isAdding, setAdding] = useState(false);
+  const isNew = isAdding || opensNew;
   const [round, setRound] = useState(0);
   const queue = useRows<Queue["rows"][number], Queue>(
     "request.queue",
@@ -225,6 +228,11 @@ const CallsPage = ({
   const { rows } = queue;
   const save = useCellSave("request.request", queue.reload);
   const showAll = (): void => navigation.replace({ view: "calls", tab });
+  /** The route asked for the form once: asked again, it opens again. */
+  const closeNew = (): void => {
+    setAdding(false);
+    if (opensNew) navigation.replace({ view: "calls", tab });
+  };
   return (
     <>
       <ListPage
@@ -233,7 +241,7 @@ const CallsPage = ({
           ? {
               primaryAction: {
                 label: "Yeni çağrı",
-                onClick: () => setNew(true),
+                onClick: () => setAdding(true),
               },
             }
           : {})}
@@ -248,7 +256,8 @@ const CallsPage = ({
           ],
           activeId: tab,
           onChange: (id) => {
-            navigation.replace({ view: "calls", tab: id });
+            setSearch("");
+            setTab(id);
           },
         }}
         {...panelOf(panel)}
@@ -271,7 +280,7 @@ const CallsPage = ({
           title: tab === "all" ? "Henüz çağrı yok." : "Bu sekmede çağrı yok.",
           description:
             "Telefonla ya da dükkâna gelen her isteği Yeni çağrı ile kaydedin; öncelik sırasıyla burada listelenir.",
-          action: { label: "Yeni çağrı", onClick: () => setNew(true) },
+          action: { label: "Yeni çağrı", onClick: () => setAdding(true) },
         }}
         testId="calls"
       >
@@ -344,6 +353,8 @@ const CallsPage = ({
             },
             {
               key: "description",
+              isWrapped: true,
+              className: "hd-service-words",
               label: "Şikâyet",
               render: (row) => row.description,
               edit: textCell({
@@ -375,16 +386,17 @@ const CallsPage = ({
       </ListPage>
       {isNew ? (
         <CallFormDialog
-          onClose={() => setNew(false)}
+          onClose={closeNew}
           onSaved={({ workOrder }) => {
-            setNew(false);
+            setAdding(false);
+            if (opensNew) land({ view: "calls", tab }, "replace");
             toast.success("Çağrı kaydedildi.");
             // A job already over goes on to its work order, where its lines are written.
             if (workOrder !== null) {
               land({ view: "work-order", id: workOrder });
               return;
             }
-            setTab((current) => (current === "all" ? current : "new"));
+            if (tab !== "all") setTab("new");
             setRound((value) => value + 1);
           }}
         />
@@ -772,7 +784,7 @@ const WorkTypeField = ({
   <Field label="İş türü" isRequired error={error}>
     {(props) => (
       <Select<string>
-        id={props.id}
+        {...props}
         label="İş türü"
         placeholder="Seçin"
         options={types.map((each) => ({ value: each.id, label: each.name }))}
@@ -1275,7 +1287,7 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
         version: request.version,
       });
       toast.success(`${request.code} silindi.`);
-      land({ view: "calls" });
+      land({ view: "calls" }, "replace");
     } catch (cause) {
       toast.error(sayError(cause));
       setDialog(null);
@@ -1536,9 +1548,10 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
         <ConvertDialog
           request={request}
           onClose={() => setDialog(null)}
-          onConverted={(workOrder) =>
-            land({ view: "work-order", id: workOrder })
-          }
+          onConverted={(workOrder) => {
+            setDialog(null);
+            land({ view: "work-order", id: workOrder });
+          }}
         />
       ) : null}
       {request !== null && dialog === "edit" ? (

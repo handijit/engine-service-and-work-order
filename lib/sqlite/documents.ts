@@ -18,6 +18,8 @@ import type { ServiceWorld } from "./world";
 
 /** A document's polymorphic type (its movements', links' and stock movements' source). */
 const DOCUMENT_TYPE = "commercialdocument.document";
+const PURCHASE_ORDER_TYPE = "purchase_order";
+const PURCHASE_DISPATCH_TYPE = "purchase_dispatch";
 
 /** Whether the document `d` of a query stands: final, neither cancelled nor rejected. */
 const STANDS_SQL = `d.status = 'final' AND d.deleted_at IS NULL
@@ -125,6 +127,10 @@ const documentRecordOps = (
     list: ({ search, filters, sort, offset, limit }) => {
       const accounts = (filters.account ?? []) as readonly string[];
       const origins = (filters["work-order"] ?? []) as readonly string[];
+      const days = (filters.date ?? {}) as {
+        readonly from?: string | null;
+        readonly to?: string | null;
+      };
       const page = documents.list({
         types: [type],
         ...(search === "" ? {} : { search: spacedPlate(search) }),
@@ -132,6 +138,8 @@ const documentRecordOps = (
           ? { status: filters.status as never }
           : {}),
         ...(accounts.length === 0 ? {} : { accountIds: accounts }),
+        ...(days.from == null ? {} : { dateFrom: days.from }),
+        ...(days.to == null ? {} : { dateTo: days.to }),
         ...(origin !== undefined && typeof origins[0] === "string"
           ? { origin: { type: origin, id: origins[0] } }
           : {}),
@@ -231,12 +239,15 @@ export type { DocumentRow };
 export {
   COLLECTED_SQL,
   DOCUMENT_TYPE,
+  PURCHASE_DISPATCH_TYPE,
+  PURCHASE_ORDER_TYPE,
   documentRecordOps,
   documentRow,
   ensureSeries,
   REFUNDED_SQL,
   requiredDocument,
   searchedDocuments,
+  spacedPlate,
   INVOICE_DAYS_SQL,
   STANDS_SQL,
 };

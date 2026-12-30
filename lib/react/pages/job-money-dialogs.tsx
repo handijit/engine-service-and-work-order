@@ -48,6 +48,8 @@ const MoneyChoice = <Value extends string>({
       <ChipGroup<Value>
         id={id}
         aria-describedby={props["aria-describedby"]}
+        // Said so, the form refused moves to it: it may stand below what is seen.
+        aria-invalid={props["aria-invalid"] === true}
         label={label}
         options={[...options]}
         value={value}
@@ -220,10 +222,10 @@ const RestoreJobDialog = ({
       testId="restore-job"
     >
       <MoneyChoice
-        label={`İptalde ${formatMoney(refunded)} geri verildi yazıldı`}
+        label={`İptalde müşteriye ${formatMoney(refunded)} geri verildi olarak yazıldı. Para şimdi kimde?`}
         options={[
-          { value: "here", label: "Para bende" },
-          { value: "given", label: "Para müşteride" },
+          { value: "here", label: "Bende" },
+          { value: "given", label: "Müşteride" },
         ]}
         value={money}
         onChange={setMoney}

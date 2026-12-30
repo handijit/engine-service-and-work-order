@@ -50,13 +50,17 @@ const JobTotals = ({
     description: formatMoney(kurus),
   });
   const kinds = [
-    { term: "Parçalar", lines: parts },
-    { term: "Hizmetler", lines: services },
-    { term: "İşçilik", lines: labour === undefined ? [] : [labour] },
+    { term: "Parçalar", lines: parts, typing: work.typed.parts },
+    { term: "Hizmetler", lines: services, typing: work.typed.services },
+    {
+      term: "İşçilik",
+      lines: labour === undefined ? [] : [labour],
+      typing: work.typed.labour,
+    },
   ]
-    .map(({ term, lines }) => ({
+    .map(({ term, lines, typing }) => ({
       term,
-      sum: lines.reduce((sum, line) => sum + line.net, 0),
+      sum: lines.reduce((sum, line) => sum + line.net, typing),
     }))
     .filter(({ sum }) => sum !== 0);
   const discount: TotalsListItem = {

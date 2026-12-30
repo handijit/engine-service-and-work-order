@@ -165,6 +165,87 @@ describe("a phone repair's device, model prices and support periods", () => {
   );
 
   it(
+    "brings a model price's part inside its price, and makes a job already open the repair's free return",
+    () => {
+      const { device, work } = phone();
+      const part = save(world, "catalog.product", {
+        code: "EKR13",
+        name: "iPhone 13 ekran",
+        kind: "stock",
+        unit: "adet",
+        sale_price: 30_000_000,
+        purchase_price: 20_000_000,
+        vat_rate: 2000,
+        tracking: "none",
+      }).id;
+      const price = {
+        name: "Ekran değişimi",
+        model: "iPhone 13",
+        qualityClass: "equivalent",
+        price: 36_000_000,
+        vatRate: 2000,
+      };
+      // Kept without its part first, as an earlier version's prices are.
+      const screen = valueOf<string>(world.call("catalog.service.save", price));
+      valueOf(
+        world.call("catalog.service.save", {
+          ...price,
+          id: screen,
+          isPackage: true,
+          parts: [{ product: part, quantity: 10_000 }],
+        })
+      );
+      const job = (): string =>
+        valueOf<{ workOrder: { id: string } }>(
+          world.call("intake.finish", { object: device, type: work })
+        ).workOrder.id;
+      const add = (order: string): void => {
+        valueOf(
+          world.call("workorder.line.addService", {
+            workOrder: order,
+            service: screen,
+          })
+        );
+      };
+      const linesOf = (order: string) =>
+        valueOf<{
+          lines: { description: string; unitPrice: number }[];
+          amount: { gross: number };
+        }>(world.call("workorder.line.list", { workOrder: order }));
+      const first = job();
+      const makeReturn = (order: string) =>
+        world.call("warranty.returnJob.set", { workOrder: order });
+      // Nothing repaired before: there is no repair to come back from.
+      expect(refusalOf(makeReturn(first)).reason).toBe("noSupport");
+      add(first);
+      expect(linesOf(first).lines.map((line) => line.description)).toEqual(
+        expect.arrayContaining([
+          "Ekran değişimi",
+          "iPhone 13 ekran (fiyata dahil)",
+        ])
+      );
+      expect(linesOf(first).amount.gross).toBe(360_000);
+      deliver(world, first);
+      expect(
+        world.read("SELECT SUM(direction * quantity) AS n FROM stock_movement")
+      ).toEqual([{ n: -10_000 }]);
+
+      now = Date.parse("2026-12-20T09:00:00.000Z");
+      const second = job();
+      add(second);
+      valueOf(makeReturn(second));
+      expect(
+        rowOf(world.call("workorder.work-order:get", second)).coverage_type
+      ).toBe("free_revisit");
+      expect(linesOf(second).amount.gross).toBe(0);
+      expect(
+        refusalOf(makeReturn("01a26e49-0000-7000-8000-000000000000")).code
+      ).toBe("NOT_FOUND");
+    },
+    SLOW
+  );
+
+  it(
     "prices a repair by model and class, adds it with its class, supports it for the class's days and prints it so",
     () => {
       const { device, work, owner } = phone();
@@ -707,5 +788,35 @@ describe("the pure helpers of quality classes, models and words", () => {
     expect(texts.jobLocked).toBe(
       "Onarım teslim edilmiş. Değiştirmek için önce “Yeniden aç”ı seçin."
     );
+  });
+});
+
+describe("a job of no device", () => {
+  it("is nobody's free return", () => {
+    const { work } = phone();
+    const order = save(world, "workorder.work-order", {
+      type: work,
+      account: save(world, "party.account", {
+        name: "Can Su",
+        kind: "individual",
+      }).id,
+    });
+    expect(
+      refusalOf(world.call("warranty.returnJob.set", { workOrder: order.id }))
+        .reason
+    ).toBe("noSupport");
+  });
+
+  it("offers the device names written before, of the type asked", () => {
+    const { device } = phone();
+    const { type } = rowOf(world.call("asset.object:get", device));
+    const names = (input: object): string[] =>
+      valueOf<string[]>(
+        world.call("workorder.view.known", { field: "name", ...input })
+      );
+    expect(names({ search: "iphone" })).toEqual(["Apple iPhone 13"]);
+    expect(names({ type })).toEqual(["Apple iPhone 13"]);
+    const other = save(world, "asset.type", { code: "TABLET", name: "Tablet" });
+    expect(names({ type: other.id })).toEqual([]);
   });
 });

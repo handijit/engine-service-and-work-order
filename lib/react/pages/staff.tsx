@@ -1,5 +1,9 @@
 import { findsText } from "@handijitcom/engine-service-and-work-order";
-import { ListPage, WriteFormDialog } from "@handijitcom/app-kit/react";
+import {
+  ListPage,
+  WriteFormDialog,
+  useTabState,
+} from "@handijitcom/app-kit/react";
 import {
   Checkbox,
   DataTable,
@@ -41,7 +45,7 @@ type Resource = {
 const StaffPage = (): ReactElement => {
   const { call, term } = useService();
   const [editing, setEditing] = useState<{ row?: Employee } | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("search", "");
   const [round, setRound] = useState(0);
   const staff = useLoad(
     () =>

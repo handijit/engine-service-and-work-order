@@ -101,6 +101,10 @@ const PrimRulesSection = (): ReactElement => {
           record="commission_rule"
           fields={isEarlier(dialog.row) ? EARLIER_FIELDS : RULE_FIELDS}
           filters={ONLY_SERVICES}
+          hints={{
+            rate: "Yüzde türünde doldurun.",
+            amount: "İş başı türünde doldurun.",
+          }}
           {...(dialog.row === undefined ? {} : { row: dialog.row })}
           title={
             dialog.row === undefined ? "Yeni prim kuralı" : dialog.row.name

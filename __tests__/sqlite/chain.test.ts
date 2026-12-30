@@ -56,6 +56,7 @@ describe("the migration chain", () => {
       "service_brand",
       "service_brand_claim",
       "service_complaint",
+      "service_earlier_match",
       "service_external_job",
       "service_fault_code",
       "service_invoice_payer",

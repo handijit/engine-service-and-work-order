@@ -50,7 +50,7 @@ type ServiceRoute =
   | { readonly view: "customers"; readonly tab?: string }
   | { readonly view: "customer"; readonly id: string; readonly tab?: string }
   | { readonly view: "contract"; readonly id: string; readonly tab?: string }
-  | { readonly view: "quote"; readonly id: string }
+  | { readonly view: "quote"; readonly id: string; readonly tab?: string }
   | { readonly view: "object"; readonly id: string; readonly tab?: string }
   | {
       readonly view: "parts";
@@ -64,6 +64,7 @@ type ServiceRoute =
       readonly id: string;
       readonly tab?: string;
     }
+  | { readonly view: "supplier"; readonly id: string; readonly tab?: string }
   | { readonly view: "shipments"; readonly tab?: string }
   | {
       readonly view: "billing";
@@ -72,6 +73,8 @@ type ServiceRoute =
       readonly isToday?: boolean;
       /** With the "cash" tab (the day's close): the list tab it was opened from. */
       readonly from?: string;
+      /** Kasa ve banka with the movements of one of them only (the bar's "Kasa", "Banka"). */
+      readonly till?: "cash" | "bank";
     }
   | { readonly view: "staff"; readonly tab?: string }
   | { readonly view: "person"; readonly id: string; readonly tab?: string }

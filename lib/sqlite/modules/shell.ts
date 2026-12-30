@@ -15,7 +15,7 @@ import type { ServiceWorld } from "../world";
 
 /** A record the global search found (app-kit's `SearchHit`). */
 type ShellHit = {
-  readonly kind: "object" | "account" | "work-order" | "product";
+  readonly kind: "object" | "account" | "work-order" | "product" | "kept";
   readonly id: string;
   readonly title: string;
   readonly subtitle?: string;
@@ -149,6 +149,28 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         subtitle: row.subtitle,
       }));
   };
+  /** The kept sets by their label ("E000004", "e4") or the bin they lie in, handed back or not. */
+  const kept = (text: string): ShellHit[] => {
+    const short = /^e?(\d{1,6})$/i.exec(text)?.[1];
+    const asked = text.replace(/\s/g, "").toLocaleUpperCase("tr-TR");
+    return world.engine.db
+      .all<{ id: string; title: string; subtitle: string }>(
+        `SELECT i.id AS id, i.label_code AS title,
+                COALESCE(service_object_code(o.id, o.code) || ' · ', '') || c.name
+                  || COALESCE(' · Göz ' || b.code, '') AS subtitle
+           FROM safekeeping_item i JOIN safekeeping_position p ON p.item_id = i.id
+           JOIN party_account a ON a.id = i.account_id
+           JOIN party_contact c ON c.id = a.contact_id
+           LEFT JOIN asset_object o ON o.id = i.asset_id
+           LEFT JOIN stock_location b ON b.id = p.bin_location_id
+          WHERE i.deleted_at IS NULL AND (i.label_code IN (?, ?) OR b.code = ?)
+          ORDER BY i.label_code DESC LIMIT ${PER_KIND}`,
+        asked,
+        short === undefined ? asked : `E${short.padStart(6, "0")}`,
+        asked
+      )
+      .map((row) => ({ kind: "kept" as const, ...row }));
+  };
   const products = (text: string): ShellHit[] =>
     page("catalog.product:list", text, { kind: ["stock"] }).map((row) => ({
       kind: "product",
@@ -163,6 +185,7 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       run: ({ text }): ShellHit[] => [
         ...(world.isModuleOn("workorder") ? workOrders(text) : []),
         ...(world.isModuleOn("asset") ? objects(text) : []),
+        ...(world.setting("safekeeping.kind") === "tire_set" ? kept(text) : []),
         ...(world.isModuleOn("party") ? accounts(text) : []),
         ...(world.isModuleOn("catalog") ? products(text) : []),
       ],

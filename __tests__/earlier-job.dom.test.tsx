@@ -36,6 +36,9 @@ import { SLOW, valueOf } from "./support/world";
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({
@@ -173,6 +176,27 @@ describe("a job of an earlier version on the screen", () => {
   );
 
   it(
+    "says that its deposit was counted to another debt of the customer",
+    async () => {
+      const [{ id }] = world.read<{ id: string }>(
+        "SELECT id FROM workorder_work_order WHERE code = 'IE000017'"
+      ) as [{ id: string }];
+      show(<WorkOrderPage id={id} />);
+      const taken = await screen.findByRole("button", {
+        name: "Alınan ödemeler: 0,00 TL",
+      });
+      await act(async () => {
+        fireEvent.click(taken);
+        await Promise.resolve();
+      });
+      await screen.findByText(
+        "Bunun 500,00 TL kadarı müşterinin başka bir borcuna sayıldı."
+      );
+    },
+    SLOW
+  );
+
+  it(
     "names every staff member, and asks before one takes all the rows",
     async () => {
       const workOrder = job("many");
@@ -207,10 +231,9 @@ describe("a job of an earlier version on the screen", () => {
         fireEvent.click(add);
         await Promise.resolve();
       });
-      fireEvent.change(
-        await screen.findByPlaceholderText("Ad ya da kodla arayın"),
-        { target: { value: "Balata" } }
-      );
+      fireEvent.change(await screen.findByPlaceholderText("Parça seçin"), {
+        target: { value: "Balata" },
+      });
       // The card, beside what was typed as it is.
       const [option] = (await screen.findAllByRole("option", {
         name: /Balata/u,

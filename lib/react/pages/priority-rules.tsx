@@ -97,6 +97,8 @@ const PriorityRulesSection = (): ReactElement => {
             },
             {
               key: "description",
+              isWrapped: true,
+              className: "hd-service-words",
               label: "Açıklama",
               render: (row) => row.description,
               edit: textCell({
@@ -224,7 +226,7 @@ const RuleDialog = ({
               <Field label="Soru" error={errors.field} isRequired>
                 {(props) => (
                   <Select<string>
-                    id={props.id}
+                    {...props}
                     label="Soru"
                     placeholder="Seçin"
                     options={questions.map((each) => ({
@@ -256,7 +258,7 @@ const RuleDialog = ({
               <Field label="Cevap" error={errors.value} isRequired>
                 {(props) => (
                   <Select<string>
-                    id={props.id}
+                    {...props}
                     label="Cevap"
                     placeholder={field === null ? "Önce soruyu seçin" : "Seçin"}
                     // Its answers are the question's: none to pick before it.

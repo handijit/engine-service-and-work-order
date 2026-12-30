@@ -204,7 +204,7 @@ const deliveryOperations = (
           .string()
           .regex(/^\d{4}-\d{2}-\d{2}$/)
           .optional(),
-        /** What is left unpaid is let off instead ("İndirim yap"). */
+        /** What is left unpaid is let off instead ("İskonto yap"). */
         letOff: z.boolean().default(false),
         /** What becomes of the money taken over what the job comes to. */
         overpaid: z.enum(CANCEL_MONEY).optional(),

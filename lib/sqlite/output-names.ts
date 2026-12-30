@@ -1,5 +1,6 @@
 import { periodFileDetail } from "@handijitcom/app-kit";
 import type { OutputName } from "@handijitcom/doc-template/sqlite";
+import type { Item } from "@handijitcom/domain-safekeeping";
 import type { ServiceOutputCode } from "@handijitcom/engine-service-and-work-order";
 
 import { namedAccount } from "./named-account";
@@ -26,8 +27,7 @@ const outputNames = (
   const { db } = world.engine.context;
   const today = (): string => world.today();
   const textOf = (sql: string, id: string): string | null =>
-    (db.prepare(sql).get(id) as { text: string | null } | undefined)?.text ??
-    null;
+    (db.prepare(sql).get(id) as { text: string | null }).text;
   const accountName = (id: string): string => namedAccount(world, id).name;
   const personName = (id: string): string | null =>
     textOf("SELECT name AS text FROM employee_staff WHERE id = ?", id);
@@ -70,10 +70,10 @@ const outputNames = (
         .get(record) as {
         number: string | null;
         date: string;
-        account: string | null;
+        account: string;
       };
       return {
-        of: paper.account === null ? null : accountName(paper.account),
+        of: accountName(paper.account),
         document,
         detail: paper.number ?? paper.date,
       };
@@ -109,6 +109,11 @@ const outputNames = (
       };
     },
     "account-statement": (record, params) => ({
+      of: accountName(record),
+      document: "Hesap dökümü",
+      detail: daysOf(params),
+    }),
+    "supplier-statement": (record, params) => ({
       of: accountName(record),
       document: "Hesap dökümü",
       detail: daysOf(params),
@@ -163,14 +168,16 @@ const outputNames = (
     },
     "safekeeping-receipt": (record, _params, printed) => {
       // Handed over, put away and to be fetched are slips of their own names.
-      const { title } = printed.document as { title: string };
+      const heading = (printed.document as { title: string }).title;
+      const title =
+        heading.slice(0, 1) + heading.slice(1).toLocaleLowerCase("tr-TR");
       // A list to be fetched is of several customers' goods (its record is their ids).
       if (record.includes(",")) return { document: title, detail: today() };
-      const item = world.services.safekeeping.get(record as never);
+      const item = world.services.safekeeping.get(record as never) as Item;
       return {
-        of: objectName(item?.asset?.id ?? null) ?? item?.accountName ?? null,
+        of: objectName(item.asset?.id ?? null) ?? item.accountName,
         document: title,
-        detail: item?.labelCode ?? today(),
+        detail: item.labelCode,
       };
     },
     "call-list": () => ({ document: "Arama listesi", detail: today() }),
@@ -183,8 +190,11 @@ const outputNames = (
       detail: String(params.day),
     }),
     label: (record, params) => ({
-      of:
-        world.registry.labels.get(String(params.kind))?.(record).title ?? null,
+      of: (
+        world.registry.labels.get(String(params.kind)) as (id: string) => {
+          title: string;
+        }
+      )(record).title,
       document: "Etiket",
     }),
   };

@@ -43,7 +43,7 @@ const FIELD_STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
   closed: "Bitti",
 });
 
-/** Kapsam tipi (section 5.2, `workorder.coverage.save`): who pays. */
+/** Kapsam tipi (section 5.2): who pays. */
 const COVERAGE_TYPE_LABELS: Readonly<
   Record<(typeof COVERAGE_TYPES)[number], string>
 > = Object.freeze({

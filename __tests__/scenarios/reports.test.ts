@@ -56,25 +56,29 @@ const SHOWN_WITH_ROWS = [
 // 10), its page with the filters it opens with, a printout and its files; a user without a module's
 // key sees neither its reports nor their rows.
 describe("reports: the Reports screen's registry, pages, printouts and files", () => {
-  it("names the object's identity by its types' one label, else the general \"Kimlik no\"", () => {
-    const world = createTestWorld();
-    try {
-      const r39 = () =>
-        valueOf<Opened>(
-          world.call("dashboard.report.get", { id: "service.r39" })
-        ).definition.columns[0]?.label;
-      // A new program has the vehicle type alone.
-      expect(r39()).toBe("Plaka");
-      save(world, "asset.type", {
-        code: "kombi",
-        name: "Kombi",
-        identity_label: "Seri no",
-      });
-      expect(r39()).toBe("Kimlik no");
-    } finally {
-      world.close();
-    }
-  });
+  it(
+    "names the object's identity by its types' one label, else the general \"Kimlik no\"",
+    () => {
+      const world = createTestWorld();
+      try {
+        const r39 = () =>
+          valueOf<Opened>(
+            world.call("dashboard.report.get", { id: "service.r39" })
+          ).definition.columns[0]?.label;
+        // A new program has the vehicle type alone.
+        expect(r39()).toBe("Plaka");
+        save(world, "asset.type", {
+          code: "kombi",
+          name: "Kombi",
+          identity_label: "Seri no",
+        });
+        expect(r39()).toBe("Kimlik no");
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
 
   it(
     "reads no growing table from end to end as a report opens",

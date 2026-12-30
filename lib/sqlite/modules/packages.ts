@@ -41,6 +41,8 @@ type PackagePort = {
   readonly added: (use: PackageUse) => void;
   /** A line is being removed: what it went over its package by goes with it. */
   readonly removing: (line: string) => void;
+  /** A package's own quantity went from one to another: what it includes of its parts goes with it. */
+  readonly scaled: (lines: readonly string[], from: number, to: number) => void;
   /** What the package of a part line includes of it (`Qty4`), by line; lines of none left out. */
   readonly included: (lines: readonly string[]) => ReadonlyMap<string, number>;
 };
@@ -53,6 +55,7 @@ type PackagePort = {
  * (`service_package_use`). What a part line uses beyond it is a line of its own among the
  * services, "Paket aşımı: <part>", at the part's own price: its quantity follows the part's, a
  * price the user typed stays, and it goes when the quantity falls back or the part is removed.
+ * Two of a package include twice of its parts; a package removed takes its parts with it.
  */
 const registerPackages = (world: ServiceWorld): void => {
   const { workOrders } = world.services;
@@ -106,9 +109,9 @@ const registerPackages = (world: ServiceWorld): void => {
       description: world.texts.packageOver.replace("{part}", part.name),
       quantity: over,
       unitCode: cardUnitCode(world, part.unit),
-      unitPrice: amounts.isPricedNet(use.work_order_id)
-        ? withoutVat(part.price, vatRate)
-        : part.price,
+      unitPrice: amounts.isVatIncluded(use.work_order_id)
+        ? part.price
+        : withoutVat(part.price, vatRate),
       vatRate,
       employeeId: labour.employeeOf(use.work_order_id),
     } as never).id;
@@ -157,6 +160,24 @@ const registerPackages = (world: ServiceWorld): void => {
         const { version } = uses.get(use.id) as UseRow;
         uses.remove(use.id, version);
       }
+    },
+    scaled: (lines, from, to) => {
+      for (const line of lines)
+        for (const use of live("line_id = ?", [line])) {
+          const included = Math.round((use.included * to) / from);
+          const { id, version, quantity } = lineOf(line) as NonNullable<
+            ReturnType<typeof lineOf>
+          >;
+          uses.update(use.id, use.version, { included });
+          // Used as the package had it: two packages use twice of it. Another quantity was typed.
+          if (quantity === use.included)
+            workOrders.updateLine({
+              id,
+              version,
+              quantity: included,
+            } as never);
+          else settle(uses.get(use.id) as UseRow, quantity);
+        }
     },
     included: (lines) =>
       new Map(

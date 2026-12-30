@@ -17,12 +17,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ServiceProvider } from "../lib/react/kit";
 import { IntakeWizard } from "../lib/react/pages/intake";
 import { TyreIntakeWizard } from "../lib/react/pages/storage-intake";
+import { StorageItemPage } from "../lib/react/pages/storage-item";
 import type { ServiceRoute } from "../lib/react/routes";
-import { save, SLOW } from "./support/world";
+import { save, SLOW, valueOf as answerOf } from "./support/world";
 
 // The frame around a program's screens: its updates and licence are other packages' screens.
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
+  onThemeChange: () => () => undefined,
+  getTheme: () => new Promise(() => undefined),
+  log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   updateClient: {},
 }));
 vi.mock("@handijitcom/electron/update-ui", () => ({
@@ -86,7 +90,8 @@ const show = async (
   receives: "work-order" | "tyre-set",
   code?: string,
   isVehicle = true,
-  customer?: string
+  customer?: string,
+  kept?: string
 ): Promise<{ unmount: () => void }> => {
   let shown: { unmount: () => void } = { unmount: () => undefined };
   const bridge = {
@@ -96,6 +101,9 @@ const show = async (
     ): Promise<unknown> => {
       if (searchTakes > 0 && input?.channel === "intake.start")
         await new Promise((done) => setTimeout(done, searchTakes));
+      // A program answers later than it is asked: the list is seen searching first.
+      if (input?.channel === "workorder.view.customers")
+        await new Promise((done) => setTimeout(done, 5));
       return Promise.resolve(
         channel === "program:invoke"
           ? world.call(input.channel, input.input)
@@ -135,7 +143,9 @@ const show = async (
             bridge={bridge as never}
             profile={programOf(receives, isVehicle)}
           >
-            {route.view === "intake" ? (
+            {kept !== undefined ? (
+              <StorageItemPage id={kept} />
+            ) : route.view === "intake" ? (
               <Intake
                 {...(code === undefined ? {} : { code })}
                 {...(customer === undefined ? {} : { customer })}
@@ -562,6 +572,79 @@ describe("an intake started from a customer's page", () => {
   );
 });
 
+describe("a kept set's plate put right", () => {
+  const keep = (): string => {
+    const owner = save(world, "party.account", {
+      name: "Selim Taşkın",
+      kind: "individual",
+      phone: "0533 444 55 66",
+    }).id;
+    const { object } = save(world, "vehicle.profile", {
+      plate: "41 LST 901",
+      make: "Volkswagen",
+      owner,
+    });
+    const set = answerOf<{ id: string }>(
+      world.call("safekeeping.item.receive", {
+        object,
+        account: owner,
+        type: "tire_set",
+        tire: { size: "205/55 R16", brand: "Michelin", season: "winter" },
+      })
+    );
+    const other = save(world, "party.account", {
+      name: "Derya Ak",
+      kind: "individual",
+    }).id;
+    save(world, "vehicle.profile", {
+      plate: "34 DRY 34",
+      make: "Fiat",
+      owner: other,
+    });
+    return set.id;
+  };
+  const correct = async (plate: string): Promise<void> => {
+    await show("tyre-set", undefined, true, undefined, keep());
+    const more = await screen.findByRole("button", { name: "Diğer işlemler" });
+    await settle(() => fireEvent.click(more));
+    const edit = await screen.findByRole("menuitem", { name: "Düzenle" });
+    await settle(() => fireEvent.click(edit));
+    await waitFor(() => expect(valueOf(/^Sahibinin adı/)).toBe("Selim Taşkın"));
+    await type(/^Plaka/, plate);
+  };
+
+  it(
+    "keeps the owner when the new plate is not on record",
+    async () => {
+      await correct("41lst902");
+      await new Promise((done) => setTimeout(done, 400));
+      expect(valueOf(/^Sahibinin adı/)).toBe("Selim Taşkın");
+      expect(valueOf(/^Telefon/)).toBe("0533 444 55 66");
+      expect(valueOf(/^Araç markası/)).toBe("Volkswagen");
+      await press("Kaydet");
+      await screen.findByText("41 LST 902");
+      expect(count("party_account")).toBe(2);
+      expect(
+        world.read(
+          "SELECT a.name FROM safekeeping_item i JOIN party_account a ON a.id = i.account_id"
+        )
+      ).toEqual([{ name: "Selim Taşkın" }]);
+    },
+    SLOW
+  );
+
+  it(
+    "takes the owner of the plate it finds",
+    async () => {
+      await correct("34dry34");
+      await waitFor(() => expect(valueOf(/^Sahibinin adı/)).toBe("Derya Ak"));
+      expect(valueOf(/^Telefon/)).toBe("");
+      expect(valueOf(/^Araç markası/)).toBe("Fiat");
+    },
+    SLOW
+  );
+});
+
 describe("the known in the intake's own fields", () => {
   type Person = { id: string; name: string };
   const person = (name: string, phone?: string): Person =>
@@ -615,11 +698,7 @@ describe("the known in the intake's own fields", () => {
       expect(valueOf(/^Kilometre/)).toBe("");
       await settle(() =>
         fireEvent.click(
-          within(
-            screen
-              .getByLabelText(/^Plaka/, FIELD)
-              .closest(".hd-suggest") as HTMLElement
-          ).getByRole("button")
+          screen.getByRole("button", { name: "Plaka: seçimi kaldır" })
         )
       );
       expect(texts()).toEqual(["", "", "", "", ""]);

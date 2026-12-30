@@ -25,10 +25,9 @@ describe("a program's own tabs, intake fields and quality classes", () => {
   it("keeps the oto servis parts tabs as every program's default", () => {
     expect(DEFAULT_PARTS_TABS).toEqual([
       "products",
-      "movements",
       "to-order",
       "orders",
-      "receive",
+      "movements",
     ]);
   });
 

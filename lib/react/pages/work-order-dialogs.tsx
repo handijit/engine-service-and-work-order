@@ -319,7 +319,7 @@ const DeliveryDialog = ({
                 label={`Kalan ${formatMoney(left)}`}
                 options={[
                   { value: "debt", label: "Borç yaz" },
-                  { value: "off", label: "İndirim yap" },
+                  { value: "off", label: "İskonto yap" },
                 ]}
                 value={rest}
                 onChange={setRest}
@@ -348,8 +348,7 @@ const DeliveryDialog = ({
               label={`Eski fatura ${formatMoney(oldInvoice.payable)}. İptal edip yenisini kes`}
               {...(oldInvoice.hasEDocument
                 ? {
-                    description:
-                      "Eski faturanın e-belgesi burada iptal edilmez; kesildiği yerde ayrıca iptal edin.",
+                    hint: "Eski faturanın e-belgesi burada iptal edilmez; kesildiği yerde ayrıca iptal edin.",
                   }
                 : {})}
               checked={isReissue}

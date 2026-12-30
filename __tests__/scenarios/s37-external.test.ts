@@ -102,6 +102,27 @@ describe("S37: external service", () => {
         expect(slip.html).toContain("DS-000001");
         expect(slip.html).toContain("Merkez Elektronik");
 
+        // Neither expected back on a day gone by, nor back before it was sent.
+        expect(
+          refusalOf(
+            world.call("workorder.external.send", {
+              workOrder: started().id,
+              destination: "Ali Elektronik",
+              expectedOn: "2026-12-17",
+            })
+          ).reason
+        ).toBe("externalExpectedDay");
+        for (const returnedOn of ["2026-12-17", "2026-12-19"])
+          expect(
+            refusalOf(
+              world.call("workorder.external.return", {
+                id: sent[0]?.id,
+                version: 1,
+                returnedOn,
+              })
+            ).reason
+          ).toBe("externalReturnDay");
+
         // Late once its day has gone.
         now = Date.parse("2026-12-23T07:00:00.000Z");
         const out = valueOf<List>(

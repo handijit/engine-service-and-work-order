@@ -24,6 +24,7 @@ import {
   UISize,
   UIVariant,
 } from "@handijitcom/ui";
+import { parseDateTr } from "@handijitcom/tr";
 import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
 
@@ -274,11 +275,14 @@ const dayMonth = (value: string): string =>
 const monthDay = (value: string): string | null => {
   const found = /^(\d{1,2})[./](\d{1,2})$/.exec(value.trim());
   if (found === null) return null;
-  const day = Number(found[1]);
-  const month = Number(found[2]);
-  return month >= 1 && month <= 12 && day >= 1 && day <= 31
-    ? `${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
-    : null;
+  const [day, month] = found.slice(1).map((part) => part.padStart(2, "0")) as [
+    string,
+    string,
+  ];
+  // A day every year has: 2001 had no 29 February.
+  return parseDateTr(`${day}.${month}.2001`) === undefined
+    ? null
+    : `${month}-${day}`;
 };
 
 type SeasonForm = {
