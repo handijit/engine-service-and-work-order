@@ -944,8 +944,6 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
     account_id: string;
   }>(world.engine.context.data, SERVICE_TABLE.service_invoice_payer);
 
-  world.registry.invoices.has = (orderId) => invoicesOf(orderId).length > 0;
-
   /** A finished work order's invoice drafts by its payers, those it has not been invoiced to. */
   const draftInvoices = (
     orderId: string,

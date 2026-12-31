@@ -42,6 +42,27 @@ describe("attachments: a job that is over", () => {
         ])
           expect(JSON.stringify(refused)).toContain("Yeniden aç");
         expect(records("listDocuments", { entity }).value).toHaveLength(1);
+        // Nor does a call's paper come onto it; a paper of no job is nobody's lock.
+        const call = { type: "party.account", id: owner.id };
+        const letter = records("createDocument", {
+          entity: call,
+          title: "Mektup",
+        }).value as { id: string; version: number };
+        expect(
+          JSON.stringify(records("copyDocuments", { from: call, to: entity }))
+        ).toContain("Yeniden aç");
+        expect(
+          records("removeDocument", {
+            documentId: letter.id,
+            version: letter.version,
+          }).ok
+        ).toBe(true);
+        expect(
+          records("removeDocument", {
+            documentId: "01a26e49-0000-7000-8000-000000000000",
+            version: 1,
+          }).ok
+        ).toBe(false);
         const { version } = rowOf(world.call("workorder.work-order:get", id));
         valueOf(
           world.call("workorder.transition", {

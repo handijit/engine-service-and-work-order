@@ -1,5 +1,6 @@
 import { instantToZonedTime } from "@handijitcom/date";
 import { createStore } from "@handijitcom/data/sqlite";
+import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
@@ -89,7 +90,7 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
   const none = { work_order_id: null, request_id: null, item_id: null };
   const isOver = (orderId: string): boolean =>
     ["delivered", "closed"].includes(
-      workOrders.getWorkOrder({ id: orderId })?.status ?? ""
+      (workOrders.getWorkOrder({ id: orderId }) as WorkOrder).status
     );
   const dayOf = (instant: string): string =>
     instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;

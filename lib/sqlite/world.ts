@@ -226,9 +226,8 @@ type ServiceRegistry = {
     /** Keeps the job's end, or its reopening, on its day (`finished-jobs.ts`). */
     finish: ((orderId: string) => void) | null;
   };
-  /** Whether an order has an invoice not cancelled (`billing`). */
+  /** The invoices of a job as its delivery and its cancelling ask for them (`billing`). */
   readonly invoices: {
-    has: ((orderId: string) => boolean) | null;
     /** Issues a finished work order's invoices (one a payer) and answers their ids. */
     issue:
       | ((
@@ -563,7 +562,7 @@ const createServiceWorld = (
     parts: { sync: null, enter: null },
     debts: { port: null },
     settle: { order: null, finish: null },
-    invoices: { has: null, issue: null, cancel: null },
+    invoices: { issue: null, cancel: null },
     packages: { port: null },
     statementSources: new Map(),
     tasks: { add: null },

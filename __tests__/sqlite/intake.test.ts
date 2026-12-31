@@ -265,6 +265,26 @@ describe("intake: the counter's steps, the delivery and the slips", () => {
             })
           ).html
         ).toContain("Ahmet");
+        // An earlier version told another fault of it than the job has: put right as the last set
+        // goes back, the job handed over all along.
+        const db = writer(world);
+        db.prepare(
+          `UPDATE service_job_finish SET faults_json = '["E01"]' WHERE work_order_id = ?`
+        ).run(order);
+        db.close();
+        valueOf(
+          world.call("safekeeping.release", {
+            workOrder: order,
+            labelScan: kept.kept[0],
+          })
+        );
+        expect(
+          world.read(
+            `SELECT delivered_on, step, faults_json FROM service_job_finish
+              WHERE work_order_id = ? AND deleted_at IS NULL`,
+            order
+          )
+        ).toEqual([{ delivered_on: "2026-11-12", step: 1, faults_json: "[]" }]);
       } finally {
         world.close();
       }

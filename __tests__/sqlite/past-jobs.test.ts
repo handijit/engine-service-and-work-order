@@ -166,6 +166,36 @@ describe("a job entered after its day", () => {
   );
 
   it(
+    "of an earlier version, opened and delivered again by each change, tells each step once",
+    () => {
+      const { id } = enter();
+      deliver(world, id);
+      valueOf(
+        world.call("workorder.transition", {
+          id,
+          version: orderOf(id).version,
+          transition: "reopen",
+        })
+      );
+      deliver(world, id);
+      // That version wrote its own words on each of them.
+      const db = writer(world);
+      db.prepare(
+        "UPDATE workflow_transition SET reason = 'Geçmiş tarihli iş girildi.' WHERE subject_id = ?"
+      ).run(id);
+      db.close();
+      const { history } = valueOf<{
+        history: { transition: string | null }[];
+      }>(world.call("workorder.timeline", { id }));
+      expect(history.map((row) => row.transition)).toEqual([
+        "start",
+        "deliver",
+      ]);
+    },
+    SLOW
+  );
+
+  it(
     "is told on its own day whichever day it is handed over, and corrected on today's",
     () => {
       const net = (day: string): number =>
