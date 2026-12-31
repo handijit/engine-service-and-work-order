@@ -60,7 +60,7 @@ describe("transfer: the Excel export and the import's dry run", () => {
         const tables = valueOf<Table[]>(world.call("transfer.export.tables"));
         expect(tables.map((table) => table.name)).toEqual([
           "Müşteriler",
-          "Ürünler ve hizmetler",
+          "Ürünler",
           "Araçlar",
           "İş emirleri",
         ]);
@@ -264,7 +264,7 @@ describe("transfer: the Excel export and the import's dry run", () => {
           )
         ).toEqual([
           "Müşteriler",
-          "Ürünler ve hizmetler",
+          "Ürünler",
           "Cihazlar",
           "İş emirleri",
         ]);

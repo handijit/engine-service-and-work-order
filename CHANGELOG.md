@@ -24,6 +24,8 @@ All notable changes to this package are documented here. The format follows
 - The work order, the delivery slip and the service report say the labour in one row with its names; the invoice and the
   proforma keep a line for each. A slip given before prints as it was given.
 - R33 is "Ürün ve işçilik bazında ciro".
+- `@handijitcom/app-kit` 8.39 and `@handijitcom/ui` 4.35.1: the open tabs have edges of their own, and a text field of two rows
+  is two rows high until more is written.
 - The discount's box on a job stands at the right edge, in line with the amounts; what a percent comes to is before it.
 - A job handed over is wholly locked: its kilometres, complaint, finding, note, the program's own fields, fault code and
   measurements too (`jobLocked`). No photo or paper is added to it, changed or taken out. It is corrected in one way,
