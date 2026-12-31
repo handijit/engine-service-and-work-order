@@ -6,7 +6,6 @@ import {
   Facts as FactList,
   formatBalance,
   ListPage,
-  PeriodPicker,
   RecordPage,
   StatementTable,
   TableCard,
@@ -24,6 +23,7 @@ import type {
 import { EVERY_DAY } from "@handijitcom/app-kit";
 import type { Period } from "@handijitcom/app-kit";
 import {
+  NO_OBJECT_CODE,
   inSentence,
   intakeOf,
   objectIdentity,
@@ -61,6 +61,7 @@ import {
   useService,
   periodDays,
 } from "../kit";
+import { PeriodFilter } from "../list-filter";
 import type { Page } from "../kit";
 import { closeUndo, sayWithUndo } from "../undo-notice";
 import { MergeDialog, useMergeBack, useDuplicateWarning } from "./duplicates";
@@ -81,7 +82,7 @@ type SupportState = {
   readonly daysLeft: number;
   readonly isActive: boolean;
 };
-import { listWorkOrders } from "../views";
+import { listWorkOrders, objectLead, objectText } from "../views";
 import type { ObjectRow, WorkOrderRow } from "../views";
 import { useDiscountSave, useJobColumns } from "./job-columns";
 import {
@@ -284,7 +285,6 @@ const CustomersPage = ({
     [round]
   );
   const saveCustomer = useCellSave("party.account", accounts.reload);
-  const saveOwner = useCellSave("party.account", objects.reload);
   const saveObject = useCellSave("asset.object", objects.reload);
   // Each object's support period (a phone repair's Cihazlar: "destek süresi").
   const supports = useLoad(
@@ -332,7 +332,6 @@ const CustomersPage = ({
   const objectColumns = useObjectColumns({
     rows: objects.rows,
     save: saveObject,
-    saveOwner,
   });
   const label = (id: string): string =>
     id === "customers"
@@ -798,7 +797,7 @@ const ServiceStatementDialog = ({
         </>
       }
     >
-      <PeriodPicker value={period} onChange={setPeriod} />
+      <PeriodFilter value={period} onChange={setPeriod} />
     </Modal>
   );
 };
@@ -1083,7 +1082,7 @@ const CustomerPage = ({
   const saveDiscount = useDiscountSave(() => setRound((value) => value + 1));
   const orderColumns = useJobColumns({
     rows: load.data?.orders ?? [],
-    without: ["customer", "phone"],
+    without: ["customer"],
     onDiscount: saveDiscount,
   });
   const objectColumns = useObjectColumns({
@@ -1142,7 +1141,7 @@ const CustomerPage = ({
             <Fragment key={object.id}>
               {at === 0 ? null : ", "}
               <Reference
-                text={object.code || object.name}
+                text={objectLead(object.code, object.name)}
                 onOpen={open("object", object.id)}
               />
             </Fragment>
@@ -1216,7 +1215,8 @@ const CustomerPage = ({
         ? null
         : {
             label: line.about.label,
-            ...(open("object", line.about.id) === undefined
+            ...(open("object", line.about.id) === undefined ||
+            line.about.label === NO_OBJECT_CODE
               ? {}
               : { onOpen: open("object", line.about.id) as () => void }),
           },
@@ -1676,7 +1676,7 @@ const ObjectPage = ({
         title={
           object === null
             ? term("object")
-            : [object.code, object.name].filter(Boolean).join(" · ")
+            : objectText({ objectCode: object.code, objectName: object.name })
         }
         {...(object === null
           ? {}
@@ -1696,6 +1696,7 @@ const ObjectPage = ({
                     onOpen={open("customer", object.ownerId)}
                   />
                   {[
+                    object.code === NO_OBJECT_CODE ? object.code : null,
                     object.phone === "" ? null : formatPhone(object.phone),
                     object.meter === null
                       ? null

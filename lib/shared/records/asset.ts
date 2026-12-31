@@ -2,6 +2,9 @@ import { defineRecord } from "@handijitcom/engine-kit";
 
 import { modulePermissions } from "../permissions";
 
+/** A device taken in without its number (domain-asset reads the words back as none). */
+const NO_OBJECT_CODE = "Seri no yok";
+
 /** domain-asset's meter units, as the type's choice. */
 const METER_UNIT_OPTIONS = Object.freeze([
   { value: "km", label: "Kilometre" },
@@ -207,6 +210,7 @@ const ASSET_PLAN = defineRecord({
 });
 
 export {
+  NO_OBJECT_CODE,
   ASSET_OBJECT,
   ASSET_PLAN,
   ASSET_TYPE,

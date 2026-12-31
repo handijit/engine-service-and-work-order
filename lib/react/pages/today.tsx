@@ -43,7 +43,6 @@ const TodayPage = (): ReactElement => {
   const { call, has, lower, profile, program, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const checklistSeen = useSeen("service.home.checklist");
-  const tipSeen = useSeen("service.home.tip");
   const earlierSeen = useSeen("service.home.earlier-file");
   const earlier = useEarlierFile();
   const [isAsking, setAsking] = useState(false);
@@ -57,6 +56,8 @@ const TodayPage = (): ReactElement => {
           ? Promise.resolve({ rows: [] as WorkOrderRow[], total: 0 })
           : listWorkOrders(call, {
               statuses: OPEN_STATES,
+              // Those to be gone to first, by their day.
+              byDay: isFieldProgram(profile),
               limit: 100,
             }),
         // A program without reminders says the works an earlier version deferred to a day come.
@@ -310,7 +311,7 @@ const TodayPage = (): ReactElement => {
         : {})}
       {...(earlier !== null && earlierSeen.isSeen === false
         ? {
-            // Said before any other tip: records the user has in the file beside this one.
+            // Records the user has in the file beside this one.
             tip: (
               <ContextualTip
                 title="Önceki sürümün kayıtları duruyor"
@@ -330,19 +331,7 @@ const TodayPage = (): ReactElement => {
               </ContextualTip>
             ),
           }
-        : tipSeen.isSeen !== false
-          ? {}
-          : {
-              tip: (
-                <ContextualTip
-                  title="Kutulara tıklayın"
-                  onDismiss={() => void tipSeen.markSeen()}
-                >
-                  {/* A tile counts calls, jobs, reminders or sets: each opens its own list. */}
-                  Her kutu saydığı listeyi açar.
-                </ContextualTip>
-              ),
-            })}
+        : {})}
       isLoading={load.isLoading}
       error={load.error}
       onRetry={load.reload}

@@ -58,6 +58,7 @@ import {
   useOpen,
   useService,
 } from "../kit";
+import { objectText } from "../views";
 import { CustomerField } from "./customer-field";
 import type { Load, Page } from "../kit";
 import type { ServiceRoute } from "../routes";
@@ -1127,10 +1128,7 @@ const ContractPage = ({
                             label: term("object"),
                             className: "hd-service-nowrap",
                             isAlwaysVisible: true,
-                            render: (row) =>
-                              [row.objectCode, row.objectName]
-                                .filter(Boolean)
-                                .join(" · "),
+                            render: (row) => objectText(row),
                           },
                           {
                             key: "type",
@@ -1241,9 +1239,7 @@ const ContractPage = ({
                             className: "hd-service-nowrap",
                             render: (row) => (
                               <Reference
-                                text={[row.objectCode, row.objectName]
-                                  .filter(Boolean)
-                                  .join(" · ")}
+                                text={objectText(row)}
                                 onOpen={open("object", row.object)}
                               />
                             ),

@@ -5,11 +5,11 @@ import {
   DiscountField,
   WriteFormDialog,
 } from "@handijitcom/app-kit/react";
+import { NO_OBJECT_CODE } from "@handijitcom/engine-service-and-work-order";
 import {
   Field,
   formatDate,
   formatMoney,
-  formatPhone,
   StatusBadge,
   toast,
 } from "@handijitcom/ui";
@@ -18,8 +18,13 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 
 import { Reference, sayError, useOpen, useService, wallText } from "../kit";
-import { OneLine } from "../row-parts";
-import { isDiscountOpen, isFieldProgram, workOrderStatus } from "../views";
+import { Note, OneLine, Who } from "../row-parts";
+import {
+  isDiscountOpen,
+  isFieldProgram,
+  objectLead,
+  workOrderStatus,
+} from "../views";
 import type { WorkOrderRow } from "../views";
 
 /** An amount, or a dash where nothing was asked for or nothing is left. */
@@ -112,11 +117,13 @@ const DiscountDialog = ({
 };
 
 /** What is left out of the columns where the page says it already. */
-type JobColumn = "object" | "customer" | "discount" | "phone";
+type JobColumn = "object" | "customer" | "discount";
 
 /**
  * The columns of a list of jobs (KABUK-VE-CIKTI K): whose it is, what was done, its money and its
- * state first, then the day, the phone, the kilometres, the type and the number.
+ * state first, then the day and the kilometres. Under each stands what goes with it: the device
+ * under its number, the phone under the name, the type under the work, the job's number under the
+ * day it came in; at the customers' the technician is under the day, the number beside the type.
  */
 const useJobColumns = ({
   rows,
@@ -142,16 +149,15 @@ const useJobColumns = ({
       render: (row: WorkOrderRow) => (
         <>
           <Reference
-            text={row.objectCode || row.objectName || row.code}
+            text={objectLead(row.objectCode, row.objectName) || row.code}
             onOpen={open("work-order", row.id)}
           />
           {row.objectCode === "" || row.objectName === "" ? null : (
-            <div
-              className="hd-service-line__note hd-service-under"
-              title={row.objectName}
-            >
-              {row.objectName}
-            </div>
+            <Note>
+              {row.objectCode === NO_OBJECT_CODE
+                ? row.objectCode
+                : row.objectName}
+            </Note>
           )}
         </>
       ),
@@ -162,9 +168,14 @@ const useJobColumns = ({
       className: "hd-service-who",
       isAlwaysVisible: true,
       render: (row: WorkOrderRow) => (
-        <Reference
-          text={row.customer}
-          onOpen={open("customer", row.customerId)}
+        <Who
+          name={
+            <Reference
+              text={row.customer}
+              onOpen={open("customer", row.customerId)}
+            />
+          }
+          phone={row.phone}
         />
       ),
     },
@@ -172,10 +183,21 @@ const useJobColumns = ({
       key: "work",
       label: "Yapılan iş",
       isAlwaysVisible: true,
-      isFilled: (row: WorkOrderRow) => row.work !== null,
-      render: (row: WorkOrderRow) => (
-        <OneLine text={row.work} all={row.workAll} />
-      ),
+      // What kind of job it is stands under what was done; nothing done yet, it is all there is.
+      render: (row: WorkOrderRow) =>
+        row.work === null ? (
+          <>
+            {row.typeName}
+            <Note>{isField ? row.code : ""}</Note>
+          </>
+        ) : (
+          <>
+            <OneLine text={row.work} all={row.workAll} />
+            <Note>
+              {isField ? `${row.code} · ${row.typeName}` : row.typeName}
+            </Note>
+          </>
+        ),
     },
     {
       key: "total",
@@ -190,9 +212,8 @@ const useJobColumns = ({
       label: "İskonto",
       isNumeric: true,
       isAlwaysVisible: true,
-      // Where one may be typed the cell stays, empty as it is.
-      isFilled: (row: WorkOrderRow) =>
-        isDiscountOpen(row) || discountText(row.discount) !== "",
+      // With none in the list a first one is written from the row's ⋯.
+      isFilled: (row: WorkOrderRow) => discountText(row.discount) !== "",
       render: (row: WorkOrderRow) => discountText(row.discount) || "–",
       edit: discountCell<WorkOrderRow>({
         value: (row) => row.discount,
@@ -231,38 +252,33 @@ const useJobColumns = ({
       ? [
           {
             key: "planned",
-            label: "Gün",
+            label: `Gün ve ${term("resource").toLocaleLowerCase("tr-TR")}`,
             className: "hd-service-nowrap",
             isAlwaysVisible: true,
-            render: (row: WorkOrderRow) =>
-              row.plannedStart === null
-                ? "Planlanmadı"
-                : wallText(row.plannedStart),
-          },
-          {
-            key: "staff",
-            label: term("resource"),
-            isAlwaysVisible: true,
-            render: (row: WorkOrderRow) => row.staff || "–",
+            render: (row: WorkOrderRow) => (
+              <>
+                {row.plannedStart === null
+                  ? "Planlanmadı"
+                  : wallText(row.plannedStart)}
+                <Note>{row.staff}</Note>
+              </>
+            ),
           },
         ]
       : [
           {
             key: "opened",
             label: "Geliş",
+            className: "hd-service-nowrap",
             isAlwaysVisible: true,
-            render: (row: WorkOrderRow) => formatDate(row.openedOn),
+            render: (row: WorkOrderRow) => (
+              <>
+                {formatDate(row.openedOn)}
+                <Note>{row.code}</Note>
+              </>
+            ),
           },
         ]),
-    {
-      key: "phone",
-      label: "Telefon",
-      className: "hd-service-nowrap",
-      isAlwaysVisible: true,
-      isFilled: (row: WorkOrderRow) => row.phone !== "",
-      render: (row: WorkOrderRow) =>
-        row.phone === "" ? "–" : formatPhone(row.phone),
-    },
     {
       key: "meter",
       label: "Km",
@@ -271,18 +287,6 @@ const useJobColumns = ({
       isFilled: (row: WorkOrderRow) => row.meter !== null,
       render: (row: WorkOrderRow) =>
         row.meter === null ? "–" : row.meter.toLocaleString("tr-TR"),
-    },
-    {
-      key: "type",
-      label: "İş türü",
-      isAlwaysVisible: true,
-      render: (row: WorkOrderRow) => row.typeName,
-    },
-    {
-      key: "code",
-      label: "No",
-      isAlwaysVisible: true,
-      render: (row: WorkOrderRow) => row.code,
     },
   ];
   return filledColumns(

@@ -44,6 +44,19 @@ All notable changes to this package are documented here. The format follows
   closed account is said in the header alone.
 - The intake asks whose it is and what came in the first row (make beside model), and the job's fields in the next.
 - Lists keep a customer's name on one line; an empty "İskonto" or "Ödenen" takes no room, and nothing paid is "–".
+- A list says the phone under the customer's name, the job's type under what was done and its number under its day (at
+  the customers', the technician), so the jobs stand whole at 1440 pixels. The phone is typed in its place in the
+  customers' list, the calls and the reminders. "İskonto" is a column once a job of the list has one; the first is given
+  from the row's ⋯.
+- The open jobs of a program that goes to its customers come by their day, the nearest first (`workorder.view.list`
+  `byDay`), in İş emirleri and in Bugün.
+- A device without its number is opened by its name; "Seri no yok" stands under it and is no link (`NO_OBJECT_CODE`).
+- A call's waiting time is told as it is now, in the list too.
+- The list of reports says each in a few words (`SectorReport.summary`, else the description's first ones), the rest on
+  the report's page. "Ürün ve işçilik bazında ciro" is "İşçilik ve parça cirosu", the long stock report "Stok düzeltmeleri
+  ve eksi stok".
+- A list's days say which day they are ("Geliş tarihi: Tümü"). Bugün has no tip over its boxes. A montaj paketi's parts
+  stand on as many lines as they need.
 - A phone is typed in its cell as it is read ("0532 …"). The name in Çağrılar, Bakımı gelenler and Hatırlatmalar opens
   its record.
 - A product file exported under the older headers and kind ("Parça") still reads back.

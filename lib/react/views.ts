@@ -2,6 +2,7 @@ import type { Discount } from "@handijitcom/app-kit";
 import {
   DEFAULT_PARTS_TABS,
   workOrderStatus,
+  NO_OBJECT_CODE,
 } from "@handijitcom/engine-service-and-work-order";
 import type { ServiceProgramProfile } from "@handijitcom/engine-service-and-work-order";
 import { formatMoney, formatPhone } from "@handijitcom/ui";
@@ -146,6 +147,8 @@ const listWorkOrders = (
     readonly search?: string;
     readonly account?: string;
     readonly object?: string;
+    /** By the day they are gone to. */
+    readonly byDay?: boolean;
     readonly limit?: number;
   }
 ): Promise<{
@@ -159,15 +162,28 @@ const listWorkOrders = (
       : { search: query.search }),
     ...(query.account === undefined ? {} : { account: query.account }),
     ...(query.object === undefined ? {} : { object: query.object }),
+    ...(query.byDay === true ? { byDay: true } : {}),
     limit: query.limit ?? 200,
   });
 
-/** "34 ABC 123 · Renault Clio": the object as people say it. */
+/** A device named in place of the number it does not have. */
+const isNamed = (code: string, name: string): boolean =>
+  name !== "" && (code === "" || code === NO_OBJECT_CODE);
+
+/** What an object is known by: its plate or number, else its name. */
+const objectLead = (code: string, name: string): string =>
+  isNamed(code, name) ? name : code;
+
+/** "34 ABC 123 · Renault Clio": the object as people say it; a device without a number by its name. */
 const objectText = (row: {
   readonly objectCode: string;
   readonly objectName: string;
 }): string =>
-  [row.objectCode, row.objectName].filter((part) => part !== "").join(" · ");
+  isNamed(row.objectCode, row.objectName)
+    ? row.objectName
+    : [row.objectCode, row.objectName]
+        .filter((part) => part !== "")
+        .join(" · ");
 
 /** A phone as it is read; empty where there is none. */
 const phoneText = (phone: string | null): string =>
@@ -196,6 +212,7 @@ export {
   isFieldProgram,
   isToGo,
   listWorkOrders,
+  objectLead,
   objectText,
   phoneText,
   OPEN_STATES,

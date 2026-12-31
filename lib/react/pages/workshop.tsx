@@ -8,13 +8,7 @@ import {
   appointmentStatus,
   findsText,
 } from "@handijitcom/engine-service-and-work-order";
-import {
-  ConfirmDialog,
-  DataTable,
-  formatPhone,
-  StatusBadge,
-  toast,
-} from "@handijitcom/ui";
+import { ConfirmDialog, DataTable, StatusBadge, toast } from "@handijitcom/ui";
 import { dateCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
@@ -35,7 +29,7 @@ import { ListFilter } from "../list-filter";
 import { MessageButton, MessageDialog, momentValues } from "../messages";
 import type { MessageRecipient } from "../messages";
 import type { ServiceRoute } from "../routes";
-import { RowActions } from "../row-parts";
+import { RowActions, Who } from "../row-parts";
 import { AppointmentDialog } from "./appointment-dialog";
 import type { AppointmentStart } from "./appointment-dialog";
 import { usePlanCalendar } from "./plan-calendar";
@@ -260,9 +254,14 @@ const WorkshopPage = ({
                     row.account === null ? (
                       "–"
                     ) : (
-                      <Reference
-                        text={row.customer}
-                        onOpen={openRecord("customer", row.account)}
+                      <Who
+                        name={
+                          <Reference
+                            text={row.customer}
+                            onOpen={openRecord("customer", row.account)}
+                          />
+                        }
+                        phone={row.phone}
                       />
                     ),
                 },
@@ -279,13 +278,6 @@ const WorkshopPage = ({
                         onOpen={openRecord("object", row.object)}
                       />
                     ),
-                },
-                {
-                  key: "phone",
-                  label: "Telefon",
-                  className: "hd-service-nowrap",
-                  render: (row) =>
-                    row.phone === "" ? "–" : formatPhone(row.phone),
                 },
                 {
                   key: "title",

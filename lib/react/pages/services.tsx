@@ -784,6 +784,8 @@ const PackageTable = ({
         {
           key: "parts",
           label: `Dahil ${lower("part.plural")}`,
+          // On as many lines as they need: all of them are the package's price.
+          className: "hd-service-wrap",
           render: (row) =>
             row.parts.length === 0
               ? "–"

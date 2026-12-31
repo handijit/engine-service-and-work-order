@@ -5,7 +5,6 @@ import {
   ListPage,
   Page,
   PatternState,
-  PeriodPicker,
   RecordPage,
   TableCard,
   useLanding,
@@ -60,6 +59,7 @@ import {
   useOpen,
   useService,
 } from "../kit";
+import { PeriodFilter } from "../list-filter";
 import { ServiceRecordDialog } from "../record-dialog";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
@@ -1337,7 +1337,7 @@ const PersonPage = ({
           {data === null ? null : <FiguresCard figures={data.figures} />}
           <TableCard
             title="Hareketler"
-            toolbar={<PeriodPicker value={period} onChange={setPeriod} />}
+            toolbar={<PeriodFilter value={period} onChange={setPeriod} />}
             totals={
               ledger.data === null ? undefined : (
                 <TotalsList

@@ -234,13 +234,15 @@ const viewsOperations = (world: ServiceWorld): ModuleOps => {
     "workorder.view.list": operation({
       input: z.object({
         ...JOBS_ASKED,
+        /** By the day they are gone to, the ones without a day last; else the last opened first. */
+        byDay: z.boolean().default(false),
         limit: page.limit,
         offset: page.offset,
       }),
-      run: ({ limit, offset, ...asked }) => {
+      run: ({ limit, offset, byDay, ...asked }) => {
         const vehicle = vehicleJoin();
         const from = `${JOBS_FROM} ${vehicle.join}`;
-        const orderBy = "w.opened_on DESC, w.code DESC";
+        const orderBy = `${byDay ? "w.planned_start IS NULL, w.planned_start, " : ""}w.opened_on DESC, w.code DESC`;
         // Which jobs first: what a row says is read of the page's, not of every job sorted.
         const page = readPage<{ id: string }>(db, {
           select: "w.id AS id",

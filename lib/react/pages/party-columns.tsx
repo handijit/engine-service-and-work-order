@@ -1,19 +1,14 @@
 import { formatBalance } from "@handijitcom/app-kit/react";
 import { objectIdentity } from "@handijitcom/engine-service-and-work-order";
-import {
-  formatDate,
-  formatMoney,
-  formatPhone,
-  StatusBadge,
-} from "@handijitcom/ui";
+import { formatDate, formatMoney, StatusBadge } from "@handijitcom/ui";
 import type { DataTableColumn } from "@handijitcom/ui";
 import { dateCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 
-import { OneLine, phoneCell } from "../row-parts";
+import { customerPhoneColumn, Note, OneLine, Who } from "../row-parts";
 import { Reference, useOpen, useService } from "../kit";
 import type { useCellSave } from "../kit";
-import { isFieldProgram } from "../views";
+import { isFieldProgram, objectLead } from "../views";
 import type { LastJob, ObjectRow } from "../views";
 import { amountText, filledColumns } from "./job-columns";
 
@@ -119,24 +114,15 @@ const useAccountColumns = (
   const open = useOpen();
   return filledColumns<AccountRow>(rows, [
     {
-      key: "name",
-      label: "Ad",
-      className: "hd-service-who",
-      isAlwaysVisible: true,
-      render: (row) => (
-        <Reference text={row.name} onOpen={open("customer", row.id)} />
-      ),
-    },
-    {
-      key: "phone",
-      label: "Telefon",
-      className: "hd-service-nowrap",
-      isAlwaysVisible: true,
-      render: (row) => (row.phone === null ? null : formatPhone(row.phone)),
-      edit: phoneCell<AccountRow>({
+      ...customerPhoneColumn<AccountRow>({
+        label: "Ad",
+        name: (row) => (
+          <Reference text={row.name} onOpen={open("customer", row.id)} />
+        ),
         phone: (row) => row.phone,
         onSave: (row, phone) => save(row, { phone: phone || null }),
       }),
+      key: "name",
     },
     {
       key: "codes",
@@ -204,7 +190,12 @@ const useDebtorColumns = (
       className: "hd-service-who",
       isAlwaysVisible: true,
       render: (row) => (
-        <Reference text={row.name} onOpen={open("customer", row.account)} />
+        <Who
+          name={
+            <Reference text={row.name} onOpen={open("customer", row.account)} />
+          }
+          phone={row.phone}
+        />
       ),
     },
     {
@@ -233,14 +224,6 @@ const useDebtorColumns = (
       isFilled: ({ overdueDays }) => overdueDays > 0,
       render: ({ overdueDays }) =>
         overdueDays > 0 ? `${String(overdueDays)} gün` : "–",
-    },
-    {
-      key: "phone",
-      label: "Telefon",
-      className: "hd-service-nowrap",
-      isAlwaysVisible: true,
-      isFilled: ({ phone }) => phone !== "",
-      render: ({ phone }) => (phone === "" ? "–" : formatPhone(phone)),
     },
     {
       key: "codes",
@@ -282,12 +265,10 @@ const dayCell = (day: string | null): string =>
 const useObjectColumns = ({
   rows,
   save,
-  saveOwner,
   isOfOwner = false,
 }: {
   readonly rows: readonly ObjectRow[];
   readonly save: Save;
-  readonly saveOwner?: Save;
   /** On the owner's own page: whose they are is said by it. */
   readonly isOfOwner?: boolean;
 }): DataTableColumn<ObjectRow>[] => {
@@ -311,7 +292,20 @@ const useObjectColumns = ({
       className: "hd-service-nowrap",
       isAlwaysVisible: true,
       render: (row) => (
-        <Reference text={row.code} onOpen={open("object", row.id)} />
+        <>
+          <Reference
+            text={objectLead(row.code, row.name)}
+            onOpen={open("object", row.id)}
+          />
+          {/* What it is; one without a number says so, its name says what it is. */}
+          <Note>
+            {objectLead(row.code, row.name) !== row.code
+              ? row.code
+              : isField
+                ? row.type
+                : ""}
+          </Note>
+        </>
       ),
     },
     {
@@ -347,14 +341,19 @@ const useObjectColumns = ({
             className: "hd-service-who",
             isAlwaysVisible: true,
             render: (row: ObjectRow) => (
-              <Reference
-                text={row.owner}
-                onOpen={open("customer", row.ownerId)}
+              <Who
+                name={
+                  <Reference
+                    text={row.owner}
+                    onOpen={open("customer", row.ownerId)}
+                  />
+                }
+                phone={row.phone}
               />
             ),
           },
         ]),
-    // A customer's own page has no owner and phone in it: the kilometres stand beside the year there.
+    // A customer's own page has no owner in it: the kilometres stand beside the year there.
     ...(isOfOwner ? [meter] : []),
     lastWorkColumn<ObjectRow>(),
     {
@@ -376,46 +375,6 @@ const useObjectColumns = ({
       render: ({ remaining }: ObjectRow) => amountText(remaining),
     },
     lastVisitColumn<ObjectRow>(isField),
-    ...(isOfOwner
-      ? []
-      : [
-          {
-            key: "phone",
-            label: "Telefon",
-            className: "hd-service-nowrap",
-            isAlwaysVisible: true,
-            render: (row: ObjectRow) =>
-              row.phone === "" ? null : formatPhone(row.phone),
-            ...(saveOwner === undefined
-              ? {}
-              : {
-                  // The customer's own phone, wherever it is written.
-                  edit: phoneCell<ObjectRow>({
-                    phone: (row) => row.phone,
-                    canEdit: (row) => row.ownerId !== null,
-                    onSave: (row, phone) =>
-                      saveOwner(
-                        {
-                          id: row.ownerId as string,
-                          version: row.ownerVersion,
-                        },
-                        { phone: phone || null }
-                      ),
-                  }),
-                }),
-          },
-        ]),
-    // After the money and the phone, which are read whole.
-    ...(isField
-      ? [
-          {
-            key: "type",
-            label: "Tür",
-            isAlwaysVisible: true,
-            render: (row: ObjectRow) => row.type,
-          },
-        ]
-      : []),
     ...(isOfOwner ? [] : [meter]),
     {
       key: "warranty",

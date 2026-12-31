@@ -32,7 +32,6 @@ import {
   FormGridItem,
   formatDate,
   formatDateTime,
-  formatPhone,
   Input,
   Select,
   StatusBadge,
@@ -59,7 +58,7 @@ import {
 } from "../kit";
 import type { Load, Page } from "../kit";
 import { ListFilter } from "../list-filter";
-import { phoneCell } from "../row-parts";
+import { customerPhoneColumn } from "../row-parts";
 import { phoneText } from "../views";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
@@ -308,12 +307,10 @@ const CallsPage = ({
               render: (row) =>
                 isOpen(row.status) ? <GradeBadge grade={row.grade} /> : "–",
             },
-            {
-              key: "caller",
+            // One not on record yet opens the call, where their record is made.
+            customerPhoneColumn<Call>({
               label: "Arayan",
-              isAlwaysVisible: true,
-              render: (row) =>
-                // One not on record yet opens the call, where their record is made.
+              name: (row) =>
                 row.account === null ? (
                   <Reference
                     text={row.callerName}
@@ -325,19 +322,10 @@ const CallsPage = ({
                     onOpen={open("customer", row.account.id)}
                   />
                 ),
-            },
-            {
-              key: "phone",
-              label: "Telefon",
-              className: "hd-service-nowrap",
-              render: (row) =>
-                row.phone === "" ? null : formatPhone(row.phone),
-              edit: phoneCell<Call>({
-                phone: (row) => row.phone,
-                canEdit: (row) => isOpen(row.status),
-                onSave: (row, phone) => save(row, { phone: phone || null }),
-              }),
-            },
+              phone: (row) => row.phone,
+              canEdit: (row) => isOpen(row.status),
+              onSave: (row, phone) => save(row, { phone: phone || null }),
+            }),
             {
               key: "device",
               label: term("object"),

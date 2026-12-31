@@ -13,6 +13,7 @@ import { useLoad, useProgramClient } from "@handijitcom/app-kit/program-react";
 import {
   atHead,
   hasModule,
+  NO_OBJECT_CODE,
   objectIdentity,
   termOf,
 } from "@handijitcom/engine-service-and-work-order";
@@ -398,7 +399,8 @@ const wallText = (wall: string): string =>
 
 /**
  * Another record named on a screen (TASARIM §6, 7.1): its words as ui's `RecordLink` opening its
- * page; plain text when it has no page to open, "–" when there is nothing to name.
+ * page; plain text when it has no page to open, "–" when there is nothing to name. That a device
+ * has no number names nothing: it is said, never pressed.
  */
 const Reference = ({
   text,
@@ -409,7 +411,7 @@ const Reference = ({
 }): ReactNode =>
   text === null || text === undefined || text === "" ? (
     "–"
-  ) : onOpen === undefined ? (
+  ) : onOpen === undefined || text === NO_OBJECT_CODE ? (
     text
   ) : (
     <RecordLink onOpen={onOpen}>{text}</RecordLink>

@@ -127,7 +127,8 @@ const TABS: Readonly<Record<string, readonly string[]>> = Object.freeze({
 const BATCH = 1_000;
 
 /** The waiting points change every hour: a stored score older than this is scored again. */
-const STALE_MS = 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const STALE_MS = HOUR_MS;
 
 const id = z.string().min(1);
 const version = z.number().int().min(1);
@@ -323,10 +324,6 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
   /** A call as the screens show it, with its stored score. */
   const shown = (raw: RequestRaw): QueueRow => {
     const priority = priorities.get(raw.id);
-    const breakdown =
-      priority === undefined
-        ? { waitingHours: 0 }
-        : (JSON.parse(priority.breakdown_json) as { waitingHours: number });
     return {
       id: raw.id,
       version: raw.version,
@@ -352,7 +349,10 @@ const requestOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         "normal") as RequestGrade,
       score: priority?.score ?? 0,
       isOverridden: raw.priority_grade_override !== null,
-      waitingHours: breakdown.waitingHours,
+      // As it is now: the score is an hour old at most, the time waited is never old.
+      waitingHours: Math.floor(
+        (Date.parse(world.moment()) - Date.parse(raw.received_at)) / HOUR_MS
+      ),
       callbackDueAt: raw.callback_due_at,
       lostReason: raw.lost_reason,
       workOrder: workOrderOf(raw),

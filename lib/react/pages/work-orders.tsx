@@ -2,7 +2,6 @@ import { EVERY_DAY } from "@handijitcom/app-kit";
 import type { Period } from "@handijitcom/app-kit";
 import {
   ListPage,
-  PeriodPicker,
   useNavigation,
   useTabState,
 } from "@handijitcom/app-kit/react";
@@ -17,7 +16,7 @@ import type { ReactElement } from "react";
 import { useState } from "react";
 
 import { useLoad, useRows, useService, isNarrowed, periodDays } from "../kit";
-import { ListFilter } from "../list-filter";
+import { ListFilter, PeriodFilter } from "../list-filter";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { RowActions } from "../row-parts";
@@ -33,7 +32,9 @@ import type { ServiceRoute } from "../routes";
 import {
   countOf,
   isDiscountOpen,
+  isFieldProgram,
   objectText,
+  OPEN_STATES,
   WAITING_STATES,
   workOrderStatus,
   workOrderTabsOf,
@@ -93,7 +94,15 @@ const WorkOrdersPage = ({
           ...periodDays(period),
           search,
         };
-  const list = useRows<WorkOrderRow>("workorder.view.list", asked);
+  const list = useRows<WorkOrderRow>(
+    "workorder.view.list",
+    // What is to be gone to is read by its day, the nearest first.
+    asked !== null &&
+      isFieldProgram(profile) &&
+      (isWaiting || current?.states === OPEN_STATES)
+      ? { ...asked, byDay: true }
+      : asked
+  );
   const totals = useLoad(
     () =>
       asked === null
@@ -227,7 +236,11 @@ const WorkOrdersPage = ({
           />
         ) : null}
         <div className="hd-service-filter">
-          <PeriodPicker value={period} onChange={setPeriod} label="Geliş" />
+          <PeriodFilter
+            value={period}
+            onChange={setPeriod}
+            label={isFieldProgram(profile) ? "Açılış tarihi" : "Geliş tarihi"}
+          />
         </div>
         <DataTable<WorkOrderRow>
           label={term("workOrder.plural")}

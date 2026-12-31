@@ -163,7 +163,6 @@ describe("the lists of customers and vehicles", () => {
       await screen.findByText("Ali Can");
       expect(headings()).toEqual([
         "Ad",
-        "Telefon",
         "Araçlar",
         "Kalan borç",
         "Toplam ciro",
@@ -195,7 +194,6 @@ describe("the lists of customers and vehicles", () => {
         "Son iş tutarı",
         "Kalan",
         "Son geliş",
-        "Telefon",
       ]);
     },
     SLOW

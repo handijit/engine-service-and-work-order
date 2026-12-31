@@ -31,6 +31,7 @@ export {
   SERVICE_PERMISSIONS,
 } from "./shared/permissions";
 export {
+  NO_OBJECT_CODE,
   ASSET_OBJECT,
   ASSET_PLAN,
   ASSET_TYPE,

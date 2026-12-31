@@ -14,7 +14,6 @@ import {
   useNavigation,
   WriteButton,
   WriteFormDialog,
-  PeriodPicker,
   useTabState,
 } from "@handijitcom/app-kit/react";
 import type { Kurus } from "@handijitcom/decimal";
@@ -57,7 +56,7 @@ import {
   isNarrowed,
   periodDays,
 } from "../kit";
-import { ListFilter } from "../list-filter";
+import { ListFilter, PeriodFilter } from "../list-filter";
 import type { ServiceRoute } from "../routes";
 import { useBrandClaims } from "./brand-claims";
 import { CancelPaymentDialog, CollectFor } from "./account";
@@ -401,7 +400,7 @@ const BillingPage = ({
       >
         {tab !== "claims" ? (
           <div className="hd-service-filter">
-            <PeriodPicker value={period} onChange={setPeriod} />
+            <PeriodFilter value={period} onChange={setPeriod} />
             {tab === "money" && till !== undefined ? (
               <ListFilter
                 group="Kasa / banka"

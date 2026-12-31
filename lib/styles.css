@@ -414,7 +414,7 @@ td:last-child > .hd-service-actions {
 /* Whose a row is, on one line beside the columns it is read with: a long one is cut. */
 .hd-service-who {
   min-width: 9rem;
-  max-width: 14rem;
+  max-width: 12rem;
 }
 
 .hd-service-who,
@@ -430,7 +430,29 @@ td:last-child > .hd-service-actions {
   max-width: 100%;
 }
 
-/* The device's name under its number. */
+/* A list's days with the name of the day they are. */
+.hd-service-period {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hd-space-2);
+  color: var(--hd-text-2);
+  font-size: var(--hd-type-small-size);
+}
+
+/* A long list of words in a cell, on as many lines as it needs. */
+.hd-service-wrap {
+  min-width: 15rem;
+  white-space: normal;
+}
+
+/* A wide window has room for more of what was done. */
+@media (min-width: 1400px) {
+  .hd-service-one-line {
+    max-width: 11.5rem;
+  }
+}
+
+/* The device's name under its number, the phone under a name. */
 .hd-service-under {
   max-width: 10rem;
 }

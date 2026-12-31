@@ -8,7 +8,6 @@ import {
   ContentCard,
   Fact,
   Facts,
-  PeriodPicker,
   RecordPage,
   TableCard,
   useNavigation,
@@ -50,6 +49,7 @@ import {
   useService,
   WholeNumberInput,
 } from "../kit";
+import { PeriodFilter } from "../list-filter";
 import type { Page } from "../kit";
 import {
   classLabel,
@@ -335,7 +335,7 @@ const PartPage = ({
                           <TableCard
                             title="Hareketler"
                             toolbar={
-                              <PeriodPicker
+                              <PeriodFilter
                                 value={period}
                                 onChange={(next) => {
                                   setPage(1);

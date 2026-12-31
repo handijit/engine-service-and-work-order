@@ -121,16 +121,19 @@ const phoneCell = <Row,>({
  */
 const customerPhoneColumn = <Row,>({
   name,
+  label = "Müşteri",
   ...rest
 }: PhoneCell<Row> & {
   readonly name: (row: Row) => ReactNode;
+  readonly label?: string;
 }): DataTableColumn<Row> => {
   const cell = phoneCell(rest);
   const phoneOf = (row: Row): string | null =>
     phoneText(rest.phone(row)) || null;
   return {
     key: "customer",
-    label: "Müşteri",
+    label,
+    className: "hd-service-who",
     isAlwaysVisible: true,
     render: name,
     edit: {
@@ -146,5 +149,31 @@ const customerPhoneColumn = <Row,>({
   };
 };
 
+/** What goes with a cell's words, small and on one line under them; nothing for no words. */
+const Note = ({
+  children,
+}: {
+  readonly children: string;
+}): ReactElement | null =>
+  children === "" ? null : (
+    <div className="hd-service-line__note hd-service-under" title={children}>
+      {children}
+    </div>
+  );
+
+/** Whose a row is: the name and, under it, the phone as it is read. */
+const Who = ({
+  name,
+  phone,
+}: {
+  readonly name: ReactNode;
+  readonly phone: string | null;
+}): ReactElement => (
+  <>
+    {name}
+    <Note>{phoneText(phone)}</Note>
+  </>
+);
+
 export type { RowAction };
-export { customerPhoneColumn, OneLine, phoneCell, RowActions };
+export { customerPhoneColumn, Note, OneLine, phoneCell, RowActions, Who };
