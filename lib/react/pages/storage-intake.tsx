@@ -198,64 +198,66 @@ const TyreIntakeWizard = ({
     >
       <div className="hd-service-fields">
         <IntakeCells
-          cells={[
-            ...cells,
-            ...setCells({ fields, onChange: setFields, error, isAsked }),
-            {
-              key: "bin",
-              node: (
-                <Field
-                  label="Göz"
-                  {...(free.data?.length === 0
-                    ? {
-                        hint: "Boş göz yok: takım rafa konmadan kaydedilir.",
-                      }
-                    : {})}
-                >
-                  {(props) => (
-                    <Combobox<string>
-                      id={props.id}
-                      label="Göz"
-                      options={bins.map((each) => ({
-                        value: each.id,
-                        label: each.code,
-                      }))}
-                      value={bin}
-                      onChange={(id) => setPicked({ bin: id })}
-                      isDisabled={received !== null}
-                      labels={{
-                        placeholder:
-                          free.data?.length === 0 ? "Boş göz yok" : "Seçin",
-                        searchPlaceholder: "Göz kodunu yazın ya da okutun",
-                        emptyMessage: "Bu kodla boş göz yok.",
-                        clearLabel: "Seçimi kaldır",
-                      }}
-                    />
-                  )}
-                </Field>
-              ),
-            },
-            {
-              key: "fee",
-              node: (
-                <Field
-                  label="Saklama ücreti"
-                  hint="Müşterinin borcuna yazılır; almıyorsanız boş bırakın."
-                >
-                  {(props) => (
-                    <MoneyInput
-                      {...props}
-                      minorDigits={2}
-                      currency="TL"
-                      value={fee}
-                      readOnly={received !== null}
-                      onChange={setFee}
-                    />
-                  )}
-                </Field>
-              ),
-            },
-            { key: "received", node: past.field },
+          groups={[
+            cells,
+            [
+              ...setCells({ fields, onChange: setFields, error, isAsked }),
+              {
+                key: "bin",
+                node: (
+                  <Field
+                    label="Göz"
+                    {...(free.data?.length === 0
+                      ? {
+                          hint: "Boş göz yok: takım rafa konmadan kaydedilir.",
+                        }
+                      : {})}
+                  >
+                    {(props) => (
+                      <Combobox<string>
+                        id={props.id}
+                        label="Göz"
+                        options={bins.map((each) => ({
+                          value: each.id,
+                          label: each.code,
+                        }))}
+                        value={bin}
+                        onChange={(id) => setPicked({ bin: id })}
+                        isDisabled={received !== null}
+                        labels={{
+                          placeholder:
+                            free.data?.length === 0 ? "Boş göz yok" : "Seçin",
+                          searchPlaceholder: "Göz kodunu yazın ya da okutun",
+                          emptyMessage: "Bu kodla boş göz yok.",
+                          clearLabel: "Seçimi kaldır",
+                        }}
+                      />
+                    )}
+                  </Field>
+                ),
+              },
+              {
+                key: "fee",
+                node: (
+                  <Field
+                    label="Saklama ücreti"
+                    hint="Müşterinin borcuna yazılır."
+                  >
+                    {(props) => (
+                      <MoneyInput
+                        {...props}
+                        minorDigits={2}
+                        currency="TL"
+                        value={fee}
+                        readOnly={received !== null}
+                        onChange={setFee}
+                      />
+                    )}
+                  </Field>
+                ),
+              },
+              { key: "received", node: past.field },
+            ],
           ]}
         />
         {notices}

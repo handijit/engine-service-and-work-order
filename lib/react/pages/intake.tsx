@@ -218,92 +218,94 @@ const IntakeWizard = ({
     >
       <div className="hd-service-fields">
         <IntakeCells
-          cells={[
-            ...cells,
-            ...(intake.isVehicle
-              ? [
-                  {
-                    key: "meter",
-                    node: (
-                      <Field
-                        label="Kilometre"
-                        error={fieldError(error, "meter")}
-                      >
-                        {(props) => (
-                          <WholeNumberInput
-                            {...props}
-                            unit="km"
-                            value={meter}
-                            onChange={setMeter}
-                            readOnly={isOpen}
-                          />
-                        )}
-                      </Field>
-                    ),
-                  },
-                ]
-              : []),
-            {
-              key: "work-type",
-              node: (
-                <Field
-                  label="İş türü"
-                  isRequired
-                  error={
-                    isTypeAsked && type === null ? TYPE_PROBLEM : undefined
-                  }
-                  {...(isSupportReturn
-                    ? {
-                        hint: `Garantili dönüş ${support.workOrder.code} onarımının iş türüyle açılır.`,
-                      }
-                    : {})}
-                >
-                  {(props) => (
-                    <Select<string>
-                      {...props}
-                      label="İş türü"
-                      placeholder="Seçin"
-                      options={types.map((each) => ({
-                        value: each.id,
-                        label: each.name,
-                      }))}
-                      value={type}
-                      onChange={(id) => setChosen({ type: id })}
-                      isDisabled={isOpen || isSupportReturn}
-                    />
-                  )}
-                </Field>
-              ),
-            },
-            ...fields.map((each) => ({
-              key: `field-${each.key}`,
-              node: (
-                <Field
-                  label={each.label}
-                  error={fieldError(error, `fields.${each.key}`)}
-                >
-                  {(props) => (
-                    <Input
-                      {...props}
-                      autoComplete="off"
-                      {...(each.placeholder === undefined
-                        ? {}
-                        : { placeholder: each.placeholder })}
-                      value={extra[each.key] ?? ""}
-                      onChange={(event) =>
-                        setExtra({
-                          ...extra,
-                          [each.key]: event.target.value,
-                        })
-                      }
-                      readOnly={isOpen}
-                    />
-                  )}
-                </Field>
-              ),
-            })),
-            // The last: what a past day asks opens under it, nothing beside it moves.
-            { key: "received", node: past.field },
+          groups={[
+            cells,
+            [
+              ...(intake.isVehicle
+                ? [
+                    {
+                      key: "meter",
+                      node: (
+                        <Field
+                          label="Kilometre"
+                          error={fieldError(error, "meter")}
+                        >
+                          {(props) => (
+                            <WholeNumberInput
+                              {...props}
+                              unit="km"
+                              value={meter}
+                              onChange={setMeter}
+                              readOnly={isOpen}
+                            />
+                          )}
+                        </Field>
+                      ),
+                    },
+                  ]
+                : []),
+              {
+                key: "work-type",
+                node: (
+                  <Field
+                    label="İş türü"
+                    isRequired
+                    error={
+                      isTypeAsked && type === null ? TYPE_PROBLEM : undefined
+                    }
+                    {...(isSupportReturn
+                      ? {
+                          hint: `Garantili dönüş ${support.workOrder.code} onarımının iş türüyle açılır.`,
+                        }
+                      : {})}
+                  >
+                    {(props) => (
+                      <Select<string>
+                        {...props}
+                        label="İş türü"
+                        placeholder="Seçin"
+                        options={types.map((each) => ({
+                          value: each.id,
+                          label: each.name,
+                        }))}
+                        value={type}
+                        onChange={(id) => setChosen({ type: id })}
+                        isDisabled={isOpen || isSupportReturn}
+                      />
+                    )}
+                  </Field>
+                ),
+              },
+              ...fields.map((each) => ({
+                key: `field-${each.key}`,
+                node: (
+                  <Field
+                    label={each.label}
+                    error={fieldError(error, `fields.${each.key}`)}
+                  >
+                    {(props) => (
+                      <Input
+                        {...props}
+                        autoComplete="off"
+                        {...(each.placeholder === undefined
+                          ? {}
+                          : { placeholder: each.placeholder })}
+                        value={extra[each.key] ?? ""}
+                        onChange={(event) =>
+                          setExtra({
+                            ...extra,
+                            [each.key]: event.target.value,
+                          })
+                        }
+                        readOnly={isOpen}
+                      />
+                    )}
+                  </Field>
+                ),
+              })),
+              // The last: what a past day asks opens under it, nothing beside it moves.
+              { key: "received", node: past.field },
+            ],
           ]}
         />
         {notices}
