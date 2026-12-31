@@ -19,16 +19,13 @@ const WORD =
 
 /**
  * What is carried is a parça in one program and an ürün in another (`terms.part`). Beside the
- * terms and the sample's own names: the older header a file is read by, a safety line of the
- * trade's own paper, and the service, package and model price screens of the programs whose word is
- * the engine's.
+ * terms and the sample's own names: the older header a file is read by and a safety line of the
+ * trade's own paper.
  */
 const PART_NAMED_ON_PURPOSE = [
   "lib/shared/terms.ts",
   "lib/sqlite/modules/sample-script.ts",
   "lib/sqlite/modules/sample-contracts.ts",
-  "lib/react/pages/services.tsx",
-  "lib/react/pages/model-prices.tsx",
 ];
 const PART_WORD = /(?<!\p{L})parça/iu;
 const PART_TEXTS_ON_PURPOSE = [
@@ -92,6 +89,30 @@ it(
     expect(
       written(PART_WORD, PART_NAMED_ON_PURPOSE).filter(
         (line) => !PART_TEXTS_ON_PURPOSE.some((text) => line.includes(text))
+      )
+    ).toEqual([]);
+  },
+  SLOW
+);
+
+/**
+ * What the shop does is işçilik to its reader, never a "hizmet" beside it. The word stays in a law's
+ * name, in the e-invoice's own heading, in a machine's state and in what an earlier version's file
+ * reads by; the papers keep it for the slips an earlier version gave (`works` in `outputs.ts`).
+ */
+const SERVICE_NAMED_ON_PURPOSE = [
+  "Satış Sonrası Hizmetler Yönetmeliği",
+  "Mal ve hizmet bilgileri",
+  "asset.ts: Hizmette",
+  "Seçilen hizmetler (tutarları işçiliğin içinde)",
+];
+
+it(
+  "calls no work a hizmet",
+  () => {
+    expect(
+      written(/h[iİ]zmet/iu, ["lib/shared/outputs.ts"]).filter(
+        (line) => !SERVICE_NAMED_ON_PURPOSE.some((text) => line.includes(text))
       )
     ).toEqual([]);
   },

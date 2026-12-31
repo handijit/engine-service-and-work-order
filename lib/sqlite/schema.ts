@@ -273,7 +273,7 @@ const SERVICE_TABLES: readonly TableDefinition[] = Object.freeze([
     class: "main",
     columns: { product_id: requiredRef("product_product") },
     description:
-      "A Hizmet card that is an installation package: its price includes its parts.",
+      "A card that is an installation package: its price includes its parts.",
   }),
   table("service_package_use", {
     class: "main",

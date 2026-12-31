@@ -43,7 +43,7 @@ const RULE_FIELDS = [
 ] as const;
 /** What is left to change on an earlier version's rule. */
 const EARLIER_FIELDS = ["name", "employee", "active"] as const;
-const ONLY_SERVICES = { product: { kind: ["service"] } } as const;
+const ONLY_READY_WORKS = { product: { kind: ["service"] } } as const;
 
 /** Personel › Kurallar (the commission module only): how a job's prim is counted. */
 const PrimRulesSection = (): ReactElement => {
@@ -64,7 +64,7 @@ const PrimRulesSection = (): ReactElement => {
           primini hesaplar. Yeni işler için yeni bir kural ekleyin.
         </Alert>
       ) : null}
-      <TableCard footer="Yüzdeli prim, hizmet ve işçiliğin KDV'siz tutarından hesaplanır.">
+      <TableCard footer="Yüzdeli prim, işçiliğin KDV'siz tutarından hesaplanır.">
         <DataTable<Rule>
           label="Prim kuralları"
           rows={rules.data?.rows ?? []}
@@ -100,7 +100,7 @@ const PrimRulesSection = (): ReactElement => {
         <ServiceRecordDialog
           record="commission_rule"
           fields={isEarlier(dialog.row) ? EARLIER_FIELDS : RULE_FIELDS}
-          filters={ONLY_SERVICES}
+          filters={ONLY_READY_WORKS}
           hints={{
             rate: "Yüzde türünde doldurun.",
             amount: "İş başı türünde doldurun.",

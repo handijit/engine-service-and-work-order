@@ -6,7 +6,7 @@ type LabourLine = {
   readonly kind: string;
   readonly description: string;
   readonly quantity: number;
-  readonly unitCode: string;
+  readonly unitCode: string | null;
   /** Kuruş, as the line's price is typed. */
   readonly net: number;
 };

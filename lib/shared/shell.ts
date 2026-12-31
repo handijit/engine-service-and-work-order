@@ -103,7 +103,7 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
       },
       {
         id: "catalog",
-        label: "Ürün ve hizmetler",
+        label: "Ürünler",
         module: "catalog",
         term: "product.plural",
       },

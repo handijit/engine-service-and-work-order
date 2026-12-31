@@ -593,7 +593,7 @@ describe("a job's papers and its customer", () => {
       await waitFor(() => expect(printed).toHaveLength(1));
       expect(printed[0]?.output).toBe("work-order");
       expect(printed[0]?.text).toMatch(
-        /Parça BALATA .*600,00 TL .*Fren bakımı .*1\.200,00 TL .*Rot ayarı .*300,00 TL .*İşçilik .*450,00 TL .*Toplam 2\.550,00 TL/
+        /Parça BALATA .*600,00 TL .*İşçilik · Fren bakımı, Rot ayarı .*1\.950,00 TL .*Toplam 2\.550,00 TL/
       );
       // On the screen too: what each kind comes to, and their sum.
       expect(bar()).toMatch(/Parçalar600,00.*İşçilik1\.950,00/);

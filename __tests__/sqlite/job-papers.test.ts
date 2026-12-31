@@ -10,6 +10,7 @@ import {
   setLabour,
   SLOW,
   valueOf,
+  writer,
 } from "../support/world";
 
 let world: TestWorld;
@@ -68,7 +69,14 @@ const textOf = (output: string, record: string, more: object = {}): string =>
 const NAMES = ["Ön balata takımı", "Fren bakımı", "Rot ayarı", "İşçilik"];
 /** What each row comes to, as it is priced. */
 const PRICED = ["250,00", "1.200,00", "300,00", "450,00"];
-/** Each row stands with its own amount, before the next row's name; the total under them. */
+/** A paper of today has the labour as one, by its names, with what it comes to. */
+const saysOne = (text: string, total: string): void => {
+  expect(text).toMatch(/Ön balata takımı [^A-ZÇĞİÖŞÜ]*250,00 TL/u);
+  expect(text).toMatch(/Fren bakımı, Rot ayarı [^A-ZÇĞİÖŞÜ]*1\.950,00 TL/u);
+  expect(text).not.toMatch(/hizmet/iu);
+  expect(text).toContain(total);
+};
+/** On a billing paper each row stands with its own amount, before the next row's name. */
 const says = (text: string, total: string): void => {
   NAMES.forEach((name, index) => {
     const row = text.slice(text.indexOf(name));
@@ -84,19 +92,19 @@ const says = (text: string, total: string): void => {
   expect(text).toContain(total);
 };
 
-// Every paper of a job names its parts, its services and its typed labour with what each comes to,
+// Every paper of a job names its parts and its labour with what they come to,
 // and their sum is the job's total on the screen, its debt and its invoice.
 describe("a job's papers", () => {
   it(
-    "print the part, both services and the labour with the total, the VAT in the prices",
+    "print the part and the labour with the total, the VAT in the prices",
     () => {
       const job = openJob();
       const { amount } = valueOf<{ amount: { gross: number } }>(
         world.call("workorder.line.list", { workOrder: job })
       );
       expect(amount.gross).toBe(220_000);
-      says(textOf("work-order", job), "Toplam 2.200,00");
-      says(textOf("service-report", job), "Toplam 2.200,00");
+      saysOne(textOf("work-order", job), "Toplam 2.200,00");
+      saysOne(textOf("service-report", job), "Toplam 2.200,00");
       const [proforma] = valueOf<string[]>(
         world.call("billing.proforma.fromWorkOrder", { workOrder: job })
       );
@@ -122,8 +130,8 @@ describe("a job's papers", () => {
         expect(textOf("invoice", invoices[0] as string)).toContain(description);
       for (const layout of ["A4", "A5", "receipt-80"]) {
         const slip = textOf("delivery-receipt", job, { layout });
-        says(slip, "Toplam 2.200,00");
-        expect(slip).toMatch(/Parçalar 250,00.*Hizmetler 1\.500,00/);
+        saysOne(slip, "Toplam 2.200,00");
+        expect(slip).toMatch(/Parçalar 250,00.*İşçilik 1\.950,00/);
       }
       expect(
         rowOf(world.call("party.account:get", rowOfAccount(job))).balance
@@ -145,7 +153,7 @@ describe("a job's papers", () => {
         ["delivery-receipt", job],
       ] as const) {
         const text = textOf(output, record);
-        says(text, "Toplam 2.200,00");
+        saysOne(text, "Toplam 2.200,00");
         expect(text).toMatch(/KDV 440,00.*Genel toplam 2\.640,00/);
       }
       says(textOf("invoice", invoices[0] as string), "2.640,00");
@@ -153,7 +161,7 @@ describe("a job's papers", () => {
     SLOW
   );
   it(
-    "keep a service without a price as a row of its own",
+    "name a work without a price",
     () => {
       const job = openJob();
       valueOf(
@@ -181,6 +189,31 @@ describe("a job's papers", () => {
         ["invoice", invoices[0] as string],
       ] as const)
         expect(textOf(output, record)).toMatch(/Genel kontrol .*0,00 TL/);
+    },
+    SLOW
+  );
+  it(
+    "print a slip an earlier version gave as it was given",
+    () => {
+      const job = openJob();
+      deliver(world, job);
+      const item = { output: "delivery-receipt", record: job, layout: "A4" };
+      valueOf(world.call("outputs.keep", { items: [{ ...item, params: {} }] }));
+      const db = writer(world);
+      db.exec(
+        "UPDATE doctemplate_print SET data = json_remove(data, '$.works', '$.worksNet')"
+      );
+      db.close();
+      const slips = valueOf<{ slips: { slip: string }[]; isChanged: boolean }>(
+        world.call("outputs.slips", item)
+      );
+      expect(slips.isChanged).toBe(false);
+      const text = textOf("delivery-receipt", job, {
+        params: { slip: slips.slips[0]?.slip },
+      });
+      says(text, "Toplam 2.200,00");
+      expect(text).toContain("HİZMETLER VE İŞÇİLİK");
+      expect(text).toMatch(/Hizmetler 1\.500,00 TL İşçilik 450,00/);
     },
     SLOW
   );

@@ -40,7 +40,6 @@ import {
   Telephone,
   Tools,
   Truck,
-  Wrench,
   Archive,
 } from "react-bootstrap-icons";
 
@@ -68,7 +67,7 @@ import { ImportPage, ServiceSettingsPage } from "./pages/settings";
 import { TodayPage } from "./pages/today";
 import { WorkOrderPage } from "./pages/work-order";
 import { MaintenancePage } from "./pages/maintenance";
-import { ServicePage, ServicesPage } from "./pages/services";
+import { ServicePage } from "./pages/services";
 import { StaffPage } from "./pages/staff";
 import { StoragePage } from "./pages/storage";
 import { TyreIntakeWizard } from "./pages/storage-intake";
@@ -160,8 +159,6 @@ const screenOf = (
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
       );
-    case "services":
-      return <ServicesPage />;
     case "service":
       return <ServicePage key={route.id} id={route.id} />;
     case "package":
@@ -327,7 +324,7 @@ const MENU: Readonly<
   calls: { route: { view: "calls" }, matches: ["call"], icon: <Telephone /> },
   "work-orders": {
     route: { view: "work-orders" },
-    matches: ["work-order", "work-order-intake"],
+    matches: ["work-order", "work-order-intake", "service"],
     icon: <ClipboardCheck />,
   },
   maintenance: {
@@ -355,11 +352,6 @@ const MENU: Readonly<
     route: { view: "parts" },
     matches: ["part", "purchase-order", "supplier", "package"],
     icon: <BoxSeam />,
-  },
-  services: {
-    route: { view: "services" },
-    matches: ["service"],
-    icon: <Wrench />,
   },
   shipments: {
     route: { view: "shipments" },
@@ -413,8 +405,6 @@ const labelOf = (
       return `Müşteriler ve ${term("object.plural").toLocaleLowerCase("tr-TR")}`;
     case "parts":
       return term("part.stock");
-    case "services":
-      return "Hizmetler";
     case "shipments":
       return "Gönderimler";
     case "billing":
@@ -431,6 +421,7 @@ const helpScreenOf = (route: ServiceRoute): string => {
   switch (route.view) {
     case "work-order":
     case "work-order-intake":
+    case "service":
       return "work-orders";
     case "storage-item":
       return "storage";
@@ -446,9 +437,6 @@ const helpScreenOf = (route: ServiceRoute): string => {
     case "supplier":
     case "package":
       return "parts";
-
-    case "service":
-      return "services";
     case "report":
       return "reports";
     case "import":
@@ -539,26 +527,25 @@ const serviceHelp = (
     {
       id: "next-step",
       title: `${term("workOrder")} doldurmak ve bitirmek`,
-      summary: `${atHead(term("part.plural.acc"))}, hizmetleri ve işçiliği yazın; iş bitince ${end}.`,
+      summary: `${atHead(term("part.plural.acc"))} ve işçiliği yazın; iş bitince ${end}.`,
       body: (
         <p>
           {term("part")} ekle her basışta tabloya boş bir satır ekler;{" "}
           {lower("part")} seçilip satırdan çıkılınca kendiliğinden kaydedilir.
-          Tablodaki değeri değiştirmek için üstüne basın. Listeden seçilen
-          hizmet, Hizmetler tablosunda kendi adı ve fiyatıyla ayrı satır olur;{" "}
-          {lower("part.plural.acc")} {term("part.plural")} tablosuna eklenir.
-          Listede olmayan işin ücreti İşçilik tutarına yazılır; işi yapan ve
-          yapılan işler de oradadır. {term("part")} beklerken{" "}
-          {term("part.waiting")} düğmesine basın. İş bitince {end} düğmesine
-          basın{fieldEnd}: tahsilat ve fatura aynı penceredir;{" "}
-          {lower("part.plural")} stoktan düşer. Fotoğraf, fatura ve geçmiş
-          Bilgiler sekmesindedir.
+          Tablodaki değeri değiştirmek için üstüne basın. İşçilikte işin adını
+          ve tutarını yazın; ad yazarken önceki işleriniz ve fiyatlı olanlar
+          çıkar, seçilenin fiyatı ve {lower("part.plural")} birlikte gelir.
+          Müşteri, {object}, iş türü, şikâyet ve tespit Düzenle&apos;dedir.{" "}
+          {term("part")} beklerken {term("part.waiting")} düğmesine basın. İş
+          bitince {end} düğmesine basın{fieldEnd}: tahsilat ve fatura aynı
+          penceredir; {lower("part.plural")} stoktan düşer. Fotoğraf, fatura ve
+          geçmiş Bilgiler sekmesindedir.
         </p>
       ),
       keywords: [
         `${lower("part")} ekle`,
-        "hizmet",
         "işçilik",
+        "düzenle",
         "fatura",
         "tahsil",
         "teslim",
@@ -683,7 +670,7 @@ const serviceHelp = (
             body: (
               <p>
                 Prim, ayda biten işlerin{" "}
-                {term("resource").toLocaleLowerCase("tr-TR")} seçilmiş hizmet ve
+                {term("resource").toLocaleLowerCase("tr-TR")} yazılmış
                 işçiliğinin KDV&apos;siz tutarından, Personel&apos;in Kurallar
                 sekmesindeki prim kuralıyla hesaplanır. Ayı seçin, kişi başına
                 primi ve dayandığı işleri görün, onaylayın: prim kişinin

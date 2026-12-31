@@ -211,7 +211,7 @@ describe.each(EARLIER_VERSIONS)("a file of %s", (version) => {
   );
 
   it(
-    "shows each old labour as a row of Hizmetler, by its own name, price and staff member",
+    "shows each old labour as a row of its own, by its name, price and staff member",
     () => {
       const { lines } = valueOf<JobLines>(
         world.call("workorder.line.list", { workOrder: earlier.jobs.many })
@@ -506,7 +506,7 @@ describe("a job of an earlier version", () => {
         })
       );
       expect(
-        lineOf(({ description }) => description.startsWith("Paket aşımı"))
+        lineOf(({ description }) => description.endsWith("(paket aşımı)"))
           ?.unitPrice
       ).toBe(2_345_678);
       expect(

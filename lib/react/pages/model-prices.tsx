@@ -27,7 +27,7 @@ import { rateOf, rateText, VAT_PROBLEM, VatField } from "./vat-field";
 
 /**
  * A model price (Model fiyatları, `ux/service-and-work-order.md` section 1.3): a repair priced for
- * one device model, a Hizmet card with the model and its part's quality class
+ * one device model, a card of the catalog with the model and its part's quality class
  * (`catalog.service.*`).
  */
 type ModelPrice = Service & {
@@ -38,7 +38,7 @@ type ModelPrice = Service & {
 
 /**
  * Parça ve stok > Model fiyatları: each repair's price by device model, its part's quality class
- * and its support period; a row opens the price to change it (its Hizmet page for a price
+ * and its support period; a row opens the price to change it (its own page for a price
  * with parts).
  */
 const ModelPricesTable = ({
@@ -138,7 +138,7 @@ const ModelPriceDialog = ({
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, term, lower } = useService();
   const [model, setModel] = useState(price?.model ?? "");
   const [name, setName] = useState(price?.name ?? "");
   const [picked, setPicked] = useState<{ readonly code: string | null }>();
@@ -338,13 +338,13 @@ const ModelPriceDialog = ({
         </FormGridItem>
         <FormGridItem span={12}>
           <Field
-            label="Stoktan düşecek parça"
-            hint="Fiyata dahildir; bu fiyat işe eklenince parça da gelir ve stoktan düşer."
+            label={`Stoktan düşecek ${lower("part")}`}
+            hint={`Fiyata dahildir; bu fiyat işe eklenince ${lower("part")} da gelir ve stoktan düşer.`}
           >
             {(props) => (
               <Combobox<string>
                 id={props.id}
-                label="Stoktan düşecek parça"
+                label={`Stoktan düşecek ${lower("part")}`}
                 options={[
                   ...(own === undefined ||
                   found.some(({ id }) => id === own.product)
@@ -361,7 +361,7 @@ const ModelPriceDialog = ({
                 onSearch={searchParts}
                 isLoading={partSearch.isLoading}
                 labels={{
-                  placeholder: "Parça seçin",
+                  placeholder: `${term("part")} seçin`,
                   searchPlaceholder: "Ad ya da kodla arayın",
                   emptyMessage: "Bulunamadı.",
                   clearLabel: "Seçimi kaldır",

@@ -40,7 +40,7 @@ import { fieldOf, textOf } from "../values";
 import { jobMeter } from "../job-meter";
 import { objectCard, shownCode } from "../object-card";
 import { jobAddress } from "../job-address";
-import { isOnPaper, labourOf, placeOf } from "../labour";
+import { isOnPaper, labourOf, placeOf, paperLines } from "../labour";
 import { orderAmounts, typedDiscount } from "../order-amount";
 import { orderFlow } from "../order-flow";
 import { doneWorkSql, finishedJobs } from "../finished-jobs";
@@ -603,7 +603,7 @@ const workorderOperations = (
         object === null
           ? null
           : { id: object.id, code: object.code, name: object.name },
-      // As the screen has them: the parts, the services, the labour. One kept for its staff member
+      // Each by its own name, as a slip keeps them: the parts, then the labour's. One kept for its staff member
       // alone has nothing to say on paper.
       lines: workOrders
         .listLines({ workOrderId: order.id })
@@ -633,6 +633,9 @@ const workorderOperations = (
       money: paperMoney(order, total.gross),
     };
   };
+  /** The papers drawn of the job as it is now have its labour as one, as the screen has it. */
+  const linesOnPaper = (orderId: string) =>
+    paperLines(world, workOrders.listLines({ workOrderId: orderId }));
   if (world.isModuleOn("workorder")) {
     world.registry.outputs.set("work-order", {
       code: "work-order",
@@ -642,6 +645,7 @@ const workorderOperations = (
       data: (orderId, company) => ({
         company,
         ...orderData(orderId),
+        lines: linesOnPaper(orderId),
       }),
     });
     world.registry.outputs.set("service-report", {
@@ -653,6 +657,7 @@ const workorderOperations = (
         return {
           ...base,
           company,
+          lines: linesOnPaper(orderId),
           document: {
             title: "SERVİS RAPORU",
             subtitle: (base.workOrder as { code: string }).code,

@@ -124,7 +124,7 @@ const contractSample = (
 };
 
 /**
- * The sample's montaj paketleri, made with the catalog: each a Hizmet card whose price includes
+ * The sample's montaj paketleri, made with the catalog: each a card whose price includes
  * its parts (a material, or the first brand's card of a part) up to their quantities.
 
  */

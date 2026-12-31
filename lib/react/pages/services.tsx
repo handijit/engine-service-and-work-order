@@ -1,8 +1,9 @@
 import { vatText } from "@handijitcom/domain-product";
 import type { ProductVat } from "@handijitcom/domain-product";
 import {
-  ListPage,
   RecordPage,
+  TableCard,
+  WriteButton,
   useLanding,
   useNavigation,
   WriteFormDialog,
@@ -44,7 +45,7 @@ import { filledColumns } from "./job-columns";
 import { rateOf, rateText, VAT_PROBLEM, VatField } from "./vat-field";
 import type { ServiceRoute } from "../routes";
 
-/** A service as `catalog.service.get` and its list answer it. */
+/** A ready work (a service card) as `catalog.service.get` and its list answer it. */
 type Service = {
   readonly id: string;
   readonly version: number;
@@ -88,7 +89,7 @@ const toPrice4 = (kurus: number): number => kurus * 100;
 const pieces = (qty4: number): string =>
   (qty4 / 10_000).toLocaleString("tr-TR");
 
-/** How often a service was done this month, what it came to and when it was done last. */
+/** How often a ready work was done this month, what it came to and when it was done last. */
 type Figures = {
   readonly id: string;
   /** `Qty4`. */
@@ -97,7 +98,7 @@ type Figures = {
   readonly lastOn: string | null;
 };
 
-/** What a service's cell writes: its own value, the rest of the card as it is. */
+/** What a ready work's cell writes: its own value, the rest of the card as it is. */
 const useServiceSave = (reload: () => void) => {
   const { call } = useService();
   return (
@@ -110,7 +111,7 @@ const useServiceSave = (reload: () => void) => {
     });
 };
 
-/** A service's price in its table, typed in place. */
+/** A ready work's price in its table, typed in place. */
 const priceColumn = <Row extends Service>(
   save: ReturnType<typeof useServiceSave>
 ): DataTableColumn<Row> => ({
@@ -128,16 +129,20 @@ const priceColumn = <Row extends Service>(
   }),
 });
 
+/** The list is searched once it is longer than a look. */
+const MANY = 10;
+
 /**
- * Hizmetler (ux/oto-servis.md 1.11): the shop's services, a type-to-search list with
- * "Yeni hizmet"; no service is made for the user.
+ * İş emirleri › İş türleri's Hazır işler (ux/oto-servis.md 1.11): the works the shop does often,
+ * each with its price and the parts it brings; İşçilik adı offers them on a job. None is made for
+ * the user.
  */
-const ServicesPage = (): ReactElement => {
-  const { call, lower } = useService();
+const ReadyWorks = (): ReactElement => {
+  const { call, lower, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const land = useLanding<ServiceRoute>();
-  const [search, setSearch] = useTabState("search", "");
+  const [search, setSearch] = useTabState("ready-search", "");
   const [round, setRound] = useState(0);
   const [isAdding, setAdding] = useState(false);
   const list = useLoad(
@@ -157,30 +162,38 @@ const ServicesPage = (): ReactElement => {
   const save = useServiceSave(list.reload);
   return (
     <>
-      <ListPage
-        title="Hizmetler"
-        primaryAction={{ label: "Yeni hizmet", onClick: () => setAdding(true) }}
-        search={{
-          value: search,
-          onChange: setSearch,
-          placeholder: "Hizmet adı ya da kodu",
-        }}
-        isLoading={list.isLoading && list.data === null}
-        error={list.error}
-        onRetry={list.reload}
-        isEmpty={rows.length === 0}
-        isFiltered={search !== ""}
-        onClearFilter={() => setSearch("")}
-        empty={{
-          title: "Henüz hizmet yok.",
-          description: `Sık yaptığınız işleri fiyatı ve parçalarıyla ekleyin; ${lower("workOrder.dat")} listeden seçilir; kendi satırıyla Hizmetler’e, parçaları Parçalar’a eklenir.`,
-          action: { label: "Yeni hizmet", onClick: () => setAdding(true) },
-        }}
-        testId="services"
+      <TableCard
+        title="Hazır işler"
+        testId="ready-works"
+        toolbar={
+          <>
+            {rows.length > MANY || search !== "" ? (
+              <Input
+                aria-label="Hazır iş ara"
+                placeholder="Ad ya da kodla arayın"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            ) : null}
+            <WriteButton
+              type="button"
+              variant={UIVariant.SECONDARY}
+              onClick={() => setAdding(true)}
+            >
+              Hazır iş ekle
+            </WriteButton>
+          </>
+        }
+        footer={`İşçilik adı yazılırken çıkar; seçilince fiyatı işçiliğe, ${lower("part.plural")} işe eklenir.`}
       >
         <DataTable<Service>
-          label="Hizmetler"
+          label="Hazır işler"
           rows={rows}
+          emptyMessage={
+            search === ""
+              ? `Henüz hazır iş yok. Sık yaptığınız işleri fiyatıyla ekleyin; kullandığı ${lower("part.plural")} da yazılabilir.`
+              : "Bulunamadı."
+          }
           getRowKey={(row) => row.id}
           onRowActivate={(row) =>
             navigation.navigate({ view: "service", id: row.id })
@@ -198,12 +211,12 @@ const ServicesPage = (): ReactElement => {
             priceColumn(save),
             {
               key: "parts",
-              label: "Parça",
+              label: term("part.plural"),
               isFilled: (row) => row.parts.length > 0,
               render: (row) =>
                 row.parts.length === 0
                   ? "–"
-                  : `${String(row.parts.length)} parça`,
+                  : `${String(row.parts.length)} ${lower("part")}`,
             },
             {
               key: "times",
@@ -237,7 +250,7 @@ const ServicesPage = (): ReactElement => {
             },
           ])}
         />
-      </ListPage>
+      </TableCard>
       {isAdding ? (
         <ServiceDialog
           onClose={() => setAdding(false)}
@@ -253,7 +266,7 @@ const ServicesPage = (): ReactElement => {
 };
 
 /**
- * A service's page: its price, what is done and its parts; a montaj
+ * A ready work's page: its price, what is done and its parts; a montaj
  * paketi's (`route` "package") with the parts its price includes.
  */
 const ServicePage = ({
@@ -263,7 +276,7 @@ const ServicePage = ({
   readonly id: string;
   readonly route?: "service" | "package";
 }): ReactElement => {
-  const { call, lower } = useService();
+  const { call, lower, term, profile } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
   const [round, setRound] = useState(0);
@@ -274,11 +287,20 @@ const ServicePage = ({
   );
   const service = load.data;
   const save = useServiceSave(load.reload);
-  // A montaj paketi's page belongs to Parça ve stok › Montaj paketleri, in its words.
+  // A montaj paketi's page belongs to Parça ve stok › Montaj paketleri and a model's price's to
+  // Model fiyatları, in its words; a ready work's to İş türleri.
   const isPackage = service?.isPackage ?? route === "package";
-  const list: ServiceRoute = isPackage
-    ? { view: "parts", tab: "packages" }
-    : { view: "services" };
+  const isModelPriced = profile.qualityClasses === true;
+  const list: ServiceRoute = isModelPriced
+    ? { view: "parts", tab: "model-prices" }
+    : isPackage
+      ? { view: "parts", tab: "packages" }
+      : { view: "work-orders", tab: "types" };
+  const words = isModelPriced
+    ? { one: "Model fiyatı", many: "Model fiyatları", remove: "Fiyatı sil" }
+    : isPackage
+      ? { one: "Montaj paketi", many: "Montaj paketleri", remove: "Paketi sil" }
+      : { one: "Hazır iş", many: "İş türleri", remove: "Hazır işi sil" };
   const remove = async (): Promise<void> => {
     if (service === null) return;
     try {
@@ -296,7 +318,7 @@ const ServicePage = ({
   return (
     <>
       <RecordPage
-        title={service?.name ?? (isPackage ? "Montaj paketi" : "Hizmet")}
+        title={service?.name ?? words.one}
         {...(service === null
           ? {}
           : {
@@ -307,13 +329,13 @@ const ServicePage = ({
               },
             })}
         back={{
-          label: isPackage ? "Montaj paketleri" : "Hizmetler",
+          label: words.many,
           onClick: () => navigation.navigate(list),
         }}
         actions={[
           {
             id: "remove",
-            label: isPackage ? "Paketi sil" : "Hizmeti sil",
+            label: words.remove,
             isDanger: true,
             onSelect: () => setDialog("remove"),
           },
@@ -354,13 +376,17 @@ const ServicePage = ({
                   </FormGridItem>
                   <FormGridItem span={12}>
                     <DataTable<Service["parts"][number]>
-                      label={isPackage ? "Pakete dahil parçalar" : "Parçalar"}
+                      label={
+                        isPackage
+                          ? `Pakete dahil ${lower("part.plural")}`
+                          : term("part.plural")
+                      }
                       rows={service.parts}
                       getRowKey={(row) => row.product}
                       emptyMessage={
                         isPackage
-                          ? "Pakete parça dahil değil."
-                          : "Bu hizmetle parça eklenmez."
+                          ? `Pakete ${lower("part")} dahil değil.`
+                          : `Bu işle ${lower("part")} gelmez.`
                       }
                       onRowActivate={(row) =>
                         navigation.navigate({ view: "part", id: row.product })
@@ -368,7 +394,7 @@ const ServicePage = ({
                       columns={[
                         {
                           key: "name",
-                          label: "Parça",
+                          label: term("part"),
                           isAlwaysVisible: true,
                           render: (row) =>
                             row.isGone ? `${row.name} (artık yok)` : row.name,
@@ -424,9 +450,9 @@ const ServicePage = ({
       ) : null}
       <ConfirmDialog
         isOpen={dialog === "remove"}
-        title={isPackage ? "Paket silinsin mi?" : "Hizmet silinsin mi?"}
-        description={`${service?.name ?? ""} ${isPackage ? "Montaj paketleri" : "Hizmetler"}'den çıkarılır; eklendiği ${lower("workOrder.plural")} değişmez.`}
-        confirmLabel={isPackage ? "Paketi sil" : "Hizmeti sil"}
+        title={`${service?.name ?? words.one} silinsin mi?`}
+        description={`Listeden çıkar; eklendiği ${lower("workOrder.plural")} değişmez.`}
+        confirmLabel={words.remove}
         variant="destructive"
         onClose={() => setDialog(null)}
         onConfirm={remove}
@@ -435,12 +461,12 @@ const ServicePage = ({
   );
 };
 
-/** A part row of the service's form. */
+/** A part row of the form. */
 type PartRow = { readonly product: string | null; readonly quantity: string };
 
 /**
- * Yeni hizmet / Düzenle (FormDialog 640): ad, fiyat, yapılan işler, the VAT rate under Diğer bilgiler and the parts it brings along (a part from the stock list and its
- * quantity; no price is kept on the service). Paket ekle (`isPackage`): a montaj paketi, whose
+ * Hazır iş ekle / Düzenle (FormDialog 640): ad, fiyat, yapılan işler, the VAT rate under Diğer bilgiler and the parts it brings along (a part from the stock list and its
+ * quantity; no price is kept for them). Paket ekle (`isPackage`): a montaj paketi, whose
  * price includes those quantities of its parts.
  */
 const ServiceDialog = ({
@@ -454,7 +480,7 @@ const ServiceDialog = ({
   readonly onClose: () => void;
   readonly onSaved: (id: string) => void;
 }): ReactElement => {
-  const { call, lower } = useService();
+  const { call, lower, term } = useService();
   const [name, setName] = useState(service?.name ?? "");
   const [price, setPrice] = useState<number | null>(
     service === undefined ? null : toKurus(service.price)
@@ -512,7 +538,7 @@ const ServiceDialog = ({
     const rows = parts.filter((row) => row.product !== null);
     const found = {
       ...(name.trim() === ""
-        ? { name: isPackage ? "Paketin adını yazın." : "Hizmetin adını yazın." }
+        ? { name: isPackage ? "Paketin adını yazın." : "İşin adını yazın." }
         : {}),
       ...(price === null ? { price: "Fiyatı yazın." } : {}),
       ...(vatRate === undefined ? { vat: VAT_PROBLEM } : {}),
@@ -520,8 +546,8 @@ const ServiceDialog = ({
         ? {}
         : {
             parts: isPackage
-              ? "Her parçanın dahil miktarını sıfırdan büyük yazın."
-              : "Her parçanın adedini sıfırdan büyük yazın.",
+              ? `Her ${lower("part.gen")} dahil miktarını sıfırdan büyük yazın.`
+              : `Her ${lower("part.gen")} adedini sıfırdan büyük yazın.`,
           }),
     };
     setErrors(found);
@@ -559,7 +585,7 @@ const ServiceDialog = ({
           ? service.name
           : isPackage
             ? "Paket ekle"
-            : "Yeni hizmet"
+            : "Hazır iş ekle"
       }
       submitLabel="Kaydet"
       onSubmit={submit}
@@ -611,12 +637,16 @@ const ServiceDialog = ({
         </FormGridItem>
         <FormGridItem span={12}>
           <Field
-            label={isPackage ? "Pakete dahil parçalar" : "Parçalar"}
+            label={
+              isPackage
+                ? `Pakete dahil ${lower("part.plural")}`
+                : term("part.plural")
+            }
             error={errors.parts}
             hint={
               isPackage
-                ? "Fiyat bu miktarları kapsar. Fazlası kullanılırsa parçanın fiyatıyla Hizmetler’e ayrı satır olarak eklenir."
-                : `Hizmet seçilince bu parçalar ${lower("workOrder.dat")} eklenir.`
+                ? `Fiyat bu miktarları kapsar. Fazlası kullanılırsa ${lower("part.gen")} fiyatıyla ayrı satır olarak eklenir.`
+                : `İş seçilince ${lower("workOrder.dat")} bunlar da eklenir.`
             }
           >
             {() => (
@@ -627,7 +657,7 @@ const ServiceDialog = ({
                     key={`${String(index)}:${row.product ?? ""}`}
                   >
                     <Combobox<string>
-                      label={`Parça ${String(index + 1)}`}
+                      label={`${term("part")} ${String(index + 1)}`}
                       options={[
                         ...(row.product === null ||
                         results.some((each) => each.id === row.product)
@@ -652,14 +682,14 @@ const ServiceDialog = ({
                       onSearch={searchParts}
                       isLoading={partSearch.isLoading}
                       labels={{
-                        placeholder: "Parça seçin",
+                        placeholder: `${term("part")} seçin`,
                         searchPlaceholder: "Ad ya da kodla arayın",
                         emptyMessage: "Bulunamadı.",
                         clearLabel: "Seçimi kaldır",
                       }}
                     />
                     <Input
-                      aria-label={`Parça ${String(index + 1)} ${isPackage ? "dahil miktarı" : "adedi"}`}
+                      aria-label={`${term("part")} ${String(index + 1)} ${isPackage ? "dahil miktarı" : "adedi"}`}
 
                       aria-invalid={
                         errors.parts !== undefined &&
@@ -696,7 +726,7 @@ const ServiceDialog = ({
                     setParts([...parts, { product: null, quantity: "1" }])
                   }
                 >
-                  Parça ekle
+                  {`${term("part")} ekle`}
                 </Button>
               </div>
             )}
@@ -728,6 +758,7 @@ const PackageTable = ({
   readonly rows: readonly Service[];
   readonly reload: () => void;
 }): ReactElement => {
+  const { lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const save = useServiceSave(reload);
@@ -752,7 +783,7 @@ const PackageTable = ({
         priceColumn(save),
         {
           key: "parts",
-          label: "Dahil parçalar",
+          label: `Dahil ${lower("part.plural")}`,
           render: (row) =>
             row.parts.length === 0
               ? "–"
@@ -771,7 +802,7 @@ export {
   priceColumn,
   ServiceDialog,
   ServicePage,
-  ServicesPage,
+  ReadyWorks,
   toKurus,
   toPrice4,
   useServiceSave,

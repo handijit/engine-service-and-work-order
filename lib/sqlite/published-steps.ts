@@ -212,7 +212,7 @@ ALTER TABLE service_request ADD COLUMN device TEXT NOT NULL DEFAULT '';
 /**
  * A work order's fault code and the installation packages (kombi servis, engine document section
  * 1.1: "marka arıza kodu kütüphanesi", "montaj paketi aşımında ek ücret kalemi"): the fault code
- * the technician found on the job; the Hizmet cards that are packages (their price includes their
+ * the technician found on the job; the cards that are packages (their price includes their
  * parts); and each part a package picked on a work order includes, with the line it was added as
  * and the surcharge line its quantity beyond the package makes.
  */
@@ -299,7 +299,7 @@ WHERE kind = 'feedback.complaint' AND status = 'open' AND deleted_at IS NULL;
 
 /**
  * The engine's fourth step (10.0.0, program-docs ux/oto-servis.md 1.5–1.8):
- * - Line kinds (1.6): a Hizmet line becomes an İşçilik line (the line dialog offers İşçilik and
+ * - Line kinds (1.6): a service line becomes an İşçilik line (the line dialog offers İşçilik and
  *   Parça only).
  * - No signature anywhere (1.5): the signature images and the signature answers are removed
  *   (soft-deleted; the rows stay in the file).

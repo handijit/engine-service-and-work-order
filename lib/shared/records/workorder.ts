@@ -66,6 +66,8 @@ const COVERAGE_TYPE_OPTIONS = Object.freeze(
 /** A work order line's kind (domain-work-order's `LINE_KINDS`) in the user's words. */
 const LINE_KIND_OPTIONS = Object.freeze([
   { value: "labour", label: "İşçilik" },
+  // A work picked from a card, or an earlier version's own row: labour to its reader.
+  { value: "service", label: "İşçilik" },
   { value: "part", label: { term: "part" } },
 ] as const);
 

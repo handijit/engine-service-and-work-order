@@ -8,6 +8,7 @@ import { useCellSave, useLoad, useService } from "../kit";
 import { PanelAdd } from "../panels";
 import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
+import { ReadyWorks } from "./services";
 
 type WorkType = {
   readonly id: string;
@@ -16,9 +17,12 @@ type WorkType = {
   readonly code: string;
 };
 
-/** İş emirleri › İş türleri: the work types the intake offers. */
+/**
+ * İş emirleri › İş türleri: the work types the intake offers, and the works done often with their
+ * prices and parts (a phone repair's are its Model fiyatları).
+ */
 const WorkTypesSection = (): ReactElement => {
-  const { call } = useService();
+  const { call, profile } = useService();
   const [dialog, setDialog] = useState<{ row?: WorkType } | null>(null);
   const [round, setRound] = useState(0);
   const types = useLoad(
@@ -34,7 +38,7 @@ const WorkTypesSection = (): ReactElement => {
   return (
     <>
       <PanelAdd label="Yeni iş türü" onAdd={() => setDialog({})} />
-      <TableCard>
+      <TableCard title="İş türleri">
         <DataTable<WorkType>
           label="İş türleri"
           rows={types.data?.rows ?? []}
@@ -55,6 +59,7 @@ const WorkTypesSection = (): ReactElement => {
           ]}
         />
       </TableCard>
+      {profile.qualityClasses === true ? null : <ReadyWorks />}
       {dialog === null ? null : (
         <ServiceRecordDialog
           record="work_order_type"

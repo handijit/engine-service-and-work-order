@@ -33,7 +33,7 @@ const QUOTE = "quote";
 /** A quote as an origin (a work order made of it). */
 const QUOTE_RECORD = "commercialdocument.document";
 
-/** A catalog card a line was picked from (a part or a Hizmet). */
+/** A catalog card a line was picked from (a part or a ready work). */
 const PRODUCT = "product.product";
 
 /** GİB's unit codes: labour in hours, everything else a piece (section 3.4). */
@@ -129,7 +129,7 @@ const optionsOf = (quote: CommercialDocument): QuoteOptionInput[] =>
  * the shop likes); it is a draft until it is given to the customer (Teklifi yazdır: numbered
  * `TKL`, its printout), then the customer's decision: thinking it over, rejected or lost (with
  * the reason of the sector's list `sales.lostReasons`), or accepted with one option: the
- * acceptance makes the work order of that option's lines (a Hizmet card through
+ * acceptance makes the work order of that option's lines (a ready work through
  * `workorder.line.addService`, so its parts come along) and takes the deposit on it
  * (`billing.deposit.take`, which the invoice settles). A given quote changes only by a new
  * revision (`documents.revise`), compared line by line with the one before. A call becomes a
@@ -808,7 +808,7 @@ const salesOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
               ? product.products.get(line.item.id as never)
               : null;
           if (card?.kind === "service") {
-            // A Hizmet is a line by the words, the price and the quantity quoted, and brings its
+            // A ready work is a line by the words, the price and the quantity quoted, and brings its
             // parts (ux/oto-servis.md 1.11).
             call("workorder.line.addService", {
               workOrder: order.id,

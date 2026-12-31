@@ -159,7 +159,7 @@ CREATE INDEX service_package_use_line_idx
 const SURCHARGE_SQL =
   "(SELECT s.id FROM workorder_line s WHERE s.id = u.surcharge_line_id AND s.deleted_at IS NULL)";
 
-/** The shapes that change, and the lines each kind of which is a row of Hizmetler now. */
+/** The shapes that change, and the lines each kind of which is a `service` row now. */
 const LINES_SQL = `
 ${packageUseSql(
   `CASE WHEN ${SURCHARGE_SQL} IS NULL THEN MAX(u.included, l.quantity) ELSE u.included END`,
@@ -707,7 +707,7 @@ const publishedStep =
 
 /**
  * The step from the last published layout (14.5) to today's: every old labour row is a row of
- * Hizmetler with its own name, quantity, price and staff member, a job has two stages, and what
+ * its own (`service`) with its own name, quantity, price and staff member, a job has two stages, and what
  * has no place of its own any more is written in the job's note. No amount changes.
  */
 const toServices = (db: SqlConnection): void => {

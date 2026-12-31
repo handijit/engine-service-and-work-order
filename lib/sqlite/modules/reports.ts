@@ -929,7 +929,7 @@ const serviceReports = ({
       columns: [
         ...ORDER_VIEW,
         day("completed_on", "Tamamlanma"),
-        money("labour_net", "Hizmet ve işçilik"),
+        money("labour_net", "İşçilik"),
         money("part_net", PART),
         money("net", "Tutar (KDV hariç)"),
         money("cost", "Maliyet"),
@@ -1101,7 +1101,7 @@ const serviceReports = ({
     },
     report("planning", "R24", {
       title: `${RESOURCE_TERM} performansı`,
-      description: `Dönemde her ${RESOURCE_LOWER} için tamamlanan işler, işçilik saati, hizmet ve işçiliğin KDV'siz tutarı, geri dönüşler.${REOPENED_NOTE} ${RESOURCE_TERM} primi Personel'dedir.`,
+      description: `Dönemde her ${RESOURCE_LOWER} için tamamlanan işler, işçilik saati, işçiliğin KDV'siz tutarı, geri dönüşler.${REOPENED_NOTE} ${RESOURCE_TERM} primi Personel'dedir.`,
       keywords: "usta teknisyen performans işçilik",
       source: (values) => {
         const [from, to] = daysOf(values);
@@ -1153,7 +1153,7 @@ const serviceReports = ({
           total: "sum",
           sort: true,
         },
-        money("labour_net", "Hizmet ve işçilik (KDV'siz)"),
+        money("labour_net", "İşçilik (KDV'siz)"),
         integer("returns", "Geri dönüş", "sum"),
       ],
       filters: [
@@ -1357,14 +1357,14 @@ const serviceReports = ({
       sort: { key: "day", direction: "desc" },
     }),
     report("billing", "R33", {
-      title: "Hizmet ve ürün bazında ciro",
-      description: `Kesilen faturalarda hangi hizmet ve ${PART_ABL} ne kadar satıldığı (KDV'siz). Sonradan iptal edilen fatura, iptal edildiği günün toplamından düşülür.`,
+      title: "Ürün ve işçilik bazında ciro",
+      description: `Kesilen faturalarda hangi işten ve ${PART_ABL} ne kadar satıldığı (KDV'siz). Sonradan iptal edilen fatura, iptal edildiği günün toplamından düşülür.`,
       keywords: "ciro satış hizmet ürün",
       source: `SELECT l.id || CASE WHEN e.step = 1 THEN '' ELSE ':iptal' END AS id, e.day AS day,
           COALESCE(d.number, '') || CASE WHEN e.step = 1 THEN '' ELSE ' (iptal)' END AS number,
           COALESCE(d.party_name, '') AS account, COALESCE(a.search, '') AS account_search,
           COALESCE(p.code, l.item_code, '') AS item_code, l.description AS description,
-          COALESCE(${labelSql("p.kind", PRODUCT_KIND_OPTIONS)},
+          COALESCE(CASE WHEN p.kind = 'service' THEN 'İşçilik' ELSE ${labelSql("p.kind", PRODUCT_KIND_OPTIONS)} END,
             ${labelSql("wl.kind", LINE_KIND_OPTIONS)}, '') AS kind_label,
           e.step * l.quantity AS quantity, ${UNIT_NAME_SQL} AS unit,
           e.step * l.base_amount AS net, e.step * l.vat_amount AS vat, d.currency AS currency
@@ -1383,7 +1383,7 @@ const serviceReports = ({
         code("number", "Fatura"),
         text("account", "Müşteri", 28),
         code("item_code", "Kod"),
-        text("description", "Hizmet / ürün", 32),
+        text("description", "İş / ürün", 32),
         text("kind_label", "Tür"),
         {
           key: "quantity",
@@ -1401,7 +1401,7 @@ const serviceReports = ({
       groupings: [
         {
           key: "item",
-          label: "Hizmet ve ürüne göre",
+          label: "İşe ve ürüne göre",
           columns: ["item_code", "description"],
         },
         { key: "kind", label: "Türe göre", columns: ["kind_label"] },

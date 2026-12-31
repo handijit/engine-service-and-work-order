@@ -16,7 +16,7 @@ import { SERVICE_TABLE } from "../schema";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
-/** A service of Hizmetler as its list and its page read it. */
+/** A ready work (a service card) as its list and its page read it. */
 type ServiceView = {
   readonly id: string;
   readonly version: number;
@@ -62,7 +62,7 @@ const id = z.string().min(1);
 const version = z.number().int().min(1);
 
 /**
- * Hizmetler (ux/oto-servis.md 1.11): the shop's services on domain-product's service card (kind
+ * The works done often (ux/oto-servis.md 1.11) on domain-product's service card (kind
  * `service`, its price with VAT, its kind of work, hours and parts, domain-product 2.3), listed,
  * read, saved and removed; its code is the program's (`H-000001`). Picked on a job,
  * a service is a line by its name and price, with one part line per part
@@ -224,7 +224,7 @@ const serviceOperations = (
       input: z.object({
         id: id.optional(),
         version: version.optional(),
-        name: z.string().trim().min(1, "Hizmetin adını yazın.").optional(),
+        name: z.string().trim().min(1, "İşin adını yazın.").optional(),
         workType: z.string().nullable().optional(),
         price: z.number().int().min(0).optional(),
         vatRate: z.number().int().min(0).max(10_000).nullable().optional(),
@@ -246,7 +246,7 @@ const serviceOperations = (
         /** Its price includes its parts: a montaj paketi (its code `MP-`), a model price with its part. */
         isPackage: z.boolean().optional(),
       }),
-      undo: "Hizmet kaydedildi",
+      undo: "Hazır iş kaydedildi",
       run: (input) => {
         const before = input.id === undefined ? null : serviceOf(input.id);
         const { name, vatRate, exemption, price } = {
@@ -349,7 +349,7 @@ const serviceOperations = (
     }),
     "catalog.service.remove": operation({
       input: z.object({ id, version }),
-      undo: "Hizmet silindi",
+      undo: "Hazır iş silindi",
       run: ({ id: serviceId, version: seen }) => {
         if (serviceOf(serviceId).version !== seen)
           throw serviceError("CONFLICT", world.texts.staleVersion, {

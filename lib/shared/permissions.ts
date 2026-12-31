@@ -37,13 +37,13 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   },
   {
     key: "service.catalog.read",
-    label: "Ürün ve hizmetleri görme",
-    group: "Ürün ve hizmet",
+    label: "Ürünleri görme",
+    group: "Ürün",
   },
   {
     key: "service.catalog.write",
-    label: "Ürün ve hizmet ekleme ve değiştirme",
-    group: "Ürün ve hizmet",
+    label: "Ürün ekleme ve değiştirme",
+    group: "Ürün",
   },
   {
     key: "service.asset.read",

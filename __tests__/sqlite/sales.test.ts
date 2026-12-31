@@ -535,7 +535,7 @@ describe("the sales module", () => {
           name: "İki ünite",
         })
       );
-      // A Hizmet for two units (its card price), and a part from the list.
+      // A ready work for two units (its card price), and a part from the list.
       line(id, { option: "s2", product: service, quantity: 20_000 });
       line(id, { option: "s2", kind: "part", product: pipe.id });
       expect(quote(id).options[1]?.lines[0]).toMatchObject({

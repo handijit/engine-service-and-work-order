@@ -100,12 +100,9 @@ describe("every reference is a link", () => {
       /open\("work-order", row\.id\)[\s\S]*open\("customer", row\.customerId\)/u
     );
     // The work order: its customer and its vehicle in the head.
-    for (const order of ["work-order", "job-card"].map((name) =>
-      screen(`pages/${name}.tsx`)
-    )) {
-      expect(order).toMatch(/open\("customer", head\.customer\.id\)/u);
-      expect(order).toMatch(/open\("object", (head\.)?object\??\.id\)/u);
-    }
+    const order = screen("pages/work-order.tsx");
+    expect(order).toMatch(/open\("customer", head\.customer\.id\)/u);
+    expect(order).toMatch(/open\("object", head\.object\.id\)/u);
     // Invoices and collections; the invoice's own customer, payer and work order.
     const money = screen("pages/money-columns.tsx");
     expect(money).toMatch(/open\("customer", row\.account\)/u);

@@ -180,7 +180,7 @@ const SERVICE_OPERATIONS: Readonly<Record<string, ServiceOperationSpec>> =
     "parts.stock.takeBack": op("parts", "write"),
     "parts.stock.note": op("parts", "write"),
     "parts.label.render": op("parts", "read"),
-    // ux/oto-servis.md 1.11: Hizmetler and the labour line of a service.
+    // ux/oto-servis.md 1.11: the works done often, with their prices and parts.
     "catalog.service.list": op("catalog", "read"),
     "catalog.service.figures": op("catalog", "read"),
     "catalog.service.get": op("catalog", "read"),

@@ -9,6 +9,7 @@ import type { WorkOrder } from "@handijitcom/domain-work-order";
 import {
   DELIVERY_RECEIPT_TEMPLATES,
   INTAKE_RECEIPT_TEMPLATES,
+  jobLabour,
   qualityClassesOf,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
@@ -194,6 +195,16 @@ const intakeOperations = (
         const labours = lines
           .filter((line) => line.kind === "labour" && isOnPaper(world, line))
           .map(supported);
+        // The labour as one amount by the names it has; where a work has its own quality or support
+        // period (a model's price), each on a row of its own.
+        const works = [...services, ...labours];
+        const isEach = works.some(
+          (line) => line.className !== null || line.supportDays !== null
+        );
+        const { net: labourNet, names } = jobLabour(lines, world.texts.labour);
+        const printed = isEach
+          ? works
+          : [{ description: names.join(", "), net: labourNet }];
         const delivered = deliveryOf(orderId);
         const sumOf = (kind: string): number =>
           lines.reduce(
@@ -206,14 +217,23 @@ const intakeOperations = (
           document: { title: "TESLİM FİŞİ", subtitle: order.code },
           issuedOn: issuedOn(requiredOrder(orderId)),
           hasReport: order.complaint !== "" || order.finding !== "",
-          // What the parts, the services and the labour come to: together, the slip's total.
+          // What the parts, the picked works and the labour come to: together, the slip's total.
           amounts: {
             parts: sumOf("part"),
             services: sumOf("service"),
             labour: sumOf("labour"),
           },
+          // As they are printed: a slip an earlier version kept has only the three above.
+          works:
+            works.length === 0
+              ? []
+              : printed.map((line) => ({
+                  ...line,
+                  description: line.description || world.texts.labour,
+                })),
+          worksNet: labourNet,
           showPrice: true,
-          // The services done; a model price's has its quality class and its support period.
+          // The works picked; a model price's has its quality class and its support period.
           services,
           hasServices: services.length > 0,
           labours,

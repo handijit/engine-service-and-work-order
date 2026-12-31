@@ -55,7 +55,6 @@ const WORKSHOP = defineServiceProgram({
     "workshop",
     "customers",
     "parts",
-    "services",
     "shipments",
     "billing",
     "staff",
@@ -191,10 +190,7 @@ describe("a page with buttons over its list", () => {
   it.each(
     Object.entries({ WORKSHOP, FIELD, HOTEL }).flatMap(([name, profile]) =>
       profile.menu
-        .filter(
-          (view) =>
-            !["today", "maintenance", "reports", "services"].includes(view)
-        )
+        .filter((view) => !["today", "maintenance", "reports"].includes(view))
         .map((view) => [name, view, profile] as const)
     )
   )(

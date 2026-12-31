@@ -4,7 +4,7 @@ import type { SettingsSectionId } from "@handijitcom/app-kit/react";
 type ServiceRoute =
   | { readonly view: "today" }
   | { readonly view: "maintenance" }
-  | { readonly view: "services" }
+  /** A ready work's page (İş emirleri › İş türleri). */
   | { readonly view: "service"; readonly id: string }
   /** A montaj paketi's page (Parça ve stok › Montaj paketleri). */
   | { readonly view: "package"; readonly id: string }

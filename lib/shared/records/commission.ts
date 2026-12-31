@@ -59,7 +59,7 @@ const COMMISSION_RULE = defineRecord({
     },
     services: {
       kind: "ref-list",
-      label: "Hizmetler",
+      label: "Hazır işler",
       record: "product",
       display: "name",
       table: "product_product",

@@ -60,8 +60,8 @@ const lines = (order: string): Line[] =>
     world.call("workorder.line.list", { workOrder: order })
   ).lines;
 
-// ux/oto-servis.md 1.11: Hizmetler and a service picked on a job.
-describe("Hizmetler", () => {
+// ux/oto-servis.md 1.11: the works done often and one picked on a job.
+describe("ready works", () => {
   it(
     "keeps a service with its price, kind of work, hours and parts; lists, changes and removes it",
     () => {

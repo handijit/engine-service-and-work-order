@@ -411,7 +411,7 @@ type Card = {
 
 /**
  * Kalem ekle / Kalemi düzenle of a quote's option (FormDialog 640): İşçilik or Parça, a card of
- * the list (a Hizmet for İşçilik, a part for Parça; its price fills in) or free words, the quantity
+ * the list (a ready work for İşçilik, a part for Parça; its price fills in) or free words, the quantity
  * and the price. A line is deleted here.
  */
 const QuoteLineDialog = ({
@@ -541,8 +541,7 @@ const QuoteLineDialog = ({
       : error instanceof Error && !("code" in error)
         ? error.message
         : sayError(error);
-  const fromList =
-    kind === "labour" ? "Hizmet (listeden)" : `${term("product")} (listeden)`;
+  const fromList = `${kind === "labour" ? "Hazır iş" : term("part")} (listeden)`;
   return (
     <>
       <WriteFormDialog
@@ -568,7 +567,7 @@ const QuoteLineDialog = ({
                   id={props.id}
                   label="Tür"
                   options={[
-                    { value: "labour", label: "Hizmet ya da işçilik" },
+                    { value: "labour", label: "İşçilik" },
                     { value: "part", label: term("part") },
                   ]}
                   value={kind}
@@ -1487,12 +1486,7 @@ const QuotePage = ({
           {
             key: "kind",
             label: "Tür",
-            render: (row) =>
-              row.kind === "part"
-                ? term("part")
-                : row.product === null
-                  ? "İşçilik"
-                  : "Hizmet",
+            render: (row) => (row.kind === "part" ? term("part") : "İşçilik"),
           },
           {
             key: "quantity",

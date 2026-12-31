@@ -533,7 +533,7 @@ const workshopSampleScript =
             }).id)
     );
 
-    /** The shop's services (Hizmetler), one a kind of job: a job takes its own from the list. */
+    /** The works done often (Hazır işler), one a kind of job: a job takes its own from the list. */
     let services: string[] = [];
     on(
       addDays(today, -118),

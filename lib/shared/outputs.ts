@@ -438,7 +438,21 @@ ${SIGNATURE_BOXES}
 {{> footer}}`
 );
 
-/** The work done on a slip, a row each; the labour's is a list of its own beside the services'. */
+/** The labour on a slip: its names and what it comes to, a model price's with its support period. */
+const WORKS_TABLE = `<div class="hd-section">İŞÇİLİK</div>
+<table class="hd-table">
+<thead><tr><th>Yapılan iş</th>{{#if showServiceQuality}}<th>Kalite</th>{{/if}}{{#if showServiceSupport}}<th class="num">Destek (gün)</th>{{/if}}<th class="num">Tutar</th></tr></thead>
+<tbody>
+{{#each works as work}}
+<tr><td>{{work.description}}</td>{{#if showServiceQuality}}<td>{{work.className | default:"–"}}</td>{{/if}}{{#if showServiceSupport}}<td class="num">{{work.supportDays | default:"–"}}</td>{{/if}}<td class="num">{{work.net | money}}</td></tr>
+{{/each}}
+</tbody>
+</table>`;
+
+/**
+ * The work on a slip an earlier version gave, printed again as it was: its services, a row each,
+ * with the labour's list beside them.
+ */
 const workTable = (
   section: string,
   heading: string,
@@ -460,8 +474,8 @@ ${lists
 /**
  * Teslim fişi (`delivery-receipt`, A4, A5, 80 mm): the customer with the address, the complaint and
  * the finding and the work done (each only when written; `repair` is a slip's from before the
- * services had lines), the services and the parts changed with their support days and what each
- * comes to, the totals in a block of their own (the parts, the services, the labour and their sum;
+ * services had lines), the labour and the parts changed with their support days and what each
+ * comes to, the totals in a block of their own (the parts, the labour and their sum;
  * a kept slip without `amounts` or `showPrice` is printed as it was given), who took the object and the signature
  * boxes.
  */
@@ -481,7 +495,7 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-boxes"><div class="hd-field hd-field--4"><div class="hd-field__value hd-text">{{workOrder.workDone}}</div></div>{{#if repair}}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Kalite</div><div class="hd-field__value">{{repair.className}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Destek (gün)</div><div class="hd-field__value">{{repair.supportDays | default:"–"}}</div></div>{{/if}}</div>{{/if}}
-{{#if hasLabour}}${workTable("HİZMETLER VE İŞÇİLİK", "Yapılan iş", ["services", "labours"])}{{else}}{{#if hasServices}}${workTable("HİZMETLER", "Hizmet", ["services"])}{{/if}}{{/if}}
+{{#if works}}${WORKS_TABLE}{{else}}{{#if hasLabour}}${workTable("HİZMETLER VE İŞÇİLİK", "Yapılan iş", ["services", "labours"])}{{else}}{{#if hasServices}}${workTable("HİZMETLER", "Hizmet", ["services"])}{{/if}}{{/if}}{{/if}}
 {{#if hasParts}}<div class="hd-section">DEĞİŞEN {{terms.parts | upper}}</div>
 <table class="hd-table">
 <thead><tr><th>{{terms.part}}</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}{{#if showSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if showPrice}}<th class="num">Fiyat</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
@@ -495,8 +509,8 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-section">TUTAR</div>
 <table class="hd-totals">
 {{#if amounts}}{{#if amounts.parts}}<tr><td>{{terms.parts}}</td><td class="num">{{amounts.parts | money}}</td></tr>{{/if}}
-{{#if amounts.services}}<tr><td>Hizmetler</td><td class="num">{{amounts.services | money}}</td></tr>{{/if}}
-{{#if amounts.labour}}<tr><td>İşçilik</td><td class="num">{{amounts.labour | money}}</td></tr>{{/if}}{{/if}}
+{{#if works}}{{#if worksNet}}<tr><td>İşçilik</td><td class="num">{{worksNet | money}}</td></tr>{{/if}}{{else}}{{#if amounts.services}}<tr><td>Hizmetler</td><td class="num">{{amounts.services | money}}</td></tr>{{/if}}
+{{#if amounts.labour}}<tr><td>İşçilik</td><td class="num">{{amounts.labour | money}}</td></tr>{{/if}}{{/if}}{{/if}}
 ${JOB_TOTAL}
 ${JOB_MONEY}
 </table>
@@ -543,7 +557,7 @@ ${customerBoxes(ADDRESS_BOX)}
 {{#if hasTexts}}<div class="hd-section">TESPİT VE YAPILAN İŞLER</div>
 <div class="hd-boxes">${JOB_TEXTS}
 </div>{{/if}}
-<div class="hd-section">{{terms.part | upper}}, HİZMET VE İŞÇİLİK</div>
+<div class="hd-section">{{terms.part | upper}} VE İŞÇİLİK</div>
 <table class="hd-table">
 <thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Fiyat</th><th class="num">Tutar</th></tr></thead>
 <tbody>

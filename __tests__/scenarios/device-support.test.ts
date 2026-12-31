@@ -249,7 +249,7 @@ describe("a phone repair's device, model prices and support periods", () => {
     "prices a repair by model and class, adds it with its class, supports it for the class's days and prints it so",
     () => {
       const { device, work, owner } = phone();
-      // A model price: a Hizmet card with its model and its part's quality class.
+      // A model price: a card with its model and its part's quality class.
       const screen = valueOf<string>(
         world.call("catalog.service.save", {
           name: "Ekran değişimi",
@@ -433,8 +433,8 @@ describe("a phone repair's device, model prices and support periods", () => {
       ]);
       // The delivery slip prints each class and its days.
       const slipOut = render("delivery-receipt", order);
-      expect(slipOut).toContain("Hizmet Miktar Kalite Destek (gün)");
-      expect(slipOut).toContain("Ekran değişimi 1 Orijinal 180");
+      expect(slipOut).toContain("Yapılan iş Kalite Destek (gün)");
+      expect(slipOut).toContain("Ekran değişimi Orijinal 180");
       expect(slipOut).toContain("iPhone 13 batarya 1 Servis paketi 180");
       expect(
         valueOf<{ title: string }>(

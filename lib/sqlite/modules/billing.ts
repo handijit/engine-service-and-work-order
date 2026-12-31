@@ -288,7 +288,7 @@ const PERIOD_REPORT = defineReport({
     { key: "work_done", label: "Yapılan işler", kind: "text", width: 40 },
     {
       key: "labour_net",
-      label: "Hizmet ve işçilik",
+      label: "İşçilik",
       kind: "money",
       total: "sum",
     },

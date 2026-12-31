@@ -1,4 +1,5 @@
 import type { WorkOrderLine } from "@handijitcom/domain-work-order";
+import { jobLabour } from "@handijitcom/engine-service-and-work-order";
 
 import type { ServiceWorld } from "./world";
 
@@ -147,7 +148,7 @@ const labourOf = (world: ServiceWorld): Labour => {
   return {
     of,
     set,
-    // An earlier version's named labours are rows of Hizmetler of no card.
+    // An earlier version's named labours are rows of no card.
     names: () =>
       (
         world.engine.context.db
@@ -175,4 +176,40 @@ const isOnPaper = (
   line.net !== 0 ||
   line.description !== world.texts.labour;
 
-export { isOnPaper, labourOf, placeOf };
+type PaperLine = Pick<
+  WorkOrderLine,
+  "kind" | "description" | "quantity" | "unitCode" | "unitPrice" | "net"
+>;
+
+/** A job's lines on a paper of today: its parts, then its labour as one, by the names it has. */
+const paperLines = (
+  world: ServiceWorld,
+  lines: readonly PaperLine[]
+): readonly Omit<PaperLine, "kind">[] => {
+  const plain = world.texts.labour;
+  const { net, names } = jobLabour(lines, plain);
+  return [
+    ...lines
+      .filter(({ kind }) => kind === "part")
+      .map(({ description, quantity, unitCode, unitPrice, net: own }) => ({
+        description,
+        quantity,
+        unitCode,
+        unitPrice,
+        net: own,
+      })),
+    ...(net === 0 && names.length === 0
+      ? []
+      : [
+          {
+            description: [plain, names.join(", ")].filter(Boolean).join(" · "),
+            quantity: ONE,
+            unitCode: "C62",
+            unitPrice: net * 100,
+            net,
+          },
+        ]),
+  ];
+};
+
+export { isOnPaper, labourOf, paperLines, placeOf };

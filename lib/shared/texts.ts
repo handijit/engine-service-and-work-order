@@ -56,7 +56,7 @@ const SERVICE_TEXTS = Object.freeze({
   lostWithoutReason: "Neden yazılmadı",
   formTemplateUnknown: "Bu kayıt için uygun form şablonu yok.",
   causeTooMany: "En çok 50 olası neden yazılabilir.",
-  serviceIncomplete: "Hizmetin adını ve fiyatını yazın.",
+  serviceIncomplete: "İşin adını ve fiyatını yazın.",
   formIncomplete: "Formun zorunlu alanları boş: {fields}.",
   jobLocked:
     "{term:workOrder} teslim edilmiş. Değiştirmek için önce “Yeniden aç”ı seçin.",
@@ -187,8 +187,7 @@ const SERVICE_TEXTS = Object.freeze({
   proformaClosed: "Kapanmış ya da iptal edilmiş işin proforması yazdırılmaz.",
   proformaNoLines:
     "Proformaya yazılacak kalem yok; önce işçilik ya da {lower:part} ekleyin.",
-  partNotStocked:
-    "Hizmet ve işçilik stok tutmaz; stok yalnız {lower:part.loc} olur.",
+  partNotStocked: "İşçilik stok tutmaz; stok yalnız {lower:part.loc} olur.",
   partTracked:
     "Seri ya da lot izlenen {lower:part} stoğa mal kabulle girer; tedarikçi siparişinden teslim alın.",
   partCountTracked:

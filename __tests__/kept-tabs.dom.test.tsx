@@ -128,7 +128,11 @@ const open = async (
           [
             { id: "today", label: "Bugün", route: { view: "today" } },
             { id: "calls", label: "Çağrılar", route: { view: "calls" } },
-            { id: "services", label: "Hizmetler", route: { view: "services" } },
+            {
+              id: "work-orders",
+              label: "İş emirleri",
+              route: { view: "work-orders" },
+            },
             { id: "intake", label: "Araç kabul", route: { view: "intake" } },
           ] as never
         }
@@ -176,8 +180,8 @@ describe("screens that stay open in their tabs", () => {
   it(
     "a saved form is not there any more when its list comes back",
     async () => {
-      await open({ view: "services" });
-      await press(/^Yeni hizmet/);
+      await open({ view: "work-orders", tab: "types" });
+      await press("Hazır iş ekle");
       await screen.findByRole("dialog");
       await type(/^Ad/, "Rot ayarı");
       await type(/^Fiyat/, "750");
@@ -189,8 +193,8 @@ describe("screens that stay open in their tabs", () => {
         )
       );
       await screen.findByRole("heading", { name: "Rot ayarı" });
-      await settle(() => go({ view: "services" }));
-      await screen.findByRole("heading", { name: "Hizmetler" });
+      await settle(() => go({ view: "work-orders", tab: "types" }));
+      await screen.findByRole("heading", { name: "Hazır işler" });
       expect(screen.queryByRole("dialog")).toBeNull();
     },
     SLOW
@@ -227,10 +231,12 @@ describe("screens that stay open in their tabs", () => {
       await settle(() => go({ view: "service", id }));
       await screen.findByRole("heading", { name: "Rot ayarı" });
       await press("Diğer işlemler");
-      const item = await screen.findByRole("menuitem", { name: "Hizmeti sil" });
+      const item = await screen.findByRole("menuitem", {
+        name: "Hazır işi sil",
+      });
       await settle(() => fireEvent.click(item));
-      await press("Hizmeti sil");
-      await screen.findByRole("heading", { name: "Hizmetler" });
+      await press("Hazır işi sil");
+      await screen.findByRole("heading", { name: "Hazır işler" });
       expect(openTabs()).toHaveLength(2);
       expect(openTabs().join()).not.toContain("Rot ayarı");
       // Back goes past it.
@@ -357,7 +363,7 @@ describe("a form looked away from", () => {
 
   it.each<[string, ServiceRoute, string | RegExp]>([
     ["customers", { view: "customers" }, /^Yeni müşteri/],
-    ["services", { view: "services" }, /^Yeni hizmet/],
+    ["ready works", { view: "work-orders", tab: "types" }, /^Hazır iş ekle/],
     ["calls", { view: "calls" }, /^Yeni çağrı/],
     [
       "appointments",

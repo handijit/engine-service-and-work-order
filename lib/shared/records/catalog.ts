@@ -5,13 +5,13 @@ import { SYSTEM_UNITS } from "@handijitcom/domain-product";
 import { modulePermissions } from "../permissions";
 
 /**
- * Ürün türü (section 4.2: parça, sarf, hizmet, işçilik) as domain-product's kinds `stock`,
+ * Ürün türü (section 4.2: parça, sarf, hazır iş, işçilik) as domain-product's kinds `stock`,
  * `consumable`, `service` and `labor` (domain-product 2.2; a service and labour keep no stock).
  */
 const PRODUCT_KIND_OPTIONS = Object.freeze([
   { value: "stock", label: { term: "part" } },
   { value: "consumable", label: "Sarf" },
-  { value: "service", label: "Hizmet" },
+  { value: "service", label: "Hazır iş" },
   { value: "labor", label: "İşçilik" },
 ] as const);
 
@@ -40,7 +40,7 @@ const UNIT_OPTIONS = Object.freeze(
 );
 
 /**
- * Ürün ve hizmet (`catalog.product`): a domain-product card with one variant (`default`), its
+ * Ürün (`catalog.product`): a domain-product card with one variant (`default`), its
  * sale and purchase prices, its VAT rate and its serial or lot tracking (a serial-tracked part's
  * work order line holds one unit and its stock serial, `parts.serial.assign`; a lot-tracked
  * part short of its lots stops the completion, `BLOCKED`). Its first barcode, OEM no and
