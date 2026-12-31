@@ -57,7 +57,7 @@ import { searchClause } from "@handijitcom/engine-kit/sqlite";
 import { toReportTables } from "@handijitcom/report";
 import { z } from "zod";
 
-import { OBJECT_NAME_SQL } from "../object-name";
+import { OBJECT_NAME_SQL, objectLeadSql } from "../object-name";
 import {
   COLLECTED_SQL,
   documentRecordOps,
@@ -377,7 +377,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
 
   // --- Records: invoices, series, tills --------------------------------------------------------
   const jobObject = db.prepare(
-    `SELECT o.id AS id, service_object_code(o.id, o.code) AS code
+    `SELECT o.id AS id, ${objectLeadSql("o")} AS code
        FROM workorder_work_order w JOIN asset_object o ON o.id = w.object_id WHERE w.id = ?`
   );
   /** The vehicle or the device of a job, as a document's row names it. */
@@ -1120,7 +1120,7 @@ const billingOperations = (world: ServiceWorld): ModuleOps => {
             COALESCE((SELECT MAX(f.delivered_on) FROM service_job_finish f
               WHERE f.work_order_id = w.id AND f.deleted_at IS NULL), w.opened_on) AS date,
             m.account_id AS account, m.account_id AS payer, c.name AS party_name,
-            COALESCE(service_object_code(j.id, j.code), '') AS object, j.id AS objectId,
+            COALESCE(${objectLeadSql("j")}, '') AS object, j.id AS objectId,
             SUM(m.amount) AS payable, SUM(o.open_amount) AS open_amount
           FROM party_open_item o CROSS JOIN party_movement m ON m.id = o.movement_id
           JOIN workorder_work_order w ON w.id = m.source_id

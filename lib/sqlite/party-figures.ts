@@ -1,9 +1,9 @@
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
-import { NO_OBJECT_CODE } from "@handijitcom/engine-service-and-work-order";
 
 import { REFUNDED_SQL } from "./documents";
 import { jobWork, listWork } from "./job-figures";
 import { ACCRUAL_SOURCE } from "./debt";
+import { objectLeadSql } from "./object-name";
 import type { ServiceWorld } from "./world";
 
 /** The records in hand, by id. */
@@ -117,7 +117,7 @@ const accountFigures =
     const { add, of } = gather(NO_ACCOUNT);
     for (const { id, code } of read<{ id: string; code: string }>(
       // A device without a number by its name.
-      `SELECT s.party_id AS id, COALESCE(NULLIF(service_object_code(o.id, o.code), '${NO_OBJECT_CODE}'), o.name) AS code
+      `SELECT s.party_id AS id, ${objectLeadSql("o")} AS code
          FROM asset_ownership s JOIN asset_object o ON o.id = s.object_id AND o.deleted_at IS NULL
         WHERE s.party_id IN (${OF_PAGE}) AND s.role = 'owner' AND s.to_date IS NULL
           AND s.deleted_at IS NULL AND (o.code <> '' OR o.name <> '')

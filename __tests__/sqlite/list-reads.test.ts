@@ -2,7 +2,7 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { save, SLOW, valueOf } from "../support/world";
+import { deliver, save, SLOW, valueOf, writer } from "../support/world";
 
 let now: number;
 let world: TestWorld;
@@ -48,6 +48,70 @@ describe("the open jobs of a program that goes to its customers", () => {
       );
       // Any other list has the last opened first.
       expect(page({})).toEqual([morning, none, late, spring, today]);
+    },
+    SLOW
+  );
+});
+
+describe("a device without a number", () => {
+  it(
+    "is known by its name on the calendar, among the appointments and at the till",
+    () => {
+      const { id: account } = save(world, "party.account", {
+        name: "Ali Can",
+        kind: "individual",
+      });
+      const { id: object } = save(world, "asset.object", {
+        type: save(world, "asset.type", { code: "kombi", name: "Kombi" }).id,
+        code: "GECICI",
+        name: "Vestel buzdolabı",
+        owner: account,
+      });
+      const file = writer(world);
+      file
+        .prepare("UPDATE asset_object SET code = '' WHERE id = ?")
+        .run(object);
+      file.close();
+      const job = save(world, "workorder.work-order", {
+        type: save(world, "workorder.type", { code: "B", name: "Bakım" }).id,
+        account,
+        object,
+      });
+      valueOf(
+        world.call("workorder.labour.save", {
+          workOrder: job.id,
+          unitPrice: 6_000_000,
+        })
+      );
+      valueOf(
+        world.call("planning.appointment.write", {
+          object,
+          startsAt: "2026-12-18T15:00",
+          durationMin: 60,
+          resource: null,
+          title: "Bakım",
+        })
+      );
+      const name = "Vestel buzdolabı";
+      const board = valueOf<{
+        items: { plate: string }[];
+        pool: { objectName: string }[];
+      }>(
+        world.call("planning.board", { from: "2026-12-18", to: "2026-12-18" })
+      );
+      expect(board.items.map(({ plate }) => plate)).toEqual([name]);
+      expect(board.pool.map(({ objectName }) => objectName)).toEqual([name]);
+      expect(
+        valueOf<{ rows: { plate: string }[] }>(
+          world.call("planning.appointments", {})
+        ).rows.map(({ plate }) => plate)
+      ).toEqual([name]);
+      deliver(world, job.id);
+      expect(
+        valueOf<{ rows: { object: string }[] }>(
+          world.call("billing.unpaid", {})
+        ).rows.map((row) => row.object)
+      ).toEqual([name]);
     },
     SLOW
   );

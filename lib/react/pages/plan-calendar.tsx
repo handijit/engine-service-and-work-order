@@ -9,6 +9,7 @@ import { sayError, todayIso, useLoad, useService } from "../kit";
 import type { Load } from "../kit";
 import { movedResources } from "../plan-move";
 import type { ServiceRoute } from "../routes";
+import { objectText } from "../views";
 
 /** The plan of the days a calendar shows (`planning.board`). */
 type Board = {
@@ -208,8 +209,10 @@ const usePlanCalendar = ({
         id: card.id,
         // The vehicle is known by its plate, then by whose it is.
         title:
-          [card.object, card.objectName].filter(Boolean).join(" · ") ||
-          card.account,
+          objectText({
+            objectCode: card.object ?? "",
+            objectName: card.objectName,
+          }) || card.account,
         detail: [
           ...(card.object === null ? [] : [card.account]),
           card.code,

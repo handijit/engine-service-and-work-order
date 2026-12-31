@@ -8,6 +8,7 @@ import { newId, uniqueKey } from "@handijitcom/data";
 import { formatPhone } from "@handijitcom/tr";
 import { z } from "zod";
 
+import { objectLeadSql } from "../object-name";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { readablePhone } from "@handijitcom/engine-kit";
@@ -132,7 +133,7 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     return world.engine.db
       .all<{ id: string; code: string; subtitle: string }>(
         `SELECT w.id AS id, w.code AS code,
-                COALESCE(service_object_code(o.id, o.code) || ' · ', '') || c.name AS subtitle
+                COALESCE(${objectLeadSql("o")} || ' · ', '') || c.name AS subtitle
            FROM workorder_work_order w
            JOIN party_account a ON a.id = w.customer_account_id
            JOIN party_contact c ON c.id = a.contact_id
@@ -156,7 +157,7 @@ const shellOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     return world.engine.db
       .all<{ id: string; title: string; subtitle: string }>(
         `SELECT i.id AS id, i.label_code AS title,
-                COALESCE(service_object_code(o.id, o.code) || ' · ', '') || c.name
+                COALESCE(${objectLeadSql("o")} || ' · ', '') || c.name
                   || COALESCE(' · Göz ' || b.code, '') AS subtitle
            FROM safekeeping_item i JOIN safekeeping_position p ON p.item_id = i.id
            JOIN party_account a ON a.id = i.account_id

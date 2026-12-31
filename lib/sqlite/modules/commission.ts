@@ -31,6 +31,7 @@ import {
   UNPAID_NOTES,
 } from "../earlier-jobs";
 import { FINISH_LINE_NET_SQL, finishLinesSql } from "../finished-jobs";
+import { objectLeadSql } from "../object-name";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { fieldOf, textOf } from "../values";
@@ -441,7 +442,7 @@ const commissionOperations = (world: ServiceWorld): ModuleOps => {
    */
   const jobsNamed = db.prepare(
     `SELECT asked.value AS id, w.id AS workOrder, w.code AS code,
-        service_object_code(o.id, o.code) AS object
+        ${objectLeadSql("o")} AS object
        FROM json_each(?) asked
        LEFT JOIN service_job_finish f ON f.id = asked.value
        CROSS JOIN workorder_work_order w ON w.id = COALESCE(f.work_order_id, asked.value)

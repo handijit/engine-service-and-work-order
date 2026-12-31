@@ -17,7 +17,7 @@ import {
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { OBJECT_NAME_SQL } from "../object-name";
+import { OBJECT_NAME_SQL, objectLeadSql } from "../object-name";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { fieldOf, textOf } from "../values";
@@ -261,7 +261,7 @@ const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         db
           .prepare(
             `SELECT v.id AS id, v.title AS title, c.name AS customer, c.phone_e164 AS phone,
-               service_object_code(o.id, o.code) AS object
+               ${objectLeadSql("o")} AS object
              FROM scheduling_appointment v
              LEFT JOIN party_account a ON a.id = v.account_id
              LEFT JOIN party_contact c ON c.id = a.contact_id
@@ -352,6 +352,9 @@ const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
     },
   });
 
+  const leadOf = db.prepare(
+    `SELECT ${objectLeadSql("o")} AS lead FROM asset_object o WHERE o.id = ?`
+  );
   /** Whose an appointment or a job is and what it is about, as a list and the calendar read them. */
   const namesOf = (
     account: string | null,
@@ -374,17 +377,7 @@ const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
       customer: who?.name ?? "",
       phone: who?.phone ?? "",
       plate:
-        object === null
-          ? ""
-          : shownCode(
-              world,
-              object,
-              (
-                db
-                  .prepare("SELECT code FROM asset_object WHERE id = ?")
-                  .get(object) as { code: string }
-              ).code
-            ),
+        object === null ? "" : (leadOf.get(object) as { lead: string }).lead,
     };
   };
   const ownerOf = (object: string): string | null =>
@@ -518,7 +511,7 @@ const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         // The work that left the workshop (delivered, closed, cancelled) leaves the plan; the
         // rest says where it stands.
         sql: `SELECT p.id AS id, substr(p.starts_at, 12, 5) AS time, w.code AS code,
-                COALESCE(service_object_code(o.id, o.code), '') AS object,
+                COALESCE(${objectLeadSql("o")}, '') AS object,
                 ${orderStatusSql("w.status", "y.workshop", world.term)} AS status
               FROM scheduling_plan p
               JOIN workorder_work_order w ON w.id = p.owner_id AND p.owner_type = ?
