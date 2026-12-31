@@ -81,6 +81,23 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
   );
 
   it(
+    "names each report in a few words, what it holds stands under its name",
+    () => {
+      const world = createTestWorld();
+      try {
+        const long = valueOf<Catalogue>(world.call("dashboard.report.list"))
+          .flatMap((group) => group.reports)
+          .filter(({ title }) => title.length > 40)
+          .map(({ title }) => title);
+        expect(long).toEqual([]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
     "reads no growing table from end to end as a report opens",
     () => {
       let watch: ReturnType<typeof watchScans> | undefined;

@@ -1000,7 +1000,7 @@ const serviceReports = ({
       sort: { key: "completed_on", direction: "desc" },
     }),
     report("safekeeping", "R22", {
-      title: `${CUSTODY_PLURAL}: doluluk, teslim alınmayanlar ve bildirimler`,
+      title: `${CUSTODY_PLURAL} ve raflar`,
       summary: "Raf doluluğu ve bekleyen takımlar.",
       description:
         "Raftakiler ve raf gözleri, teslim alınmayanların bekleme günü ve yapılan bildirimler.",
