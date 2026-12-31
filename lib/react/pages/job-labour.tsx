@@ -448,6 +448,13 @@ const JobLabourCard = ({
                 </WriteButton>
               </li>
             ))}
+            {/* The rest of the amount, so that the list adds up to it. */}
+            {labourLine === undefined || labourLine.net === 0 ? null : (
+              <li>
+                <span>{name.value || "Diğer işçilik"}</span>
+                <span className="is-amount">{formatMoney(labourLine.net)}</span>
+              </li>
+            )}
           </ul>
         )}
         <div className="hd-service-labour__wide">

@@ -367,6 +367,16 @@ describe("a work order's parts and labour", () => {
           { kind: "labour", unitPrice: 2_500_000 },
         ])
       );
+      // What no work of the list accounts for is told too: the list adds up to the amount.
+      expect(
+        within(screen.getByRole("list", { name: "Tutardaki işler" }))
+          .getAllByRole("listitem")
+          .map((each) => each.textContent)
+      ).toEqual([
+        "Fren bakımı1.200,00 TLÇıkar",
+        "Rot ayarı300,00 TLÇıkar",
+        "Diğer işçilik250,00 TL",
+      ]);
       await settle(() =>
         fireEvent.click(
           screen.getByRole("button", { name: "Çıkar: Rot ayarı" })

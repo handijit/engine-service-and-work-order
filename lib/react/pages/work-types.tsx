@@ -18,8 +18,8 @@ type WorkType = {
 };
 
 /**
- * İş emirleri › İş türleri: the work types the intake offers, and the works done often with their
- * prices and parts (a phone repair's are its Model fiyatları).
+ * İş emirleri › İş türleri: the works done often with their prices and parts (a phone repair's
+ * are its Model fiyatları), and under them the work types the intake offers.
  */
 const WorkTypesSection = (): ReactElement => {
   const { call, profile } = useService();
@@ -38,6 +38,7 @@ const WorkTypesSection = (): ReactElement => {
   return (
     <>
       <PanelAdd label="Yeni iş türü" onAdd={() => setDialog({})} />
+      {profile.qualityClasses === true ? null : <ReadyWorks />}
       <TableCard title="İş türleri">
         <DataTable<WorkType>
           label="İş türleri"
@@ -59,7 +60,6 @@ const WorkTypesSection = (): ReactElement => {
           ]}
         />
       </TableCard>
-      {profile.qualityClasses === true ? null : <ReadyWorks />}
       {dialog === null ? null : (
         <ServiceRecordDialog
           record="work_order_type"

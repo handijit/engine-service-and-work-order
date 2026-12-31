@@ -105,18 +105,21 @@ it.each([...EARLIER_VERSIONS, "16.0.4"])(
   SLOW
 );
 
-it(
-  "carries a file of 2.1.0 with every balance, till, stock, month, prim and invoice as it was",
-  () => {
-    const { facts, rows } = earlierOf("16.0.4");
-    const world = withEarlier("16.0.4", (file) =>
+it.each([
+  ["2.1.0", "16.0.4"],
+  ["2.2.0", "17.0.2"],
+])(
+  "carries a file of %s with every balance, till, stock, month, prim and invoice as it was",
+  (_program, version) => {
+    const { facts, rows } = earlierOf(version);
+    const world = withEarlier(version, (file) =>
       createTestWorld({ now: () => EARLIER_NOW, file })
     );
     try {
       const now = factsOf(world);
       expect(now).toEqual(toldAsOwed(facts, now));
       expect(countsOf(world, Object.keys(rows))).toEqual(rows);
-      expect(jobsNow(world)).toEqual(jobsBefore("16.0.4"));
+      expect(jobsNow(world)).toEqual(jobsBefore(version));
       expect(unevenJobs(world)).toEqual([]);
       expect(unevenAccounts(world)).toEqual([]);
       world.restart();

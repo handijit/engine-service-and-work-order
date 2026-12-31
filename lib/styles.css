@@ -257,25 +257,27 @@ td:last-child > .hd-service-actions {
 
 /* The works in the amount, each with its price and the way to take it out. */
 .hd-service-labour__rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  column-gap: var(--hd-space-3);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .hd-service-labour__rows li {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--hd-space-3);
-  padding-block: var(--hd-space-1);
+  min-height: 2.5rem;
   border-block-start: 1px solid var(--hd-border);
-}
-
-.hd-service-labour__rows li > :first-child {
-  flex: 1;
-  min-width: 0;
+  font-size: var(--hd-type-small-size);
 }
 
 .hd-service-labour__rows .is-amount {
+  grid-column: 3;
+  text-align: end;
   font-variant-numeric: tabular-nums;
 }
 
@@ -330,6 +332,7 @@ td:last-child > .hd-service-actions {
 
 .hd-service-facts dd {
   margin: 0;
+  font-size: var(--hd-type-small-size);
   white-space: pre-line;
   overflow-wrap: break-word;
 }

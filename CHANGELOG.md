@@ -9,6 +9,20 @@ All notable changes to this package are documented here. The format follows
 
 ### Changed
 
+- **Breaking:** services are gone. The menu id and the route `services` are removed; whatever is done is labour. The works a
+  shop does often are "Hazır işler", the first card of İş emirleri › İş türleri (`{ view: "work-orders", tab: "types" }`).
+- **Breaking:** a work order's page has its parts and its labour alone. The customer, the vehicle, the kilometres, the kind,
+  the complaint, the finding, the note, the program's own fields and the fault code are one read-only row, changed in one
+  window by "Düzenle" (`workorder.change` takes `fields` and `faultCode`: all of it is written or none). "İptal et" stands in
+  Diğer işlemler. The money stands in one card, Tutar, beside the work; the bar at the foot is gone.
+- A job's labour is one name and one amount. A ready work, a model's price or a montaj paketi is picked where the labour's
+  name is typed: its price joins the amount, its parts the parts. The rows of older files stay as they were written; a job
+  owes what it owed, and no prim, VAT or past report changes.
+- **Breaking:** `workorder.labour.save` takes `total`, the whole labour of the job in kuruş.
+- What a montaj paketi's part goes over by is a part ("Kombi borusu (paket aşımı)"), no longer in the prim's base.
+- The work order, the delivery slip and the service report say the labour in one row with its names; the invoice and the
+  proforma keep a line for each. A slip given before prints as it was given.
+- R33 is "Ürün ve işçilik bazında ciro".
 - The discount's box on a job stands at the right edge, in line with the amounts; what a percent comes to is before it.
 - A job handed over is wholly locked: its kilometres, complaint, finding, note, the program's own fields, fault code and
   measurements too (`jobLocked`). No photo or paper is added to it, changed or taken out. It is corrected in one way,
@@ -26,6 +40,7 @@ All notable changes to this package are documented here. The format follows
 
 ### Added
 
+- `jobLabour`: a job's labour as it is shown, one amount and its names.
 - `programTerms` (every word of a program) and `atHead` (a word at the head of a sentence).
 
 ## [17.0.2] - 2026-12-31
