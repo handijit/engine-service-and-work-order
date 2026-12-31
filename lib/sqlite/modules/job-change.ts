@@ -5,14 +5,13 @@ import { z } from "zod";
 
 import { restReturner } from "../cancel-job";
 import { lira } from "../debt";
-import { jobLock, LOCKED_STATES } from "../job-lock";
+import { jobLock } from "../job-lock";
 import { jobMeter } from "../job-meter";
 import { jobMoney } from "../job-money";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { orderAmounts } from "../order-amount";
 import { ownerSetter } from "../ownership";
-import { pastJobs } from "../past-jobs";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
@@ -30,7 +29,6 @@ const KEPT = "money_kept";
  */
 const jobChangeOperations = (world: ServiceWorld): ModuleOps => {
   const { workOrders, asset, party } = world.services;
-  const past = pastJobs(world);
   const refuseLocked = jobLock(world);
   const amounts = orderAmounts(world);
   const money = jobMoney(world);
@@ -128,17 +126,6 @@ const jobChangeOperations = (world: ServiceWorld): ModuleOps => {
             asset.objects.get(object as never) === null
           )
             notFound(world, "object", "objectNotFound");
-          if (
-            (vatIncluded !== undefined || discount !== undefined) &&
-            LOCKED_STATES.includes(before.status)
-          )
-            throw serviceError(
-              "WRONG_STATUS",
-              before.status === "cancelled"
-                ? world.texts.jobCancelled
-                : world.texts.jobLocked,
-              { details: { reason: "jobLocked" } }
-            );
           const isMoved =
             account !== undefined && account !== before.customerAccountId;
           const isOther = object !== undefined && object !== before.objectId;
@@ -214,10 +201,8 @@ const jobChangeOperations = (world: ServiceWorld): ModuleOps => {
           if (isOwner && account !== undefined && owned !== null)
             setOwner(owned, account);
         };
-        if (isMeterOnly) {
-          refuseLocked(workOrder);
-          work();
-        } else past.change(workOrder, work);
+        refuseLocked(workOrder);
+        work();
         return { version: requiredOrder(workOrder).version };
       },
     }),

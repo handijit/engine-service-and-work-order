@@ -21,6 +21,7 @@ import {
 import type { ModuleOps } from "../operation";
 import { orderAmounts } from "../order-amount";
 import { orderFlow } from "../order-flow";
+import { pastJobs } from "../past-jobs";
 import { notFound } from "../world";
 import type { InvoiceRecipient, ServiceWorld } from "../world";
 
@@ -49,6 +50,7 @@ const deliveryOperations = (
   const { workOrders, stock } = world.services;
   const flow = orderFlow(world);
   const amounts = orderAmounts(world);
+  const past = pastJobs(world);
   const returnRest = restReturner(world);
   const money = jobMoney(world);
   const call = <T>(channel: string, input?: unknown): T => {
@@ -260,7 +262,7 @@ const deliveryOperations = (
             world.registry.settle.order?.(order.id);
           }
         }
-        flow.finish(order.id);
+        past.onItsDay(order.id, () => flow.finish(order.id));
         const isLetOff = letOff && amounts.of(order.id).gross === 0;
         const invoices =
           reissue && oldInvoice(order) !== null
@@ -283,10 +285,12 @@ const deliveryOperations = (
         // What is left unpaid goes on credit until its day (veresiye).
         if (dueOn !== undefined && debts().orderDebt(order).open > 0)
           debts().setDue(order, dueOn);
-        flow.step(order.id, "deliver", handedTo);
         // Closed when nothing of it is kept any more (§3.4.5); else it waits, delivered.
         const kept = keptOf(order.id);
-        if (kept.length === 0) flow.step(order.id, "close");
+        past.onItsDay(order.id, () => {
+          flow.step(order.id, "deliver", handedTo);
+          if (kept.length === 0) flow.step(order.id, "close");
+        });
         return {
           status: requiredOrder(order.id).status,
           kept: kept.map((item) => item.label),

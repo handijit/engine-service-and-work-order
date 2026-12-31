@@ -272,8 +272,6 @@ const SERVICE_TEXTS = Object.freeze({
     "{name} için maaş, prim, ödeme ya da iş kaydı var; silinirse geçmiş ayların raporu değişir. Kartını silmeyin, “Ayrıldı” yapın.",
   resourceInUse:
     "{name} planda iş ya da randevu almış; silinirse geçmiş günlerin raporu değişir. Silmeyin, personel kartını “Ayrıldı” yapın.",
-  pastJobInvoiced:
-    "Bu işin faturası var. Kalemlerini değiştirmek için önce faturayı iptal edin.",
   workTypeRequired: "İş türünü seçin.",
   pastDayAhead: "Tarih bugünden ileri olamaz.",
   pastDeliveredOn: "Bu tarih ilk tarihle bugün arasında olmalı.",

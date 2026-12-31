@@ -337,6 +337,7 @@ describe("cancelling a job and bringing it back", () => {
         })
       ).workOrder;
       setLabour(world, entered.id, { unitPrice: 1_000_000 });
+      deliver(world, entered.id);
       valueOf(step(entered.id, "cancel"));
       const days = (): Record<string, unknown>[] =>
         reportRows(world, "R01", {
@@ -347,7 +348,7 @@ describe("cancelling a job and bringing it back", () => {
       expect(of("2026-11-12")).toMatchObject({ completed: 0, waiting: 0 });
       valueOf(step(entered.id, "restore"));
       expect(orderOf(entered.id)).toMatchObject({
-        status: "delivered",
+        status: "closed",
         completed_on: "2026-11-03",
       });
       expect(of("2026-11-03")).toMatchObject({ completed: 1 });

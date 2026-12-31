@@ -777,6 +777,7 @@ describe("what changes on a later day", () => {
           })
         );
         setLabour(world, past.id, { unitPrice: 10_000_000, employee: usta });
+        deliver(world, past.id);
         const planned = job(set, DAY, "09:00");
         const net = (day: string): number =>
           sumOf(
@@ -793,7 +794,9 @@ describe("what changes on a later day", () => {
         expect(told).toBeGreaterThan(0);
         const loaded = load(DAY);
         go(LATER);
+        step(world, past.id, "reopen");
         setLabour(world, past.id, { unitPrice: 12_000_000 });
+        deliver(world, past.id);
         expect(net("2026-12-29")).toBe(told);
         expect(net(LATER)).toBe(Math.round(told / 5));
 

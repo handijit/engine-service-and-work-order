@@ -5,6 +5,8 @@ import {
   useNavigation,
   WriteButton,
   useTabTitle,
+  ReadOnlyProvider,
+  useReadOnly,
 } from "@handijitcom/app-kit/react";
 import {
   createAttachmentClient,
@@ -781,13 +783,10 @@ const WorkOrderPage = ({
           .filter(Boolean)
           .join(" · ") || order.code
   );
-  // A past day's job entered as handed over takes its lines afterwards, until its invoice.
-  const isPastOpen =
-    (head?.past?.deliveredOn ?? null) !== null && isOver && issued.length === 0;
-  const isLocked =
-    order !== null &&
-    !isPastOpen &&
-    (isOver || isReady || order.status === "cancelled");
+  const isLocked = order !== null && (isOver || isReady || isCancelled);
+  const lockedText = isCancelled
+    ? "İptal edildi, değiştirilemez. Düzeltmek için iptali geri alın."
+    : `${isField || !isOver ? "İş bitti" : "Teslim edildi"}, değiştirilemez. Düzeltmek için yeniden açın.`;
 
   const measurementForms = useMeasurementFormCount(order?.id ?? null);
 
@@ -935,7 +934,7 @@ const WorkOrderPage = ({
                     </Alert>
                   )}
                   {/* Corrected in this one way. */}
-                  {(isOver || isReady) && isLocked ? (
+                  {isOver || isReady ? (
                     <Alert
                       tone="info"
                       action={
@@ -949,9 +948,17 @@ const WorkOrderPage = ({
                         </WriteButton>
                       }
                     >
-                      {`${isField || !isOver ? "İş bitti" : "Teslim edildi"}, değiştirilemez. Düzeltmek için yeniden açın.`}
+                      {lockedText}
                     </Alert>
                   ) : null}
+                  {/* Written after its day: the day it closes on was said as it was entered. */}
+                  {isLocked ||
+                  head.past === null ||
+                  head.past.deliveredOn === null ? null : (
+                    <Alert tone="info" testId="past-day">
+                      {`${isField ? "Tamamlanma" : "Teslim"} tarihi ${formatDate(head.past.deliveredOn)}. Parçaları ve işçiliği yazın, sonra ${isField ? "İşi bitir'e" : "Teslim et'e"} basın; iş bu tarihle kapanır.`}
+                    </Alert>
+                  )}
                   <JobCard
                     order={order}
                     head={head}
@@ -1090,6 +1097,7 @@ const WorkOrderPage = ({
                   <div className="hd-service-info__column">
                     <PhotosTab
                       workOrder={order.id}
+                      lockedText={isLocked ? lockedText : null}
                       bridge={bridge}
                       onChange={(documents) =>
                         setHasPairs(isCompared(pairByAngle(documents)))
@@ -1311,11 +1319,14 @@ const PhotosTab = ({
   entityType = "workorder.work_order",
   onChange,
   emptyText = "Kabulde ya da işin sonunda çekilen fotoğrafları ve işin belgelerini ekleyin.",
+  lockedText = null,
 }: {
   /** The record the files are of: a work order, or another (a tyre set) with its type. */
   readonly workOrder: string;
   readonly entityType?: string;
   readonly emptyText?: string;
+  /** Why no file is added, changed or taken out now; null while one may be. */
+  readonly lockedText?: string | null;
   readonly onChange?: ComponentProps<typeof AttachmentPanel>["onChange"];
   readonly bridge: {
     readonly invoke: (channel: string, input?: unknown) => Promise<unknown>;
@@ -1329,21 +1340,34 @@ const PhotosTab = ({
       ),
     [bridge]
   );
+  // The license's own words come first.
+  const license = useReadOnly();
+  const notice =
+    license ??
+    (lockedText === null ? null : { message: lockedText, tooltip: lockedText });
   return (
     <ContentCard>
       <AttachmentTextsProvider
-        texts={{ panel: { emptyTitle: "Fotoğraf ya da belge yok", emptyText } }}
+        texts={{
+          panel: {
+            emptyTitle: "Fotoğraf ya da belge yok",
+            emptyText: lockedText ?? emptyText,
+            ...(lockedText === null ? {} : { readOnlyDrop: lockedText }),
+          },
+        }}
       >
-        <AttachmentPanel
-          api={api}
-          entity={{ type: entityType, id: workOrder }}
-          title="Fotoğraf ve belgeler"
-          hasOpenButton
-          isAddPrimary={false}
-          // A job keeps files: no papers with only a number and days to watch.
-          canAddWithoutFile={false}
-          {...(onChange === undefined ? {} : { onChange })}
-        />
+        <ReadOnlyProvider notice={notice}>
+          <AttachmentPanel
+            api={api}
+            entity={{ type: entityType, id: workOrder }}
+            title="Fotoğraf ve belgeler"
+            hasOpenButton
+            isAddPrimary={false}
+            // A job keeps files: no papers with only a number and days to watch.
+            canAddWithoutFile={false}
+            {...(onChange === undefined ? {} : { onChange })}
+          />
+        </ReadOnlyProvider>
       </AttachmentTextsProvider>
     </ContentCard>
   );

@@ -11,8 +11,11 @@ All notable changes to this package are documented here. The format follows
 
 - The discount's box on a job stands at the right edge, in line with the amounts; what a percent comes to is before it.
 - A job handed over is wholly locked: its kilometres, complaint, finding, note, the program's own fields, fault code and
-  measurements too (`jobLocked`). It is corrected in one way, "Yeniden aç", now in sight over the job. A past day's job is
-  still written until its invoice.
+  measurements too (`jobLocked`). No photo or paper is added to it, changed or taken out. It is corrected in one way,
+  "Yeniden aç", now in sight over the job.
+- A past day's job entered with the day it was handed over (`intake.finish`, `request.create` with `deliveredOn`) is opened
+  to be written, says that day over it, and is closed on it by Teslim et; it no longer comes delivered and open at once.
+  Corrected on a later day than it was closed on, the difference is told that day, as before.
 
 ## [17.0.2] - 2026-12-31
 

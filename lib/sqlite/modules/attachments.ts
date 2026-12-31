@@ -1,14 +1,57 @@
 import { attachmentOps, pairByAngle } from "@handijitcom/domain-attachment";
+import type { AttachmentRecords } from "@handijitcom/domain-attachment";
 import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import { COMPARISON_TEMPLATE } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { jobLock } from "../job-lock";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import type { ServiceWorld } from "../world";
 import { angleLabels, imagesOf } from "./intake-data";
 
 const entity = z.object({ type: z.string().min(1), id: z.string().min(1) });
+
+/**
+ * The records with a job's lock before them: a job that is over takes no file, and none of its
+ * files is changed or taken out, until it is opened again.
+ */
+const lockedRecords = (
+  world: ServiceWorld,
+  store: AttachmentRecords
+): AttachmentRecords => {
+  const refuseLocked = jobLock(world);
+  const refuse = (type: string, id: string): void => {
+    if (type === WORK_ORDER_TYPE) refuseLocked(id);
+  };
+  const ofDocument =
+    <Input extends { documentId: string }, Answer>(
+      write: (input: Input) => Answer
+    ) =>
+    (input: Input): Answer => {
+      const document = store.getDocument(input.documentId);
+      if (document !== null) refuse(document.entityType, document.entityId);
+      return write(input);
+    };
+  return {
+    ...store,
+    createDocument: (input) => {
+      refuse(input.entity.type, input.entity.id);
+      return store.createDocument(input);
+    },
+    copyDocuments: (input) => {
+      refuse(input.to.type, input.to.id);
+      return store.copyDocuments(input);
+    },
+    addVersion: ofDocument(store.addVersion),
+    setCurrentVersion: ofDocument(store.setCurrentVersion),
+    deleteVersion: ofDocument(store.deleteVersion),
+    updateDocument: ofDocument(store.updateDocument),
+    setLocked: ofDocument(store.setLocked),
+    removeDocument: ofDocument(store.removeDocument),
+    restoreDocument: ofDocument(store.restoreDocument),
+  };
+};
 
 /**
  * The attachments module (`attachments`): domain-attachment's records for main's attachment
@@ -62,7 +105,7 @@ const attachmentsOperations = (world: ServiceWorld): ModuleOps => {
         }),
     }),
   });
-  return { ...attachmentOps(store), ...handwritten };
+  return { ...attachmentOps(lockedRecords(world, store)), ...handwritten };
 };
 
 export { attachmentsOperations };

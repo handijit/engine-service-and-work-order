@@ -282,17 +282,11 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       flow.begin(opened.id);
       return opened.id;
     }
-    past.change(previous.id, () => {
-      workOrders.updateWorkOrder({
-        id: previous.id,
-        // A past job's change opens the order first: the version seen is the one it had then.
-        version:
-          stored === previous.version
-            ? requiredOrder(previous.id).version
-            : (stored as number),
-        typeId: value("type") as string,
-        ...fieldsOf(value),
-      });
+    workOrders.updateWorkOrder({
+      id: previous.id,
+      version: stored as number,
+      typeId: value("type") as string,
+      ...fieldsOf(value),
     });
     if (COVERAGE_FIELDS.some((field) => Object.hasOwn(values, field))) {
       workOrders.saveCoverage({
@@ -790,6 +784,11 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
               move,
               accept
             );
+          else if (transition === "reopen")
+            past.onItsDay(subjectId, () => {
+              move();
+              syncParts(subjectId);
+            });
           else move();
         }
         syncParts(subjectId);
@@ -866,12 +865,11 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         workDone: z.string().optional(),
       }),
       undo: "İşçilik kaydedildi",
-      run: ({ workOrder, workDone, ...change }) =>
-        past.change(workOrder, () => {
-          requiredOrder(workOrder);
-          if (workDone !== undefined) setWorkDone(workOrder, workDone);
-          return { labour: labour.set(workOrder, change) };
-        }),
+      run: ({ workOrder, workDone, ...change }) => {
+        requiredOrder(workOrder);
+        if (workDone !== undefined) setWorkDone(workOrder, workDone);
+        return { labour: labour.set(workOrder, change) };
+      },
     }),
     "workorder.labour.names": operation({
       input: z.object({}).optional(),
@@ -1023,29 +1021,28 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         quantity: z.number().int().positive(),
       }),
       undo: "Satır eklendi",
-      run: ({ workOrder, quantity, kind, ...input }) =>
-        past.change(workOrder, () => {
-          const fields = lineFieldsOf(
-            input,
-            true,
-            undefined,
-            !amounts.isVatIncluded(workOrder)
-          );
-          requireDescription(fields.description);
-          requirePrice(fields);
-          const added = workOrders.addLine({
-            ...fields,
-            workOrderId: workOrder,
-            kind,
-            quantity,
-            unitCode: fields.unitCode ?? PIECE_CODE,
-            ...(kind === "service"
-              ? { employeeId: labour.employeeOf(workOrder) }
-              : {}),
-          } as never).id;
-          syncParts(workOrder);
-          return added;
-        }),
+      run: ({ workOrder, quantity, kind, ...input }) => {
+        const fields = lineFieldsOf(
+          input,
+          true,
+          undefined,
+          !amounts.isVatIncluded(workOrder)
+        );
+        requireDescription(fields.description);
+        requirePrice(fields);
+        const added = workOrders.addLine({
+          ...fields,
+          workOrderId: workOrder,
+          kind,
+          quantity,
+          unitCode: fields.unitCode ?? PIECE_CODE,
+          ...(kind === "service"
+            ? { employeeId: labour.employeeOf(workOrder) }
+            : {}),
+        } as never).id;
+        syncParts(workOrder);
+        return added;
+      },
     }),
     // ux/oto-servis.md 1.11: a service picked on a job is a line by its own name and price, and each
     // of its parts comes as a line, too (its sale price, the service's quantity, "Stoktan düş"); a
@@ -1069,111 +1066,109 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         price,
         description,
         quantity = ONE,
-      }) =>
-        past.change(workOrder, () => {
-          const card = product.products.get(serviceId as never);
-          if (card === null || card.kind !== "service")
-            notFound(world, "service", "serviceNotFound");
-          const service = card as NonNullable<typeof card>;
-          const order = requiredOrder(workOrder);
-          const isModelPrice = service.codes.some(
-            ({ kind }) => kind === MODEL_CODE_KIND
+      }) => {
+        const card = product.products.get(serviceId as never);
+        if (card === null || card.kind !== "service")
+          notFound(world, "service", "serviceNotFound");
+        const service = card as NonNullable<typeof card>;
+        const order = requiredOrder(workOrder);
+        const isModelPrice = service.codes.some(
+          ({ kind }) => kind === MODEL_CODE_KIND
+        );
+        const fields = lineFieldsOf(
+          {
+            product: serviceId,
+            description,
+            ...(price === undefined ? {} : { unitPrice: price }),
+          },
+          true,
+          undefined,
+          !amounts.isVatIncluded(workOrder)
+        );
+        const line = workOrders.addLine({
+          ...fields,
+          workOrderId: workOrder,
+          kind: "service",
+          quantity,
+          unitCode: PIECE_CODE,
+          employeeId: labour.employeeOf(workOrder),
+          // A model price's quality class (its support period's class).
+          partClass: service.qualityClass,
+        } as never).id;
+        requireDescription(fields.description);
+        const words = service.description.trim();
+        if (words !== "" && words !== service.name.trim())
+          setWorkDone(
+            workOrder,
+            [order.workDone.trim(), words].filter(Boolean).join("\n")
           );
-          const fields = lineFieldsOf(
+        const units = quantity / ONE;
+        const parts: string[] = [];
+        const skipped: string[] = [];
+        // A montaj paketi's price includes its parts: they come at no price, kept with what it
+        // includes (`packages.ts`).
+        const isPackage = packages().isPackage(serviceId);
+        const included: { line: string; part: string; included: number }[] = [];
+        for (const component of Number.isInteger(units)
+          ? service.components
+          : []) {
+          const part = product.products.get(component.productId);
+          if (part === null || part.status !== "active") {
+            skipped.push(
+              (
+                db
+                  .prepare("SELECT name FROM product_product WHERE id = ?")
+                  .get(component.productId) as { name: string }
+              ).name
+            );
+            continue;
+          }
+          const partFields = lineFieldsOf(
             {
-              product: serviceId,
-              description,
-              ...(price === undefined ? {} : { unitPrice: price }),
+              product: component.productId,
+              deductStock: true,
+              ...(isPackage
+                ? {
+                    description: `${part.name} ${isModelPrice ? world.texts.priceIncluded : world.texts.packageIncluded}`,
+                    unitPrice: 0,
+                  }
+                : {}),
             },
             true,
             undefined,
             !amounts.isVatIncluded(workOrder)
           );
-          const line = workOrders.addLine({
-            ...fields,
+          requirePrice(partFields);
+          const partLine = workOrders.addLine({
+            ...partFields,
             workOrderId: workOrder,
-            kind: "service",
-            quantity,
-            unitCode: PIECE_CODE,
-            employeeId: labour.employeeOf(workOrder),
-            // A model price's quality class (its support period's class).
-            partClass: service.qualityClass,
+            kind: "part",
+            quantity: component.quantity * units,
           } as never).id;
-          requireDescription(fields.description);
-          const words = service.description.trim();
-          if (words !== "" && words !== service.name.trim())
-            setWorkDone(
-              workOrder,
-              [order.workDone.trim(), words].filter(Boolean).join("\n")
-            );
-          const units = quantity / ONE;
-          const parts: string[] = [];
-          const skipped: string[] = [];
-          // A montaj paketi's price includes its parts: they come at no price, kept with what it
-          // includes (`packages.ts`).
-          const isPackage = packages().isPackage(serviceId);
-          const included: { line: string; part: string; included: number }[] =
-            [];
-          for (const component of Number.isInteger(units)
-            ? service.components
-            : []) {
-            const part = product.products.get(component.productId);
-            if (part === null || part.status !== "active") {
-              skipped.push(
-                (
-                  db
-                    .prepare("SELECT name FROM product_product WHERE id = ?")
-                    .get(component.productId) as { name: string }
-                ).name
-              );
-              continue;
-            }
-            const partFields = lineFieldsOf(
-              {
-                product: component.productId,
-                deductStock: true,
-                ...(isPackage
-                  ? {
-                      description: `${part.name} ${isModelPrice ? world.texts.priceIncluded : world.texts.packageIncluded}`,
-                      unitPrice: 0,
-                    }
-                  : {}),
-              },
-              true,
-              undefined,
-              !amounts.isVatIncluded(workOrder)
-            );
-            requirePrice(partFields);
-            const partLine = workOrders.addLine({
-              ...partFields,
-              workOrderId: workOrder,
-              kind: "part",
-              quantity: component.quantity * units,
-            } as never).id;
-            parts.push(partLine);
-            included.push({
-              line: partLine,
-              part: component.productId,
-              included: component.quantity * units,
-            });
-          }
-          if (isPackage)
-            packages().added({
-              workOrder,
-              package: serviceId,
-              parts: included,
-            });
-          syncParts(workOrder);
-          const short = parts.flatMap((lineId) => {
-            const line = workOrders.getLine({ id: lineId }) as {
-              description: string;
-            };
-            return workOrders.lineStock({ id: lineId })?.toOrder === true
-              ? [line.description]
-              : [];
+          parts.push(partLine);
+          included.push({
+            line: partLine,
+            part: component.productId,
+            included: component.quantity * units,
           });
-          return { line, parts, skipped, short };
-        }),
+        }
+        if (isPackage)
+          packages().added({
+            workOrder,
+            package: serviceId,
+            parts: included,
+          });
+        syncParts(workOrder);
+        const short = parts.flatMap((lineId) => {
+          const line = workOrders.getLine({ id: lineId }) as {
+            description: string;
+          };
+          return workOrders.lineStock({ id: lineId })?.toOrder === true
+            ? [line.description]
+            : [];
+        });
+        return { line, parts, skipped, short };
+      },
     }),
     // İşi planla's hours (ux/oto-servis.md 1.11): the hours of the services picked on the job.
     "workorder.serviceHours": operation({
@@ -1200,34 +1195,33 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         product: id.nullable().optional(),
       }),
       undo: "Satır değiştirildi",
-      run: ({ id: lineId, version: seen, ...input }) =>
-        past.change(orderOfLine(lineId), () => {
-          const listed = workOrders.listLines({
-            workOrderId: orderOfLine(lineId),
-          }) as readonly LineView[];
-          const before = listed.find((line) => line.id === lineId);
-          const fields = lineFieldsOf(
-            input,
-            false,
-            before,
-            !amounts.isVatIncluded(orderOfLine(lineId))
+      run: ({ id: lineId, version: seen, ...input }) => {
+        const listed = workOrders.listLines({
+          workOrderId: orderOfLine(lineId),
+        }) as readonly LineView[];
+        const before = listed.find((line) => line.id === lineId);
+        const fields = lineFieldsOf(
+          input,
+          false,
+          before,
+          !amounts.isVatIncluded(orderOfLine(lineId))
+        );
+        if (fields.description !== undefined)
+          requireDescription(fields.description);
+        const updated = workOrders.updateLine({
+          ...fields,
+          id: lineId,
+          version: seen,
+        } as never);
+        if (before !== undefined && updated.quantity !== before.quantity)
+          packages().scaled(
+            broughtParts(listed).get(lineId) ?? [],
+            before.quantity,
+            updated.quantity
           );
-          if (fields.description !== undefined)
-            requireDescription(fields.description);
-          const updated = workOrders.updateLine({
-            ...fields,
-            id: lineId,
-            version: seen,
-          } as never);
-          if (before !== undefined && updated.quantity !== before.quantity)
-            packages().scaled(
-              broughtParts(listed).get(lineId) ?? [],
-              before.quantity,
-              updated.quantity
-            );
-          syncParts(updated.workOrderId);
-          return updated.version;
-        }),
+        syncParts(updated.workOrderId);
+        return updated.version;
+      },
     }),
     "workorder.line.remove": operation({
       input: ref.extend({
@@ -1235,29 +1229,28 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         withParts: z.boolean().optional(),
       }),
       undo: "Satır silindi",
-      run: ({ withParts = false, ...item }) =>
-        past.change(orderOfLine(item.id), () => {
-          const orderId = orderOfLine(item.id);
-          const listed = workOrders.listLines({
-            workOrderId: orderId,
-          }) as readonly LineView[];
-          const brought = broughtParts(listed).get(item.id) ?? [];
-          // A package's price is its parts' too: they go with it.
-          const parts =
-            withParts || packages().included(brought).size > 0 ? brought : [];
-          for (const line of [
-            item,
-            ...listed.filter(({ id: lineId }) => parts.includes(lineId)),
-          ]) {
-            // What it went over its package by goes with it.
-            packages().removing(line.id);
-            workOrders.removeLine({ id: line.id, version: line.version });
-          }
-          syncParts(orderId);
-          // domain-work-order tells no event of a removed line: the debt is set again here.
-          world.registry.settle.order?.(orderId);
-          return {};
-        }),
+      run: ({ withParts = false, ...item }) => {
+        const orderId = orderOfLine(item.id);
+        const listed = workOrders.listLines({
+          workOrderId: orderId,
+        }) as readonly LineView[];
+        const brought = broughtParts(listed).get(item.id) ?? [];
+        // A package's price is its parts' too: they go with it.
+        const parts =
+          withParts || packages().included(brought).size > 0 ? brought : [];
+        for (const line of [
+          item,
+          ...listed.filter(({ id: lineId }) => parts.includes(lineId)),
+        ]) {
+          // What it went over its package by goes with it.
+          packages().removing(line.id);
+          workOrders.removeLine({ id: line.id, version: line.version });
+        }
+        syncParts(orderId);
+        // domain-work-order tells no event of a removed line: the debt is set again here.
+        world.registry.settle.order?.(orderId);
+        return {};
+      },
     }),
     "workorder.repeat.link": operation({
       input: z.object({ id, version, repeatOf: id.nullable() }),
@@ -1317,7 +1310,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
           (workOrders.getType({ id: typeId })?.workshop === true
             ? row.toState === "open"
             : row.transition === "start");
-        // A past job is opened and delivered again by each of its changes: told once.
+        // An earlier version opened and delivered a past job again by each of its changes: told once.
         const history = steps.filter(
           (row, index) =>
             row.reason !== world.texts.pastJob ||

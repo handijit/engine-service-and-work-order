@@ -1,10 +1,8 @@
 import { instantToZonedTime } from "@handijitcom/date";
 import { createStore } from "@handijitcom/data/sqlite";
-import type { WorkOrder } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
-import { orderFlow } from "./order-flow";
 import { SERVICE_TABLE } from "./schema";
 import type { ServiceWorld } from "./world";
 
@@ -52,23 +50,22 @@ type PastJobs = {
   /** The job's row, or null for one entered on its own day. */
   readonly of: (orderId: string) => PastJobRow | null;
   /**
-   * Opens a job of a past day (`open` runs on that day) and, when it was handed over, completes and
-   * delivers it on its delivery day: its stock leaves, its maintenance and its support period
-   * count from there; nothing is proposed, sent or reminded.
+   * Opens a job of a past day (`open` runs on that day; nothing is proposed, sent or reminded). One
+   * that was handed over is written first, as any job: its day is kept for Teslim et.
    */
   readonly enter: <T extends { readonly id: string }>(
     days: JobDays,
     open: () => T
   ) => T;
   /**
-   * Runs a change of an order. A past job already handed over is locked like any delivered one, but
-   * its lines are written after it was entered: the change is made on its delivery day and the order
-   * is delivered again within the same transaction.
+   * Runs the step that ends a job, or opens it again. One written with the day it was handed over
+   * is ended on that day: its stock leaves, its maintenance and its support period count from
+   * there. Once it was handed over on an earlier day than today, what changes of it is told today.
    */
-  readonly change: <T>(orderId: string, work: () => T) => T;
+  readonly onItsDay: <T>(orderId: string, work: () => T) => T;
   /**
-   * The day a step taken now is told on: today, but the delivery day of a past job entered today,
-   * which nobody was told of yet.
+   * The day a step taken now is told on: today, but the delivery day of a past job handed over
+   * today, which nobody was told of yet.
    */
   readonly bookedOn: (orderId: string) => string;
   /** Runs the cancel of an order, told on `bookedOn`. */
@@ -78,7 +75,6 @@ type PastJobs = {
 /** The jobs entered after their day (ux/oto-servis.md 1.5, "Kabul tarihi"). */
 const pastJobs = (world: ServiceWorld): PastJobs => {
   const { workOrders } = world.services;
-  const flow = orderFlow(world);
   const store = createStore<PastJobRow>(
     world.engine.context.data,
     SERVICE_TABLE.service_past_job
@@ -91,15 +87,12 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
   const of = (orderId: string): PastJobRow | null =>
     rowOf("work_order_id", orderId);
   const none = { work_order_id: null, request_id: null, item_id: null };
-  const order = (orderId: string): WorkOrder =>
-    workOrders.getWorkOrder({ id: orderId }) as WorkOrder;
+  const isOver = (orderId: string): boolean =>
+    ["delivered", "closed"].includes(
+      workOrders.getWorkOrder({ id: orderId })?.status ?? ""
+    );
   const dayOf = (instant: string): string =>
     instantToZonedTime(Date.parse(instant), { timeZone: world.timeZone }).date;
-  /** Hands the order over on its day. */
-  const deliver = (orderId: string): void => {
-    flow.finish(orderId, world.texts.pastJob);
-    flow.step(orderId, "deliver", world.texts.pastJob);
-  };
   const refuseDay = (
     field: "receivedOn" | "deliveredOn",
     reason: "pastDayAhead" | "pastDeliveredOn"
@@ -109,19 +102,24 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
       details: { reason },
     });
   };
-  /** The delivery day of a past job entered today, else null. */
+  const firstEnd = world.engine.context.db.prepare(
+    "SELECT MIN(created_at) AS at FROM service_job_finish WHERE work_order_id = ?"
+  );
+  /** Whether the job's end was written on an earlier day than today: that day is told already. */
+  const isTold = (orderId: string): boolean => {
+    const { at } = firstEnd.get(orderId) as { at: string | null };
+    return at !== null && dayOf(at) < dayOf(world.engine.context.now());
+  };
+  /** The delivery day of a past job nobody was told of yet, else null. */
   const untoldDay = (orderId: string): string | null => {
-    const row = of(orderId);
-    return row === null ||
-      dayOf(row.created_at) < dayOf(world.engine.context.now())
-      ? null
-      : row.delivered_on;
+    const deliveredOn = of(orderId)?.delivered_on ?? null;
+    return deliveredOn === null || isTold(orderId) ? null : deliveredOn;
   };
   return {
     of,
     bookedOn: (orderId) => untoldDay(orderId) ?? world.today(),
     cancelling: (orderId, work) => {
-      const day = untoldDay(orderId);
+      const day = isOver(orderId) ? untoldDay(orderId) : null;
       if (day === null) work();
       else world.onDay(day, DELIVERED_AT, { isDelivered: true }, work);
     },
@@ -160,42 +158,21 @@ const pastJobs = (world: ServiceWorld): PastJobs => {
         received_on: receivedOn,
         delivered_on: deliveredOn,
       });
-      if (deliveredOn !== null)
-        world.onDay(deliveredOn, DELIVERED_AT, past, () => {
-          deliver(opened.id);
-        });
       return opened;
     },
-    change: (orderId, work) => {
-      const row = of(orderId);
-      const deliveredOn = row?.delivered_on ?? null;
-      if (
-        row === null ||
-        deliveredOn === null ||
-        order(orderId).status !== "delivered"
-      )
-        return work();
-      if (world.registry.invoices.has?.(orderId) === true)
-        throw serviceError("WRONG_STATUS", world.texts.pastJobInvoiced, {
-          details: { reason: "invoiced" },
-        });
-      return world.onDay(
-        deliveredOn,
-        DELIVERED_AT,
-        // Changed on a later day than it was entered on, the difference is that day's.
-        {
-          isDelivered: true,
-          ...(dayOf(row.created_at) < dayOf(world.engine.context.now())
-            ? { bookedOn: world.today() }
-            : {}),
-        },
-        () => {
-          flow.step(orderId, "reopen", world.texts.pastJob);
-          const done = work();
-          deliver(orderId);
-          return done;
-        }
-      );
+    onItsDay: (orderId, work) => {
+      const deliveredOn = of(orderId)?.delivered_on ?? null;
+      return deliveredOn === null
+        ? work()
+        : world.onDay(
+            deliveredOn,
+            DELIVERED_AT,
+            {
+              isDelivered: true,
+              ...(isTold(orderId) ? { bookedOn: world.today() } : {}),
+            },
+            work
+          );
     },
   };
 };

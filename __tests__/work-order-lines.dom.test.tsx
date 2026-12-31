@@ -434,6 +434,35 @@ describe("a work order's parts and labour", () => {
   );
 });
 
+describe("a past day's job entered as handed over", () => {
+  it(
+    "says the day it closes on, is written like any job and is locked once handed over",
+    async () => {
+      const { workOrder } = valueOf<{ workOrder: string }>(
+        world.call("request.create", {
+          name: "Merve Koç",
+          description: "Su damlatıyor",
+          type: rowOf(world.call("workorder.work-order:get", order)).type,
+          receivedOn: "2020-03-03",
+          deliveredOn: "2020-03-05",
+        })
+      );
+      show(<WorkOrderPage id={workOrder} />);
+      expect((await screen.findByTestId("past-day")).textContent).toContain(
+        "05.03.2020"
+      );
+      await screen.findByTestId("add-part");
+      cleanup();
+      deliver(world, workOrder);
+      show(<WorkOrderPage id={workOrder} />);
+      await screen.findByRole("button", { name: "Yeniden aç" });
+      expect(screen.queryByTestId("past-day")).toBeNull();
+      expect(screen.queryByTestId("add-part")).toBeNull();
+    },
+    SLOW
+  );
+});
+
 describe("a job's papers and its customer", () => {
   const papers = async (): Promise<(string | null)[]> => {
     await menu("Belgeler");

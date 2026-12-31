@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { partCard } from "../support/parts";
 import {
+  deliver,
   questionOf,
   refusalOf,
+  reportRows,
   save,
   setLabour,
   SLOW,
@@ -97,13 +99,13 @@ const headOf = (id: string): Head =>
 
 describe("a job entered after its day", () => {
   it(
-    "is delivered on its own days, and its lines are still written",
+    "is opened to be written, and handed over on the day that was said",
     () => {
       const { id } = enter({ complaint: "Fren sesi" });
       expect(orderOf(id)).toMatchObject({
-        status: "delivered",
+        status: "in_progress",
         opened_on: RECEIVED,
-        completed_on: DELIVERED,
+        completed_on: null,
       });
       expect(headOf(id).past).toEqual({
         receivedOn: RECEIVED,
@@ -113,40 +115,49 @@ describe("a job entered after its day", () => {
       });
 
       const line = addPart(id);
+      expect(movements(id)).toEqual([]);
+      deliver(world, id);
       expect(orderOf(id)).toMatchObject({
-        status: "delivered",
+        status: "closed",
         completed_on: DELIVERED,
       });
       // The part leaves the shelf on the day of the job.
       expect(movements(id)).toEqual([{ date: DELIVERED, direction: -1 }]);
 
-      const { version } = all<{ version: number }>(
-        "SELECT version FROM workorder_line WHERE id = ?",
-        line
-      )[0] as { version: number };
-      valueOf(
+      // Locked as any job handed over, and corrected on its own day once it is opened again.
+      const quantity = () =>
         world.call("workorder.line.update", {
           id: line,
-          version,
+          version: all<{ version: number }>(
+            "SELECT version FROM workorder_line WHERE id = ?",
+            line
+          )[0]?.version,
           quantity: 20_000,
+        });
+      expect(refusalOf(quantity()).code).toBe("WRONG_STATUS");
+      valueOf(
+        world.call("workorder.transition", {
+          id,
+          version: orderOf(id).version,
+          transition: "reopen",
         })
       );
-      expect(movements(id)).toHaveLength(2);
-      const changed = save(world, "workorder.work-order", {
-        id,
-        version: orderOf(id).version,
-        work_done: "Balata değişti",
+      valueOf(quantity());
+      deliver(world, id);
+      expect(orderOf(id)).toMatchObject({
+        status: "closed",
+        completed_on: DELIVERED,
       });
-      expect(changed.work_done).toBe("Balata değişti");
-      expect(orderOf(id).status).toBe("delivered");
+      expect(movements(id).every(({ date }) => date === DELIVERED)).toBe(true);
 
-      // Its history is told once however often it was changed.
       const { history, deliveredAt } = valueOf<{
         history: { transition: string | null }[];
         deliveredAt: string;
       }>(world.call("workorder.timeline", { id }));
       expect(history.map((row) => row.transition)).toEqual([
         "start",
+        "deliver",
+        "reopen",
         "deliver",
       ]);
       expect(deliveredAt.slice(0, 10)).toBe(DELIVERED);
@@ -155,10 +166,44 @@ describe("a job entered after its day", () => {
   );
 
   it(
-    "is no open job and asks for nothing",
+    "is told on its own day whichever day it is handed over, and corrected on today's",
+    () => {
+      const net = (day: string): number =>
+        reportRows(world, "R01", { period: { from: day, to: day } }).reduce(
+          (sum, row) => sum + Number(row.completed),
+          0
+        );
+      const { id } = enter();
+      addPart(id);
+      // Written one day, handed over the next: nobody was told of it yet.
+      clock = "2026-11-13T09:00:00.000Z";
+      deliver(world, id);
+      expect(net(DELIVERED)).toBe(1);
+      expect(net("2026-11-13")).toBe(0);
+      clock = "2026-11-14T09:00:00.000Z";
+      valueOf(
+        world.call("workorder.transition", {
+          id,
+          version: orderOf(id).version,
+          transition: "reopen",
+        })
+      );
+      // Its day keeps what was told of it.
+      expect(net(DELIVERED)).toBe(1);
+      expect(net("2026-11-14")).toBe(-1);
+      deliver(world, id);
+      expect(net("2026-11-14")).toBe(0);
+      expect(orderOf(id).completed_on).toBe(DELIVERED);
+    },
+    SLOW
+  );
+
+  it(
+    "is no open job once handed over, and asks for nothing",
     () => {
       const { id } = enter();
       addPart(id);
+      deliver(world, id);
       const start = valueOf<{ objects: { openWorkOrders: unknown[] }[] }>(
         world.call("intake.start", { code: "34 ABC 123" })
       );
@@ -195,6 +240,7 @@ describe("a job entered after its day", () => {
       db.close();
       const { id } = enter();
       addPart(id);
+      deliver(world, id);
       expect(movements(id)).toEqual([{ date: "2026-11-12", direction: -1 }]);
       expect(headOf(id).past?.stockMoved).toBe(true);
     },
@@ -206,6 +252,7 @@ describe("a job entered after its day", () => {
     () => {
       const { id } = enter();
       addPart(id);
+      deliver(world, id);
       valueOf(
         world.call("billing.payment.collect", {
           workOrder: id,
@@ -314,26 +361,6 @@ describe("a job entered after its day", () => {
   );
 
   it(
-    "keeps its lines once it is invoiced",
-    () => {
-      const { id } = enter();
-      addPart(id);
-      valueOf(world.call("billing.invoice.fromWorkOrder", { workOrder: id }));
-      expect(
-        refusalOf(
-          world.call("workorder.line.add", {
-            workOrder: id,
-            kind: "part",
-            product: part,
-            quantity: 10_000,
-          })
-        ).reason
-      ).toBe("invoiced");
-    },
-    SLOW
-  );
-
-  it(
     "pays its prim in the open period when its own was approved without it",
     () => {
       const technician = save(world, "staff.employee", { name: "Usta" }).id;
@@ -352,6 +379,7 @@ describe("a job entered after its day", () => {
           unitPrice: 10_000_000,
           employee: technician,
         });
+        deliver(world, workOrder);
       };
       labour(enter().id);
       const march = compute("2026-03-01", "2026-03-31");
@@ -404,16 +432,19 @@ describe("a job entered after its day", () => {
         valueOf<{ lastDoneOn: string | null }>(
           world.call("maintenance.interval.get", { object: car })
         ).lastDoneOn;
-      enter();
+      deliver(world, enter().id);
       expect(lastDone()).toBe(DELIVERED);
-      enter({ receivedOn: "2025-02-01", deliveredOn: "2025-02-02" });
+      deliver(
+        world,
+        enter({ receivedOn: "2025-02-01", deliveredOn: "2025-02-02" }).id
+      );
       expect(lastDone()).toBe(DELIVERED);
     },
     SLOW
   );
 
   it(
-    "saves a call of a past day with its finished work order, billed and stocked as any past job",
+    "saves a call of a past day with its work order, billed and stocked as any past job",
     () => {
       const saved = valueOf<{ id: string; workOrder: string }>(
         world.call("request.create", {
@@ -435,12 +466,13 @@ describe("a job entered after its day", () => {
       expect(call.receivedAt.slice(0, 10)).toBe(RECEIVED);
       expect(call.enteredOn).toBe("2026-11-12");
       expect(call.workOrder?.id).toBe(saved.workOrder);
+      addPart(saved.workOrder);
+      deliver(world, saved.workOrder);
       expect(orderOf(saved.workOrder)).toMatchObject({
-        status: "delivered",
+        status: "closed",
         opened_on: RECEIVED,
         completed_on: DELIVERED,
       });
-      addPart(saved.workOrder);
       expect(movements(saved.workOrder)).toEqual([
         { date: DELIVERED, direction: -1 },
       ]);
