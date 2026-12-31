@@ -262,12 +262,7 @@ describe("transfer: the Excel export and the import's dry run", () => {
           valueOf<Table[]>(world.call("transfer.export.tables")).map(
             (table) => table.name
           )
-        ).toEqual([
-          "Müşteriler",
-          "Ürünler",
-          "Cihazlar",
-          "İş emirleri",
-        ]);
+        ).toEqual(["Müşteriler", "Ürünler", "Cihazlar", "İş emirleri"]);
         expect(
           rowOf(
             world.call("party.account:save", { name: "A", kind: "individual" })
