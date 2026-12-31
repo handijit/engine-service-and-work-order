@@ -150,6 +150,8 @@ type SampleObjects =
   | {
       readonly devices: readonly SampleDevice[];
       readonly serialPrefix: string;
+      /** The sector's own number of the `index`th device (a phone's IMEI), in the prefix's place. */
+      readonly serialOf?: (index: number) => string;
       readonly vehicles?: undefined;
       readonly platePrefix?: undefined;
     };
@@ -477,7 +479,9 @@ const workshopSampleScript =
           ] as SampleDevice;
           const card = {
             type: objectType(device.type),
-            code: `${data.serialPrefix}-${String(1000 + index)}`,
+            code:
+              data.serialOf?.(index) ??
+              `${data.serialPrefix}-${String(1000 + index)}`,
             name: `${device.brand} ${device.model}`,
             owner,
           };

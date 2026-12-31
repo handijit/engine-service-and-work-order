@@ -119,6 +119,40 @@ const DEVICE_SAMPLE = workshopSampleScript(DEVICE_DATA as never);
 // Section 10: a device program's sample (teknik servis, kombi, telefon) on the engine's script.
 describe("sample: a device program's devices and calls", () => {
   it(
+    "gives a device its sector's own number from the start, so what is written of it says that one",
+    () => {
+      const world = createTestWorld({
+        modules: HOST_MODULES,
+        sector: {
+          sample: workshopSampleScript({
+            ...DEVICE_DATA,
+            serialOf: (index: number) => `KENDI${String(index)}`,
+          } as never),
+        },
+        now: () => Date.parse("2026-12-14T09:00:00.000Z"),
+      });
+      try {
+        valueOf(world.call("sample.load"));
+        const codes = world
+          .read<{ code: string }>("SELECT code FROM asset_object")
+          .map(({ code }) => code);
+        expect(codes).toContain("KENDI7");
+        expect(codes.filter((code) => !code.startsWith("KENDI"))).toEqual([]);
+        const told = world
+          .read<{ text: string | null }>(
+            "SELECT description AS text FROM treasury_movement"
+          )
+          .map(({ text }) => text ?? "");
+        expect(told.some((text) => text.includes("KENDI7"))).toBe(true);
+        expect(told.filter((text) => text.includes("SN-"))).toEqual([]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
     "keeps 25 devices by their serials, no meter and no tyre set, and the open calls",
     () => {
       const world = createTestWorld({
