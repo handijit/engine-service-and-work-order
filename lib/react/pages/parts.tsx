@@ -348,7 +348,7 @@ const PartsPage = ({
     round,
   ]);
   const classes = useQualityClasses(round);
-  // Model fiyatları: the shop's repairs by device model (Hizmet cards with a model).
+  // Model fiyatları: the shop's repairs by device model (cards of the catalog with a model).
   const modelPrices = useLoad(
     () =>
       hasModelPrices
@@ -776,7 +776,7 @@ const PartsPage = ({
             ? {
                 title: "Henüz montaj paketi yok.",
                 description:
-                  "Montajı fiyatına dahil parçaları ve miktarlarıyla tanımlayın; işte Hizmet listesinden seçilir, fazlası Hizmetler’e ayrı satır olarak eklenir.",
+                  "Montajı fiyatına dahil parçaları ve miktarlarıyla tanımlayın; işte İşçilik adı yazılırken seçilir, fazlası Parçalar’a ayrı satır olarak eklenir.",
                 action: {
                   label: "Paket ekle",
                   onClick: () => setDialog({ kind: "package" }),
@@ -822,7 +822,7 @@ const PartsPage = ({
                         }
                       : {
                           title: `Henüz ${lower("part")} yok.`,
-                          description: `Sattığınız ${lower("part")} ve hizmetleri ekleyin; işe listeden eklenir.`,
+                          description: `Sattığınız ${lower("part.plural.acc")} ekleyin; işe listeden eklenir.`,
                           action: {
                             label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
                             onClick: () => setDialog({ kind: "product" }),
