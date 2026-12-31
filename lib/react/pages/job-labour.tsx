@@ -24,7 +24,7 @@ import {
   UIVariant,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 
 import { Reference, useOpen, useService } from "../kit";
 import type { Page } from "../kit";
@@ -295,9 +295,26 @@ const JobLabourCard = ({
     (text) => save({ name: text })
   );
   const done = useTyped<string>(workDone, (text) => save({ workDone: text }));
-  /** A card's work on the job: its price in the amount, its parts among the parts. */
+  /** The row of the work picked again, shown until the next one is looked for. */
+  const [found, setFound] = useState<string | null>(null);
+  /** The cards being added: one pressed twice is added once. */
+  const adding = useRef(new Set<string>());
+  /**
+   * A card's work on the job: its price in the amount, its parts among the parts. One that is on
+   * the job already is shown instead of being added again.
+   */
   const add = async (card: WorkCard): Promise<void> => {
     name.drop();
+    if (adding.current.has(card.id)) return;
+    const row = services.find(({ productId }) => productId === card.id);
+    setFound(row?.id ?? null);
+    if (row !== undefined) {
+      toast.info(
+        `${card.name} bu işte zaten var. Ücreti değiştirmek için Tutar’a yazın.`
+      );
+      return;
+    }
+    adding.current.add(card.id);
     const problem = await write(async () => {
       const { skipped } = await call<{ skipped: readonly string[] }>(
         "workorder.line.addService",
@@ -311,6 +328,7 @@ const JobLabourCard = ({
           `Artık listede olmayan ${lower("part")} eklenmedi: ${skipped.join(", ")}.`
         );
     });
+    adding.current.delete(card.id);
     if (problem !== null) toast.error(problem);
   };
   const rowText = (row: Line): string =>
@@ -429,7 +447,10 @@ const JobLabourCard = ({
             aria-label="Tutardaki işler"
           >
             {services.map((row) => (
-              <li key={row.id}>
+              <li
+                key={row.id}
+                className={row.id === found ? "is-found" : undefined}
+              >
                 <span>{rowText(row)}</span>
                 {row.quantity === 10_000 ? null : (
                   <span>

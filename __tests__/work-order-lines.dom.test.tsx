@@ -347,6 +347,13 @@ describe("a work order's parts and labour", () => {
       await waitFor(() => expect(bar()).toMatch(/İşçilik1\.200,00/));
       await pickLabour("Rot", /Rot ayarı/);
       await waitFor(() => expect(bar()).toMatch(/İşçilik1\.500,00/));
+      // Picked again it is not added twice: its row is shown.
+      await pickLabour("Rot", /Rot ayarı/);
+      await screen.findByText(/Rot ayarı bu işte zaten var/);
+      expect(screen.getByText("Rot ayarı").closest("li")?.className).toBe(
+        "is-found"
+      );
+      expect(lines()).toHaveLength(2);
       // The name is free for another one; the works stand under it.
       expect(
         screen.getByRole<HTMLInputElement>("combobox", { name: "İşçilik adı" })
@@ -824,7 +831,7 @@ describe("a job's one screen", () => {
       }).id;
       show(<WorkOrderPage id={order} />);
       const facts = await screen.findByTestId("job-facts");
-      expect(facts.textContent).toMatch(/İş türüOnarım.*ŞikâyetFren sesi/);
+      expect(facts.textContent).toMatch(/İş türü Onarım.*Şikâyet Fren sesi/);
       expect(facts.textContent).not.toContain("Tespit");
       await press("Düzenle");
       const dialog = await openDialog("job-edit");
@@ -869,7 +876,7 @@ describe("a job's one screen", () => {
       expect(moneyOf().received).toBe(30_000);
       await waitFor(() =>
         expect(screen.getByTestId("job-facts").textContent).toMatch(
-          /İş türüKaporta.*TespitDisk çizik/
+          /İş türü Kaporta.*Tespit Disk çizik/
         )
       );
     },

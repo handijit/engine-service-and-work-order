@@ -110,16 +110,16 @@ const JobFacts = ({
     { label: "İş notu", value: order.note, isText: true },
   ];
   return (
-    <dl className="hd-service-facts" data-testid="job-facts">
+    // Spans: the head's line under the title is one paragraph.
+    <span className="hd-service-facts" data-testid="job-facts">
       {facts.map(({ label, value, isText = false }) =>
         (value ?? "") === "" ? null : (
-          <div key={label} className={isText ? "is-text" : undefined}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
+          <span key={label} className={isText ? "is-text" : undefined}>
+            <span className="is-label">{label}</span> <span>{value}</span>
+          </span>
         )
       )}
-    </dl>
+    </span>
   );
 };
 

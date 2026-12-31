@@ -12,11 +12,12 @@ All notable changes to this package are documented here. The format follows
 - **Breaking:** services are gone. The menu id and the route `services` are removed; whatever is done is labour. The works a
   shop does often are "Hazır işler", the first card of İş emirleri › İş türleri (`{ view: "work-orders", tab: "types" }`).
 - **Breaking:** a work order's page has its parts and its labour alone. The customer, the vehicle, the kilometres, the kind,
-  the complaint, the finding, the note, the program's own fields and the fault code are one read-only row, changed in one
+  the complaint, the finding, the note, the program's own fields and the fault code are one read-only row in the page's head, changed in one
   window by "Düzenle" (`workorder.change` takes `fields` and `faultCode`: all of it is written or none). "İptal et" stands in
   Diğer işlemler. The money stands in one card, Tutar, beside the work; the bar at the foot is gone.
 - A job's labour is one name and one amount. A ready work, a model's price or a montaj paketi is picked where the labour's
-  name is typed: its price joins the amount, its parts the parts. The rows of older files stay as they were written; a job
+  name is typed: its price joins the amount, its parts the parts;
+  one that is on the job already is shown, not added again. The rows of older files stay as they were written; a job
   owes what it owed, and no prim, VAT or past report changes.
 - **Breaking:** `workorder.labour.save` takes `total`, the whole labour of the job in kuruş.
 - What a montaj paketi's part goes over by is a part ("Kombi borusu (paket aşımı)"), no longer in the prim's base.

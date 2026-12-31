@@ -228,6 +228,7 @@ const JobSum = ({
         />
         {isLocked ? null : (
           <SegmentedControl<string>
+            className="hd-service-sum__ways"
             label="Fiyatlar"
             options={VAT_WAYS}
             value={isVatIncluded ? "in" : "out"}

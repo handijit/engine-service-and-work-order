@@ -910,6 +910,10 @@ const WorkOrderPage = ({
                   {head.past?.stockMoved === true
                     ? `; sonradan sayım yapıldığı için ${lower("part.plural")} stoktan o gün düştü`
                     : ""}
+                  <JobFacts
+                    {...(about as JobAbout)}
+                    isPlanned={!isOver && !isCancelled}
+                  />
                 </>
               ),
               reference: order.code,
@@ -978,12 +982,6 @@ const WorkOrderPage = ({
                       {`${isField ? "Tamamlanma" : "Teslim"} tarihi ${formatDate(head.past.deliveredOn)}. ${service.head("part.plural.acc")} ve işçiliği yazın, sonra ${isField ? "İşi bitir'e" : "Teslim et'e"} basın; iş bu tarihle kapanır.`}
                     </Alert>
                   )}
-                  <ContentCard>
-                    <JobFacts
-                      {...(about as JobAbout)}
-                      isPlanned={!isOver && !isCancelled}
-                    />
-                  </ContentCard>
                   <div className="hd-service-work" ref={fieldsRef}>
                     <div className="hd-service-work__main">
                       <JobPartsCard

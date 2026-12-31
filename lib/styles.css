@@ -275,6 +275,11 @@ td:last-child > .hd-service-actions {
   font-size: var(--hd-type-small-size);
 }
 
+/* The work picked again: it is on the job already. */
+.hd-service-labour__rows li.is-found {
+  background-color: var(--hd-primary-soft);
+}
+
 .hd-service-labour__rows .is-amount {
   grid-column: 3;
   text-align: end;
@@ -316,25 +321,25 @@ td:last-child > .hd-service-actions {
 .hd-service-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--hd-space-3) var(--hd-space-6);
-  margin: 0;
+  gap: var(--hd-space-2) var(--hd-space-6);
+  margin-block-start: var(--hd-space-3);
+  color: var(--hd-text);
+  font-size: var(--hd-type-small-size);
 }
 
-.hd-service-facts .is-text {
+.hd-service-facts > .is-text {
   flex: 1 1 14rem;
   min-width: 0;
 }
 
-.hd-service-facts dt {
-  color: var(--hd-text-2);
-  font-size: var(--hd-type-caption-size);
+.hd-service-facts > * > * {
+  display: block;
+  white-space: pre-line;
 }
 
-.hd-service-facts dd {
-  margin: 0;
-  font-size: var(--hd-type-small-size);
-  white-space: pre-line;
-  overflow-wrap: break-word;
+.hd-service-facts .is-label {
+  color: var(--hd-text-2);
+  font-size: var(--hd-type-caption-size);
 }
 
 /* A job's work, its money standing beside it; under it where there is no room for both. */
@@ -363,6 +368,15 @@ td:last-child > .hd-service-actions {
   display: flex;
   flex-direction: column;
   gap: var(--hd-space-4);
+}
+
+/* Its two ways share the card's width. */
+.hd-service-sum__ways {
+  display: flex;
+}
+
+.hd-service-sum__ways > * {
+  flex: 1;
 }
 
 /* The discount is typed on its own row, its box at the right edge as every amount. */

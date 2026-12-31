@@ -552,6 +552,8 @@ const usePartRows = ({
       key: "part",
       label: term("part"),
       isAlwaysVisible: true,
+      // A long name takes a second line: the amounts stay in sight beside Tutar.
+      isWrapped: true,
       render: (row) =>
         isLocked ? (
           <Reference text={wordsOf(row)} onOpen={open("part", row.productId)} />
