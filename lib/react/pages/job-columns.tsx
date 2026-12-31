@@ -22,6 +22,7 @@ import { Note, OneLine, Who } from "../row-parts";
 import {
   isDiscountOpen,
   isFieldProgram,
+  isOpenJob,
   objectLead,
   workOrderStatus,
 } from "../views";
@@ -257,9 +258,11 @@ const useJobColumns = ({
             isAlwaysVisible: true,
             render: (row: WorkOrderRow) => (
               <>
-                {row.plannedStart === null
-                  ? "Planlanmadı"
-                  : wallText(row.plannedStart)}
+                {row.plannedStart !== null
+                  ? wallText(row.plannedStart)
+                  : isOpenJob(row.status)
+                    ? "Planlanmadı"
+                    : formatDate(row.openedOn)}
                 <Note>{row.staff}</Note>
               </>
             ),

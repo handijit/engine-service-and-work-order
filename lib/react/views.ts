@@ -166,6 +166,10 @@ const listWorkOrders = (
     limit: query.limit ?? 200,
   });
 
+/** Whether a job is still to be done or handed over. */
+const isOpenJob = (status: string): boolean =>
+  (OPEN_STATES as readonly string[]).includes(status);
+
 /** A device named in place of the number it does not have. */
 const isNamed = (code: string, name: string): boolean =>
   name !== "" && (code === "" || code === NO_OBJECT_CODE);
@@ -210,6 +214,7 @@ export {
   countOf,
   isDiscountOpen,
   isFieldProgram,
+  isOpenJob,
   isToGo,
   listWorkOrders,
   objectLead,

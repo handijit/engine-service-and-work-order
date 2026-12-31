@@ -193,6 +193,11 @@ describe("a device without its number", () => {
       await screen.findByRole("button", { name: "Bosch klima" });
       expect(screen.getByText("Seri no yok").closest("button")).toBeNull();
       document.body.innerHTML = "";
+      // The customer's own list of what they have names it too.
+      show(<CustomersPage tab="customers" />);
+      await screen.findByText("Ali Can");
+      expect(screen.getByTitle(/Bosch klima/)).toBeDefined();
+      document.body.innerHTML = "";
       show(<CustomersPage tab="objects" />);
       await screen.findByRole("button", { name: "Bosch klima" });
       expect(screen.getByText("Seri no yok").closest("button")).toBeNull();
