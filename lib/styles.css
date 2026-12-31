@@ -398,7 +398,7 @@ td:last-child > .hd-service-actions {
 .hd-service-one-line {
   display: flex;
   gap: var(--hd-space-1);
-  max-width: 13rem;
+  max-width: 11.5rem;
   white-space: nowrap;
 }
 
@@ -409,6 +409,30 @@ td:last-child > .hd-service-actions {
 
 .hd-service-name {
   min-width: 9rem;
+}
+
+/* Whose or what a row is, on one line beside the columns it is read with: a long one is cut. */
+.hd-service-who {
+  min-width: 9rem;
+  max-width: 14rem;
+}
+
+.hd-service-who,
+.hd-service-who button,
+.hd-service-under {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hd-service-who button {
+  display: block;
+  max-width: 100%;
+}
+
+/* The device's name under its number. */
+.hd-service-under {
+  max-width: 10rem;
 }
 
 /* The words of the money's table: its amounts, to their last column, stand beside them at 1280. */

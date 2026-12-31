@@ -213,11 +213,11 @@ const HOME_TILES: Readonly<
     source: "storage",
     tile: ({ data, navigate }) => ({
       id: "storage-free",
-      // The free bins, under the name of the screen that shows them.
-      label: "Raf doluluğu",
+      // The free bins, as the bar at the foot names them.
+      label: "Boş göz",
       count: data.storage?.freeBins ?? 0,
       tone: (data.storage?.freeBins ?? 0) === 0 ? "warning" : "success",
-      hint: `${String(data.storage?.bins ?? 0)} gözden boş olan`,
+      hint: `${String(data.storage?.bins ?? 0)} gözden`,
       onOpen: () => navigate({ view: "storage", tab: "grid" }),
     }),
   },

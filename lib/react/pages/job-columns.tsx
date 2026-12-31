@@ -112,7 +112,7 @@ const DiscountDialog = ({
 };
 
 /** What is left out of the columns where the page says it already. */
-type JobColumn = "object" | "customer" | "discount";
+type JobColumn = "object" | "customer" | "discount" | "phone";
 
 /**
  * The columns of a list of jobs (KABUK-VE-CIKTI K): whose it is, what was done, its money and its
@@ -146,7 +146,12 @@ const useJobColumns = ({
             onOpen={open("work-order", row.id)}
           />
           {row.objectCode === "" || row.objectName === "" ? null : (
-            <div className="hd-service-line__note">{row.objectName}</div>
+            <div
+              className="hd-service-line__note hd-service-under"
+              title={row.objectName}
+            >
+              {row.objectName}
+            </div>
           )}
         </>
       ),
@@ -154,9 +159,7 @@ const useJobColumns = ({
     {
       key: "customer",
       label: "Müşteri",
-      // A long name takes the row's second line, as the vehicle beside it does.
-      isWrapped: true,
-      className: "hd-service-name",
+      className: "hd-service-who",
       isAlwaysVisible: true,
       render: (row: WorkOrderRow) => (
         <Reference
@@ -187,6 +190,9 @@ const useJobColumns = ({
       label: "İskonto",
       isNumeric: true,
       isAlwaysVisible: true,
+      // Where one may be typed the cell stays, empty as it is.
+      isFilled: (row: WorkOrderRow) =>
+        isDiscountOpen(row) || discountText(row.discount) !== "",
       render: (row: WorkOrderRow) => discountText(row.discount) || "–",
       edit: discountCell<WorkOrderRow>({
         value: (row) => row.discount,
@@ -201,6 +207,7 @@ const useJobColumns = ({
       isMoney: true,
       readOnly: "computed" as const,
       isAlwaysVisible: true,
+      isFilled: (row: WorkOrderRow) => (row.paid ?? 0) !== 0,
       render: (row: WorkOrderRow) => amountText(row.paid),
     },
     {

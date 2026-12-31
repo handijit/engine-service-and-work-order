@@ -578,7 +578,7 @@ const PartsPage = ({
     },
     {
       key: "last_used",
-      label: "Son kullanıldığı gün",
+      label: "Son kullanım",
       isFilled: (row) => row.last_used !== null,
       render: (row) =>
         row.last_used === null ? "–" : formatDate(row.last_used),

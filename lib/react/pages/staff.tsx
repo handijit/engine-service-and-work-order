@@ -21,6 +21,7 @@ import { useState } from "react";
 
 import { saveCell, sayError, useCellSave, useLoad, useService } from "../kit";
 import type { Page } from "../kit";
+import { phoneCell } from "../row-parts";
 
 type Employee = {
   readonly id: string;
@@ -121,10 +122,8 @@ const StaffPage = (): ReactElement => {
                 row.phone === null
                   ? null
                   : (formatPhone(row.phone) ?? row.phone),
-              edit: textCell({
-                type: "tel",
-                placeholder: "Telefon ekleyin",
-                value: (row) => row.phone ?? "",
+              edit: phoneCell<Employee>({
+                phone: (row) => row.phone,
                 onSave: (row, phone) => save(row, { phone: phone || null }),
               }),
             },

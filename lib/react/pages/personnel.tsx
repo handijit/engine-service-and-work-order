@@ -63,7 +63,7 @@ import {
 import { ServiceRecordDialog } from "../record-dialog";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
-import { filledColumns } from "./job-columns";
+import { amountText, filledColumns } from "./job-columns";
 import { PrimRulesSection } from "./prim-rules";
 import type { ServiceRoute } from "../routes";
 
@@ -431,14 +431,14 @@ const PersonnelPage = ({
               label: "Bu ay hak edilen",
               isMoney: true,
               readOnly: "computed",
-              render: (row) => formatMoney(row.entitlement),
+              render: (row) => amountText(row.entitlement),
             },
             {
               key: "paid",
               label: "Bu ay ödenen",
               isMoney: true,
               readOnly: "computed",
-              render: (row) => formatMoney(row.paid),
+              render: (row) => amountText(row.paid),
             },
             {
               key: "remaining",

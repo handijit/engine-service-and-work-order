@@ -10,7 +10,7 @@ import type { DataTableColumn } from "@handijitcom/ui";
 import { dateCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 
-import { OneLine } from "../row-parts";
+import { OneLine, phoneCell } from "../row-parts";
 import { Reference, useOpen, useService } from "../kit";
 import type { useCellSave } from "../kit";
 import { isFieldProgram } from "../views";
@@ -67,7 +67,8 @@ const codesCell = (codes: readonly string[]): ReactElement => (
 const paymentText = (payment: AccountFigures["lastPayment"]): string =>
   payment === null
     ? "–"
-    : `${formatDate(payment.day)} · ${formatMoney(payment.amount)}`;
+    : // The amount stays with its currency where the two take two lines.
+      `${formatDate(payment.day)} · ${formatMoney(payment.amount).replace(" ", "\u00a0")}`;
 
 /** An overdue amount, in the colour of a problem. */
 const overdueCell = (kurus: number) =>
@@ -120,7 +121,7 @@ const useAccountColumns = (
     {
       key: "name",
       label: "Ad",
-      className: "hd-service-name",
+      className: "hd-service-who",
       isAlwaysVisible: true,
       render: (row) => (
         <Reference text={row.name} onOpen={open("customer", row.id)} />
@@ -132,10 +133,8 @@ const useAccountColumns = (
       className: "hd-service-nowrap",
       isAlwaysVisible: true,
       render: (row) => (row.phone === null ? null : formatPhone(row.phone)),
-      edit: textCell({
-        type: "tel",
-        placeholder: "Telefon ekleyin",
-        value: (row) => row.phone ?? "",
+      edit: phoneCell<AccountRow>({
+        phone: (row) => row.phone,
         onSave: (row, phone) => save(row, { phone: phone || null }),
       }),
     },
@@ -202,7 +201,7 @@ const useDebtorColumns = (
     {
       key: "name",
       label: "Müşteri",
-      className: "hd-service-name",
+      className: "hd-service-who",
       isAlwaysVisible: true,
       render: (row) => (
         <Reference text={row.name} onOpen={open("customer", row.account)} />
@@ -318,7 +317,7 @@ const useObjectColumns = ({
     {
       key: "name",
       label: objectNameLabel(identity.isVehicle),
-      className: "hd-service-name",
+      className: "hd-service-who",
       isAlwaysVisible: true,
       // A vehicle's make and model are its card's fields, changed on its page.
       ...(identity.isVehicle
@@ -345,7 +344,7 @@ const useObjectColumns = ({
           {
             key: "owner",
             label: "Sahibi",
-            className: "hd-service-name",
+            className: "hd-service-who",
             isAlwaysVisible: true,
             render: (row: ObjectRow) => (
               <Reference
@@ -402,10 +401,8 @@ const useObjectColumns = ({
               ? {}
               : {
                   // The customer's own phone, wherever it is written.
-                  edit: textCell<ObjectRow>({
-                    type: "tel",
-                    placeholder: "Telefon ekleyin",
-                    value: (row) => row.phone,
+                  edit: phoneCell<ObjectRow>({
+                    phone: (row) => row.phone,
                     canEdit: (row) => row.ownerId !== null,
                     onSave: (row, phone) =>
                       saveOwner(

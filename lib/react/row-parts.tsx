@@ -1,15 +1,11 @@
 import { useReadOnly, WriteButton } from "@handijitcom/app-kit/react";
-import {
-  formatPhone,
-  IconButton,
-  Menu,
-  UISize,
-  UIVariant,
-} from "@handijitcom/ui";
-import type { DataTableColumn } from "@handijitcom/ui";
+import { IconButton, Menu, UISize, UIVariant } from "@handijitcom/ui";
+import type { DataTableCellEdit, DataTableColumn } from "@handijitcom/ui";
 import { textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement, ReactNode } from "react";
 import { ThreeDots } from "react-bootstrap-icons";
+
+import { phoneText } from "./views";
 
 /**
  * Words of a list on one line: what does not fit is cut, the count of the rest ("+2") never is,
@@ -102,32 +98,36 @@ const RowActions = ({
   );
 };
 
+type PhoneCell<Row> = {
+  readonly phone: (row: Row) => string | null;
+  readonly canEdit?: (row: Row) => boolean;
+  readonly onSave: (row: Row, phone: string) => Promise<string | null>;
+};
+/** A phone typed in its cell as it is read ("0532 …"), not as it is kept ("+90532…"). */
+const phoneCell = <Row,>({
+  phone,
+  ...rest
+}: PhoneCell<Row>): DataTableCellEdit<Row> =>
+  textCell<Row>({
+    type: "tel",
+    placeholder: "Telefon ekleyin",
+    value: (row) => phoneText(phone(row)),
+    ...rest,
+  });
+
 /**
  * The customer of a call list: the name and, under it, the phone, typed in its place. The two
  * share a column, so the row's buttons fit beside them; the printed list has the phone's own.
  */
 const customerPhoneColumn = <Row,>({
   name,
-  phone,
-  canEdit,
-  onSave,
-}: {
+  ...rest
+}: PhoneCell<Row> & {
   readonly name: (row: Row) => ReactNode;
-  readonly phone: (row: Row) => string | null;
-  readonly canEdit?: (row: Row) => boolean;
-  readonly onSave: (row: Row, phone: string) => Promise<string | null>;
 }): DataTableColumn<Row> => {
-  const cell = textCell<Row>({
-    type: "tel",
-    placeholder: "Telefon ekleyin",
-    value: (row) => phone(row) ?? "",
-    ...(canEdit === undefined ? {} : { canEdit }),
-    onSave,
-  });
-  const phoneOf = (row: Row): string | null => {
-    const written = phone(row);
-    return written === null || written === "" ? null : formatPhone(written);
-  };
+  const cell = phoneCell(rest);
+  const phoneOf = (row: Row): string | null =>
+    phoneText(rest.phone(row)) || null;
   return {
     key: "customer",
     label: "Müşteri",
@@ -147,4 +147,4 @@ const customerPhoneColumn = <Row,>({
 };
 
 export type { RowAction };
-export { customerPhoneColumn, OneLine, RowActions };
+export { customerPhoneColumn, OneLine, phoneCell, RowActions };
