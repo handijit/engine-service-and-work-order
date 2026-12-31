@@ -68,7 +68,7 @@ import { MergeDialog, useMergeBack, useDuplicateWarning } from "./duplicates";
 import { RemovalDialog } from "./removal";
 import { MessageDialog, objectValues } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
-import { customerPhoneColumn, OneLine, RowActions } from "../row-parts";
+import { customerPhoneColumn, RowActions } from "../row-parts";
 import type { RowAction } from "../row-parts";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
@@ -843,9 +843,8 @@ const MOVEMENT_COLUMNS: DataTableColumn<Movement>[] = [
   {
     key: "description",
     label: "Açıklama",
-    render: ({ description = "" }) => (
-      <OneLine text={description || null} all={description} />
-    ),
+    className: "hd-service-wrap",
+    render: ({ description = "" }) => description || "–",
   },
   {
     key: "amount",
