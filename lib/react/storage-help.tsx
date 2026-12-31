@@ -27,9 +27,9 @@ const storageHelp = (
           kayıtlı değilse sahibinin adı ve telefonuyla orada kaydedilir. Ebadı
           lastiğin yanağındaki gibi (205/55 R16 91V), markayı, sezonu, adedi,
           DOT üretim haftasını ve en düşük diş derinliğini yazın. İsterseniz
-          fotoğraf ekleyin. Takım daha önce geldiyse Kabul tarihini değiştirin.
-          Program ilk uygun boş gözü aynı ekranda önerir; Takımı rafa koy ile
-          takım göze konur ve etiketi yazdırılır.
+          saklama ücretini yazın, fotoğraf ekleyin. Takım daha önce geldiyse
+          Kabul tarihini değiştirin. Program ilk uygun boş gözü aynı ekranda
+          önerir; Takımı rafa koy ile takım göze konur ve etiketi yazdırılır.
         </p>
       ),
       keywords: ["takım", "kabul", "lastik", "raf", "etiket"],
@@ -43,9 +43,11 @@ const storageHelp = (
       body: (
         <p>
           {storage} sayfasında plakayı ya da etiketi arayın, takımı açın ve
-          Teslim et&apos;e basın. Takımın etiketini okutun: başka takımın
-          etiketi okutulursa program uyarır ve teslim yapılmaz. Teslim edilen
-          takımın gözü boşalır.
+          Teslim et&apos;e basın. Etiketi okutursanız doğru takım mı diye
+          bakılır; başka takımın etiketi okutulursa teslim yapılmaz. Kalan
+          saklama ücreti aynı pencerede alınır. Teslim edilen takımın gözü
+          boşalır. Sökülen takım aynı göze girecekse Teslim et yerine Sezon
+          değişimi&apos;ne basın.
         </p>
       ),
       keywords: ["teslim", "etiket", "okut", "sezon"],

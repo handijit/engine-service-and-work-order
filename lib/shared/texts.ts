@@ -194,8 +194,7 @@ const SERVICE_TEXTS = Object.freeze({
     "Bu parçanın stoğu siz yazarken değişti; yeni miktar gösteriliyor. Raftakini yeniden yazın.",
   correctionNotFound: "Bu hareket bir stok düzeltmesi değil.",
   correctionTakenBack: "Bu düzeltme daha önce geri alınmış.",
-  shelfMissing:
-    "Parçanın raf yeri yok; önce Stok ayarları'ndan raf yerini yazın.",
+  shelfMissing: "Parçanın raf yeri yok; önce Düzenle'den raf yerini yazın.",
   labelCode:
     "Parça no ya da barkod etikete basılamıyor: yalnız Latin harf, rakam ve işaret olabilir.",
   // The object in the sector's word ("Araç", "Cihaz"), never a fixed one.

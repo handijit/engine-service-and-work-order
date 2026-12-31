@@ -44,7 +44,7 @@ import {
 } from "@handijitcom/ui";
 import type { DataTableColumn } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   DayField,
@@ -144,8 +144,11 @@ const BillingPage = ({
   tab: initial,
   isToday = false,
   till,
+  report,
 }: {
   readonly tab?: string;
+  /** The till's day closed just now, whose report is shown once. */
+  readonly report?: string;
   /** Kasa ve banka with the till's or the bank's movements only. */
   readonly till?: "cash" | "bank";
   /** Tahsilatlar opens on today's. */
@@ -155,6 +158,13 @@ const BillingPage = ({
   const navigation = useNavigation<ServiceRoute>();
   // The route holds the tab: what heads the page stays while its lists change.
   const tab = initial ?? "invoices";
+  const shownReport = useRef<string | null>(null);
+  useEffect(() => {
+    if (report === undefined || shownReport.current === report) return;
+    shownReport.current = report;
+    void print({ output: "cash-close", record: report });
+    navigation.replace({ view: "billing", tab });
+  }, [report, print, navigation, tab]);
   const [isListingClosed, setListingClosed] = useState(false);
   const [cancelling, setCancelling] = useState<Collection | null>(null);
   const [entering, setEntering] = useState<"in" | "out" | null>(null);
@@ -268,14 +278,14 @@ const BillingPage = ({
                 `Bankada ${formatMoney(held.data.bank)}`,
                 ...(held.data.pos === 0
                   ? []
-                  : [`Kart cihazında ${formatMoney(held.data.pos)}`]),
+                  : [`Karttan gelecek ${formatMoney(held.data.pos)}`]),
               ].join(" · ")
         }
         primaryAction={{
           label: "Gün sonu",
-          // A route of its own: the menu's "Kasa ve faturalar" leads back to the list.
+          // A tab of its own: the menu's "Kasa ve faturalar" leads back to the list.
           onClick: () =>
-            navigation.replace({ view: "billing", tab: "cash", from: tab }),
+            navigation.navigate({ view: "billing", tab: "cash", from: tab }),
         }}
         tabs={{
           items: tabs.map((each) => ({
@@ -989,7 +999,8 @@ const CashCloseScreen = ({
   readonly from?: string;
 }): ReactElement => {
   const land = useLanding<ServiceRoute>();
-  const { call, print } = useService();
+  const { call } = useService();
+  const closed = useRef<string | null>(null);
   const [port] = useState<CashClosePort>(() => {
     const current = () =>
       call<SessionSummary | null>("billing.cashSession.current", {});
@@ -1039,7 +1050,7 @@ const CashCloseScreen = ({
               throw error;
             throw new Error(sayError(error), { cause: error });
           }
-          void print({ output: "cash-close", record: sessionId });
+          closed.current = sessionId;
         }
       },
     };
@@ -1049,7 +1060,12 @@ const CashCloseScreen = ({
       port={port}
       onDone={() =>
         land(
-          { view: "billing", ...(from === undefined ? {} : { tab: from }) },
+          {
+            view: "billing",
+            ...(from === undefined ? {} : { tab: from }),
+            // This tab goes with the day: the list shows its report.
+            ...(closed.current === null ? {} : { report: closed.current }),
+          },
           "replace"
         )
       }

@@ -38,7 +38,14 @@ import {
   useDraftRows,
 } from "@handijitcom/ui/table-cells";
 import type { ReactElement, RefObject } from "react";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 
 import { Reference, sayError, useOpen, useService } from "../kit";
 import { savedWork } from "../saved-work";
@@ -932,7 +939,8 @@ const LabourFields = ({
   readonly isLocked: boolean;
   readonly rootRef: RefObject<HTMLDivElement | null>;
 }): ReactElement => {
-  const { call, term } = useService();
+  const { call, term, has } = useService();
+  const open = useOpen();
   const { labour, services, write } = work;
   const save = (fields: Readonly<Record<string, unknown>>) =>
     write(() => call("workorder.labour.save", { workOrder, ...fields }));
@@ -1016,7 +1024,19 @@ const LabourFields = ({
         />
         <ReadOnlyValue
           label={term("resource")}
-          value={workers.length === 0 ? "–" : workerNames}
+          value={
+            workers.length === 0
+              ? "–"
+              : workers.map((id, index) => (
+                  <Fragment key={id}>
+                    {index === 0 ? null : ", "}
+                    <Reference
+                      text={nameOf(id)}
+                      onOpen={has("personnel") ? open("person", id) : undefined}
+                    />
+                  </Fragment>
+                ))
+          }
         />
         <div className="hd-service-labour__done">
           <ReadOnlyValue label="Yapılan işler" value={workDone || "–"} />

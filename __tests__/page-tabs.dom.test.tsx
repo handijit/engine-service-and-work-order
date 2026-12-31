@@ -16,11 +16,11 @@ import { readFileSync } from "node:fs";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { screenOf } from "../lib/react/program";
+import { screenOf, TABS } from "../lib/react/program";
 import type { ServiceRoute } from "../lib/react/routes";
 import { releaseClock, setClock } from "./support/clock";
-import { partCard } from "./support/parts";
-import { save, SLOW } from "./support/world";
+import { orderSetup, partCard } from "./support/parts";
+import { deliver, save, setLabour, SLOW, valueOf } from "./support/world";
 
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
@@ -115,6 +115,17 @@ const Way = ({ children }: { readonly children: ReactNode }): ReactNode => {
   return children;
 };
 
+/** A document as main draws it for the preview. */
+const rendered = (asked: unknown): unknown => ({
+  document: valueOf(
+    world.call(
+      "outputs.render",
+      (asked as { readonly items: readonly unknown[] }).items[0]
+    )
+  ),
+  error: null,
+});
+
 const open = (
   route: ServiceRoute,
   profile: ServiceProgramProfile,
@@ -126,13 +137,15 @@ const open = (
       input: { channel: string; input: unknown }
     ): Promise<unknown> =>
       Promise.resolve(
-        channel === "program:invoke"
-          ? world.call(input.channel, input.input)
-          : channel === "program:info"
-            ? { name: "Program", version: "1.0.0", readOnly: false }
-            : channel === "encryption:state"
-              ? { status: "off" }
-              : []
+        channel === "outputs:render"
+          ? rendered(input)
+          : channel === "program:invoke"
+            ? world.call(input.channel, input.input)
+            : channel === "program:info"
+              ? { name: "Program", version: "1.0.0", readOnly: false }
+              : channel === "encryption:state"
+                ? { status: "off" }
+                : []
       ),
   };
   render(
@@ -141,11 +154,18 @@ const open = (
       glyph={"wrench" as never}
       bridge={bridge as never}
       initial={route}
-      items={[]}
+      items={[
+        {
+          id: "billing",
+          label: "Kasa ve faturalar",
+          route: { view: "billing" },
+          icon: null as never,
+        },
+      ]}
       settings={{ id: "settings", route: { view: "settings" }, icon: null }}
       help={[]}
       helpScreenOf={() => "today"}
-      {...(hasTabs ? { tabs: true } : {})}
+      {...(hasTabs ? { tabs: TABS } : {})}
     >
       {(shown): ReactElement => (
         <ServiceProvider bridge={bridge as never} profile={profile}>
@@ -286,6 +306,112 @@ describe("a list's search box", () => {
       expect(typed()).toBe("");
       await openTab(/^Takımlar/);
       expect(typed()).toBe("");
+    },
+    SLOW
+  );
+});
+
+describe("the day end", () => {
+  const open_ = (): readonly string[] =>
+    [...document.querySelectorAll(".hd-tab-strip__name")].map(
+      (tab) => tab.textContent
+    );
+  const count = (): Promise<HTMLInputElement> =>
+    screen.findByRole("textbox", { name: /^Sayılan tutar/ });
+  const start = async (): Promise<void> => {
+    await strip();
+    await settle(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Gün sonu" }))
+    );
+    await count();
+  };
+
+  it(
+    "stands in a tab of its own: the menu leads to the list, a count typed in part stays",
+    async () => {
+      open({ view: "billing" }, WORKSHOP, { hasTabs: true });
+      await start();
+      const field = await count();
+      await settle(() => {
+        fireEvent.change(field, { target: { value: "120" } });
+      });
+      await settle(() =>
+        fireEvent.click(screen.getByRole("link", { name: "Kasa ve faturalar" }))
+      );
+      expect(chosen(await strip())).toBe(0);
+      expect(open_()).toHaveLength(2);
+      await settle(() =>
+        fireEvent.click(
+          document.querySelectorAll(".hd-tab-strip__name")[1] as HTMLElement
+        )
+      );
+      expect((await count()).value).toBe("120");
+    },
+    SLOW
+  );
+
+  it(
+    "closes its tab when it is given up, on the list tab it was opened from",
+    async () => {
+      open({ view: "billing" }, WORKSHOP, { hasTabs: true });
+      const tabs = await strip();
+      await settle(() => fireEvent.click(tabs[2] as HTMLElement));
+      await start();
+      await settle(() =>
+        fireEvent.click(screen.getByRole("button", { name: "Vazgeç" }))
+      );
+      await waitFor(async () => expect(chosen(await strip())).toBe(2));
+      expect(open_()).toHaveLength(1);
+    },
+    SLOW
+  );
+});
+
+describe("a day closed", () => {
+  it(
+    "shows its report over the list, its own tab gone",
+    async () => {
+      open({ view: "billing" }, WORKSHOP, { hasTabs: true });
+      await strip();
+      await settle(() =>
+        fireEvent.click(screen.getByRole("button", { name: "Gün sonu" }))
+      );
+      const field = await screen.findByRole("textbox", {
+        name: /^Sayılan tutar/,
+      });
+      await settle(() => {
+        fireEvent.change(field, { target: { value: "0" } });
+      });
+      await settle(() =>
+        fireEvent.click(screen.getByRole("button", { name: "Kasayı kapat" }))
+      );
+      await screen.findByRole("button", { name: "PDF kaydet", hidden: true });
+      expect(chosen(await strip())).toBe(0);
+      expect(document.querySelectorAll(".hd-tab-strip__name")).toHaveLength(1);
+      expect(
+        screen.getAllByRole("button", { name: "Yazdır", hidden: true })
+      ).toHaveLength(1);
+    },
+    SLOW
+  );
+});
+
+describe("a job handed over", () => {
+  it(
+    "names who did it by the way to their page",
+    async () => {
+      const usta = save(world, "staff.employee", { name: "Ali Usta" }).id;
+      const { type, account } = orderSetup(world);
+      const job = save(world, "workorder.work-order", {
+        type: type.id,
+        account: account.id,
+      }).id;
+      setLabour(world, job, { unitPrice: 10_000_000, employee: usta });
+      deliver(world, job);
+      open({ view: "work-order", id: job }, WORKSHOP, { hasTabs: true });
+      const name = await screen.findByRole("button", { name: "Ali Usta" });
+      await settle(() => fireEvent.click(name));
+      await screen.findByRole("heading", { name: /^Ali Usta/ });
     },
     SLOW
   );

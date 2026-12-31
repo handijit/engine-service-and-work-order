@@ -263,6 +263,7 @@ const screenOf = (
       return (
         <BillingPage
           isToday={route.isToday === true}
+          {...(route.report === undefined ? {} : { report: route.report })}
           {...(route.till === undefined ? {} : { till: route.till })}
           {...(route.tab === undefined ? {} : { tab: route.tab })}
         />
@@ -670,12 +671,12 @@ const serviceHelp = (
             body: (
               <p>
                 Prim, ayda biten işlerin{" "}
-                {term("resource").toLocaleLowerCase("tr-TR")} seçilmiş işçilik
-                tutarından, Personel&apos;in Kurallar sekmesindeki prim
-                kuralıyla hesaplanır. Ayı seçin, kişi başına primi ve dayandığı
-                işleri görün, onaylayın: prim kişinin hesabına alacak olarak
-                geçer ve ay kilitlenir. Ödeme Personel&apos;den Ödeme yap ile
-                yapılır.
+                {term("resource").toLocaleLowerCase("tr-TR")} seçilmiş hizmet ve
+                işçiliğinin KDV&apos;siz tutarından, Personel&apos;in Kurallar
+                sekmesindeki prim kuralıyla hesaplanır. Ayı seçin, kişi başına
+                primi ve dayandığı işleri görün, onaylayın: prim kişinin
+                hesabına alacak olarak geçer ve ay kilitlenir. Ödeme
+                Personel&apos;den Ödeme yap ile yapılır.
               </p>
             ),
             keywords: [
@@ -743,6 +744,16 @@ const serviceHelp = (
   ];
 };
 
+/** The day end is a screen of its own, not a tab of Kasa ve faturalar: the menu leads to the list. */
+const TABS = {
+  identity: (route: ServiceRoute): string =>
+    "id" in route
+      ? `${route.view}:${route.id}`
+      : route.view === "billing" && route.tab === "cash"
+        ? "cash-close"
+        : route.view,
+};
+
 const Frame = ({
   bridge,
   profile,
@@ -762,7 +773,7 @@ const Frame = ({
   const bar = useMemo(() => programBar(profile), [profile]);
   return (
     <ProgramFrame<ServiceRoute>
-      tabs
+      tabs={TABS}
       bar={bar}
       isWriteRoute={isFormRoute}
       name={name}
@@ -992,4 +1003,4 @@ const ServiceProgram = ({
   />
 );
 
-export { isFormRoute, screenOf, ServiceProgram };
+export { isFormRoute, screenOf, ServiceProgram, TABS };

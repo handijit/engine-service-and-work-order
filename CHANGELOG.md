@@ -5,6 +5,20 @@ All notable changes to this package are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The `service_` schema is frozen since
 1.0.0: every later change is a new migration step (ORTAK §8).
 
+## [17.0.1] - 2026-12-31
+
+### Fixed
+
+- Gün sonu stands in a tab of its own: the menu's "Kasa ve faturalar" leads to the list again, and a count typed in part
+  stays where it was. Given up or closed, it goes and the list tab it was opened from comes back, the closed day's report
+  over it.
+- A job handed over names who did it by the way to their page. What the suppliers are owed stands under their list, and the
+  job's bar and its labour keep the room of every card.
+- Kasa ve banka says the card payments still on their way in plain words; a part without a shelf is sent to Düzenle.
+- The help says the set's hand-back, its storage fee and the month's prim as they are now.
+- The guided tours point at the open tab's own (`tourTargets` is app-kit's): one behind it with the same words was taken.
+- `@handijitcom/app-kit` 8.37: the bar's figure whose list is on the screen is marked.
+
 ## [17.0.0] - 2026-12-30
 
 ### Added

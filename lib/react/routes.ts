@@ -73,6 +73,8 @@ type ServiceRoute =
       readonly isToday?: boolean;
       /** With the "cash" tab (the day's close): the list tab it was opened from. */
       readonly from?: string;
+      /** The till's day closed just now: its report opens over the list, ready to print. */
+      readonly report?: string;
       /** Kasa ve banka with the movements of one of them only (the bar's "Kasa", "Banka"). */
       readonly till?: "cash" | "bank";
     }

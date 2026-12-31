@@ -761,6 +761,13 @@ const PartsPage = ({
         }}
         isLoading={current.isLoading && current.data === null}
         {...("foot" in current ? current.foot : {})}
+        {...(tab === "suppliers" && (suppliers.data?.owed ?? 0) > 0
+          ? {
+              footer: {
+                count: `Tedarikçilere toplam ${owedText(suppliers.data?.owed ?? 0)}.`,
+              },
+            }
+          : {})}
         error={current.error}
         onRetry={current.reload}
         isEmpty={isEmpty}
@@ -835,11 +842,6 @@ const PartsPage = ({
         }
         testId="parts"
       >
-        {tab === "suppliers" && (suppliers.data?.owed ?? 0) > 0 ? (
-          <p className="hd-service-line__note">
-            {`Tedarikçilere toplam ${owedText(suppliers.data?.owed ?? 0)}.`}
-          </p>
-        ) : null}
         {tab === "products" && isLow ? (
           <ListFilter group="Stok" label="Azalan parça" onRemove={showAll} />
         ) : null}

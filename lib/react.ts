@@ -4,5 +4,6 @@ export type { ServiceRoute } from "./react/routes";
 export { ServiceProgram } from "./react/program";
 export type { Service } from "./react/kit";
 export { ServiceProvider, useService } from "./react/kit";
-export type { TourTarget } from "./react/tour-targets";
-export { tourTargets } from "./react/tour-targets";
+/** Where a program's guided tours point at on the engine's screens: app-kit's, of the open tab alone. */
+export type { TourTarget } from "@handijitcom/app-kit/react";
+export { tourTargets } from "@handijitcom/app-kit/react";
