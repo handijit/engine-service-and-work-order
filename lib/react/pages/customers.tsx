@@ -42,8 +42,8 @@ import {
   toast,
   UIVariant,
 } from "@handijitcom/ui";
-import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
+import type { ComponentProps, ReactElement } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   Reference,
@@ -1473,6 +1473,27 @@ const VEHICLE_DAY_FIELDS = [
 ] as const;
 /** A device's card in a program with an intake: what the intake wrote, and its second number. */
 const DEVICE_FIELDS = ["code", "name", "second_code", "owner"] as const;
+/** Its card in the program's words, as the page and the intake say them: "Seri no", "IMEI". */
+const deviceShape =
+  (
+    codeLabel: string
+  ): NonNullable<ComponentProps<typeof ServiceRecordDialog>["shape"]> =>
+  (definition) => {
+    const words: Readonly<Record<string, string>> = {
+      code: codeLabel,
+      name: objectNameLabel(false),
+      second_code: `İkinci ${inSentence(codeLabel)}`,
+    };
+    return {
+      ...definition,
+      fields: Object.fromEntries(
+        Object.entries(definition.fields).map(([key, field]) => [
+          key,
+          { ...field, label: words[key] ?? field.label },
+        ])
+      ),
+    };
+  };
 
 const dayOf = (day: string | null): string =>
   day === null ? "" : formatDate(day);
@@ -1514,6 +1535,21 @@ const ObjectPage = ({
   const isDevice = profile.intake === undefined;
   const device = useDevice(isDevice ? id : null, round);
   const { isVehicle } = identity;
+  // A phone back from the customer: whether its last repair is still free, said above its history.
+  const support = useLoad(
+    () =>
+      profile.qualityClasses === true
+        ? call<Readonly<Record<string, SupportState>>>(
+            "warranty.supportPeriod.list",
+            { objects: [id] }
+          ).catch(() => ({}) as Readonly<Record<string, SupportState>>)
+        : Promise.resolve({} as Readonly<Record<string, SupportState>>),
+    [id, round, profile.qualityClasses]
+  ).data?.[id];
+  const shape = useMemo(
+    () => (isVehicle ? undefined : deviceShape(identity.codeLabel)),
+    [isVehicle, identity.codeLabel]
+  );
   const load = useLoad(async () => {
     const [objects, orders, kept, own] = await Promise.all([
       call<Page<ObjectRow>>("workorder.view.objects", { id }),
@@ -1576,6 +1612,9 @@ const ObjectPage = ({
                     object.spent === 0
                       ? null
                       : `Toplam ${formatMoney(object.spent)}`,
+                    support?.isActive === true
+                      ? `Destek süresi: ${String(support.daysLeft)} gün kaldı`
+                      : null,
                   ]
                     .filter((part) => part !== null)
                     .map((part) => ` · ${part}`)
@@ -1813,6 +1852,7 @@ const ObjectPage = ({
                 : DEVICE_FIELDS
           }
           row={own}
+          {...(shape === undefined ? {} : { shape })}
           title={card === "days" ? "Muayene ve sigorta" : "Düzenle"}
           onClose={() => setCard(null)}
           onSaved={() => {

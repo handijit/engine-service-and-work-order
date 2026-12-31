@@ -1,6 +1,6 @@
 import { Button, UISize, UIVariant } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useLoad, useService } from "../kit";
 import { MeasurementDialog } from "./measurements";
@@ -14,8 +14,11 @@ import { JobPartsDialog } from "./work-order-lines";
  */
 const FieldReturnExtras = ({
   workOrder,
+  onMeasured,
 }: {
   readonly workOrder: string;
+  /** Told that the job has its measurement, one written before among them; the same between draws. */
+  readonly onMeasured: (workOrder: string) => void;
 }): ReactElement => {
   const { call } = useService();
   const [round, setRound] = useState(0);
@@ -25,6 +28,12 @@ const FieldReturnExtras = ({
     [workOrder, round]
   );
   const [first, ...others] = load.data?.forms ?? [];
+  const isMeasured = (load.data?.forms ?? []).some(
+    ({ filled }) => filled !== null
+  );
+  useEffect(() => {
+    if (isMeasured) onMeasured(workOrder);
+  }, [isMeasured, onMeasured, workOrder]);
   return (
     <span className="hd-service-actions hd-service-nowrap">
       {first === undefined ? null : (

@@ -307,7 +307,7 @@ const BillingPage = ({
             tab === "money"
               ? "Müşteri, kişi ya da açıklama"
               : tab === "collections"
-                ? `Müşteri, iş emri no ya da ${lower("object")}`
+                ? `Müşteri, ${lower("workOrder")} no ya da ${lower("object")}`
                 : tab === "claims"
                   ? `Müşteri ya da ${lower("workOrder")} no`
                   : tab === "unpaid"

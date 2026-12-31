@@ -243,8 +243,8 @@ const FaultCodesSection = (): ReactElement => {
 };
 
 /**
- * A work order's Arıza kodu (the `faults` module) on its Özet: the code the technician found and
- * what it means, "Arıza kodu seç" to choose it from the library.
+ * A work order's Arıza kodu (the `faults` module) on its card, in one line: the code the technician
+ * found and what it means, "Arıza kodu seç" to choose it from the library.
  */
 const WorkOrderFault = ({
   workOrder,
@@ -264,7 +264,7 @@ const WorkOrderFault = ({
   const fault = load.data?.faultCode ?? null;
   return (
     <>
-      <FormGridItem span={12}>
+      <FormGridItem span={isLocked ? 12 : 6}>
         <ReadOnlyValue
           label="Arıza kodu"
           value={
@@ -277,7 +277,7 @@ const WorkOrderFault = ({
         />
       </FormGridItem>
       {isLocked ? null : (
-        <FormGridItem span={12}>
+        <FormGridItem span={6}>
           <Button
             type="button"
             variant={UIVariant.SECONDARY}

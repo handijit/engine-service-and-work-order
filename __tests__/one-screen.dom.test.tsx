@@ -292,7 +292,8 @@ describe("Ölçüm on a device with two forms", () => {
       form("FREN", "Fren ölçümü", "Balata");
       form("LASTIK", "Lastik ölçümü", "Diş");
       const job = jobOf();
-      show(<FieldReturnExtras workOrder={job} />);
+      const onMeasured = vi.fn();
+      show(<FieldReturnExtras workOrder={job} onMeasured={onMeasured} />);
       await click(await screen.findByRole("button", { name: "Ölçüm" }));
       // The measurement's own window, not one that asks for the form first.
       expect(
@@ -316,6 +317,8 @@ describe("Ölçüm on a device with two forms", () => {
       expect(kept()).toBe(1);
       await click(screen.getByRole("button", { name: "Ölçümü kaydet" }));
       await vi.waitFor(() => expect(kept()).toBe(2));
+      // The day's return is told of the job measured.
+      await vi.waitFor(() => expect(onMeasured).toHaveBeenCalledWith(job));
       await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     },
     SLOW
@@ -326,7 +329,7 @@ describe("Ölçüm on a device with two forms", () => {
     async () => {
       form("FREN", "Fren ölçümü", "Balata");
       const job = jobOf();
-      show(<FieldReturnExtras workOrder={job} />);
+      show(<FieldReturnExtras workOrder={job} onMeasured={vi.fn()} />);
       await click(await screen.findByRole("button", { name: "Ölçüm" }));
       expect(field(/Balata/u)).toBeTruthy();
       expect(screen.queryByRole("combobox", { name: /Form/u })).toBeNull();

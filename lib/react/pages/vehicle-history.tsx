@@ -52,7 +52,9 @@ const VehicleHistory = ({
     {
       key: "done",
       label: "Yapılan iş",
-      className: "hd-service-words",
+      // Its lines give way, never the job's number at the end.
+      className: "hd-service-note",
+      isWrapped: true,
       isAlwaysVisible: true,
       render: (row) => row.done || "–",
     },

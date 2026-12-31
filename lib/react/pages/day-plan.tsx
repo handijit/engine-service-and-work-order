@@ -18,7 +18,7 @@ import {
   toast,
 } from "@handijitcom/ui";
 import type { ReactElement } from "react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 
 import {
   Reference,
@@ -216,6 +216,12 @@ const DayPlanPage = ({
   const [technician, setTechnician] = useState<string | null>(null);
   const [entries, setEntries] = useState<Readonly<Record<string, Entry>>>({});
   const [isSaving, setSaving] = useState(false);
+  // The jobs with a measurement: it alone does not end a job, so the row says what is missing.
+  const [measured, setMeasured] = useState<ReadonlySet<string>>(new Set());
+  const onMeasured = useCallback(
+    (id: string): void => setMeasured((current) => new Set(current).add(id)),
+    []
+  );
   const calendar = usePlanCalendar({
     flow: "field",
     round,
@@ -258,6 +264,11 @@ const DayPlanPage = ({
         outcome: patch.outcome ?? entryOf(job).outcome ?? "done",
       },
     }));
+  /** Measured, but nothing said of what was done: it stays open. */
+  const isUnsaid = (job: Job): boolean =>
+    isToGo(job) &&
+    measured.has(job.workOrder.id) &&
+    entryOf(job).outcome === null;
   const save = async (): Promise<void> => {
     // The day before is never written while the chosen one is being read.
     if (isSaving || load.isLoading) return;
@@ -269,8 +280,16 @@ const DayPlanPage = ({
       const { outcome, ...entry } = entryOf(job);
       return outcome === null ? [] : [{ job, outcome, ...entry }];
     });
+    const unsaid = toReturn.filter(isUnsaid);
+    const tellUnsaid = (): void => {
+      if (unsaid.length > 0)
+        toast.info(
+          `Ölçümü yazılan iş açık: ${unsaid.map((job) => job.workOrder.code).join(", ")}. Yapılan işi yazın ya da Tamamlandı'yı seçin.`
+        );
+    };
     if (said.length === 0) {
-      toast.info("Önce işin yanındaki Sonuç'u seçin.");
+      if (unsaid.length > 0) tellUnsaid();
+      else toast.info("Önce işin yanındaki Sonuç'u seçin.");
       return;
     }
     setSaving(true);
@@ -296,6 +315,7 @@ const DayPlanPage = ({
           )?.workOrder.code;
           toast.error(`${code ?? ""}: ${result.message}`);
         }
+      tellUnsaid();
       // What was typed for a job not written yet stays: one refused, one the search hides.
       const written = new Set(
         results.filter(({ ok }) => ok).map(({ workOrder }) => workOrder)
@@ -487,18 +507,27 @@ const DayPlanPage = ({
                 {
                   key: "work",
                   isWrapped: true,
-                  className: "hd-service-words",
+                  // Narrow where the row's buttons need the room at 1280; it takes what is left.
+                  className: "hd-service-note",
                   label: "Yapılan işler",
                   render: (row) =>
                     isToGo(row) ? (
-                      <Input
-                        aria-label={`${row.workOrder.code} yapılan işler`}
-                        value={entryOf(row).workDone}
-                        onChange={(event) =>
-                          change(row, { workDone: event.target.value })
-                        }
-                        size="sm"
-                      />
+                      <>
+                        <Input
+                          aria-label={`${row.workOrder.code} yapılan işler`}
+                          value={entryOf(row).workDone}
+                          onChange={(event) =>
+                            change(row, { workDone: event.target.value })
+                          }
+                          size="sm"
+                        />
+                        {isUnsaid(row) ? (
+                          <p className="hd-service-line__note">
+                            Ölçüm yazıldı, iş açık. Yapılan işi yazın ya da
+                            Tamamlandı&apos;yı seçin.
+                          </p>
+                        ) : null}
+                      </>
                     ) : (
                       row.workDone || "–"
                     ),
@@ -529,7 +558,10 @@ const DayPlanPage = ({
                         isPrintHidden: true,
                         render: (row: Job) =>
                           isToGo(row) ? (
-                            <FieldReturnExtras workOrder={row.workOrder.id} />
+                            <FieldReturnExtras
+                              workOrder={row.workOrder.id}
+                              onMeasured={onMeasured}
+                            />
                           ) : (
                             "–"
                           ),

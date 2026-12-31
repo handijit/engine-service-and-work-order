@@ -598,7 +598,7 @@ const ObjectMeasurementsTab = ({
         <ContentCard>
           <EmptyState
             title="Henüz ölçüm yok."
-            description="Ölçümler iş emrinin Ölçümler sekmesinden ya da saha dönüşünden girilir."
+            description="Ölçümler işin Bilgiler sekmesinden ya da saha dönüşünden girilir."
           />
         </ContentCard>
       ) : (

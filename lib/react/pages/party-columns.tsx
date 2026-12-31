@@ -339,16 +339,6 @@ const useObjectColumns = ({
       isFilled: ({ year }) => year !== null,
       render: ({ year }) => year ?? "–",
     },
-    ...(isField
-      ? [
-          {
-            key: "type",
-            label: "Tür",
-            isAlwaysVisible: true,
-            render: (row: ObjectRow) => row.type,
-          },
-        ]
-      : []),
     ...(isOfOwner
       ? []
       : [
@@ -364,6 +354,43 @@ const useObjectColumns = ({
               />
             ),
           },
+        ]),
+    // A customer's own page has no owner and phone in it: the kilometres stand beside the year there.
+    ...(isOfOwner ? [meter] : []),
+    lastWorkColumn<ObjectRow>(),
+    {
+      key: "amount",
+      label: "Son iş tutarı",
+      isMoney: true,
+      readOnly: "computed" as const,
+      isAlwaysVisible: true,
+      isFilled: ({ lastJob }: ObjectRow) => (lastJob?.total ?? 0) > 0,
+      render: ({ lastJob }: ObjectRow) => amountText(lastJob?.total ?? null),
+    },
+    {
+      key: "remaining",
+      label: "Kalan",
+      isMoney: true,
+      readOnly: "computed" as const,
+      isAlwaysVisible: true,
+      isFilled: ({ remaining }: ObjectRow) => remaining > 0,
+      render: ({ remaining }: ObjectRow) => amountText(remaining),
+    },
+    lastVisitColumn<ObjectRow>(isField),
+    // After the money, which is read whole at 1280 pixels.
+    ...(isField
+      ? [
+          {
+            key: "type",
+            label: "Tür",
+            isAlwaysVisible: true,
+            render: (row: ObjectRow) => row.type,
+          },
+        ]
+      : []),
+    ...(isOfOwner
+      ? []
+      : [
           {
             key: "phone",
             label: "Telefon",
@@ -392,28 +419,6 @@ const useObjectColumns = ({
                 }),
           },
         ]),
-    // A customer's own page has no owner and phone in it: the kilometres stand beside the year there.
-    ...(isOfOwner ? [meter] : []),
-    lastWorkColumn<ObjectRow>(),
-    {
-      key: "amount",
-      label: "Son iş tutarı",
-      isMoney: true,
-      readOnly: "computed" as const,
-      isAlwaysVisible: true,
-      isFilled: ({ lastJob }: ObjectRow) => (lastJob?.total ?? 0) > 0,
-      render: ({ lastJob }: ObjectRow) => amountText(lastJob?.total ?? null),
-    },
-    {
-      key: "remaining",
-      label: "Kalan",
-      isMoney: true,
-      readOnly: "computed" as const,
-      isAlwaysVisible: true,
-      isFilled: ({ remaining }: ObjectRow) => remaining > 0,
-      render: ({ remaining }: ObjectRow) => amountText(remaining),
-    },
-    lastVisitColumn<ObjectRow>(isField),
     ...(isOfOwner ? [] : [meter]),
     {
       key: "warranty",

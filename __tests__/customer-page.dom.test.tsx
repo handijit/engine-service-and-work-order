@@ -101,7 +101,7 @@ afterEach(() => {
   world.close();
 });
 
-const show = (page: ReactNode): void => {
+const show = (page: ReactNode, profile = PROFILE): void => {
   const bridge = {
     invoke: (
       channel: string,
@@ -131,7 +131,7 @@ const show = (page: ReactNode): void => {
       helpScreenOf={() => "today" as never}
     >
       {() => (
-        <ServiceProvider bridge={bridge as never} profile={PROFILE as never}>
+        <ServiceProvider bridge={bridge as never} profile={profile as never}>
           {page}
         </ServiceProvider>
       )}
@@ -191,11 +191,11 @@ describe("the lists of customers and vehicles", () => {
         "Plaka",
         "Marka ve model",
         "Sahibi",
-        "Telefon",
         "Son iş",
         "Son iş tutarı",
         "Kalan",
         "Son geliş",
+        "Telefon",
       ]);
     },
     SLOW
@@ -301,6 +301,51 @@ describe("a customer's page", () => {
       await screen.findByText(/Toplam 2\.000,00 TL/);
       expect(document.body.textContent).toContain("Kalan 1.000,00 TL");
       await screen.findByText("Motor indirme");
+    },
+    SLOW
+  );
+
+  it(
+    "edits a device's card in the program's own words",
+    async () => {
+      const type = save(world, "asset.type", {
+        code: "tel",
+        name: "Telefon",
+      }).id;
+      const phone = save(world, "asset.object", {
+        type,
+        code: "356938035643809",
+        name: "Galaxy A54",
+        owner: ali,
+      }).id;
+      show(
+        <ObjectPage id={phone} />,
+        defineServiceProgram({
+          sector: "test",
+          terms: { object: "Cihaz", "object.plural": "Cihazlar" },
+          menu: ["today", "work-orders", "customers", "staff", "reports"],
+          customerTabs: ["customers", "objects"],
+          intake: {
+            receives: "work-order",
+            title: "Cihaz kabul",
+            codeLabel: "IMEI",
+            codePlaceholder: "IMEI",
+            finishLabel: "Bitir",
+          },
+          modules: [],
+        } as never)
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Diğer işlemler" })
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Düzenle" }));
+      const card = within(await screen.findByRole("dialog"));
+      expect((await card.findByLabelText("IMEI")).getAttribute("value")).toBe(
+        "356938035643809"
+      );
+      expect(card.getByLabelText("Model")).toBeDefined();
+      expect(card.getByLabelText("İkinci IMEI")).toBeDefined();
+      expect(card.queryByText(/kimlik/iu)).toBeNull();
     },
     SLOW
   );

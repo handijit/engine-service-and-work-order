@@ -748,6 +748,8 @@ const PackageTable = ({
             <Reference text={row.name} onOpen={open("package", row.id)} />
           ),
         },
+        // Before the parts, however many they are: it is read whole at 1280 pixels.
+        priceColumn(save),
         {
           key: "parts",
           label: "Dahil parçalar",
@@ -758,7 +760,6 @@ const PackageTable = ({
                   .map((part) => `${part.name} × ${pieces(part.quantity)}`)
                   .join(", "),
         },
-        priceColumn(save),
       ]}
     />
   );

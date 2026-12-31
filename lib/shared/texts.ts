@@ -265,7 +265,7 @@ const SERVICE_TEXTS = Object.freeze({
   workOrderPastDay:
     "{code} önceki bir günde alındı ve o günün raporunda sayılıyor; silinmez. Yapılmayacaksa iptal edin.",
   recordInUse:
-    "Bu kayıt bir iş emrinde, teklifte, sözleşmede ya da başka bir kayıtta kullanılıyor; silinmedi.",
+    "Bu kayıt bir işte, teklifte, sözleşmede ya da başka bir kayıtta kullanılıyor; silinmedi.",
   accountHasMovements:
     "Hesabında hareket olan müşteri ya da tedarikçi tek başına silinmez. Hareketleriyle birlikte silmek için sayfasındaki “Müşteriyi sil”i seçin.",
   staffInUse:
@@ -280,8 +280,7 @@ const SERVICE_TEXTS = Object.freeze({
   pastWorkDay: "İşin tarihi {date}",
   supportOver:
     "Bu {term:object} için destek süresi sürmüyor; ücretli olarak kabul edin.",
-  measurementObject:
-    "Ölçüm girmek için iş emrine önce {term:object.acc} ekleyin.",
+  measurementObject: "Ölçüm girmek için işe önce {term:object.acc} ekleyin.",
   measurementFields: "Bir ölçüm formu en çok yedi alan alır.",
   packageIncluded: "(pakete dahil)",
   /** The part a model's repair price includes. */

@@ -286,10 +286,11 @@ td:last-child > .hd-service-actions {
   }
 }
 
-/* A job's own fields on one row; its words under them, side by side. */
+/* A job's own fields, five of them on a row at 1280, each wide enough for "KDV dahil / KDV hariç"; its
+   words under them, side by side. */
 .hd-service-job {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   align-items: start;
   gap: var(--hd-space-3) var(--hd-space-4);
 }

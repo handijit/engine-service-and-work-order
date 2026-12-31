@@ -486,6 +486,60 @@ describe("Saha dönüşü", () => {
     },
     SLOW
   );
+
+  it(
+    "leaves a job open that has only its measurement, and says so on its row and at the save",
+    async () => {
+      const { id: type } = save(world, "workorder.type", {
+        code: "SAHA",
+        name: "Saha",
+        flow: "field",
+      });
+      const usta = save(world, "planning.resource", {
+        name: "Hasan",
+        employee: save(world, "staff.employee", { name: "Hasan Usta" }).id,
+      }).id;
+      const order = save(world, "workorder.work-order", {
+        type,
+        account: customer("Ayşe Yılmaz"),
+      }).id;
+      valueOf(
+        world.call("planning.assign", {
+          workOrder: order,
+          resources: [usta],
+          startsAt: "2026-12-14T14:00",
+          durationMin: 60,
+        })
+      );
+      const call = world.call.bind(world);
+      (world as { call: unknown }).call = ((channel: string, input: unknown) =>
+        channel === "forms.measurement.ofWorkOrder"
+          ? {
+              ok: true,
+              value: { object: "x", forms: [{ filled: {} }], warnings: [] },
+            }
+          : call(channel, input)) as never;
+      await show(<DayPlanPage tab="return" />, { modules: ["measurements"] });
+      await rest();
+      const note = /^Ölçüm yazıldı, iş açık\./u;
+      expect(screen.getByText(note)).toBeTruthy();
+      await click(screen.getByRole("button", { name: "Saha dönüşünü kaydet" }));
+      await rest();
+      expect(sent("field.return.save")).toHaveLength(0);
+      expect(screen.getAllByText(/^Ölçümü yazılan iş açık: /u)).toHaveLength(1);
+      // What was done ends it (KB19).
+      fireEvent.change(screen.getByRole("textbox", { name: /yapılan/iu }), {
+        target: { value: "Yıllık bakım" },
+      });
+      expect(screen.queryByText(note)).toBeNull();
+      await click(screen.getByRole("button", { name: "Saha dönüşünü kaydet" }));
+      await rest();
+      expect(sent("field.return.save")[0]).toMatchObject({
+        rows: [{ workOrder: order, outcome: "done" }],
+      });
+    },
+    SLOW
+  );
 });
 
 describe("Ayarlar", () => {

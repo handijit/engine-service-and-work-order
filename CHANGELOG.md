@@ -5,6 +5,22 @@ All notable changes to this package are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The `service_` schema is frozen since
 1.0.0: every later change is a new migration step (ORTAK §8).
 
+## [17.0.2] - 2026-12-31
+
+### Fixed
+
+- Cihazlar of the programs that go to the customer's, and Montaj paketleri, show their money whole at 1280 pixels: the
+  device's type and its owner's phone stand after it, a package's price before its parts. The day's return keeps its
+  "Ölçüm" and "Parça" in sight beside a long name, and the history of a vehicle or a device its job's number.
+- The help says the day's return as it is now (a job left empty stays open), names the parts page and the button that ends
+  a job as the program does, and tells what a rack's cell shows.
+- A device's card is edited in the program's own words ("Seri no", "IMEI"), no longer "Kimlik no".
+- "KDV dahil / KDV hariç" is read whole on a job with the program's own fields beside it.
+- A job measured on the day's return stays open until what was done is written; its row, and the save, now say so.
+- A device's page says how long its last repair is still free above its history.
+- Search in Tahsilatlar and the messages about a job call it as the program does ("Onarım", "Servis fişi").
+- A device without measurements names the job's tab they are written in; a job's fault code stands beside its button.
+
 ## [17.0.1] - 2026-12-31
 
 ### Fixed

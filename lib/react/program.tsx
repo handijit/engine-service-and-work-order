@@ -488,6 +488,12 @@ const serviceHelp = (
   const isTyreHotel = profile.intake?.receives === "tyre-set";
   const isField = profile.intake === undefined;
   const end = isField ? "İşi bitir" : "Teslim et";
+  // A shop that also goes to the customer's ends those jobs with the button of a field job.
+  const fieldEnd =
+    !isField && profile.menu.includes("day-plan")
+      ? " (müşterinin yerinde yapılan işte İşi bitir)"
+      : "";
+  const parts = profile.labels?.parts ?? "Parça ve stok";
   return [
     ...storageHelp(profile, term),
     ...(workIntake === undefined
@@ -540,9 +546,9 @@ const serviceHelp = (
           tablosunda kendi adı ve fiyatıyla ayrı satır olur; parçaları Parçalar
           tablosuna eklenir. Listede olmayan işin ücreti İşçilik tutarına
           yazılır; işi yapan ve yapılan işler de oradadır. Parça beklerken Parça
-          bekliyor&apos;a basın. İş bitince {end} düğmesine basın: tahsilat ve
-          fatura aynı penceredir; parçalar stoktan düşer. Fotoğraf, fatura ve
-          geçmiş Bilgiler sekmesindedir.
+          bekliyor&apos;a basın. İş bitince {end} düğmesine basın{fieldEnd}:
+          tahsilat ve fatura aynı penceredir; parçalar stoktan düşer. Fotoğraf,
+          fatura ve geçmiş Bilgiler sekmesindedir.
         </p>
       ),
       keywords: [
@@ -559,8 +565,7 @@ const serviceHelp = (
     {
       id: "parts",
       title: "Parça sipariş etmek ve mal kabul",
-      summary:
-        "Parça ve stok > Sipariş edilecekler > Sipariş ver; gelince Siparişler > Teslim al.",
+      summary: `${parts} > Sipariş edilecekler > Sipariş ver; gelince Siparişler > Teslim al.`,
       body: (
         <p>
           Stokta olmayan parça {order}e yazılınca Sipariş edilecekler sekmesinde
@@ -602,10 +607,10 @@ const serviceHelp = (
                 durur; işi {term("resource").toLocaleLowerCase("tr-TR")}{" "}
                 satırında saate bırakın. Saha formlarını yazdır ile günün iş
                 listesi ve her işin saha formu yazdırılır. Teknisyen dönünce
-                Saha dönüşü sekmesinde günün işleri gelir: her iş Tamamlandı
-                sayılır; parça bekleyen ya da yapılamayan işi seçip yapılan
-                işlemi ve tahsil edilen nakdi yazın, Saha dönüşünü kaydet&apos;e
-                basın.
+                Saha dönüşü sekmesinde günün işleri gelir. Yapılan işlemi ya da
+                tahsil edilen nakdi yazdığınız iş Tamamlandı olur; parça
+                bekleyen ya da yapılamayan işte Sonuç&apos;u seçin. Boş
+                bıraktığınız iş açık kalır. Saha dönüşünü kaydet&apos;e basın.
               </p>
             ),
             keywords: ["saha", "gün planı", "teknisyen", "saha formu", "dönüş"],
@@ -623,11 +628,12 @@ const serviceHelp = (
             body: (
               <p>
                 {term("request.plural")} sayfasında Yeni çağrı&apos;ya basın.
-                Telefonu yazın; kayıtlı müşteri ise adı ve adresi gelir. Cihazı,
-                şikâyeti, aciliyeti ve uygun zamanı yazıp kaydedin. Liste
-                aciliyete, puana ve bekleme süresine göre sıralanır. Çağrıyı
-                açıp {term("workOrder.dat").toLocaleLowerCase("tr-TR")} çevirin;
-                saha işinde {term("resource").toLocaleLowerCase("tr-TR")} ve
+                Telefonu yazın; kayıtlı müşteri ise adı ve adresi gelir.{" "}
+                {term("object")}, şikâyet ve uygun zamanı yazın, acil bir durum
+                varsa işaretleyip kaydedin. Liste aciliyete, puana ve bekleme
+                süresine göre sıralanır. Çağrıyı açıp{" "}
+                {term("workOrder.dat").toLocaleLowerCase("tr-TR")} çevirin; saha
+                işinde {term("resource").toLocaleLowerCase("tr-TR")} ve
                 gidilecek gün de seçilir.
               </p>
             ),
