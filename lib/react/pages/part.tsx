@@ -6,6 +6,8 @@ import type { RecordAction } from "@handijitcom/app-kit/react";
 import type { ProductVat } from "@handijitcom/domain-product";
 import {
   ContentCard,
+  Fact,
+  Facts,
   PeriodPicker,
   RecordPage,
   TableCard,
@@ -543,9 +545,9 @@ const PartSummary = ({
 }): ReactElement => {
   const { term } = useService();
   return (
-    <FormGrid>
+    <>
       {part.costMissing ? (
-        <FormGridItem span={12}>
+        <>
           {(part.purchasePrice ?? 0) === 0 ? (
             <Alert
               tone="warning"
@@ -578,89 +580,58 @@ const PartSummary = ({
               yazılır.
             </Alert>
           )}
-        </FormGridItem>
+        </>
       ) : null}
-      <FormGridItem span={4}>
-        <ReadOnlyValue label="Stok kodu" value={part.code} />
-      </FormGridItem>
-      <FormGridItem span={4}>
-        <ReadOnlyValue
-          label={term("part.maker")}
-          value={part.oem.length === 0 ? "–" : part.oem.join(", ")}
-        />
-      </FormGridItem>
-      <FormGridItem span={4}>
-        <ReadOnlyValue
-          label="Muadil no"
-          value={
-            part.equivalent.length === 0 ? "–" : part.equivalent.join(", ")
-          }
-        />
-      </FormGridItem>
-      <FormGridItem span={4}>
-        <ReadOnlyValue label="Marka" value={part.brand ?? "–"} />
-      </FormGridItem>
-      <FormGridItem span={4}>
-        <ReadOnlyValue label="Birim" value={part.unit} />
-      </FormGridItem>
-      <FormGridItem span={4}>
-        <ReadOnlyValue label="Barkod" value={part.barcode ?? "–"} />
-      </FormGridItem>
-      <FormGridItem span={4}>
-        <ReadOnlyValue
-          label="Alış fiyatı (KDV hariç)"
-          value={priceText(part.purchasePrice)}
-        />
-      </FormGridItem>
-      <FormGridItem span={4}>
-        <ReadOnlyValue label="Satış fiyatı" value={priceText(part.salePrice)} />
-      </FormGridItem>
-      <FormGridItem span={4}>
-        <ReadOnlyValue label="KDV" value={vatText(part.vat)} />
-      </FormGridItem>
-      {classes === null ? null : (
-        <>
-          <FormGridItem span={4}>
-            <ReadOnlyValue
-              label="Kalite sınıfı"
-              value={classLabel(classes, part.qualityClass)}
-            />
-          </FormGridItem>
-          <FormGridItem span={4}>
-            <ReadOnlyValue
-              label="Destek süresi"
-              value={supportDaysText(
+      {/* The code and the brand are the header's. */}
+      <Facts>
+        <Fact label="Satış fiyatı">{priceText(part.salePrice)}</Fact>
+        <Fact label="Alış fiyatı (KDV hariç)">
+          {priceText(part.purchasePrice)}
+        </Fact>
+        <Fact label="KDV">{vatText(part.vat)}</Fact>
+        <Fact label="Birim">{part.unit}</Fact>
+        <Fact label={term("part.maker")} isOptional>
+          {part.oem.join(", ")}
+        </Fact>
+        <Fact label="Muadil no" isOptional>
+          {part.equivalent.join(", ")}
+        </Fact>
+        <Fact label="Barkod" isOptional>
+          {part.barcode}
+        </Fact>
+        {classes === null ? null : (
+          <>
+            <Fact label="Kalite sınıfı">
+              {classLabel(classes, part.qualityClass)}
+            </Fact>
+            <Fact label="Destek süresi">
+              {supportDaysText(
                 supportDaysOf(classes, part.qualityClass, part.supportDays)
               )}
-            />
-          </FormGridItem>
-        </>
-      )}
-      {part.tracksStock ? (
-        <>
-          <FormGridItem span={4}>
-            <ReadOnlyValue label="Raf yeri" value={part.shelf?.code ?? "–"} />
-          </FormGridItem>
-          <FormGridItem span={4}>
-            <ReadOnlyValue
-              label="En az stok"
-              value={
-                part.critical === null
-                  ? "–"
-                  : quantityText(part.critical, part.unit)
-              }
-            />
-          </FormGridItem>
-          <FormGridItem span={4}>
-            <ReadOnlyValue
+            </Fact>
+          </>
+        )}
+        {part.tracksStock ? (
+          <>
+            <Fact label="Raf yeri" isOptional>
+              {part.shelf?.code}
+            </Fact>
+            <Fact label="En az stok" isOptional>
+              {part.critical === null
+                ? null
+                : quantityText(part.critical, part.unit)}
+            </Fact>
+            <Fact
               label="Tedarikçi"
-              value={part.supplier?.name ?? "–"}
               onOpen={open("supplier", part.supplier?.id)}
-            />
-          </FormGridItem>
-        </>
-      ) : null}
-    </FormGrid>
+              isOptional
+            >
+              {part.supplier?.name}
+            </Fact>
+          </>
+        ) : null}
+      </Facts>
+    </>
   );
 };
 
@@ -674,32 +645,18 @@ const PartStock = ({
 }): ReactElement => (
   <>
     <ContentCard title="Stok durumu" testId="part-stock">
-      <FormGrid>
-        <FormGridItem span={3}>
-          <ReadOnlyValue
-            label="Elde"
-            value={quantityText(part.stock.onHand, part.unit)}
-          />
-        </FormGridItem>
-        <FormGridItem span={3}>
-          <ReadOnlyValue
-            label="Rezerve (işlere ayrılan)"
-            value={quantityText(part.stock.reserved, part.unit)}
-          />
-        </FormGridItem>
-        <FormGridItem span={3}>
-          <ReadOnlyValue
-            label="Siparişte"
-            value={quantityText(part.stock.onOrder, part.unit)}
-          />
-        </FormGridItem>
-        <FormGridItem span={3}>
-          <ReadOnlyValue
-            label="Kullanılabilir"
-            value={quantityText(part.stock.available, part.unit)}
-          />
-        </FormGridItem>
-      </FormGrid>
+      <Facts>
+        <Fact label="Elde">{quantityText(part.stock.onHand, part.unit)}</Fact>
+        <Fact label="Rezerve (işlere ayrılan)">
+          {quantityText(part.stock.reserved, part.unit)}
+        </Fact>
+        <Fact label="Siparişte">
+          {quantityText(part.stock.onOrder, part.unit)}
+        </Fact>
+        <Fact label="Kullanılabilir">
+          {quantityText(part.stock.available, part.unit)}
+        </Fact>
+      </Facts>
     </ContentCard>
     <TableCard title="Raf yerine göre">
       <DataTable

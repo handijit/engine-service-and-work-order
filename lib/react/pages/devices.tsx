@@ -1,4 +1,4 @@
-import { WriteFormDialog } from "@handijitcom/app-kit/react";
+import { Fact, WriteFormDialog } from "@handijitcom/app-kit/react";
 import { withUnit } from "@handijitcom/domain-dynamic-form";
 import {
   ChipGroup,
@@ -7,7 +7,6 @@ import {
   FormGridItem,
   formatDate,
   Input,
-  ReadOnlyValue,
   ScaledInput,
   Select,
   toast,
@@ -90,20 +89,13 @@ const valueText = (field: DeviceField, value: unknown): string => {
   return String(value);
 };
 
-/** The device's own fields on its page's Özet, each as a read-only value. */
-const DeviceFields = ({
-  device,
-}: {
-  readonly device: Device;
-}): ReactElement => (
+/** The device's own fields on its page's Özet, each a fact. */
+const DeviceFacts = ({ device }: { readonly device: Device }): ReactElement => (
   <>
     {device.type.fields.map((field) => (
-      <FormGridItem key={field.key} span={4}>
-        <ReadOnlyValue
-          label={field.label}
-          value={valueText(field, device.custom[field.key])}
-        />
-      </FormGridItem>
+      <Fact key={field.key} label={field.label}>
+        {valueText(field, device.custom[field.key])}
+      </Fact>
     ))}
   </>
 );
@@ -377,4 +369,4 @@ const useDevice = (id: string | null, round: number): Load<Device | null> => {
 };
 
 export type { Device, DeviceField, DeviceType };
-export { DeviceDialog, DeviceFields, useDevice, valueText };
+export { DeviceDialog, DeviceFacts, useDevice, valueText };

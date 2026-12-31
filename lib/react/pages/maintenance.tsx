@@ -1,4 +1,6 @@
 import {
+  Fact,
+  Facts,
   ListPage,
   WriteFormDialog,
   useTabState,
@@ -12,7 +14,6 @@ import {
   formatDateTime,
   FormGrid,
   FormGridItem,
-  ReadOnlyValue,
   StatusBadge,
   toast,
   UIVariant,
@@ -252,7 +253,12 @@ const MaintenancePage = (): ReactElement => {
               render: (row) => <OneLine text={row.work} all={row.work} />,
             },
             customerPhoneColumn<DueRow>({
-              name: (row) => row.customer,
+              name: (row) => (
+                <Reference
+                  text={row.customer}
+                  onOpen={open("customer", row.account)}
+                />
+              ),
               phone: (row) => row.phone,
               onSave: (row, phone) => savePhone(row.account, row.phone, phone),
             }),
@@ -502,54 +508,37 @@ const VehicleMaintenance = ({
   const data = interval.data;
   return (
     <>
-      <FormGrid>
-        <FormGridItem span={4}>
-          <ReadOnlyValue
-            label="Bakım aralığı"
-            value={
-              data === null
-                ? "–"
-                : `${String(data.months)} ay / ${kmText(data.km)}`
-            }
-          />
-        </FormGridItem>
-        <FormGridItem span={4}>
-          <ReadOnlyValue
-            label="Sonraki bakım"
-            value={
-              data === null || data.plan === null
-                ? "–"
-                : [
-                    data.nextOn === null ? null : formatDate(data.nextOn),
-                    data.nextKm === null
-                      ? null
-                      : `ya da ${kmText(data.nextKm)}`,
-                  ]
-                    .filter(Boolean)
-                    .join(" ")
-            }
-          />
-        </FormGridItem>
-        <FormGridItem span={4}>
-          <ReadOnlyValue
-            label="Günlük ortalama"
-            value={
-              data?.dailyKm === null || data?.dailyKm === undefined
-                ? "–"
-                : `~${String(data.dailyKm)} km`
-            }
-          />
-        </FormGridItem>
-        <FormGridItem span={12}>
-          <Button
-            type="button"
-            variant={UIVariant.SECONDARY}
-            onClick={() => setEditing(true)}
-          >
-            Bakım aralığını değiştir
-          </Button>
-        </FormGridItem>
-      </FormGrid>
+      <Facts>
+        <Fact label="Bakım aralığı">
+          {data === null
+            ? null
+            : `${String(data.months)} ay / ${kmText(data.km)}`}
+        </Fact>
+        <Fact label="Sonraki bakım">
+          {data === null || data.plan === null
+            ? null
+            : [
+                data.nextOn === null ? null : formatDate(data.nextOn),
+                data.nextKm === null ? null : `ya da ${kmText(data.nextKm)}`,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+        </Fact>
+        <Fact label="Günlük ortalama">
+          {data?.dailyKm === null || data?.dailyKm === undefined
+            ? null
+            : `~${String(data.dailyKm)} km`}
+        </Fact>
+      </Facts>
+      <div>
+        <Button
+          type="button"
+          variant={UIVariant.SECONDARY}
+          onClick={() => setEditing(true)}
+        >
+          Bakım aralığını değiştir
+        </Button>
+      </div>
       {isEditing && data !== null && !interval.isLoading ? (
         <IntervalDialog
           object={object}

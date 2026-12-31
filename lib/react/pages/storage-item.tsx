@@ -1,4 +1,6 @@
 import {
+  Fact,
+  Facts,
   RecordPage,
   useLanding,
   useNavigation,
@@ -22,7 +24,6 @@ import {
   formatDateTime,
   formatMoney,
   MoneyInput,
-  ReadOnlyValue,
   toast,
   UIVariant,
 } from "@handijitcom/ui";
@@ -42,7 +43,7 @@ import { useIntakeObject } from "./intake-object";
 import { fieldsOf, SetCells, setProblem, tireOf } from "./set-fields";
 import type { SetFields } from "./set-fields";
 import { PlaceDialog, ReleaseDialog } from "./storage-dialogs";
-import { adviceText, seasonLabel, setText, treadText } from "./storage-kit";
+import { adviceText, setText, treadText } from "./storage-kit";
 import type { StoredItem } from "./storage-kit";
 import { SeasonChangeDialog } from "./storage-season";
 import { PhotosTab } from "./work-order";
@@ -130,6 +131,7 @@ const StorageItemPage = ({
     setRound((value) => value + 1);
   };
   const item = load.data?.item ?? null;
+  const owed = load.data?.owed ?? 0;
   const enteredOn = load.data?.enteredOn ?? null;
   const isOpen =
     item !== null && ["received", "stored", "out"].includes(item.status);
@@ -344,125 +346,77 @@ const StorageItemPage = ({
             label: "Özet",
             content:
               item === null ? null : (
-                <FormGrid>
+                <>
                   {!isOpen || carOwner === null ? null : (
-                    <FormGridItem span={12}>
-                      <Alert
-                        tone="warning"
-                        action={
-                          <WriteButton
-                            type="button"
-                            variant={UIVariant.SECONDARY}
-                            onClick={() => giveToOwner()}
-                          >
-                            {`${carOwner.name} adına geçir`}
-                          </WriteButton>
-                        }
-                      >
-                        {`${item.objectCode} aracının sahibi ${carOwner.name}; takım ${item.account} adına duruyor.`}
-                      </Alert>
-                    </FormGridItem>
+                    <Alert
+                      tone="warning"
+                      action={
+                        <WriteButton
+                          type="button"
+                          variant={UIVariant.SECONDARY}
+                          onClick={() => giveToOwner()}
+                        >
+                          {`${carOwner.name} adına geçir`}
+                        </WriteButton>
+                      }
+                    >
+                      {`${item.objectCode} aracının sahibi ${carOwner.name}; takım ${item.account} adına duruyor.`}
+                    </Alert>
                   )}
                   {advice === null ? null : (
-                    <FormGridItem span={12}>
-                      <Alert tone="warning">
-                        {`Değişim önerilir: ${advice}. Müşteriye yeni lastik önerin.`}
-                      </Alert>
-                    </FormGridItem>
+                    <Alert tone="warning">
+                      {`Değişim önerilir: ${advice}. Müşteriye yeni lastik önerin.`}
+                    </Alert>
                   )}
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue label="Ebat" value={item.size ?? "–"} />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue label="Marka" value={item.brand ?? "–"} />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Sezon"
-                      value={seasonLabel(item.season)}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue label="Adet" value={String(item.pieces)} />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Diş derinliği (en az)"
-                      value={treadText(item.treadDepth)}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Üretim haftası"
-                      value={
-                        item.weekCode === null
-                          ? "–"
-                          : `${item.weekCode} (${String(item.ageYears)} yaşında)`
-                      }
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Yük endeksi"
-                      value={item.loadIndex ?? "–"}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Jant"
-                      value={item.withRim ? "Jantlı" : "Jantsız"}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue label="Göz" value={item.bin ?? "–"} />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Giriş"
-                      value={
-                        enteredOn === null
-                          ? formatDate(item.receivedOn)
-                          : `${formatDate(item.receivedOn)} · ${formatDate(enteredOn)} tarihinde girildi`
-                      }
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Saklama ücreti"
-                      value={item.fee === 0 ? "–" : formatMoney(item.fee)}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Müşterinin borcu"
-                      value={formatMoney(load.data?.owed ?? 0)}
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
-                      label="Planlanan çıkış"
-                      value={
-                        item.plannedOut === null
-                          ? "–"
-                          : formatDate(item.plannedOut)
-                      }
-                    />
-                  </FormGridItem>
-                  <FormGridItem span={4}>
-                    <ReadOnlyValue
+                  {/* The size, the brand, the season and the bin are the header's. */}
+                  <Facts>
+                    <Fact label="Adet">{String(item.pieces)}</Fact>
+                    <Fact label="Jant">
+                      {item.withRim ? "Jantlı" : "Jantsız"}
+                    </Fact>
+                    <Fact label="Diş derinliği (en az)" isOptional>
+                      {item.treadDepth === null
+                        ? null
+                        : treadText(item.treadDepth)}
+                    </Fact>
+                    <Fact label="Üretim haftası" isOptional>
+                      {item.weekCode === null
+                        ? null
+                        : `${item.weekCode} (${String(item.ageYears)} yaşında)`}
+                    </Fact>
+                    <Fact label="Yük endeksi" isOptional>
+                      {item.loadIndex}
+                    </Fact>
+                    <Fact label="Giriş">
+                      {enteredOn === null
+                        ? formatDate(item.receivedOn)
+                        : `${formatDate(item.receivedOn)} · ${formatDate(enteredOn)} tarihinde girildi`}
+                    </Fact>
+                    <Fact label="Planlanan çıkış" isOptional>
+                      {item.plannedOut === null
+                        ? null
+                        : formatDate(item.plannedOut)}
+                    </Fact>
+                    <Fact
                       label={
                         item.closedOn === null ? "Teslim bekleme" : "Teslim"
                       }
-                      value={
-                        item.closedOn !== null
-                          ? formatDate(item.closedOn)
-                          : item.waitingDays === null
-                            ? "–"
-                            : `${String(item.waitingDays)} gün`
-                      }
-                    />
-                  </FormGridItem>
-                </FormGrid>
+                      isOptional
+                    >
+                      {item.closedOn !== null
+                        ? formatDate(item.closedOn)
+                        : item.waitingDays === null
+                          ? null
+                          : `${String(item.waitingDays)} gün`}
+                    </Fact>
+                    <Fact label="Saklama ücreti" isOptional>
+                      {item.fee === 0 ? null : formatMoney(item.fee)}
+                    </Fact>
+                    <Fact label="Müşterinin borcu" isOptional>
+                      {owed > 0 ? formatMoney(owed) : null}
+                    </Fact>
+                  </Facts>
+                </>
               ),
           },
           {
@@ -554,7 +508,7 @@ const StorageItemPage = ({
       {dialog === "season" && item !== null ? (
         <SeasonChangeDialog
           item={item}
-          owed={load.data?.owed ?? 0}
+          owed={owed}
           onClose={() => setDialog(null)}
           onDone={(received) => {
             if (received === null) {

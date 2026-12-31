@@ -1,6 +1,8 @@
 import { ProgramRefusalError } from "@handijitcom/app-kit";
 import {
   ContentCard,
+  Fact,
+  Facts,
   ListPage,
   RecordPage,
   useLanding,
@@ -32,7 +34,6 @@ import {
   formatDateTime,
   formatPhone,
   Input,
-  ReadOnlyValue,
   Select,
   StatusBadge,
   Textarea,
@@ -58,6 +59,7 @@ import {
 } from "../kit";
 import type { Load, Page } from "../kit";
 import { ListFilter } from "../list-filter";
+import { phoneCell } from "../row-parts";
 import { phoneText } from "../views";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
@@ -311,8 +313,12 @@ const CallsPage = ({
               label: "Arayan",
               isAlwaysVisible: true,
               render: (row) =>
+                // One not on record yet opens the call, where their record is made.
                 row.account === null ? (
-                  row.callerName
+                  <Reference
+                    text={row.callerName}
+                    onOpen={open("call", row.id)}
+                  />
                 ) : (
                   <Reference
                     text={row.account.name}
@@ -326,10 +332,8 @@ const CallsPage = ({
               className: "hd-service-nowrap",
               render: (row) =>
                 row.phone === "" ? null : formatPhone(row.phone),
-              edit: textCell({
-                type: "tel",
-                placeholder: "Telefon ekleyin",
-                value: (row) => row.phone,
+              edit: phoneCell<Call>({
+                phone: (row) => row.phone,
                 canEdit: (row) => isOpen(row.status),
                 onSave: (row, phone) => save(row, { phone: phone || null }),
               }),
@@ -1299,131 +1303,83 @@ const CallPage = ({ id }: { readonly id: string }): ReactElement => {
     request === null || explained === null ? null : (
       <>
         <ContentCard title="Çağrı">
-          <FormGrid>
-            <FormGridItem span={4}>
-              <ReadOnlyValue
-                label="Arayan"
-                value={request.account?.name ?? request.callerName}
-                {...(request.account === null
-                  ? {}
-                  : { onOpen: open("customer", request.account.id) })}
-              />
-            </FormGridItem>
-            <FormGridItem span={4}>
-              <ReadOnlyValue
-                label="Telefon"
-                value={request.phone === "" ? "–" : formatPhone(request.phone)}
-              />
-            </FormGridItem>
-            <FormGridItem span={4}>
-              <ReadOnlyValue
-                label="Uygun zaman"
-                value={
-                  REQUEST_WINDOWS.find((each) => each.value === request.window)
-                    ?.label ?? "Fark etmez"
-                }
-              />
-            </FormGridItem>
-            <FormGridItem span={12}>
-              <ReadOnlyValue label="Adres" value={request.address} />
-            </FormGridItem>
-            <FormGridItem span={12}>
-              {request.object === null ? (
-                // The caller's words, no record of the program: no link to open.
-                <ReadOnlyValue
-                  label={`${term("object")} bilgisi`}
-                  value={request.device === "" ? "–" : request.device}
-                />
-              ) : (
-                <ReadOnlyValue
-                  label={term("object")}
-                  value={
-                    request.device === "" ? request.object.code : request.device
-                  }
-                  onOpen={open("object", request.object.id)}
-                />
-              )}
-            </FormGridItem>
-            <FormGridItem span={12}>
-              <ReadOnlyValue label="Şikâyet" value={request.description} />
-            </FormGridItem>
-            {request.callbackDueAt === null ? null : (
-              <FormGridItem span={6}>
-                <ReadOnlyValue
-                  label="Geri aranacak"
-                  value={formatDateTime(request.callbackDueAt)}
-                />
-              </FormGridItem>
+          <Facts>
+            <Fact label="Arayan" onOpen={open("customer", request.account?.id)}>
+              {request.account?.name ?? request.callerName}
+            </Fact>
+            <Fact label="Telefon">{phoneText(request.phone)}</Fact>
+            <Fact label="Uygun zaman">
+              {REQUEST_WINDOWS.find((each) => each.value === request.window)
+                ?.label ?? "Fark etmez"}
+            </Fact>
+            {request.object === null ? (
+              // The caller's words, no record of the program: no link to open.
+              <Fact label={`${term("object")} bilgisi`}>{request.device}</Fact>
+            ) : (
+              <Fact
+                label={term("object")}
+                onOpen={open("object", request.object.id)}
+              >
+                {request.device === "" ? request.object.code : request.device}
+              </Fact>
             )}
-            {request.lostReason === "" ? null : (
-              <FormGridItem span={6}>
-                <ReadOnlyValue
-                  label="Vazgeçme nedeni"
-                  value={request.lostReason}
-                />
-              </FormGridItem>
-            )}
-            {request.workOrder === null ? null : (
-              <FormGridItem span={6}>
-                <ReadOnlyValue
-                  label={workOrderWord}
-                  value={request.workOrder.code}
-                  onOpen={open("work-order", request.workOrder.id)}
-                />
-              </FormGridItem>
-            )}
-            {request.quote === null ? null : (
-              <FormGridItem span={6}>
-                <ReadOnlyValue
-                  label="Teklif"
-                  value={request.quote.number ?? "Taslak"}
-                  onOpen={open("quote", request.quote.id)}
-                />
-              </FormGridItem>
-            )}
-          </FormGrid>
+            <Fact label="Geri aranacak" isOptional>
+              {request.callbackDueAt === null
+                ? null
+                : formatDateTime(request.callbackDueAt)}
+            </Fact>
+            <Fact
+              label={workOrderWord}
+              onOpen={open("work-order", request.workOrder?.id)}
+              isOptional
+            >
+              {request.workOrder?.code}
+            </Fact>
+            <Fact
+              label="Teklif"
+              onOpen={open("quote", request.quote?.id)}
+              isOptional
+            >
+              {request.quote === null
+                ? null
+                : (request.quote.number ?? "Taslak")}
+            </Fact>
+            <Fact label="Adres" isWide>
+              {request.address}
+            </Fact>
+            <Fact label="Şikâyet" isWide>
+              {request.description}
+            </Fact>
+            <Fact label="Vazgeçme nedeni" isWide isOptional>
+              {request.lostReason}
+            </Fact>
+          </Facts>
         </ContentCard>
         <ContentCard title="Öncelik">
-          <FormGrid>
-            <FormGridItem span={4}>
-              <ReadOnlyValue
-                label="Derece"
-                value={<GradeBadge grade={explained.grade} />}
-              />
-            </FormGridItem>
-            <FormGridItem span={4}>
-              <ReadOnlyValue label="Puan" value={String(explained.score)} />
-            </FormGridItem>
-            <FormGridItem span={4}>
-              <ReadOnlyValue
-                label="Bekleme"
-                value={`${waitedText(explained.waitingHours)} (${String(explained.waitingPoints)} puan)`}
-              />
-            </FormGridItem>
-            <FormGridItem span={12}>
-              <ReadOnlyValue
-                label="Kurallar"
-                value={
-                  explained.rules.length === 0
-                    ? "Eşleşen kural yok"
-                    : explained.rules
-                        .map(
-                          (rule) =>
-                            `${rule.description} (${String(rule.points)} puan)`
-                        )
-                        .join(", ")
-                }
-              />
-            </FormGridItem>
+          <Facts>
+            <Fact label="Derece">
+              <GradeBadge grade={explained.grade} />
+            </Fact>
+            <Fact label="Puan">{String(explained.score)}</Fact>
+            <Fact label="Bekleme">
+              {`${waitedText(explained.waitingHours)} (${String(explained.waitingPoints)} puan)`}
+            </Fact>
+            <Fact label="Kurallar" isWide>
+              {explained.rules.length === 0
+                ? "Eşleşen kural yok"
+                : explained.rules
+                    .map(
+                      (rule) =>
+                        `${rule.description} (${String(rule.points)} puan)`
+                    )
+                    .join(", ")}
+            </Fact>
             {explained.isOverridden ? (
-              <FormGridItem span={12}>
-                <ReadOnlyValue
-                  label="Elle verilen derecenin gerekçesi"
-                  value={explained.overrideReason}
-                />
-              </FormGridItem>
+              <Fact label="Elle verilen derecenin gerekçesi" isWide>
+                {explained.overrideReason}
+              </Fact>
             ) : null}
-          </FormGrid>
+          </Facts>
         </ContentCard>
       </>
     );

@@ -39,6 +39,13 @@ All notable changes to this package are documented here. The format follows
 - **Breaking:** a sector that gives `part` also gives `part.gen`, `part.dat`, `part.loc`, `part.abl` and
   `part.plural.acc`; the start stops and names the missing ones. The labels of `PRODUCT_KIND_OPTIONS`,
   `LINE_KIND_OPTIONS`, `WORK_ORDER_STATUS_OPTIONS` and `TRIGGER_EVENT_OPTIONS` may be a term (`{ term }`).
+- A record's summary says each fact once, in app-kit's tight `Facts`, and leaves out what is not written: the customer,
+  the vehicle or device, the part, the tyre set and the call. A customer's shows the last jobs and movements too, and a
+  closed account is said in the header alone.
+- The intake asks whose it is and what came in the first row (make beside model), and the job's fields in the next.
+- Lists keep a customer's name on one line; an empty "İskonto" or "Ödenen" takes no room, and nothing paid is "–".
+- A phone is typed in its cell as it is read ("0532 …"). The name in Çağrılar, Bakımı gelenler and Hatırlatmalar opens
+  its record.
 - A product file exported under the older headers and kind ("Parça") still reads back.
 
 ### Added

@@ -2,6 +2,9 @@ import {
   AccountState,
   ChargeDialog,
   ContentCard,
+  Fact,
+  Facts as FactList,
+  formatBalance,
   ListPage,
   PeriodPicker,
   RecordPage,
@@ -34,16 +37,14 @@ import {
   formatDate,
   formatMoney,
   formatPhone,
-  FormGrid,
-  FormGridItem,
   Modal,
-  ReadOnlyValue,
   StatusBadge,
   toast,
   UIVariant,
 } from "@handijitcom/ui";
-import type { ComponentProps, ReactElement } from "react";
-import { useEffect, useMemo, useState } from "react";
+import type { DataTableColumn } from "@handijitcom/ui";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 
 import {
   Reference,
@@ -66,13 +67,13 @@ import { MergeDialog, useMergeBack, useDuplicateWarning } from "./duplicates";
 import { RemovalDialog } from "./removal";
 import { MessageDialog, objectValues } from "../messages";
 import { ServiceRecordDialog } from "../record-dialog";
-import { customerPhoneColumn, RowActions } from "../row-parts";
+import { customerPhoneColumn, OneLine, RowActions } from "../row-parts";
 import type { RowAction } from "../row-parts";
 import { panelOf, panelTabs } from "../panels";
 import type { PagePanel } from "../panels";
 import { FaultCodesSection } from "./faults";
 import type { ServiceRoute } from "../routes";
-import { SupportPeriodFields } from "./support-period";
+import { SupportPeriodFacts } from "./support-period";
 
 /** An object's support period in a list (`warranty.supportPeriod.list`). */
 type SupportState = {
@@ -80,7 +81,7 @@ type SupportState = {
   readonly daysLeft: number;
   readonly isActive: boolean;
 };
-import { listWorkOrders, phoneText } from "../views";
+import { listWorkOrders } from "../views";
 import type { ObjectRow, WorkOrderRow } from "../views";
 import { useDiscountSave, useJobColumns } from "./job-columns";
 import {
@@ -95,7 +96,7 @@ import type { AccountRow, Debtor } from "./party-columns";
 import { CollectFor } from "./account";
 import { ContractsTab } from "./contracts";
 import { QuotesTab } from "./quotes";
-import { DeviceDialog, DeviceFields, useDevice } from "./devices";
+import { DeviceDialog, DeviceFacts, useDevice } from "./devices";
 import { ObjectMeasurementsTab } from "./measurements";
 import type { AccountStateRow } from "./account";
 import { BookingDialog, usePrintCard, VehicleMaintenance } from "./maintenance";
@@ -192,6 +193,7 @@ const CustomersPage = ({
 }): ReactElement => {
   const { call, term, lower, profile, print, has } = useService();
   const navigation = useNavigation<ServiceRoute>();
+  const open = useOpen();
   const land = useLanding<ServiceRoute>();
   // Every customer is a cari (ORTAK §17): the list has its debtors beside it.
   const ownTabs = profile.customerTabs
@@ -636,7 +638,12 @@ const CustomersPage = ({
                 render: (row) => row.title,
               },
               customerPhoneColumn<Recall>({
-                name: (row) => row.customer,
+                name: (row) => (
+                  <Reference
+                    text={row.customer}
+                    onOpen={open("customer", row.account)}
+                  />
+                ),
                 phone: (row) => row.phone,
                 canEdit: (row) => row.account !== null,
                 onSave: (row, phone) =>
@@ -796,27 +803,68 @@ const ServiceStatementDialog = ({
   );
 };
 
-type Fact = readonly [
+type Known = readonly [
   label: string,
-  value: string | null,
+  value: ReactNode,
   onOpen?: (() => void) | undefined,
 ];
-const factCells = (of: readonly Fact[]): ReactElement[] =>
-  of
-    .filter(([, value]) => value !== null && value !== "")
-    .map(([label, value, onOpen]) => (
-      <FormGridItem key={label} span={4}>
-        <ReadOnlyValue
-          label={label}
-          value={value}
-          {...(onOpen === undefined ? {} : { onOpen })}
-        />
-      </FormGridItem>
-    ));
-/** What is known of a record, field by field: nothing is drawn for what is not written. */
-const Facts = ({ of }: { readonly of: readonly Fact[] }): ReactElement => (
-  <FormGrid>{factCells(of)}</FormGrid>
+const isKnown = ([, value]: Known): boolean => value !== null && value !== "";
+const factsOf = (of: readonly Known[]): ReactElement[] =>
+  of.map(([label, value, onOpen]) => (
+    <Fact key={label} label={label} onOpen={onOpen} isOptional>
+      {value}
+    </Fact>
+  ));
+/** What is known of a record, fact by fact: nothing is drawn for what is not written. */
+const Facts = ({ of }: { readonly of: readonly Known[] }): ReactElement => (
+  <FactList>{factsOf(of)}</FactList>
 );
+
+type Movement = StatementRow & { readonly onOpen: (() => void) | undefined };
+/** The last movements, as Hesap says them; what was paid is below zero. */
+const MOVEMENT_COLUMNS: DataTableColumn<Movement>[] = [
+  {
+    key: "date",
+    label: "Tarih",
+    render: (row) => formatDate(row.date),
+  },
+  {
+    key: "type",
+    label: "Tür",
+    render: (row) => row.type,
+  },
+  {
+    key: "document",
+    label: "No",
+    className: "hd-service-nowrap",
+    render: (row) => (
+      <Reference text={row.document.label} onOpen={row.onOpen} />
+    ),
+  },
+  {
+    key: "description",
+    label: "Açıklama",
+    render: ({ description = "" }) => (
+      <OneLine text={description || null} all={description} />
+    ),
+  },
+  {
+    key: "amount",
+    label: "Tutar",
+    isMoney: true,
+    readOnly: "log",
+    render: ({ debit, credit }) => formatMoney(debit - credit),
+  },
+  {
+    key: "balance",
+    label: "Bakiye",
+    isNumeric: true,
+    readOnly: "computed",
+    render: (row) => formatBalance(row.balance),
+  },
+];
+/** The jobs and movements a customer's summary shows. */
+const LAST = 5;
 
 const isSameCharge = (one: Charge | null, other: Charge | null): boolean =>
   one?.amount === other?.amount &&
@@ -964,8 +1012,8 @@ const ChargeCard = ({
 /**
  * A customer (RecordPage): the cari kart (UX.md item 8, ux/oto-servis.md §1.2). Its state in the
  * header (borçlu, red when overdue; alacaklı; Borç yok), "Tahsil et" while it owes, else the
- * intake; Özet (Güncel borç and its split, the card), its objects, its work orders and Hesap (the
- * statement, each row its document, with Yazdır and Excel).
+ * intake; Özet (what an open account is made of, the card, the last jobs and movements), its
+ * objects, its work orders and Hesap (the statement, each row its document, with Yazdır and Excel).
  */
 const CustomerPage = ({
   id,
@@ -1035,7 +1083,7 @@ const CustomerPage = ({
   const saveDiscount = useDiscountSave(() => setRound((value) => value + 1));
   const orderColumns = useJobColumns({
     rows: load.data?.orders ?? [],
-    without: ["customer"],
+    without: ["customer", "phone"],
     onDiscount: saveDiscount,
   });
   const objectColumns = useObjectColumns({
@@ -1043,10 +1091,11 @@ const CustomerPage = ({
     save: saveObject,
     isOfOwner: true,
   });
-  const days = periodDays(range);
+  // The summary's are the last of all days.
+  const days = periodDays(tab === "account" ? range : EVERY_DAY);
   const statement = useLoad(
     () =>
-      tab === "account"
+      tab === "account" || tab === "summary"
         ? call<{ opening: number; rows: StatementLine[] }>(
             "billing.statement",
             {
@@ -1082,6 +1131,43 @@ const CustomerPage = ({
   };
   const status = useAccountStatus(balance);
   const owes = balance.balance > 0;
+  const lastOrders = (load.data?.orders ?? []).slice(0, LAST);
+  const objects = load.data?.objects ?? [];
+  const known: readonly Known[] = [
+    [
+      term(objects.length === 1 ? "object" : "object.plural"),
+      objects.length === 0
+        ? null
+        : objects.map((object, at) => (
+            <Fragment key={object.id}>
+              {at === 0 ? null : ", "}
+              <Reference
+                text={object.code || object.name}
+                onOpen={open("object", object.id)}
+              />
+            </Fragment>
+          )),
+    ],
+    [
+      "Son ödeme",
+      figures?.lastPayment == null ? null : paymentText(figures.lastPayment),
+    ],
+    [
+      "Toplam ciro",
+      (figures?.turnover ?? 0) === 0
+        ? null
+        : formatMoney(figures?.turnover ?? 0),
+    ],
+    ["Vergi ya da kimlik no", account?.tax_number ?? null],
+    ["Vergi dairesi", account?.tax_office ?? null],
+    [
+      "Adres",
+      [account?.address, account?.district, account?.city]
+        .filter(Boolean)
+        .join(", "),
+    ],
+    ["e-Fatura", account?.e_invoice === true ? "e-Fatura mükellefi" : null],
+  ];
   const intake = (): void =>
     navigation.navigate({ view: "intake", customer: id });
   // The next step when nothing is owed: the intake, else (a program without one) a new object.
@@ -1139,6 +1225,17 @@ const CustomerPage = ({
     credit: line.credit,
     balance: line.balance,
   });
+  // The newest first, as Hesap has them.
+  const lastLines = (statement.data?.rows ?? [])
+    .slice(-LAST)
+    .toReversed()
+    .map((line) => ({
+      ...rowOf(line),
+      onOpen:
+        line.document === "workOrder"
+          ? open("work-order", line.documentId)
+          : undefined,
+    }));
   return (
     <>
       <RecordPage
@@ -1209,54 +1306,48 @@ const CustomerPage = ({
             content:
               account === null ? null : (
                 <>
-                  <ContentCard title="Güncel borç" testId="customer-account">
-                    <AccountState balance={balance} />
-                  </ContentCard>
-                  <ContentCard title="Bilgiler">
-                    <Facts
-                      of={[
-                        ["Telefon", phoneText(account.phone)],
-                        [
-                          term("object.plural"),
-                          (figures?.codes ?? []).join(", "),
-                        ],
-                        [
-                          "Son ödeme",
-                          figures?.lastPayment == null
-                            ? ""
-                            : paymentText(figures.lastPayment),
-                        ],
-                        [
-                          "Toplam ciro",
-                          (figures?.turnover ?? 0) === 0
-                            ? ""
-                            : formatMoney(figures?.turnover ?? 0),
-                        ],
-                        ["Son iş", figures?.lastJob?.workAll ?? ""],
-                        [
-                          lastVisitLabel(profile.intake === undefined),
-                          figures?.lastJob == null
-                            ? ""
-                            : formatDate(figures.lastJob.day),
-                        ],
-                        ["E-posta", account.email ?? ""],
-                        ["Vergi ya da kimlik no", account.tax_number ?? ""],
-                        ["Vergi dairesi", account.tax_office ?? ""],
-                        [
-                          "Adres",
-                          [account.address, account.district, account.city]
-                            .filter(Boolean)
-                            .join(", "),
-                        ],
-                        [
-                          "e-Fatura",
-                          account.e_invoice === true
-                            ? "e-Fatura mükellefi"
-                            : "",
-                        ],
-                      ]}
-                    />
-                  </ContentCard>
+                  {/* A closed account is said in the header alone. */}
+                  {balance.balance === 0 &&
+                  balance.parts.length === 0 ? null : (
+                    <ContentCard title="Güncel borç" testId="customer-account">
+                      <AccountState balance={balance} />
+                    </ContentCard>
+                  )}
+                  {known.some(isKnown) ? (
+                    <ContentCard title="Bilgiler">
+                      <Facts of={known} />
+                    </ContentCard>
+                  ) : null}
+                  {lastOrders.length === 0 ? null : (
+                    <TableCard title="Son işler" testId="customer-last-jobs">
+                      <DataTable<WorkOrderRow>
+                        label="Son işler"
+                        rows={lastOrders}
+                        getRowKey={(row) => row.id}
+                        onRowActivate={(row) =>
+                          navigation.navigate({
+                            view: "work-order",
+                            id: row.id,
+                          })
+                        }
+                        columns={orderColumns}
+                      />
+                    </TableCard>
+                  )}
+                  {lastLines.length === 0 ? null : (
+                    <TableCard
+                      title="Son hesap hareketleri"
+                      testId="customer-last-movements"
+                    >
+                      <DataTable<Movement>
+                        label="Son hesap hareketleri"
+                        rows={lastLines}
+                        getRowKey={(row) => row.id}
+                        onRowActivate={(row) => row.document.onOpen?.()}
+                        columns={MOVEMENT_COLUMNS}
+                      />
+                    </TableCard>
+                  )}
                 </>
               ),
           },
@@ -1721,51 +1812,48 @@ const ObjectPage = ({
             label: "Özet",
             content:
               object === null ? null : (
-                <FormGrid>
-                  {factCells([
-                    [
-                      device.data?.type.identityLabel ?? identity.codeLabel,
-                      object.code,
-                    ],
-                    [objectNameLabel(identity.isVehicle), object.name],
-                    ["Müşteri", object.owner, open("customer", object.ownerId)],
-                    [
-                      lastVisitLabel(profile.intake === undefined),
-                      dayOf(object.lastVisit),
-                    ],
-                    ...(isVehicle && own !== null
-                      ? ([
-                          ["Model yılı", own.model_year?.toString() ?? ""],
-                          ["Renk", own.color ?? ""],
-                          ["Şasi no", own.vin ?? ""],
-                          ["Muayene bitişi", dayOf(own.inspection_due_on)],
-                          [
-                            "Trafik sigortası bitişi",
-                            dayOf(own.traffic_insurance_ends_on),
-                          ],
-                          ["Kasko bitişi", dayOf(own.casco_ends_on)],
-                        ] as const)
-                      : []),
-                    ...(device.data === null
-                      ? []
-                      : ([
-                          ["Tür", device.data.type.name],
-                          ["Kurulum tarihi", dayOf(device.data.inServiceOn)],
-                          ["Garanti bitişi", dayOf(device.data.warrantyEndsOn)],
-                        ] as const)),
-                  ])}
-                  {profile.qualityClasses === true ? (
-                    <SupportPeriodFields object={object.id} />
-                  ) : null}
-                  {device.data === null ? null : (
-                    <DeviceFields device={device.data} />
-                  )}
+                <>
+                  <FactList>
+                    {/* Its code, its name and its owner are the header's. */}
+                    <Fact label={lastVisitLabel(profile.intake === undefined)}>
+                      {dayOf(object.lastVisit)}
+                    </Fact>
+                    {factsOf([
+                      ...(isVehicle && own !== null
+                        ? ([
+                            ["Model yılı", own.model_year?.toString() ?? ""],
+                            ["Renk", own.color ?? ""],
+                            ["Şasi no", own.vin ?? ""],
+                            ["Muayene bitişi", dayOf(own.inspection_due_on)],
+                            [
+                              "Trafik sigortası bitişi",
+                              dayOf(own.traffic_insurance_ends_on),
+                            ],
+                            ["Kasko bitişi", dayOf(own.casco_ends_on)],
+                          ] as const)
+                        : []),
+                      ...(device.data === null
+                        ? []
+                        : ([
+                            ["Tür", device.data.type.name],
+                            ["Kurulum tarihi", dayOf(device.data.inServiceOn)],
+                            [
+                              "Garanti bitişi",
+                              dayOf(device.data.warrantyEndsOn),
+                            ],
+                          ] as const)),
+                    ])}
+                    {profile.qualityClasses === true ? (
+                      <SupportPeriodFacts object={object.id} />
+                    ) : null}
+                    {device.data === null ? null : (
+                      <DeviceFacts device={device.data} />
+                    )}
+                  </FactList>
                   {hasMaintenance ? (
-                    <FormGridItem span={12}>
-                      <VehicleMaintenance object={object.id} />
-                    </FormGridItem>
+                    <VehicleMaintenance object={object.id} />
                   ) : null}
-                </FormGrid>
+                </>
               ),
           },
           // A device's measurements over its visits (its type's forms).
