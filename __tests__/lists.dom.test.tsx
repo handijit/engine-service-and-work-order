@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CustomersPage } from "../lib/react/pages/customers";
+import { DeviceFacts } from "../lib/react/pages/devices";
 import { TodayPage } from "../lib/react/pages/today";
 import { WorkOrdersPage } from "../lib/react/pages/work-orders";
 import { releaseClock, setClock } from "./support/clock";
@@ -228,3 +229,27 @@ it(
   },
   SLOW
 );
+
+describe("a device's own fields on its page", () => {
+  it("are told where they are written, and left out where they are not", () => {
+    const field = (key: string, label: string) => ({
+      key,
+      label,
+      type: "text",
+      choices: [],
+      decimals: 0,
+    });
+    render(
+      <DeviceFacts
+        device={
+          {
+            type: { fields: [field("fuel", "Yakıt"), field("size", "Tip")] },
+            custom: { fuel: "Doğalgaz", size: "" },
+          } as never
+        }
+      />
+    );
+    expect(screen.getByText("Doğalgaz")).toBeDefined();
+    expect(screen.queryByText("Tip")).toBeNull();
+  });
+});

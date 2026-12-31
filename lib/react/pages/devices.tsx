@@ -89,14 +89,16 @@ const valueText = (field: DeviceField, value: unknown): string => {
   return String(value);
 };
 
-/** The device's own fields on its page's Özet, each a fact. */
+/** The device's own fields on its page's Özet, each a fact; one not written is left out. */
 const DeviceFacts = ({ device }: { readonly device: Device }): ReactElement => (
   <>
-    {device.type.fields.map((field) => (
-      <Fact key={field.key} label={field.label}>
-        {valueText(field, device.custom[field.key])}
-      </Fact>
-    ))}
+    {device.type.fields
+      .filter((field) => (device.custom[field.key] ?? "") !== "")
+      .map((field) => (
+        <Fact key={field.key} label={field.label}>
+          {valueText(field, device.custom[field.key])}
+        </Fact>
+      ))}
   </>
 );
 
