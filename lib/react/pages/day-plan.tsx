@@ -404,6 +404,8 @@ const DayPlanPage = ({
                     type="date"
                     value={day}
                     onChange={(event) => {
+                      // A day left half typed is none: the list stays the last whole one's.
+                      if (event.target.value === "") return;
                       setDay(event.target.value);
                       setEntries({});
                     }}

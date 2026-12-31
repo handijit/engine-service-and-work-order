@@ -541,6 +541,49 @@ describe("Saha dönüşü", () => {
   );
 });
 
+describe("a day left half typed, which its field tells as none", () => {
+  const setDay = async (field: HTMLElement, value: string): Promise<void> => {
+    fireEvent.change(field, { target: { value } });
+    await rest();
+  };
+
+  it(
+    "leaves a contract's end as it was, and a whole one moves it",
+    async () => {
+      await show(<ContractDialog onClose={vi.fn()} onSaved={vi.fn()} />);
+      const start = within(dialog()).getByLabelText(/^Başlangıç/u);
+      const end = within(dialog()).getByLabelText<HTMLInputElement>(/^Bitiş/u);
+      expect(end.value).toBe("2027-12-13");
+      const thrown: unknown[] = [];
+      const hear = (event: ErrorEvent): void => {
+        thrown.push(event.message);
+        event.preventDefault();
+      };
+      window.addEventListener("error", hear);
+      await setDay(start, "");
+      window.removeEventListener("error", hear);
+      expect(thrown).toEqual([]);
+      expect(end.value).toBe("2027-12-13");
+      await setDay(start, "2027-01-01");
+      expect(end.value).toBe("2027-12-31");
+    },
+    SLOW
+  );
+
+  it(
+    "keeps the list of the day that was read",
+    async () => {
+      await show(<DayPlanPage tab="return" />);
+      await rest();
+      await setDay(screen.getByLabelText("Gün"), "");
+      expect(sent("field.day").filter(({ day }) => day === "")).toEqual([]);
+      await setDay(screen.getByLabelText("Gün"), "2026-12-15");
+      expect(sent("field.day").at(-1)).toMatchObject({ day: "2026-12-15" });
+    },
+    SLOW
+  );
+});
+
 describe("Ayarlar", () => {
   it(
     "saves no company over one that could not be read",

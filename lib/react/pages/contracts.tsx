@@ -557,7 +557,9 @@ const ContractDialog = ({
                 value={startsOn}
                 onChange={(event) => {
                   setStartsOn(event.target.value);
-                  setEndsOn(yearAfter(event.target.value));
+                  // A day left half typed is none: the end waits for a whole one.
+                  if (event.target.value !== "")
+                    setEndsOn(yearAfter(event.target.value));
                 }}
               />
             )}

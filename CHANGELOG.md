@@ -54,6 +54,7 @@ All notable changes to this package are documented here. The format follows
   appointments, the search, the till and the prim name it so too.
 - A call's waiting time is told as it is now, in the list too.
 - A customer's own jobs say more of what was done: the names' column is not there, its room is.
+- A date left half typed changes nothing by itself: a new contract keeps its end, Saha dönüşü its day.
 - Gün sonu says the staff's money and the expenses once, in "Masraflar"; the line "Personel ve giderler" is gone.
 - The list of reports says each in a few words (`SectorReport.summary`, else the description's first ones), the rest on
   the report's page. "Ürün ve işçilik bazında ciro" is "İşçilik ve parça cirosu", the tyre sets' report "Lastik takımları ve raflar", the long stock report "Stok düzeltmeleri
