@@ -482,9 +482,9 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-field hd-field--2"><div class="hd-field__label">Kalite</div><div class="hd-field__value">{{repair.className}}</div></div>
 <div class="hd-field hd-field--2"><div class="hd-field__label">Destek (gün)</div><div class="hd-field__value">{{repair.supportDays | default:"–"}}</div></div>{{/if}}</div>{{/if}}
 {{#if hasLabour}}${workTable("HİZMETLER VE İŞÇİLİK", "Yapılan iş", ["services", "labours"])}{{else}}{{#if hasServices}}${workTable("HİZMETLER", "Hizmet", ["services"])}{{/if}}{{/if}}
-{{#if hasParts}}<div class="hd-section">DEĞİŞEN PARÇALAR</div>
+{{#if hasParts}}<div class="hd-section">DEĞİŞEN {{terms.parts | upper}}</div>
 <table class="hd-table">
-<thead><tr><th>Parça</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}{{#if showSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if showPrice}}<th class="num">Fiyat</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
+<thead><tr><th>{{terms.part}}</th><th class="num">Miktar</th>{{#if showQuality}}<th>Kalite</th>{{/if}}{{#if showSupport}}<th class="num">Destek (gün)</th>{{/if}}{{#if showPrice}}<th class="num">Fiyat</th>{{/if}}{{#if amounts}}<th class="num">Tutar</th>{{/if}}</tr></thead>
 <tbody>
 {{#each parts as part}}
 <tr><td>{{part.description}}</td><td class="num">{{part.quantity | quantity:2}}</td>{{#if showQuality}}<td>{{part.className | default:"–"}}</td>{{/if}}{{#if showSupport}}<td class="num">{{part.supportDays | default:"–"}}</td>{{/if}}{{#if showPrice}}<td class="num">{{part.unitPrice | price}}</td>{{/if}}{{#if amounts}}<td class="num">{{part.net | money}}</td>{{/if}}</tr>
@@ -494,7 +494,7 @@ ${customerBoxes(ISSUED_BOX + ADDRESS_BOX, SLIP_OBJECT, "Kabul tarihi", ALONE)}
 <div class="hd-total-block">
 <div class="hd-section">TUTAR</div>
 <table class="hd-totals">
-{{#if amounts}}{{#if amounts.parts}}<tr><td>Parçalar</td><td class="num">{{amounts.parts | money}}</td></tr>{{/if}}
+{{#if amounts}}{{#if amounts.parts}}<tr><td>{{terms.parts}}</td><td class="num">{{amounts.parts | money}}</td></tr>{{/if}}
 {{#if amounts.services}}<tr><td>Hizmetler</td><td class="num">{{amounts.services | money}}</td></tr>{{/if}}
 {{#if amounts.labour}}<tr><td>İşçilik</td><td class="num">{{amounts.labour | money}}</td></tr>{{/if}}{{/if}}
 ${JOB_TOTAL}
@@ -543,7 +543,7 @@ ${customerBoxes(ADDRESS_BOX)}
 {{#if hasTexts}}<div class="hd-section">TESPİT VE YAPILAN İŞLER</div>
 <div class="hd-boxes">${JOB_TEXTS}
 </div>{{/if}}
-<div class="hd-section">PARÇA, HİZMET VE İŞÇİLİK</div>
+<div class="hd-section">{{terms.part | upper}}, HİZMET VE İŞÇİLİK</div>
 <table class="hd-table">
 <thead><tr><th>Kalem</th><th class="num">Miktar</th><th class="num">Fiyat</th><th class="num">Tutar</th></tr></thead>
 <tbody>

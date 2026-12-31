@@ -100,9 +100,9 @@ const HOME_TILES: Readonly<
   // The jobs waiting for a part: the list opens with the waiting ones only.
   parts: {
     source: "counts",
-    tile: ({ data, navigate }) => ({
+    tile: ({ data, navigate, term }) => ({
       id: "awaiting-parts",
-      label: "Parça bekleyen",
+      label: term("part.waiters"),
       count: countOf(data.counts, WAITING_STATES),
       tone: "warning",
       onOpen: () =>
@@ -166,12 +166,12 @@ const HOME_TILES: Readonly<
   // The parts under their least stock, as the list it opens reads them.
   "low-stock": {
     source: "low",
-    tile: ({ data, navigate }) =>
+    tile: ({ data, navigate, term }) =>
       data.low === null
         ? null
         : {
             id: "low-stock",
-            label: "Azalan parça",
+            label: term("part.low"),
             count: data.low,
             tone: data.low > 0 ? "warning" : "success",
             onOpen: () =>

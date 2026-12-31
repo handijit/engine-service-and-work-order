@@ -127,8 +127,8 @@ const partsOperations = (world: ServiceWorld): ModuleOps => {
       module: "parts",
       place: "figure",
       order: 40,
-      title: "Parça bekleyen",
-      description: "Sipariş edilecek ya da yolda olan parçalar",
+      title: world.term("part.waiters"),
+      description: "Sipariş edilecek ya da yolda olanlar",
       restricted: "service.parts.read",
       kind: "value",
       source: `SELECT COUNT(*) AS count FROM service_part_wait

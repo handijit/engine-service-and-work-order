@@ -98,6 +98,7 @@ import {
   localized,
   OBJECT,
   OBJECT_CODE,
+  PART,
   reportWords,
   WORK_ORDER,
 } from "./reports";
@@ -291,7 +292,7 @@ const PERIOD_REPORT = defineReport({
       kind: "money",
       total: "sum",
     },
-    { key: "part_net", label: "Parça", kind: "money", total: "sum" },
+    { key: "part_net", label: PART, kind: "money", total: "sum" },
     { key: "net", label: "KDV hariç", kind: "money", total: "sum" },
     { key: "vat", label: "KDV", kind: "money", total: "sum" },
     { key: "gross", label: "Toplam", kind: "money", total: "sum" },

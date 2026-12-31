@@ -34,7 +34,7 @@ const FIELD_FORM_TEMPLATE: TemplateDefinition = Object.freeze({
 </div>
 <div class="hd-section">YERİNDE YAPILAN İŞLER</div>
 <div class="hd-lines"></div>
-<div class="hd-section">DEĞİŞEN PARÇALAR, BAŞLANGIÇ VE BİTİŞ SAATİ, TAHSİL EDİLEN</div>
+<div class="hd-section">DEĞİŞEN {{terms.parts | upper}}, BAŞLANGIÇ VE BİTİŞ SAATİ, TAHSİL EDİLEN</div>
 <div class="hd-lines"></div>
 {{> footer}}`,
 });

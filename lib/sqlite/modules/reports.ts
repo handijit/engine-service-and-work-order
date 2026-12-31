@@ -42,6 +42,7 @@ import {
   toReportDocument,
 } from "@handijitcom/report/print";
 import { readReport, runReport } from "@handijitcom/report/sqlite";
+import type { TextRef } from "@handijitcom/engine-kit";
 import { z } from "zod";
 
 import { OBJECT_NAME_SQL } from "../object-name";
@@ -79,14 +80,25 @@ const WORK_ORDERS_LOWER = "{workOrder.plural.lower}";
 const WORK_ORDER_DAT = "{workOrder.dat}";
 const WORK_ORDER_DAT_HEAD = "{workOrder.dat.head}";
 const CUSTODY_PLURAL = "{custody.plural}";
-const labelSql = (
-  column: string,
-  options: readonly { value: string; label: string }[]
-): string =>
+/** The part in the sector's word: "Parça", a tyre hotel's "Ürün". */
+const PART = "{part}";
+const PART_LOWER = "{part.lower}";
+const PART_ABL = "{part.abl}";
+const PART_GEN = "{part.gen}";
+const PARTS_LOWER = "{part.plural.lower}";
+const PART_WAITERS = "{partWait.plural}";
+/** The terms the choices name themselves by, each marked by its key. */
+const CHOICE_TERMS = ["part", "part.waiting", "workOrder.inProgress"] as const;
+const markOf = (key: string): string => `{${key}}`;
+const wordOf = (label: TextRef): string =>
+  typeof label === "string" ? label : markOf(label.term);
+
+type ChoiceOptions = readonly { value: string; label: TextRef }[];
+const labelSql = (column: string, options: ChoiceOptions): string =>
   `CASE ${column} ${options
     .map(
       ({ value, label }) =>
-        `WHEN '${value}' THEN '${label.replace(/'/g, "''")}'`
+        `WHEN '${value}' THEN '${wordOf(label).replace(/'/g, "''")}'`
     )
     .join(" ")} ELSE ${column} END`;
 
@@ -115,7 +127,10 @@ const CASH_KIND_OPTIONS = [
 const STOCK_ROW_OPTIONS = [
   { value: "correction", label: "Stok düzeltmesi" },
   { value: "negative", label: "Eksiye düşen stok" },
-  { value: "usage", label: `Eksik parçanın kullanıldığı ${WORK_ORDER_LOWER}` },
+  {
+    value: "usage",
+    label: `Eksik ${PART_GEN} kullanıldığı ${WORK_ORDER_LOWER}`,
+  },
 ] as const;
 
 /** A tyre set's seasons as the reports name them. */
@@ -209,13 +224,16 @@ const choice = (
   key: string,
   label: string,
   column: string,
-  options: readonly { value: string; label: string }[]
+  options: ChoiceOptions
 ): ReportFilter => ({
   key,
   label,
   type: "choice",
   column,
-  options: options.map(({ value, label: text }) => ({ value, label: text })),
+  options: options.map(({ value, label: text }) => ({
+    value,
+    label: wordOf(text),
+  })),
 });
 
 /** The resource filter's SQL over a work order alias, with its two parameters. */
@@ -385,6 +403,14 @@ const reportWords = (world: ServiceWorld): Readonly<Record<string, string>> => {
       .charAt(0)
       .toLocaleUpperCase("tr")}${world.term("workOrder.dat").slice(1)}`,
     [CUSTODY_PLURAL]: world.term("custody.plural"),
+    [PART_LOWER]: world.term("part").toLocaleLowerCase("tr"),
+    [PART_ABL]: world.term("part.abl"),
+    [PART_GEN]: world.term("part.gen"),
+    [PARTS_LOWER]: world.term("part.plural").toLocaleLowerCase("tr"),
+    [PART_WAITERS]: world.term("partWait.plural"),
+    ...Object.fromEntries(
+      CHOICE_TERMS.map((key) => [markOf(key), world.term(key)])
+    ),
   };
 };
 
@@ -572,7 +598,7 @@ const serviceReports = ({
         const resource = resourceOf(values);
         return {
           sql: `SELECT w.id AS id, ${ORDER_COLUMNS}, w.opened_on AS opened_on, w.status AS status,
-              ${orderStatusSql("w.status", "t.workshop")} AS status_label,
+              ${orderStatusSql("w.status", "t.workshop", markOf)} AS status_label,
               CAST(julianday(?) - julianday(w.opened_on) AS INTEGER) AS waiting_days,
               COALESCE(tot.gross, 0) AS gross, w.currency AS currency, 1 AS count
             FROM workorder_work_order w ${ORDER_JOINS}
@@ -610,9 +636,8 @@ const serviceReports = ({
       sort: { key: "waiting_days", direction: "desc" },
     }),
     report("parts", "R04", {
-      title: "Parça bekleyenler ve bekleme süresi",
-      description:
-        "Sipariş edilen ya da beklenen parçalar, tedarikçi, beklenen gün ve geçen süre.",
+      title: `${PART_WAITERS} ve bekleme süresi`,
+      description: `Sipariş edilen ya da beklenen ${PARTS_LOWER}, tedarikçi, beklenen gün ve geçen süre.`,
       keywords: "tedarikçi sipariş",
       source: (values) => {
         const resource = resourceOf(values);
@@ -632,8 +657,8 @@ const serviceReports = ({
               JOIN workorder_work_order w ON w.id = l.work_order_id ${ORDER_JOINS}
               LEFT JOIN party_account s ON s.id = pw.supplier_account_id
               WHERE pw.deleted_at IS NULL AND ${resource.sql}
-              -- "Parça bekliyor" said of a job whose part nobody wrote.
-              UNION ALL SELECT w.id, ${ORDER_COLUMNS}, 'Parçası yazılmamış', '', '',
+              -- The mark put on a job whose part nobody wrote.
+              UNION ALL SELECT w.id, ${ORDER_COLUMNS}, '${PART} yazılmamış', '', '',
                 'to_order', ${labelSql("'to_order'", PART_WAIT_STATUS_OPTIONS)}, '',
                 (SELECT service_day(MAX(x.occurred_at)) FROM workflow_transition x
                   WHERE x.subject_type = '${WORK_ORDER_TYPE}' AND x.subject_id = w.id
@@ -654,7 +679,7 @@ const serviceReports = ({
       columns: [
         code("code", WORK_ORDER),
         code("object", OBJECT_CODE),
-        text("part", "Parça", 32),
+        text("part", PART, 32),
         text("supplier", "Tedarikçi", 24),
         text("status_label", "Durum"),
         day("since", "Bekleme başladı"),
@@ -885,7 +910,7 @@ const serviceReports = ({
     }),
     report("workorder", "R16", {
       title: `${WORK_ORDER} kârlılığı`,
-      description: `Tamamlanan işlerde işçilik ve parçadan alınan, parçanın maliyeti ve size kalan (KDV'siz).${REOPENED_NOTE}`,
+      description: `Tamamlanan işlerde işçilik ve ${PART_ABL} alınan, ${PART_GEN} maliyeti ve size kalan (KDV'siz).${REOPENED_NOTE}`,
       keywords: "kâr maliyet marj",
       source: (values) => {
         const resource = finishResourceOf(values);
@@ -905,7 +930,7 @@ const serviceReports = ({
         ...ORDER_VIEW,
         day("completed_on", "Tamamlanma"),
         money("labour_net", "Hizmet ve işçilik"),
-        money("part_net", "Parça"),
+        money("part_net", PART),
         money("net", "Tutar (KDV hariç)"),
         money("cost", "Maliyet"),
         money("margin", "Kalan"),
@@ -1333,8 +1358,7 @@ const serviceReports = ({
     }),
     report("billing", "R33", {
       title: "Hizmet ve ürün bazında ciro",
-      description:
-        "Kesilen faturalarda hangi hizmet ve parçadan ne kadar satıldığı (KDV'siz). Sonradan iptal edilen fatura, iptal edildiği günün toplamından düşülür.",
+      description: `Kesilen faturalarda hangi hizmet ve ${PART_ABL} ne kadar satıldığı (KDV'siz). Sonradan iptal edilen fatura, iptal edildiği günün toplamından düşülür.`,
       keywords: "ciro satış hizmet ürün",
       source: `SELECT l.id || CASE WHEN e.step = 1 THEN '' ELSE ':iptal' END AS id, e.day AS day,
           COALESCE(d.number, '') || CASE WHEN e.step = 1 THEN '' ELSE ' (iptal)' END AS number,
@@ -1386,7 +1410,7 @@ const serviceReports = ({
       sort: { key: "day", direction: "desc" },
     }),
     report("parts", "R37", {
-      title: `Stok düzeltmesi, eksi stok ve eksik parçayla ${WORK_ORDERS_LOWER}`,
+      title: `Stok düzeltmesi, eksi stok ve eksik ${PART_LOWER} kullanılan ${WORK_ORDERS_LOWER}`,
       description: `Dönemin stok düzeltmeleri; şu an eksiye düşmüş kalemler ve bu kalemlerin çıktığı ${WORK_ORDERS_LOWER}. Sonradan geri alınan düzeltme kendi gününde kalır, geri alındığı gün toplamdan düşülür.`,
       keywords: "düzeltme sayım eksi stok eksik parça",
       source: `SELECT 'c:' || m.id AS id, 'correction' AS kind,
@@ -1425,7 +1449,7 @@ const serviceReports = ({
         text("kind_label", "Tür"),
         day("day", "Gün"),
         code("product_code", "Kod"),
-        text("product", "Parça", 32),
+        text("product", PART, 32),
         text("warehouse", "Depo"),
         {
           key: "quantity",
@@ -1998,6 +2022,7 @@ export {
   localized,
   OBJECT,
   OBJECT_CODE,
+  PART,
   reportOperations,
   reportWords,
   serviceReports,

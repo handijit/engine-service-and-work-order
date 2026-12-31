@@ -3,7 +3,7 @@ import {
   createSettingStore,
   settingsOps,
 } from "@handijitcom/engine-kit/sqlite";
-import { SERVICE_TERMS } from "@handijitcom/engine-service-and-work-order";
+import { programTerms } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
 import type { EarlierFile } from "../earlier-file";
@@ -38,7 +38,7 @@ const coreOperations = (
     // Ayarlar › Firma's bank accounts are checked by the package.
     ...settingsOps(world, {
       settings,
-      terms: { ...SERVICE_TERMS, ...options.terms },
+      terms: programTerms(options.terms),
     }),
     ...operationTable(world, "core", {
       "core.earlierFile": operation({

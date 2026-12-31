@@ -3,11 +3,13 @@ import { createStore } from "@handijitcom/data/sqlite";
 import { STOCKLESS_KINDS } from "@handijitcom/domain-product";
 import { systemUnitId } from "@handijitcom/domain-product/sqlite";
 import { ENGINE_KIT_TEXTS } from "@handijitcom/engine-kit";
+import type { RecordImportRequest } from "@handijitcom/engine-kit";
 import type { ProductDetail } from "@handijitcom/domain-product";
 import {
   BRAND,
   FAULT_CODE,
   PRODUCT,
+  SERVICE_TERMS,
   serviceError,
 } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
@@ -454,6 +456,27 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
     const raw = brands.get(id);
     return raw === undefined ? null : brandRow(raw);
   };
+  // A file exported while the kind was always "Parça" reads back in a program with its own word.
+  const ownWords = (input: unknown): unknown => {
+    const request = input as RecordImportRequest;
+    const { kind } = request.mapping;
+    return {
+      ...request,
+      rows: request.rows.map((row) =>
+        row.map((cell, at) =>
+          at === kind && cell === SERVICE_TERMS.part ? "stock" : cell
+        )
+      ),
+    };
+  };
+  const importOps = Object.fromEntries(
+    ["import-preview", "import-commit"].map((step) => {
+      const channel = `catalog.product:${step}`;
+      const run = productOps[channel] as (input: unknown) => unknown;
+      return [channel, (input: unknown) => run(ownWords(input))];
+    })
+  );
+
   const brandOps = world.bridge(BRAND, {
     list: ({ search, filters, offset, limit }) => {
       const page = readPage<Raw>(db, {
@@ -608,7 +631,13 @@ const catalogOperations = (world: ServiceWorld): ModuleOps => {
     }),
   });
 
-  return { ...productOps, ...brandOps, ...faultOps, ...handwritten };
+  return {
+    ...productOps,
+    ...importOps,
+    ...brandOps,
+    ...faultOps,
+    ...handwritten,
+  };
 };
 
 export { catalogOperations };

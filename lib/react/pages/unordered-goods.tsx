@@ -60,7 +60,7 @@ const CardField = ({
   readonly onChange: (card: Card | null) => void;
   readonly "aria-invalid": boolean;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, head, lower, term } = useService();
   const [found, setFound] = useState<readonly Card[]>([]);
   const asking = useSearch<Page<Card>>();
   const search = (text: string): void =>
@@ -90,7 +90,7 @@ const CardField = ({
     <Combobox<string>
       id={id}
       aria-invalid={isInvalid}
-      label="Parça"
+      label={term("part")}
       options={cards.map((each) => ({
         value: each.id,
         label: each.name,
@@ -104,9 +104,9 @@ const CardField = ({
       isLoading={asking.isLoading}
       onCreate={(text) => void create(text)}
       labels={{
-        placeholder: "Parçanın adını yazın",
+        placeholder: `${head("part.gen")} adını yazın`,
         emptyMessage: "Bulunamadı.",
-        create: (text) => `Yeni parça: ${text}`,
+        create: (text) => `Yeni ${lower("part")}: ${text}`,
       }}
     />
   );
@@ -123,7 +123,7 @@ const UnorderedGoodsDialog = ({
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, lower, term } = useService();
   const [supplier, setSupplier] = useState<string | null>(null);
   const [rows, setRows] = useState<readonly Row[]>([emptyRow(0)]);
   const [document, setDocument] = useState("");
@@ -165,7 +165,7 @@ const UnorderedGoodsDialog = ({
           ? {}
           : { supplierDocument: document.trim() }),
       });
-      toast.success("Gelen parçalar stoğa eklendi.");
+      toast.success(`Gelen ${lower("part.plural")} stoğa eklendi.`);
       onSaved();
     } catch (cause) {
       setError(sayError(cause));
@@ -176,7 +176,7 @@ const UnorderedGoodsDialog = ({
     <WriteFormDialog
       isOpen
       onClose={onClose}
-      title="Gelen parçayı yaz"
+      title={`Gelen ${lower("part.acc")} yaz`}
       submitLabel="Stoğa ekle"
       onSubmit={submit}
       isSubmitting={isSaving}
@@ -221,11 +221,11 @@ const UnorderedGoodsDialog = ({
           <Fragment key={row.key}>
             <FormGridItem span={6}>
               <Field
-                label="Parça"
+                label={term("part")}
                 isRequired={index === 0}
                 error={
                   isAsked && index === 0 && row.card === null
-                    ? "Gelen parçayı seçin ya da adını yazın."
+                    ? `Gelen ${lower("part.acc")} seçin ya da adını yazın.`
                     : undefined
                 }
               >
@@ -313,7 +313,7 @@ const UnorderedGoodsDialog = ({
               setRows((all) => [...all, emptyRow((all.at(-1) as Row).key + 1)])
             }
           >
-            Bir parça daha
+            {`Bir ${lower("part")} daha`}
           </Button>
         </FormGridItem>
         <FormGridItem span={12}>

@@ -188,6 +188,8 @@ export type { ServiceNavItem, ServiceTourStop } from "./shared/shell";
 export { SERVICE_NAV, SERVICE_TOUR, serviceShell } from "./shared/shell";
 export {
   assertSectorTerms,
+  atHead,
+  programTerms,
   SERVICE_TERMS,
   TERM_FORMS,
   termGaps,

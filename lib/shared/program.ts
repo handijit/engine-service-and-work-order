@@ -6,6 +6,7 @@
  * switches (7.0): the profile decides at build time what the program has.
  */
 import { FIELD_STATUS_LABELS, READY_LABEL } from "./records/workorder";
+import { SERVICE_TERMS } from "./terms";
 
 /** A work item of the sidebar (Bugün first, Raporlar last; Ayarlar and Yardım are the frame's). */
 type ServiceMenuId =
@@ -381,13 +382,22 @@ const tone =
 const workOrderStatusOf = tone({
   open: { label: "Açık", tone: "info" },
   in_progress: { label: "Onarımda", tone: "info" },
-  awaiting_parts: { label: "Parça bekliyor", tone: "warning" },
+  awaiting_parts: {
+    label: SERVICE_TERMS["part.waiting"] as string,
+    tone: "warning",
+  },
   at_external_service: { label: "Dış serviste", tone: "warning" },
   completed: { label: READY_LABEL, tone: "success" },
   delivered: { label: "Teslim edildi", tone: "success" },
   closed: { label: "Teslim edildi", tone: "success" },
   cancelled: { label: "İptal", tone: "neutral" },
 });
+
+/** The statuses said in the sector's words. */
+const STATUS_TERMS: Readonly<Record<string, string>> = {
+  in_progress: "workOrder.inProgress",
+  awaiting_parts: "part.waiting",
+};
 
 /**
  * A work order's status as a screen shows it: a field job is open until it is over ("Açık",
@@ -402,8 +412,9 @@ const workOrderStatus = (
   const status = workOrderStatusOf(value);
   const field = flow === "field" ? FIELD_STATUS_LABELS[value ?? ""] : undefined;
   if (field !== undefined) return { ...status, label: field };
-  return value === "in_progress" && words !== undefined
-    ? { ...status, label: words("workOrder.inProgress") }
+  const term = STATUS_TERMS[value ?? ""];
+  return term !== undefined && words !== undefined
+    ? { ...status, label: words(term) }
     : status;
 };
 

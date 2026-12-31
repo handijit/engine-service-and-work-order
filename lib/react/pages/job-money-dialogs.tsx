@@ -132,7 +132,7 @@ const CancelJobDialog = ({
       isOpen
       onClose={onClose}
       title={`${term("workOrder")} iptal edilsin mi?`}
-      description="Parçalar stoka döner, borcu silinir. İptali sonra geri alabilirsiniz."
+      description={`${term("part.plural")} stoka döner, borcu silinir. İptali sonra geri alabilirsiniz.`}
       submitLabel="İptal et"
       cancelLabel="Vazgeç"
       onSubmit={submit}

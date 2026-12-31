@@ -569,7 +569,7 @@ const QuoteLineDialog = ({
                   label="Tür"
                   options={[
                     { value: "labour", label: "Hizmet ya da işçilik" },
-                    { value: "part", label: "Parça" },
+                    { value: "part", label: term("part") },
                   ]}
                   value={kind}
                   onChange={(value) => {
@@ -1489,7 +1489,7 @@ const QuotePage = ({
             label: "Tür",
             render: (row) =>
               row.kind === "part"
-                ? "Parça"
+                ? term("part")
                 : row.product === null
                   ? "İşçilik"
                   : "Hizmet",

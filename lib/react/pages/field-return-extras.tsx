@@ -20,7 +20,7 @@ const FieldReturnExtras = ({
   /** Told that the job has its measurement, one written before among them; the same between draws. */
   readonly onMeasured: (workOrder: string) => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, term } = useService();
   const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<"measure" | "part" | null>(null);
   const load = useLoad(
@@ -52,7 +52,7 @@ const FieldReturnExtras = ({
         variant={UIVariant.SECONDARY}
         onClick={() => setDialog("part")}
       >
-        Parça
+        {term("part")}
       </Button>
       {dialog === "measure" && first !== undefined && !load.isLoading ? (
         <MeasurementDialog

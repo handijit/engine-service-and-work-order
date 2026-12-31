@@ -899,7 +899,7 @@ const createServiceWorld = (
           statuses: WORK_ORDER_STATES,
         },
         "parts.wait.changed": {
-          label: "Parça beklemesi değişti",
+          label: term("partWait.changed"),
           subjectType: "service.part_wait",
           statuses: PART_WAIT_STATUS_OPTIONS.map((option) => option.value),
         },

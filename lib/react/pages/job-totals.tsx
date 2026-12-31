@@ -32,7 +32,7 @@ const JobTotals = ({
   readonly isCancelled: boolean;
   readonly rootRef: RefObject<HTMLDivElement | null>;
 }): ReactElement | null => {
-  const { ask } = useService();
+  const { ask, term } = useService();
   const { data, parts, services, labour, write } = work;
   const typed = useTyped<Discount | null>(
     data?.discount ?? null,
@@ -45,12 +45,12 @@ const JobTotals = ({
   if (data === null) return null;
   const { amount, money, isVatIncluded } = data;
   if (amount.before === 0 && amount.discount === 0) return null;
-  const row = (term: string, kurus: number): TotalsListItem => ({
-    term,
+  const row = (name: string, kurus: number): TotalsListItem => ({
+    term: name,
     description: formatMoney(kurus),
   });
   const kinds = [
-    { term: "Parçalar", lines: parts, typing: work.typed.parts },
+    { term: term("part.plural"), lines: parts, typing: work.typed.parts },
     { term: "Hizmetler", lines: services, typing: work.typed.services },
     {
       term: "İşçilik",
@@ -58,8 +58,8 @@ const JobTotals = ({
       typing: work.typed.labour,
     },
   ]
-    .map(({ term, lines, typing }) => ({
-      term,
+    .map(({ lines, typing, ...kind }) => ({
+      ...kind,
       sum: lines.reduce((sum, line) => sum + line.net, typing),
     }))
     .filter(({ sum }) => sum !== 0);

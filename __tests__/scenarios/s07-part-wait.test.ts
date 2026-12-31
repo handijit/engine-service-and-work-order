@@ -252,7 +252,7 @@ describe("S07: a part waits, is ordered and arrives", () => {
       expect(reportRows(world, "R04")).toMatchObject([
         {
           code: order.code,
-          part: "Parçası yazılmamış",
+          part: "Parça yazılmamış",
           status_label: "Sipariş edilecek",
           since: "2026-11-12",
           waited_days: 0,

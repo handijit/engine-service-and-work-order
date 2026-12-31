@@ -35,7 +35,7 @@ const SERVICE_NAV: readonly NavGroupLike<ServiceNavItem>[] = Object.freeze([
       { id: "day-plan", label: "Gün planı", module: "planning" },
       {
         id: "parts-waiting",
-        label: "Parça bekleyenler",
+        label: SERVICE_TERMS["partWait.plural"] as string,
         module: "parts",
         term: "partWait.plural",
       },
@@ -152,7 +152,7 @@ const SERVICE_TOUR: readonly ServiceTourStop[] = Object.freeze([
     screen: "dashboard",
     module: "dashboard",
     title: "Pano",
-    text: "Günün özeti: açık işler, bugünkü tahsilat, parça bekleyenler; altında bugünün planı ve ilgilenilmesi gerekenler.",
+    text: "Günün özeti: açık işler, bugünkü tahsilat, bekleyenler; altında bugünün planı ve ilgilenilmesi gerekenler.",
   },
   {
     id: "intake",

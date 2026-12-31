@@ -88,13 +88,13 @@ const SERVICE_PERMISSION_SPECS = Object.freeze([
   },
   {
     key: "service.parts.read",
-    label: "Parça bekleyenleri ve siparişleri görme",
-    group: "Parça ve stok",
+    label: "Bekleyenleri ve siparişleri görme",
+    group: "Stok ve sipariş",
   },
   {
     key: "service.parts.write",
     label: "Sipariş, mal kabul ve tedarikçiye dönüş",
-    group: "Parça ve stok",
+    group: "Stok ve sipariş",
   },
   {
     key: "service.billing.read",

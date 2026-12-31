@@ -436,7 +436,7 @@ const partPageOperations = (
         const fontCss = labelFonts(world.stylesheet);
         // The approved designs (ux/oto-servis.md 1.10): the part label 50×30, the shelf 100×50.
         if (input.label === "part")
-          return labelled("Parça etiketi", () =>
+          return labelled(world.term("part.label"), () =>
             partLabelDocument(
               {
                 name: card.name,

@@ -9,7 +9,7 @@ import { modulePermissions } from "../permissions";
  * `consumable`, `service` and `labor` (domain-product 2.2; a service and labour keep no stock).
  */
 const PRODUCT_KIND_OPTIONS = Object.freeze([
-  { value: "stock", label: "Parça" },
+  { value: "stock", label: { term: "part" } },
   { value: "consumable", label: "Sarf" },
   { value: "service", label: "Hizmet" },
   { value: "labor", label: "İşçilik" },
@@ -104,7 +104,7 @@ const PRODUCT = defineRecord({
     },
     quality_class: {
       kind: "choice",
-      label: "Parça kalite sınıfı",
+      label: { term: "part.quality" },
       options: QUALITY_CLASS_OPTIONS,
     },
     support_days: {
@@ -115,7 +115,7 @@ const PRODUCT = defineRecord({
     },
     // The part page's codes (ux/oto-servis.md 1.3, engine 8.1).
     barcode: { kind: "code", label: "Barkod" },
-    oem_code: { kind: "code", label: "OEM / üretici parça no" },
+    oem_code: { kind: "code", label: { term: "part.maker" } },
     equivalent_code: { kind: "code", label: "Muadil no" },
     // Written with a new card only: what is on the shelf already. Read, it is the stock on hand.
     opening_stock: {
@@ -146,7 +146,7 @@ const PRODUCT = defineRecord({
     // The program's own: less on hand than the least the shop wants of it.
     low_stock: {
       kind: "boolean",
-      label: "Azalan parça",
+      label: { term: "part.low" },
       readOnly: true,
     },
   },
@@ -169,14 +169,22 @@ const PRODUCT = defineRecord({
       },
       {
         id: "low-stock",
-        label: "Azalan parça",
+        label: { term: "part.low" },
         field: "low_stock",
         kind: "boolean",
       },
     ],
   },
   // A file exported before the label said "KDV hariç" still finds its column.
-  import: { key: "code", headers: { purchase_price: ["Alış fiyatı"] } },
+  import: {
+    key: "code",
+    headers: {
+      purchase_price: ["Alış fiyatı"],
+      // As a file exported before the program's word for the part names them.
+      quality_class: ["Parça kalite sınıfı"],
+      oem_code: ["OEM / üretici parça no"],
+    },
+  },
   // The Excel export carries every field the import takes, under the import's headers, so the
   // file a user exports reads back in the import (section 9 S12).
   export: {

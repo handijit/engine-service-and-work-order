@@ -64,7 +64,7 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
     companyLetterhead(data, { read: world.setting });
   /**
    * A document's data as every template reads it: the sector's words
-   * (`terms.object`) and the object it names as people read it (the object card: "Plaka"
+   * (`terms.object`, `terms.part`) and the object it names as people read it (the object card: "Plaka"
    * 34 ORN 100, make and model, the work order's meter reading), whichever module gave the data.
    */
   const documentOf = (
@@ -72,7 +72,11 @@ const outputsOperations = (world: ServiceWorld): ModuleOps => {
     record: string,
     data: Readonly<Record<string, unknown>>
   ): Readonly<Record<string, unknown>> => {
-    const terms = { object: world.term("object") };
+    const terms = {
+      object: world.term("object"),
+      part: world.term("part"),
+      parts: world.term("part.plural"),
+    };
     // Whoever gives the data names the object it read by its id.
     const given = data.object as { id: string } | null | undefined;
     if (given === null || typeof given !== "object") return { ...data, terms };

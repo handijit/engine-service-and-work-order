@@ -501,7 +501,7 @@ const usePartRows = ({
 }: PartsProps & {
   readonly onRemove: (row: PartRow) => void | Promise<void>;
 }) => {
-  const { call } = useService();
+  const { call, head, term } = useService();
   const open = useOpen();
   const { options, search, isLoading } = usePartSearch();
   const { write, data } = work;
@@ -528,7 +528,7 @@ const usePartRows = ({
     blank: () => EMPTY_ROW,
     missing: (row) =>
       row.description === ""
-        ? "Parçayı seçin."
+        ? `${head("part.acc")} seçin.`
         : row.unitPrice === null
           ? "Fiyatı yazın."
           : null,
@@ -555,7 +555,7 @@ const usePartRows = ({
   const columns: DataTableColumn<PartRow>[] = [
     {
       key: "part",
-      label: "Parça",
+      label: term("part"),
       isAlwaysVisible: true,
       render: (row) =>
         isLocked ? (
@@ -571,7 +571,7 @@ const usePartRows = ({
           onSearch: search,
           isLoading,
           labels: {
-            placeholder: "Parça seçin",
+            placeholder: `${term("part")} seçin`,
             searchPlaceholder: "Ad ya da kodla arayın",
             emptyMessage: "Listede yok; yazarak ekleyin.",
           },
@@ -776,7 +776,7 @@ const useServiceRows = ({
   readonly device: string;
   readonly onRemove: (row: ServiceRow) => void;
 }) => {
-  const { call } = useService();
+  const { call, lower } = useService();
   const { options, classes, search, isLoading, isModelPriced } =
     useServiceSearch(device);
   const { write, data } = work;
@@ -814,7 +814,7 @@ const useServiceRows = ({
         );
         if (skipped.length > 0)
           toast.info(
-            `Artık listede olmayan parça eklenmedi: ${skipped.join(", ")}.`
+            `Artık listede olmayan ${lower("part")} eklenmedi: ${skipped.join(", ")}.`
           );
       }),
   });
@@ -1161,7 +1161,7 @@ const WorkOrderLines = ({
   /** The work order's object as named ("Apple iPhone 13"): its model's prices come first. */
   readonly device: string;
 }): ReactElement => {
-  const { call, lower } = useService();
+  const { call, lower, head, term } = useService();
   const [removed, setRemoved] = useState<PartRow | null>(null);
   const { columns, drafts } = usePartRows({
     workOrder,
@@ -1244,7 +1244,7 @@ const WorkOrderLines = ({
   return (
     <>
       <TableCard
-        title="Parçalar"
+        title={term("part.plural")}
         {...(isLocked
           ? {}
           : {
@@ -1255,19 +1255,23 @@ const WorkOrderLines = ({
                   onClick={drafts.add}
                   data-testid="add-part"
                 >
-                  Parça ekle
+                  {`${term("part")} ekle`}
                 </WriteButton>
               ),
             })}
       >
         <DataTable<PartRow>
-          label="Parçalar"
+          label={term("part.plural")}
           columns={columns}
           rows={parts}
           getRowKey={(row) => row.id}
           // An empty row left open is nothing: a job handed over shows what was written.
           {...(isLocked ? {} : { draftRows: drafts })}
-          emptyMessage={isLocked ? "Parça kullanılmadı." : "Henüz parça yok."}
+          emptyMessage={
+            isLocked
+              ? `${term("part")} kullanılmadı.`
+              : `Henüz ${lower("part")} yok.`
+          }
         />
         {short.length === 0 ? null : (
           <p className="hd-service-line__note hd-service-parts-note">
@@ -1329,9 +1333,11 @@ const WorkOrderLines = ({
       />
       <ConfirmDialog
         isOpen={removed !== null && brought.length === 0}
-        title={isService ? "Hizmet silinsin mi?" : "Parça silinsin mi?"}
+        title={
+          isService ? "Hizmet silinsin mi?" : `${term("part")} silinsin mi?`
+        }
         description={`${removed?.description ?? ""} ${lower("workOrder.abl")} çıkarılır.`}
-        confirmLabel={isService ? "Hizmeti sil" : "Parçayı sil"}
+        confirmLabel={isService ? "Hizmeti sil" : `${head("part.acc")} sil`}
         variant="destructive"
         onClose={() => setRemoved(null)}
         onConfirm={() => remove(false)}
@@ -1340,7 +1346,7 @@ const WorkOrderLines = ({
         isOpen={removed !== null && brought.length > 0}
         onClose={() => setRemoved(null)}
         title={isPackage ? "Paket silinsin mi?" : "Hizmet silinsin mi?"}
-        description={`${removed?.description ?? ""} ile gelen ${brought.length === 1 ? "parça" : `${String(brought.length)} parça`} ${isPackage ? "de paketle birlikte silinir." : "da silinsin mi?"} ${brought.join(", ")}`}
+        description={`${removed?.description ?? ""} ile gelen ${brought.length === 1 ? lower("part") : `${String(brought.length)} ${lower("part")}`} ${isPackage ? "de paketle birlikte silinir." : "da silinsin mi?"} ${brought.join(", ")}`}
         size="compact"
         testId="remove-service"
         footer={
@@ -1367,7 +1373,7 @@ const WorkOrderLines = ({
               variant={UIVariant.DANGER}
               onClick={() => remove(true)}
             >
-              {isPackage ? "Paketi sil" : "Parçalarıyla sil"}
+              {isPackage ? "Paketi sil" : "Hepsini sil"}
             </WriteButton>
           </>
         }
@@ -1384,7 +1390,7 @@ const JobPartsDialog = ({
   readonly workOrder: string;
   readonly onClose: () => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, lower, term } = useService();
   const work = useJobWork(workOrder, 0, ignore);
   const { columns, drafts } = usePartRows({
     workOrder,
@@ -1403,7 +1409,7 @@ const JobPartsDialog = ({
     <Modal
       isOpen
       onClose={onClose}
-      title="Parçalar"
+      title={term("part.plural")}
       size="lg"
       footer={
         <>
@@ -1412,7 +1418,7 @@ const JobPartsDialog = ({
             variant={UIVariant.SECONDARY}
             onClick={drafts.add}
           >
-            Parça ekle
+            {`${term("part")} ekle`}
           </WriteButton>
           <Button type="button" onClick={onClose}>
             Kapat
@@ -1421,12 +1427,12 @@ const JobPartsDialog = ({
       }
     >
       <DataTable<PartRow>
-        label="Parçalar"
+        label={term("part.plural")}
         columns={columns}
         rows={work.parts}
         getRowKey={(row) => row.id}
         draftRows={drafts}
-        emptyMessage="Henüz parça yok."
+        emptyMessage={`Henüz ${lower("part")} yok.`}
       />
       <LeaveQuestion isDirty={drafts.hasUnsaved} />
     </Modal>

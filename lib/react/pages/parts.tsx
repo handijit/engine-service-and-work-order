@@ -193,7 +193,6 @@ const MOVEMENT_KINDS: Readonly<Record<string, string>> = {
 
 /** Each tab's name; the program's profile says which it has (`partsTabs`). */
 const TAB_LABELS: Readonly<Record<string, string>> = {
-  products: "Parçalar",
   "model-prices": "Model fiyatları",
   packages: "Montaj paketleri",
   movements: "Stok hareketleri",
@@ -244,7 +243,7 @@ const PartsPage = ({
   /** The parts running out only, until the filter is taken off. */
   readonly isLow?: boolean;
 }): ReactElement => {
-  const { call, term, profile } = useService();
+  const { call, term, profile, lower } = useService();
   const vatHint = useVatRateHint();
   const navigation = useNavigation<ServiceRoute>();
   const land = useLanding<ServiceRoute>();
@@ -291,9 +290,8 @@ const PartsPage = ({
               sections={[
                 {
                   id: "quality-classes",
-                  label: "Parça kalitesi ve destek",
-                  description:
-                    "Servisin değiştirdiği parçaya en az 180 gün destek verilir (Satış Sonrası Hizmetler Yönetmeliği md. 10/7); boş bırakılan sınıfa süre yazılmaz.",
+                  label: "Kalite ve destek",
+                  description: `Servisin değiştirdiği ${lower("part.dat")} en az 180 gün destek verilir (Satış Sonrası Hizmetler Yönetmeliği md. 10/7); boş bırakılan sınıfa süre yazılmaz.`,
                   ...quality,
                 },
               ]}
@@ -450,7 +448,7 @@ const PartsPage = ({
             : tab === "orders"
               ? {
                   // Goods bought over the counter have no order to be received on.
-                  label: "Gelen parçayı yaz",
+                  label: `Gelen ${lower("part.acc")} yaz`,
                   isNew: true,
                   onClick: () => setDialog({ kind: "goods" }),
                 }
@@ -696,12 +694,7 @@ const PartsPage = ({
     <>
       <ListPage
         // The menu item's own name (a tyre hotel's "Ürün ve stok"), else the sector's word.
-        title={
-          profile.labels?.parts ??
-          (term("part.plural") === "Parçalar"
-            ? "Parça ve stok"
-            : `${term("part.plural")} ve stok`)
-        }
+        title={profile.labels?.parts ?? term("part.stock")}
         {...(panel === undefined
           ? {
               primaryAction:
@@ -802,19 +795,17 @@ const PartsPage = ({
               : tab === "movements"
                 ? {
                     title: "Stok hareketi yok.",
-                    description:
-                      "Mal kabul ve işe verilen parçalar burada listelenir.",
+                    description: `Mal kabul ve işe verilen ${lower("part.plural")} burada listelenir.`,
                   }
                 : tab === "to-order"
                   ? {
-                      title: "Sipariş edilecek parça yok.",
-                      description: `Stokta olmayan parça ${term("workOrder.dat").toLocaleLowerCase("tr-TR")} yazılınca burada listelenir.`,
+                      title: `Sipariş edilecek ${lower("part")} yok.`,
+                      description: `Stokta olmayan ${lower("part")} ${lower("workOrder.dat")} yazılınca burada listelenir.`,
                     }
                   : tab === "suppliers"
                     ? {
                         title: "Henüz tedarikçi yok.",
-                        description:
-                          "Parça aldığınız yerleri ekleyin; mal kabul edince borcunuz burada görünür, ödeyince düşer.",
+                        description: `${term("part")} aldığınız yerleri ekleyin; mal kabul edince borcunuz burada görünür, ödeyince düşer.`,
                         action: {
                           label: "Yeni tedarikçi",
                           onClick: () => setDialog({ kind: "supplier" }),
@@ -823,17 +814,15 @@ const PartsPage = ({
                     : tab === "orders"
                       ? {
                           title: "Henüz sipariş yok.",
-                          description:
-                            "Sipariş edilecekler sekmesinden verdiğiniz sipariş burada durur; gelince Teslim al’a basın. Siparişsiz geleni Gelen parçayı yaz ile girin.",
+                          description: `Sipariş edilecekler sekmesinden verdiğiniz sipariş burada durur; gelince Teslim al’a basın. Siparişsiz geleni Gelen ${lower("part.acc")} yaz ile girin.`,
                           action: {
-                            label: "Gelen parçayı yaz",
+                            label: `Gelen ${lower("part.acc")} yaz`,
                             onClick: () => setDialog({ kind: "goods" }),
                           },
                         }
                       : {
-                          title: "Henüz parça yok.",
-                          description:
-                            "Sattığınız parça ve hizmetleri ekleyin; işe listeden eklenir.",
+                          title: `Henüz ${lower("part")} yok.`,
+                          description: `Sattığınız ${lower("part")} ve hizmetleri ekleyin; işe listeden eklenir.`,
                           action: {
                             label: `Yeni ${term("part").toLocaleLowerCase("tr-TR")}`,
                             onClick: () => setDialog({ kind: "product" }),
@@ -843,7 +832,11 @@ const PartsPage = ({
         testId="parts"
       >
         {tab === "products" && isLow ? (
-          <ListFilter group="Stok" label="Azalan parça" onRemove={showAll} />
+          <ListFilter
+            group="Stok"
+            label={term("part.low")}
+            onRemove={showAll}
+          />
         ) : null}
         {tab === "packages" ? (
           <PackageTable
@@ -1087,7 +1080,7 @@ const OrderDialog = ({
   readonly onClose: () => void;
   readonly onOrdered: () => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, lower } = useService();
   const open = useOpen(onClose);
   // Picked here; a line nobody touched goes to its card's supplier.
   const [picked, setPicked] = useState<Readonly<Record<string, string | null>>>(
@@ -1116,7 +1109,7 @@ const OrderDialog = ({
         : [{ supplier, line: line.line }];
     });
     if (items.length === 0) {
-      setError("Parçalara tedarikçi seçin.");
+      setError(`Her ${lower("part")} için tedarikçi seçin.`);
       return;
     }
     setSaving(true);
@@ -1200,7 +1193,7 @@ const ReceiveDialog = ({
   readonly onClose: () => void;
   readonly onReceived: () => void;
 }): ReactElement => {
-  const { call, print, excel } = useService();
+  const { call, print, excel, lower } = useService();
   const open = useOpen(onClose);
   const read = useLoad(
     () => call<OrderLines>("parts.purchaseOrder.lines", { id: order.id }),
@@ -1373,7 +1366,7 @@ const ReceiveDialog = ({
           <p className="hd-service-line__note" data-testid="receive-debt">
             {owed === 0
               ? "Alış fiyatı yazılmadığı için tedarikçiye borç yazılmaz."
-              : `${order.party_name} için ${formatMoney(owed)} borç yazılacak (KDV dahil).${priced.length < came.length ? " Fiyatı yazılmayan parçalar bu tutarda yok." : ""}`}
+              : `${order.party_name} için ${formatMoney(owed)} borç yazılacak (KDV dahil).${priced.length < came.length ? ` Fiyatı yazılmayan ${lower("part.plural")} bu tutarda yok.` : ""}`}
           </p>
         </FormGridItem>
         <FormGridItem span={12}>

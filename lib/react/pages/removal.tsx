@@ -360,8 +360,8 @@ const RemovalDialog = ({
           <p key={line}>{line}</p>
         ))}
         <p>
-          Stok değişmez: kullanılan parçalar rafa geri dönmez. Silmeden önce
-          yedek alınır. Eski yedeklerde bu kayıtlar durur.
+          Stok değişmez: kullanılan {lower("part.plural")} rafa geri dönmez.
+          Silmeden önce yedek alınır. Eski yedeklerde bu kayıtlar durur.
         </p>
         {hasIssued ? (
           <Alert tone="warning">

@@ -200,7 +200,7 @@ const WorkOrderPage = ({
   readonly tab?: string;
 }): ReactElement => {
   const service = useService();
-  const { call, bridge, term, profile, has } = service;
+  const { call, bridge, term, lower, profile, has } = service;
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = usePageTab(
@@ -695,8 +695,8 @@ const WorkOrderPage = ({
                   id: "waiting",
                   label:
                     order.status === "awaiting_parts"
-                      ? "Parça geldi"
-                      : "Parça bekliyor",
+                      ? `${term("part")} geldi`
+                      : term("part.waiting"),
                   onSelect: async () => {
                     await setWaiting(order.status !== "awaiting_parts");
                   },
@@ -889,7 +889,7 @@ const WorkOrderPage = ({
                     ? ""
                     : ` · ${formatDate(head.past.enteredOn)} tarihinde girildi`}
                   {head.past?.stockMoved === true
-                    ? "; sonradan sayım yapıldığı için parçalar stoktan o gün düştü"
+                    ? `; sonradan sayım yapıldığı için ${lower("part.plural")} stoktan o gün düştü`
                     : ""}
                 </>
               ),
@@ -956,7 +956,7 @@ const WorkOrderPage = ({
                   head.past === null ||
                   head.past.deliveredOn === null ? null : (
                     <Alert tone="info" testId="past-day">
-                      {`${isField ? "Tamamlanma" : "Teslim"} tarihi ${formatDate(head.past.deliveredOn)}. Parçaları ve işçiliği yazın, sonra ${isField ? "İşi bitir'e" : "Teslim et'e"} basın; iş bu tarihle kapanır.`}
+                      {`${isField ? "Tamamlanma" : "Teslim"} tarihi ${formatDate(head.past.deliveredOn)}. ${service.head("part.plural.acc")} ve işçiliği yazın, sonra ${isField ? "İşi bitir'e" : "Teslim et'e"} basın; iş bu tarihle kapanır.`}
                     </Alert>
                   )}
                   <JobCard
@@ -1295,10 +1295,10 @@ const WorkOrderPage = ({
             isOpen={dialog?.kind === "waiting"}
             title={
               isField
-                ? "Bu iş parça bekliyor, yine de bitirilsin mi?"
-                : "Bu iş parça bekliyor, yine de teslim edilsin mi?"
+                ? `Bu iş ${lower("part")} bekliyor, yine de bitirilsin mi?`
+                : `Bu iş ${lower("part")} bekliyor, yine de teslim edilsin mi?`
             }
-            description="Parça bekliyor işareti kalkar."
+            description={`${term("part.waiting")} işareti kalkar.`}
             confirmLabel={isField ? "İşi bitir" : "Teslim et"}
             kind="warning"
             onClose={() => setDialog(null)}

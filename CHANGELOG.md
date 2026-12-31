@@ -16,6 +16,17 @@ All notable changes to this package are documented here. The format follows
 - A past day's job entered with the day it was handed over (`intake.finish`, `request.create` with `deliveredOn`) is opened
   to be written, says that day over it, and is closed on it by Teslim et; it no longer comes delivered and open at once.
   Corrected on a later day than it was closed on, the difference is told that day, as before.
+- What a job uses is said in the program's own word everywhere (`terms.part`): the screens, windows and messages, the
+  statuses ("Ürün bekliyor"), the reports, the papers, the help, the import and the refusals. The names made of it
+  ("Parça bekleyenler", "Azalan parça", "Parça ve stok") follow the one word.
+- **Breaking:** a sector that gives `part` also gives `part.gen`, `part.dat`, `part.loc`, `part.abl` and
+  `part.plural.acc`; the start stops and names the missing ones. The labels of `PRODUCT_KIND_OPTIONS`,
+  `LINE_KIND_OPTIONS`, `WORK_ORDER_STATUS_OPTIONS` and `TRIGGER_EVENT_OPTIONS` may be a term (`{ term }`).
+- A product file exported under the older headers and kind ("Parça") still reads back.
+
+### Added
+
+- `programTerms` (every word of a program) and `atHead` (a word at the head of a sentence).
 
 ## [17.0.2] - 2026-12-31
 

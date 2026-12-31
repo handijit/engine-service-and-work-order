@@ -519,7 +519,7 @@ const planningOperations = (world: ServiceWorld, ops: ModuleOps): ModuleOps => {
         // rest says where it stands.
         sql: `SELECT p.id AS id, substr(p.starts_at, 12, 5) AS time, w.code AS code,
                 COALESCE(service_object_code(o.id, o.code), '') AS object,
-                ${orderStatusSql("w.status", "y.workshop")} AS status
+                ${orderStatusSql("w.status", "y.workshop", world.term)} AS status
               FROM scheduling_plan p
               JOIN workorder_work_order w ON w.id = p.owner_id AND p.owner_type = ?
               JOIN workorder_type y ON y.id = w.type_id

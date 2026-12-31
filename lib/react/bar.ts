@@ -149,7 +149,7 @@ const barFigures = (profile: ServiceProgramProfile): readonly BarFigure[] => {
       ? [
           {
             id: "low",
-            label: "Azalan parça",
+            label: term("part.low"),
             kind: "count" as const,
             open: { view: "parts", tab: "products", isLow: true } as const,
             isWarning: true,

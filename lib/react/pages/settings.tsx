@@ -31,7 +31,7 @@ import { useTextsSection } from "./settings-sections";
  * read-only: the data is the customer's.
  */
 const TransferSection = (): ReactElement => {
-  const { bridge } = useService();
+  const { bridge, lower } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const [isBusy, setBusy] = useState(false);
   const exportAll = async (): Promise<void> => {
@@ -55,7 +55,7 @@ const TransferSection = (): ReactElement => {
       <SettingsGroup title="İçe aktarma">
         <SettingsRow
           label="Excel'den aktar"
-          hint="Müşteri ve parça gibi listelerinizi bir Excel dosyasından alın; yazılmadan önce denetlenir."
+          hint={`Müşteri ve ${lower("part")} gibi listelerinizi bir Excel dosyasından alın; yazılmadan önce denetlenir.`}
         >
           <Button
             type="button"
@@ -69,7 +69,7 @@ const TransferSection = (): ReactElement => {
       <SettingsGroup title="Dışa aktarma">
         <SettingsRow
           label="Excel'e aktar"
-          hint="Müşteriler, parçalar ve işler tek bir Excel dosyasına yazılır; her liste ayrı bir sayfadadır."
+          hint={`Müşteriler, ${lower("part.plural")} ve işler tek bir Excel dosyasına yazılır; her liste ayrı bir sayfadadır.`}
         >
           <WriteButton
             isWrite={false}

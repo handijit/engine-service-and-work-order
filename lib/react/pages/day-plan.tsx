@@ -85,12 +85,13 @@ type Entry = {
 };
 
 /** What can be said of a job at the day's end. */
-const OUTCOMES: readonly { readonly value: Outcome; readonly label: string }[] =
-  [
-    { value: "done", label: "Tamamlandı" },
-    { value: "parts", label: "Parça bekliyor" },
-    { value: "skip", label: "Evde yoktu, yapılmadı" },
-  ];
+const outcomesOf = (
+  term: (key: string) => string
+): readonly { readonly value: Outcome; readonly label: string }[] => [
+  { value: "done", label: "Tamamlandı" },
+  { value: "parts", label: term("part.waiting") },
+  { value: "skip", label: "Evde yoktu, yapılmadı" },
+];
 
 const TABS = [
   { id: "calendar", label: "Takvim" },
@@ -206,7 +207,7 @@ const DayPlanPage = ({
 }: {
   readonly tab?: string;
 }): ReactElement => {
-  const { call, term, has } = useService();
+  const { call, term, has, lower } = useService();
   const open = useOpen();
   const [tab, setTab] = usePageTab({ view: "day-plan" }, initial, "calendar");
   const [round, setRound] = useState(0);
@@ -476,7 +477,7 @@ const DayPlanPage = ({
                         <Select<Outcome>
                           label={`${row.workOrder.code} sonucu`}
                           placeholder="Seçin"
-                          options={OUTCOMES.map((each) => ({
+                          options={outcomesOf(term).map((each) => ({
                             value: each.value,
                             label: each.label,
                           }))}
@@ -554,7 +555,7 @@ const DayPlanPage = ({
                   ? [
                       {
                         key: "extras",
-                        label: "Ölçüm ve parça",
+                        label: `Ölçüm ve ${lower("part")}`,
                         isPrintHidden: true,
                         render: (row: Job) =>
                           isToGo(row) ? (

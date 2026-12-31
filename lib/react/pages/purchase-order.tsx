@@ -30,7 +30,7 @@ const PurchaseOrderPage = ({
   readonly id: string;
   readonly tab?: string;
 }): ReactElement => {
-  const { call, print } = useService();
+  const { call, print, term } = useService();
   const navigation = useNavigation<ServiceRoute>();
   const open = useOpen();
   const [tab, setTab] = usePageTab(
@@ -152,7 +152,7 @@ const PurchaseOrderPage = ({
                 columns={[
                   {
                     key: "part",
-                    label: "Parça",
+                    label: term("part"),
                     isAlwaysVisible: true,
                     render: (row) => (
                       <Reference
@@ -163,7 +163,7 @@ const PurchaseOrderPage = ({
                   },
                   {
                     key: "code",
-                    label: "Parça no",
+                    label: `${term("part")} no`,
                     render: (row) => row.code ?? "–",
                   },
                   {

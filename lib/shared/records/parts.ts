@@ -37,7 +37,7 @@ const PART_WAIT = defineRecord({
     },
     description: {
       kind: "text",
-      label: "Parça",
+      label: { term: "part" },
       readOnly: true,
       search: true,
     },

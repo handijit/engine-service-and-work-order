@@ -17,10 +17,34 @@ const NAMED_ON_PURPOSE = [
 const WORD =
   /(?<!\p{L})usta(?:s[ıi]\p{L}*|n[ıi]n|y[ıa]|dan|ya|lar\p{L}*)?(?!\p{L})/iu;
 
+/**
+ * What is carried is a parça in one program and an ürün in another (`terms.part`). Beside the
+ * terms and the sample's own names: the older header a file is read by, a safety line of the
+ * trade's own paper, and the service, package and model price screens of the programs whose word is
+ * the engine's.
+ */
+const PART_NAMED_ON_PURPOSE = [
+  "lib/shared/terms.ts",
+  "lib/sqlite/modules/sample-script.ts",
+  "lib/sqlite/modules/sample-contracts.ts",
+  "lib/react/pages/services.tsx",
+  "lib/react/pages/model-prices.tsx",
+];
+const PART_WORD = /(?<!\p{L})parça/iu;
+const PART_TEXTS_ON_PURPOSE = [
+  "Taşıma emniyet parçaları söküldü",
+  "Montajı fiyatına dahil parçaları",
+  "modele ve parça kalitesine",
+];
+
 const texts = (file: string): string[] => {
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
-    if (ts.isPropertyAssignment(node) && node.name.getText() === "keywords")
+    // What a search finds, and the headers of an older file.
+    if (
+      ts.isPropertyAssignment(node) &&
+      ["keywords", "headers"].includes(node.name.getText())
+    )
       return;
     if (
       ts.isStringLiteralLike(node) ||
@@ -43,20 +67,50 @@ const texts = (file: string): string[] => {
   return found;
 };
 
+/** The texts of `lib` a word is written down in, a file a line; `except` names it on purpose. */
+const written = (word: RegExp, except: readonly string[]): string[] =>
+  readdirSync("lib", { recursive: true, encoding: "utf8" })
+    .map((name) => join("lib", name))
+    .filter((file) => /\.tsx?$/.test(file) && !except.includes(file))
+    .flatMap((file) =>
+      texts(file)
+        .filter((text) => word.test(text))
+        .map((text) => `${file}: ${text.trim()}`)
+    );
+
 it(
   "takes the word for the person who does the work from the program's terms",
   () => {
-    const fixed = readdirSync("lib", { recursive: true, encoding: "utf8" })
-      .map((name) => join("lib", name))
-      .filter(
-        (file) => /\.tsx?$/.test(file) && !NAMED_ON_PURPOSE.includes(file)
-      )
-      .flatMap((file) =>
-        texts(file)
-          .filter((text) => WORD.test(text))
-          .map((text) => `${file}: ${text.trim()}`)
-      );
-    expect(fixed).toEqual([]);
+    expect(written(WORD, NAMED_ON_PURPOSE)).toEqual([]);
   },
   SLOW
 );
+
+it(
+  "takes the word for the part from the program's terms",
+  () => {
+    expect(
+      written(PART_WORD, PART_NAMED_ON_PURPOSE).filter(
+        (line) => !PART_TEXTS_ON_PURPOSE.some((text) => line.includes(text))
+      )
+    ).toEqual([]);
+  },
+  SLOW
+);
+
+/** A case is one of the term's own forms ("part.gen"), never a letter put after the word. */
+const GLUED =
+  /(?:(?:term|lower|head)\("[\w.]+"\)(?:\.toLocaleLowerCase\([^)]*\))?|\{(?:term|lower|head):[\w.]+)\}\p{L}/u;
+
+it("never puts a suffix after a word of the program's terms", () => {
+  const glued = readdirSync("lib", { recursive: true, encoding: "utf8" })
+    .map((name) => join("lib", name))
+    .filter((file) => /\.tsx?$/.test(file))
+    .flatMap((file) =>
+      readFileSync(file, "utf8")
+        .split("\n")
+        .filter((line) => GLUED.test(line))
+        .map((line) => `${file}: ${line.trim()}`)
+    );
+  expect(glued).toEqual([]);
+});

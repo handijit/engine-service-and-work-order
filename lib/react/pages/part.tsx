@@ -248,7 +248,7 @@ const PartPage = ({
       ? [
           {
             id: "part-label",
-            label: "Parça etiketi yazdır",
+            label: `${term("part.label")} yazdır`,
             onSelect: () => setDialog("part-label"),
           },
           {
@@ -289,7 +289,7 @@ const PartPage = ({
                 .join(" · "),
             })}
         back={{
-          label: "Parça ve stok",
+          label: profile.labels?.parts ?? term("part.stock"),
           onClick: () => navigation.navigate({ view: "parts" }),
         }}
         {...(nextStep === undefined ? {} : { nextStep })}
@@ -540,124 +540,129 @@ const PartSummary = ({
   readonly classes?: readonly QualityClass[] | null;
   /** Opens the card's form (Düzenle). */
   readonly onEdit: () => void;
-}): ReactElement => (
-  <FormGrid>
-    {part.costMissing ? (
-      <FormGridItem span={12}>
-        {(part.purchasePrice ?? 0) === 0 ? (
-          <Alert
-            tone="warning"
-            variant="inline"
-            title="Alış fiyatı eksik"
-            testId="part-cost-missing"
-            action={
-              <Button
-                type="button"
-                variant={UIVariant.SECONDARY}
-                size={UISize.SMALL}
-                onClick={onEdit}
-              >
-                Fiyatı gir
-              </Button>
-            }
-          >
-            Fiyatı girilmeden yapılan stok girişinin maliyeti bilinmez; kâr
-            olduğundan yüksek görünür.
-          </Alert>
-        ) : (
-          <Alert
-            tone="warning"
-            variant="inline"
-            title="Eldeki stok fiyatsız girilmiş"
-            testId="part-cost-missing"
-          >
-            Bu stoğun maliyeti 0 görünüyor; kullanıldığı işin kârı olduğundan
-            yüksek çıkar. Bundan sonraki girişler karttaki alış fiyatıyla
-            yazılır.
-          </Alert>
-        )}
+}): ReactElement => {
+  const { term } = useService();
+  return (
+    <FormGrid>
+      {part.costMissing ? (
+        <FormGridItem span={12}>
+          {(part.purchasePrice ?? 0) === 0 ? (
+            <Alert
+              tone="warning"
+              variant="inline"
+              title="Alış fiyatı eksik"
+              testId="part-cost-missing"
+              action={
+                <Button
+                  type="button"
+                  variant={UIVariant.SECONDARY}
+                  size={UISize.SMALL}
+                  onClick={onEdit}
+                >
+                  Fiyatı gir
+                </Button>
+              }
+            >
+              Fiyatı girilmeden yapılan stok girişinin maliyeti bilinmez; kâr
+              olduğundan yüksek görünür.
+            </Alert>
+          ) : (
+            <Alert
+              tone="warning"
+              variant="inline"
+              title="Eldeki stok fiyatsız girilmiş"
+              testId="part-cost-missing"
+            >
+              Bu stoğun maliyeti 0 görünüyor; kullanıldığı işin kârı olduğundan
+              yüksek çıkar. Bundan sonraki girişler karttaki alış fiyatıyla
+              yazılır.
+            </Alert>
+          )}
+        </FormGridItem>
+      ) : null}
+      <FormGridItem span={4}>
+        <ReadOnlyValue label="Stok kodu" value={part.code} />
       </FormGridItem>
-    ) : null}
-    <FormGridItem span={4}>
-      <ReadOnlyValue label="Stok kodu" value={part.code} />
-    </FormGridItem>
-    <FormGridItem span={4}>
-      <ReadOnlyValue
-        label="OEM / üretici parça no"
-        value={part.oem.length === 0 ? "–" : part.oem.join(", ")}
-      />
-    </FormGridItem>
-    <FormGridItem span={4}>
-      <ReadOnlyValue
-        label="Muadil no"
-        value={part.equivalent.length === 0 ? "–" : part.equivalent.join(", ")}
-      />
-    </FormGridItem>
-    <FormGridItem span={4}>
-      <ReadOnlyValue label="Marka" value={part.brand ?? "–"} />
-    </FormGridItem>
-    <FormGridItem span={4}>
-      <ReadOnlyValue label="Birim" value={part.unit} />
-    </FormGridItem>
-    <FormGridItem span={4}>
-      <ReadOnlyValue label="Barkod" value={part.barcode ?? "–"} />
-    </FormGridItem>
-    <FormGridItem span={4}>
-      <ReadOnlyValue
-        label="Alış fiyatı (KDV hariç)"
-        value={priceText(part.purchasePrice)}
-      />
-    </FormGridItem>
-    <FormGridItem span={4}>
-      <ReadOnlyValue label="Satış fiyatı" value={priceText(part.salePrice)} />
-    </FormGridItem>
-    <FormGridItem span={4}>
-      <ReadOnlyValue label="KDV" value={vatText(part.vat)} />
-    </FormGridItem>
-    {classes === null ? null : (
-      <>
-        <FormGridItem span={4}>
-          <ReadOnlyValue
-            label="Kalite sınıfı"
-            value={classLabel(classes, part.qualityClass)}
-          />
-        </FormGridItem>
-        <FormGridItem span={4}>
-          <ReadOnlyValue
-            label="Destek süresi"
-            value={supportDaysText(
-              supportDaysOf(classes, part.qualityClass, part.supportDays)
-            )}
-          />
-        </FormGridItem>
-      </>
-    )}
-    {part.tracksStock ? (
-      <>
-        <FormGridItem span={4}>
-          <ReadOnlyValue label="Raf yeri" value={part.shelf?.code ?? "–"} />
-        </FormGridItem>
-        <FormGridItem span={4}>
-          <ReadOnlyValue
-            label="En az stok"
-            value={
-              part.critical === null
-                ? "–"
-                : quantityText(part.critical, part.unit)
-            }
-          />
-        </FormGridItem>
-        <FormGridItem span={4}>
-          <ReadOnlyValue
-            label="Tedarikçi"
-            value={part.supplier?.name ?? "–"}
-            onOpen={open("supplier", part.supplier?.id)}
-          />
-        </FormGridItem>
-      </>
-    ) : null}
-  </FormGrid>
-);
+      <FormGridItem span={4}>
+        <ReadOnlyValue
+          label={term("part.maker")}
+          value={part.oem.length === 0 ? "–" : part.oem.join(", ")}
+        />
+      </FormGridItem>
+      <FormGridItem span={4}>
+        <ReadOnlyValue
+          label="Muadil no"
+          value={
+            part.equivalent.length === 0 ? "–" : part.equivalent.join(", ")
+          }
+        />
+      </FormGridItem>
+      <FormGridItem span={4}>
+        <ReadOnlyValue label="Marka" value={part.brand ?? "–"} />
+      </FormGridItem>
+      <FormGridItem span={4}>
+        <ReadOnlyValue label="Birim" value={part.unit} />
+      </FormGridItem>
+      <FormGridItem span={4}>
+        <ReadOnlyValue label="Barkod" value={part.barcode ?? "–"} />
+      </FormGridItem>
+      <FormGridItem span={4}>
+        <ReadOnlyValue
+          label="Alış fiyatı (KDV hariç)"
+          value={priceText(part.purchasePrice)}
+        />
+      </FormGridItem>
+      <FormGridItem span={4}>
+        <ReadOnlyValue label="Satış fiyatı" value={priceText(part.salePrice)} />
+      </FormGridItem>
+      <FormGridItem span={4}>
+        <ReadOnlyValue label="KDV" value={vatText(part.vat)} />
+      </FormGridItem>
+      {classes === null ? null : (
+        <>
+          <FormGridItem span={4}>
+            <ReadOnlyValue
+              label="Kalite sınıfı"
+              value={classLabel(classes, part.qualityClass)}
+            />
+          </FormGridItem>
+          <FormGridItem span={4}>
+            <ReadOnlyValue
+              label="Destek süresi"
+              value={supportDaysText(
+                supportDaysOf(classes, part.qualityClass, part.supportDays)
+              )}
+            />
+          </FormGridItem>
+        </>
+      )}
+      {part.tracksStock ? (
+        <>
+          <FormGridItem span={4}>
+            <ReadOnlyValue label="Raf yeri" value={part.shelf?.code ?? "–"} />
+          </FormGridItem>
+          <FormGridItem span={4}>
+            <ReadOnlyValue
+              label="En az stok"
+              value={
+                part.critical === null
+                  ? "–"
+                  : quantityText(part.critical, part.unit)
+              }
+            />
+          </FormGridItem>
+          <FormGridItem span={4}>
+            <ReadOnlyValue
+              label="Tedarikçi"
+              value={part.supplier?.name ?? "–"}
+              onOpen={open("supplier", part.supplier?.id)}
+            />
+          </FormGridItem>
+        </>
+      ) : null}
+    </FormGrid>
+  );
+};
 
 /** Stok: on hand, reserved for work orders, on order and available; on hand per shelf. */
 const PartStock = ({
@@ -748,7 +753,7 @@ const StockEntryDialog = ({
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }): ReactElement => {
-  const { call } = useService();
+  const { call, lower } = useService();
   const [quantity, setQuantity] = useState("");
   const [shelf, setShelf] = useState(part.shelf?.code ?? "");
   const [note, setNote] = useState("");
@@ -804,7 +809,7 @@ const StockEntryDialog = ({
         <FormGridItem span={12}>
           <Field
             label="Raf yeri"
-            hint="Yeni bir raf yazarsanız açılır ve parçanın rafı olur."
+            hint={`Yeni bir raf yazarsanız açılır ve ${lower("part.gen")} rafı olur.`}
           >
             {(props) => (
               <Input
@@ -839,7 +844,7 @@ const PartLabelDialog = ({
   readonly part: PartView;
   readonly onClose: () => void;
 }): ReactElement => {
-  const { call, show } = useService();
+  const { call, show, term } = useService();
   const [count, setCount] = useState("1");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -869,7 +874,7 @@ const PartLabelDialog = ({
       isWrite={false}
       isOpen
       onClose={onClose}
-      title={`Parça etiketi · ${part.name}`}
+      title={`${term("part.label")} · ${part.name}`}
       submitLabel="Yazdır"
       onSubmit={submit}
       isSubmitting={isSaving}
@@ -906,7 +911,7 @@ const ShelfLabelDialog = ({
   readonly onClose: () => void;
   readonly onShelfSaved: () => void;
 }): ReactElement => {
-  const { call, show } = useService();
+  const { call, show, head, lower } = useService();
   const [shelf, setShelf] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setSaving] = useState(false);
@@ -956,7 +961,7 @@ const ShelfLabelDialog = ({
           <>
             <FormGridItem span={12}>
               <Alert tone="info">
-                Parçanın raf yeri yok; yazdığınız raf parçanın rafı olur.
+                {`${head("part.gen")} raf yeri yok; yazdığınız raf ${lower("part.gen")} rafı olur.`}
               </Alert>
             </FormGridItem>
             <FormGridItem span={12}>

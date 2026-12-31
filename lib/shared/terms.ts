@@ -1,3 +1,31 @@
+/** The names made of the part's word, wherever it stands: `{Part}` at the head, `{part}` inside. */
+const PART_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  partWait: "{Part} bekleme",
+  "partWait.plural": "{Part} bekleyenler",
+  "partWait.acc": "{part} beklemesini",
+  "partWait.changed": "{Part} beklemesi değişti",
+  // The mark of a job that waits, its tile and the parts under their least stock.
+  "part.waiting": "{Part} bekliyor",
+  "part.waiters": "{Part} bekleyen",
+  "part.low": "Azalan {part}",
+  // The page and the module; a part card's own fields.
+  "part.stock": "{Part} ve stok",
+  "part.label": "{Part} etiketi",
+  "part.quality": "{Part} kalite sınıfı",
+  "part.maker": "OEM / üretici {part} no",
+});
+
+/** `PART_NAMES` in a sector's word for the part. */
+const partNames = (part: string): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    Object.entries(PART_NAMES).map(([key, name]) => [
+      key,
+      name
+        .replace("{Part}", part)
+        .replace("{part}", part.toLocaleLowerCase("tr-TR")),
+    ])
+  );
+
 /**
  * The engine's words a sector renames (engine document section 8, `terms`): the record names the
  * screens and menus use, each with its plural (`<key>.plural`) and its accusative (`<key>.acc`,
@@ -5,7 +33,7 @@
  * through `defineSector({ terms })` (oto servis: nesne → Araç, emanet →
  * Lastik oteli).
  */
-const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
+const WORDS: Readonly<Record<string, string>> = Object.freeze({
   account: "Müşteri",
   "account.plural": "Müşteriler",
   "account.acc": "müşteriyi",
@@ -62,9 +90,6 @@ const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
   invoice: "Fatura",
   "invoice.plural": "Faturalar",
   "invoice.acc": "faturayı",
-  partWait: "Parça bekleme",
-  "partWait.plural": "Parça bekleyenler",
-  "partWait.acc": "parça beklemesini",
   purchaseOrder: "Tedarikçi siparişi",
   "purchaseOrder.plural": "Tedarikçi siparişleri",
   "purchaseOrder.acc": "tedarikçi siparişini",
@@ -89,6 +114,12 @@ const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
   part: "Parça",
   "part.plural": "Parçalar",
   "part.acc": "parçayı",
+  // A sentence's other cases of the part (a tyre hotel's "Ürün": ürünün, ürüne, üründe, üründen).
+  "part.gen": "parçanın",
+  "part.dat": "parçaya",
+  "part.loc": "parçada",
+  "part.abl": "parçadan",
+  "part.plural.acc": "parçaları",
   skill: "Uzmanlık",
   "skill.plural": "Uzmanlıklar",
   "skill.acc": "uzmanlığı",
@@ -109,19 +140,32 @@ const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
   "commissionRule.acc": "prim kuralını",
 });
 
+/** The engine's words, the names made of the part's among them. */
+const SERVICE_TERMS: Readonly<Record<string, string>> = Object.freeze({
+  ...WORDS,
+  ...partNames(WORDS.part as string),
+});
+
 /** The forms every word has beside itself: its plural and its accusative. */
 const TERM_FORMS = Object.freeze(["plural", "acc"] as const);
 
 /**
- * The other forms a word has when the engine needs them (the work order's cases and its
- * printout's title).
+ * The other forms a word has when the engine needs them (the work order's and the part's cases,
+ * the work order's printout's title).
  */
-const CASE_FORMS = Object.freeze(["gen", "dat", "abl", "document"] as const);
+const CASE_FORMS = Object.freeze([
+  "gen",
+  "dat",
+  "loc",
+  "abl",
+  "plural.acc",
+  "document",
+] as const);
 
 /**
  * The forms a sector's words leave out: a word it renames ("object": "Araç") must also give
  * that word's plural and accusative, and the cases the engine has for it (the work order's
- * genitive, dative and ablative), or the screens would mix its word with the engine's ("İlk
+ * and the part's), or the screens would mix its word with the engine's ("İlk
  * nesneyi ekleyin" beside "Araçlar"). Empty when the sector says each word whole.
  */
 const termGaps = (
@@ -149,14 +193,27 @@ const assertSectorTerms = (
     );
 };
 
+/** Every word of a program: the sector's over the engine's, the names made of its part's word. */
+const programTerms = (
+  sectorTerms: Readonly<Record<string, string>> = {}
+): Readonly<Record<string, string>> => ({
+  ...SERVICE_TERMS,
+  ...(sectorTerms.part === undefined ? {} : partNames(sectorTerms.part)),
+  ...sectorTerms,
+});
+
 /**
  * A term in the sector's words, the engine's otherwise, undefined when neither has it: app-kit's
  * `TermLookup`, which then says it its own way (a missing `product.acc` is "kaydı").
  */
-const termLookupOf =
-  (sectorTerms: Readonly<Record<string, string>> = {}) =>
-  (key: string): string | undefined =>
-    sectorTerms[key] ?? SERVICE_TERMS[key];
+const termLookupOf = (sectorTerms: Readonly<Record<string, string>> = {}) => {
+  const terms = programTerms(sectorTerms);
+  return (key: string): string | undefined => terms[key];
+};
+
+/** A word at the head of a sentence: `atHead("ürünün")` is "Ürünün". */
+const atHead = (word: string): string =>
+  `${word.charAt(0).toLocaleUpperCase("tr-TR")}${word.slice(1)}`;
 
 /** A term in the sector's words, the engine's otherwise, the key itself when neither has it. */
 const termOf = (sectorTerms: Readonly<Record<string, string>> = {}) => {
@@ -166,6 +223,8 @@ const termOf = (sectorTerms: Readonly<Record<string, string>> = {}) => {
 
 export {
   assertSectorTerms,
+  atHead,
+  programTerms,
   SERVICE_TERMS,
   TERM_FORMS,
   termGaps,

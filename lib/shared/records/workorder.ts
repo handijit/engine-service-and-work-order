@@ -4,6 +4,7 @@ import {
   workOrderDefinition,
 } from "@handijitcom/domain-work-order";
 import { defineRecord } from "@handijitcom/engine-kit";
+import type { TextRef } from "@handijitcom/engine-kit";
 
 import { modulePermissions } from "../permissions";
 
@@ -16,11 +17,11 @@ const WORK_ORDER_FLOW_OPTIONS = Object.freeze([
 /** The states a job is seen in; the others of domain-work-order's flows are never stayed in. */
 const WORK_ORDER_STATUS_OPTIONS: readonly {
   readonly value: (typeof WORK_ORDER_STATES)[number];
-  readonly label: string;
+  readonly label: TextRef;
 }[] = Object.freeze([
   { value: "open", label: "Açık" },
-  { value: "in_progress", label: "Onarımda" },
-  { value: "awaiting_parts", label: "Parça bekliyor" },
+  { value: "in_progress", label: { term: "workOrder.inProgress" } },
+  { value: "awaiting_parts", label: { term: "part.waiting" } },
   { value: "at_external_service", label: "Dış serviste" },
   { value: "delivered", label: "Teslim edildi" },
   { value: "closed", label: "Teslim edildi" },
@@ -65,7 +66,7 @@ const COVERAGE_TYPE_OPTIONS = Object.freeze(
 /** A work order line's kind (domain-work-order's `LINE_KINDS`) in the user's words. */
 const LINE_KIND_OPTIONS = Object.freeze([
   { value: "labour", label: "İşçilik" },
-  { value: "part", label: "Parça" },
+  { value: "part", label: { term: "part" } },
 ] as const);
 
 /** A transition of a work order's flow as its editor offers it. */

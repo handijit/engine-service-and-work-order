@@ -237,7 +237,7 @@ describe("engine 3.0: the program's profile and the status colours", () => {
     expect(workOrderStatus("in_progress", word, "field").label).toBe("Açık");
     expect(workOrderStatus("closed", word, "field").label).toBe("Bitti");
     expect(workOrderStatus("awaiting_parts", word, "field").label).toBe(
-      "Parça bekliyor"
+      "part.waiting"
     );
     expect(workOrderStatus(null, word, "field").label).toBe("–");
     expect(workOrderStatus(null)).toEqual({ label: "–", tone: "neutral" });

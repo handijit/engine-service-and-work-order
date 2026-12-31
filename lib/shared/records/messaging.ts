@@ -123,7 +123,7 @@ const TRIGGER_EVENT_OPTIONS = Object.freeze([
     value: "workorder.work_order.transitioned",
     label: "İş emri durumu değişti",
   },
-  { value: "parts.wait.changed", label: "Parça beklemesi değişti" },
+  { value: "parts.wait.changed", label: { term: "partWait.changed" } },
 ] as const);
 
 /** The statuses a trigger may wait for: a work order's, then a part wait's (each once). */

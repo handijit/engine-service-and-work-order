@@ -6,6 +6,7 @@ import type { GuidedTour, HelpArticle } from "@handijitcom/app-kit/react";
 import {
   hasModule,
   inSentence,
+  atHead,
   termOf,
 } from "@handijitcom/engine-service-and-work-order";
 import type {
@@ -411,7 +412,7 @@ const labelOf = (
     case "customers":
       return `Müşteriler ve ${term("object.plural").toLocaleLowerCase("tr-TR")}`;
     case "parts":
-      return "Parça ve stok";
+      return term("part.stock");
     case "services":
       return "Hizmetler";
     case "shipments":
@@ -480,7 +481,8 @@ const serviceHelp = (
   profile: ServiceProgramProfile,
   term: (key: string) => string
 ): HelpArticle<ServiceRoute>[] => {
-  const order = term("workOrder").toLocaleLowerCase("tr-TR");
+  const lower = (key: string): string => term(key).toLocaleLowerCase("tr-TR");
+  const order = lower("workOrder");
   const object = term("object").toLocaleLowerCase("tr-TR");
   // The intake that opens a work order: the program's own, or İş emirleri's of a tyre hotel; none
   // in a program whose job starts with a call.
@@ -493,7 +495,7 @@ const serviceHelp = (
     !isField && profile.menu.includes("day-plan")
       ? " (müşterinin yerinde yapılan işte İşi bitir)"
       : "";
-  const parts = profile.labels?.parts ?? "Parça ve stok";
+  const parts = profile.labels?.parts ?? term("part.stock");
   return [
     ...storageHelp(profile, term),
     ...(workIntake === undefined
@@ -537,22 +539,24 @@ const serviceHelp = (
     {
       id: "next-step",
       title: `${term("workOrder")} doldurmak ve bitirmek`,
-      summary: `Parçaları, hizmetleri ve işçiliği yazın; iş bitince ${end}.`,
+      summary: `${atHead(term("part.plural.acc"))}, hizmetleri ve işçiliği yazın; iş bitince ${end}.`,
       body: (
         <p>
-          Parça ekle her basışta tabloya boş bir satır ekler; parça seçilip
-          satırdan çıkılınca kendiliğinden kaydedilir. Tablodaki değeri
-          değiştirmek için üstüne basın. Listeden seçilen hizmet, Hizmetler
-          tablosunda kendi adı ve fiyatıyla ayrı satır olur; parçaları Parçalar
-          tablosuna eklenir. Listede olmayan işin ücreti İşçilik tutarına
-          yazılır; işi yapan ve yapılan işler de oradadır. Parça beklerken Parça
-          bekliyor&apos;a basın. İş bitince {end} düğmesine basın{fieldEnd}:
-          tahsilat ve fatura aynı penceredir; parçalar stoktan düşer. Fotoğraf,
-          fatura ve geçmiş Bilgiler sekmesindedir.
+          {term("part")} ekle her basışta tabloya boş bir satır ekler;{" "}
+          {lower("part")} seçilip satırdan çıkılınca kendiliğinden kaydedilir.
+          Tablodaki değeri değiştirmek için üstüne basın. Listeden seçilen
+          hizmet, Hizmetler tablosunda kendi adı ve fiyatıyla ayrı satır olur;{" "}
+          {lower("part.plural.acc")} {term("part.plural")} tablosuna eklenir.
+          Listede olmayan işin ücreti İşçilik tutarına yazılır; işi yapan ve
+          yapılan işler de oradadır. {term("part")} beklerken{" "}
+          {term("part.waiting")} düğmesine basın. İş bitince {end} düğmesine
+          basın{fieldEnd}: tahsilat ve fatura aynı penceredir;{" "}
+          {lower("part.plural")} stoktan düşer. Fotoğraf, fatura ve geçmiş
+          Bilgiler sekmesindedir.
         </p>
       ),
       keywords: [
-        "parça ekle",
+        `${lower("part")} ekle`,
         "hizmet",
         "işçilik",
         "fatura",
@@ -564,18 +568,19 @@ const serviceHelp = (
     },
     {
       id: "parts",
-      title: "Parça sipariş etmek ve mal kabul",
+      title: `${term("part")} sipariş etmek ve mal kabul`,
       summary: `${parts} > Sipariş edilecekler > Sipariş ver; gelince Siparişler > Teslim al.`,
       body: (
         <p>
-          Stokta olmayan parça {order}e yazılınca Sipariş edilecekler sekmesinde
-          görünür. Sipariş ver ile tedarikçisine sipariş verilir. Parça gelince
-          Siparişler sekmesinde Teslim al&apos;a basın; parça bekleyen işe
-          ayrılır. Siparişsiz aldığınız parçayı aynı sekmede Gelen parçayı yaz
-          ile girin.
+          Stokta olmayan {lower("part")} {lower("workOrder.dat")} yazılınca
+          Sipariş edilecekler sekmesinde görünür. Sipariş ver ile tedarikçisine
+          sipariş verilir. {term("part")} gelince Siparişler sekmesinde Teslim
+          al&apos;a basın; {lower("part")} bekleyen işe ayrılır. Siparişsiz
+          aldığınız {lower("part.acc")} aynı sekmede Gelen {lower("part.acc")}{" "}
+          yaz ile girin.
         </p>
       ),
-      keywords: ["parça", "sipariş", "tedarikçi", "stok"],
+      keywords: [lower("part"), "sipariş", "tedarikçi", "stok"],
       screens: ["parts"],
       route: { view: "parts", tab: "to-order" },
     },
@@ -608,9 +613,10 @@ const serviceHelp = (
                 satırında saate bırakın. Saha formlarını yazdır ile günün iş
                 listesi ve her işin saha formu yazdırılır. Teknisyen dönünce
                 Saha dönüşü sekmesinde günün işleri gelir. Yapılan işlemi ya da
-                tahsil edilen nakdi yazdığınız iş Tamamlandı olur; parça
-                bekleyen ya da yapılamayan işte Sonuç&apos;u seçin. Boş
-                bıraktığınız iş açık kalır. Saha dönüşünü kaydet&apos;e basın.
+                tahsil edilen nakdi yazdığınız iş Tamamlandı olur;{" "}
+                {lower("part")} bekleyen ya da yapılamayan işte Sonuç&apos;u
+                seçin. Boş bıraktığınız iş açık kalır. Saha dönüşünü
+                kaydet&apos;e basın.
               </p>
             ),
             keywords: ["saha", "gün planı", "teknisyen", "saha formu", "dönüş"],

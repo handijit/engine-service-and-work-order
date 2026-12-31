@@ -11,6 +11,7 @@ import type { ListPageProps } from "@handijitcom/app-kit/react";
 import type { Load } from "@handijitcom/app-kit/program-react";
 import { useLoad, useProgramClient } from "@handijitcom/app-kit/program-react";
 import {
+  atHead,
   hasModule,
   objectIdentity,
   termOf,
@@ -75,6 +76,8 @@ type Service = {
   readonly term: (key: string) => string;
   /** The same word inside a sentence ("iş emri", "aracı"). */
   readonly lower: (key: string) => string;
+  /** The word at the head of a sentence: `head("part.gen")` is "Parçanın". */
+  readonly head: (key: string) => string;
   readonly profile: ServiceProgramProfile;
   /** Whether the program has a module (its profile's `modules`, fixed at build time). */
   readonly has: (module: ServiceModuleId) => boolean;
@@ -266,6 +269,7 @@ const ServiceProvider = ({
       },
       term,
       lower: (key) => term(key).toLocaleLowerCase("tr-TR"),
+      head: (key) => atHead(term(key)),
       profile,
       has: (module) => hasModule(profile, module),
       open,

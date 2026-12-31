@@ -11,8 +11,13 @@ import type { ServiceWorld } from "./world";
 
 const quoted = (text: string): string => `'${text.replace(/'/g, "''")}'`;
 
-/** SQL of a work order's status in words, by its type's flow (`workshop` 0: a field job). */
-const orderStatusSql = (status: string, workshop: string): string =>
+/** SQL of a work order's status in words, by its type's flow (`workshop` 0: a field job); `word`
+ * says a label that is a term. */
+const orderStatusSql = (
+  status: string,
+  workshop: string,
+  word: (key: string) => string
+): string =>
   `CASE ${Object.entries(FIELD_STATUS_LABELS)
     .map(
       ([value, label]) =>
@@ -20,7 +25,7 @@ const orderStatusSql = (status: string, workshop: string): string =>
     )
     .join(" ")} ${WORK_ORDER_STATUS_OPTIONS.map(
     ({ value, label }) =>
-      `WHEN ${status} = ${quoted(value)} THEN ${quoted(label)}`
+      `WHEN ${status} = ${quoted(value)} THEN ${quoted(typeof label === "string" ? label : word(label.term))}`
   ).join(" ")} WHEN ${status} = 'completed' THEN ${quoted(READY_LABEL)} END`;
 
 type OrderFlow = {

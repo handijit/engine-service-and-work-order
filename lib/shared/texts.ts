@@ -1,3 +1,5 @@
+import { atHead } from "./terms";
+
 /**
  * Every sentence of the engine a user reads, in Turkish (the domain packages and engine-kit
  * bring their own). A program replaces any of them through the `texts` options.
@@ -89,9 +91,9 @@ const SERVICE_TEXTS = Object.freeze({
   bankAccount: "Banka",
   seriesTypeFixed: "Serinin belge türü kaydedildikten sonra değişmez.",
   waitFromLine:
-    "Parça bekleme {lower:workOrder.gen} kaleminden açılır; Sipariş edilecekler listesini kullanın.",
+    "{term:partWait} {lower:workOrder.gen} kaleminden açılır; Sipariş edilecekler listesini kullanın.",
   lineNotStocked:
-    "Bu kalem stoklu bir parça değil; siparişe ya da beklemeye alınamaz.",
+    "Bu kalem stoklu bir {lower:part} değil; siparişe ya da beklemeye alınamaz.",
   orderItem:
     "Her sipariş satırı için bir {lower:workOrder} kalemi ya da bir ürün seçin.",
   primRate: "Yüzde türünde oranı yazın.",
@@ -100,8 +102,8 @@ const SERVICE_TEXTS = Object.freeze({
   notPurchaseOrder: "Bu belge bir tedarikçi siparişi değil.",
   orderNotFinal: "Mal kabul yalnız kesinleşmiş ve kapanmamış siparişe yapılır.",
   receiveLine: "Bu satır bu siparişte yok.",
-  serialCount: "Seri takipli parçada her adet için bir seri no yazın.",
-  lotRequired: "Lot takipli parçada lot numarasını yazın.",
+  serialCount: "Seri takipli {lower:part.loc} her adet için bir seri no yazın.",
+  lotRequired: "Lot takipli {lower:part.loc} lot numarasını yazın.",
   serialNotInStock: "Bu seri no depoda bulunamadı.",
   returnReason: "Tedarikçiye dönüş nedenini yazın.",
   invoiceDiffers:
@@ -184,19 +186,21 @@ const SERVICE_TEXTS = Object.freeze({
   notProforma: "Bu belge proforma fatura değil.",
   proformaClosed: "Kapanmış ya da iptal edilmiş işin proforması yazdırılmaz.",
   proformaNoLines:
-    "Proformaya yazılacak kalem yok; önce işçilik ya da parça ekleyin.",
-  partNotStocked: "Hizmet ve işçilik stok tutmaz; stok yalnız parçada olur.",
+    "Proformaya yazılacak kalem yok; önce işçilik ya da {lower:part} ekleyin.",
+  partNotStocked:
+    "Hizmet ve işçilik stok tutmaz; stok yalnız {lower:part.loc} olur.",
   partTracked:
-    "Seri ya da lot izlenen parça stoğa mal kabulle girer; tedarikçi siparişinden teslim alın.",
+    "Seri ya da lot izlenen {lower:part} stoğa mal kabulle girer; tedarikçi siparişinden teslim alın.",
   partCountTracked:
-    "Seri ya da lot izlenen parçanın miktarı elle düzeltilmez; seri ve lotlarıyla değişir.",
+    "Seri ya da lot izlenen {lower:part.gen} miktarı elle düzeltilmez; seri ve lotlarıyla değişir.",
   stockMoved:
-    "Bu parçanın stoğu siz yazarken değişti; yeni miktar gösteriliyor. Raftakini yeniden yazın.",
+    "Bu {lower:part.gen} stoğu siz yazarken değişti; yeni miktar gösteriliyor. Raftakini yeniden yazın.",
   correctionNotFound: "Bu hareket bir stok düzeltmesi değil.",
   correctionTakenBack: "Bu düzeltme daha önce geri alınmış.",
-  shelfMissing: "Parçanın raf yeri yok; önce Düzenle'den raf yerini yazın.",
+  shelfMissing:
+    "{head:part.gen} raf yeri yok; önce Düzenle'den raf yerini yazın.",
   labelCode:
-    "Parça no ya da barkod etikete basılamıyor: yalnız Latin harf, rakam ve işaret olabilir.",
+    "{term:part} no ya da barkod etikete basılamıyor: yalnız Latin harf, rakam ve işaret olabilir.",
   // The object in the sector's word ("Araç", "Cihaz"), never a fixed one.
   intakeDeclaration:
     "{term:object} yukarıda yazılı durumda servise teslim edildi. İçinde bırakılan eşyadan servis sorumlu değildir.",
@@ -291,9 +295,10 @@ type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };
 
 /**
  * A sentence's place for a term of the sector: `{term:object}` as the word is ("Araç"),
- * `{lower:workOrder.dat}` inside a sentence ("iş emrine", "onarıma").
+ * `{lower:workOrder.dat}` inside a sentence ("iş emrine", "onarıma"), `{head:part.gen}` at its
+ * head ("Parçanın").
  */
-const TERM_PLACE = /\{(term|lower):([^}]+)\}/g;
+const TERM_PLACE = /\{(term|lower|head):([^}]+)\}/g;
 
 /**
  * The engine's sentences with a program's over them, each `{term:<key>}` in the sector's word
@@ -310,7 +315,11 @@ const serviceTexts = (
         Object.entries(texts).map(([key, text]) => [
           key,
           text.replace(TERM_PLACE, (_, how: string, name: string) =>
-            how === "lower" ? term(name).toLocaleLowerCase("tr-TR") : term(name)
+            how === "lower"
+              ? term(name).toLocaleLowerCase("tr-TR")
+              : how === "head"
+                ? atHead(term(name))
+                : term(name)
           ),
         ])
       ) as ServiceTexts);
