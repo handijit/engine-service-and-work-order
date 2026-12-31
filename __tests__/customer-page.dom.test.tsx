@@ -20,6 +20,7 @@ import {
   CustomersPage,
   ObjectPage,
 } from "../lib/react/pages/customers";
+import { SupportPeriodFacts } from "../lib/react/pages/support-period";
 import { releaseClock, setClock } from "./support/clock";
 import { deliver, save, setLabour, SLOW, valueOf } from "./support/world";
 
@@ -196,6 +197,19 @@ describe("the lists of customers and vehicles", () => {
         "Kalan",
         "Son geliş",
       ]);
+    },
+    SLOW
+  );
+});
+
+describe("a device's support period", () => {
+  it(
+    "is left out where nothing was repaired with a supported part",
+    async () => {
+      show(<SupportPeriodFacts object={car} />);
+      await settle(() => undefined);
+      await act(() => new Promise<void>((done) => setTimeout(done, 100)));
+      expect(screen.queryByText("Destek süresi")).toBeNull();
     },
     SLOW
   );

@@ -28,13 +28,13 @@ const supportStateText = (period: SupportPeriod): string =>
  * Destek süresi on an object's page (`ux/service-and-work-order.md` section 1.3, a phone
  * repair's "Cihazlar (geçmiş onarımlar, destek süresi)"): how long the longest-running support
  * still holds, the repair that gives it (its number opens it) and the lines it covers, each a
- * fact of the page. "–" for an object never repaired with a supported part.
+ * fact of the page. Nothing for an object never repaired with a supported part.
  */
 const SupportPeriodFacts = ({
   object,
 }: {
   readonly object: string;
-}): ReactElement => {
+}): ReactElement | null => {
   const { call, term } = useService();
   const open = useOpen();
   const load = useLoad(
@@ -45,7 +45,7 @@ const SupportPeriodFacts = ({
     [object]
   );
   const period = load.data ?? null;
-  if (period === null) return <Fact label="Destek süresi" />;
+  if (period === null) return null;
   return (
     <>
       <Fact label="Destek süresi">{supportStateText(period)}</Fact>

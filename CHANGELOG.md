@@ -55,6 +55,7 @@ All notable changes to this package are documented here. The format follows
 - A call's waiting time is told as it is now, in the list too.
 - A customer's own jobs say more of what was done: the names' column is not there, its room is.
 - A device program's sample may give its devices their own numbers (`serialOf`), so its payments name a phone by its IMEI.
+  A device's "Destek süresi" is told only once there is one.
 - A date left half typed changes nothing by itself: a new contract keeps its end, Saha dönüşü its day.
 - Gün sonu says the staff's money and the expenses once, in "Masraflar"; the line "Personel ve giderler" is gone.
 - The list of reports says each in a few words (`SectorReport.summary`, else the description's first ones), the rest on
