@@ -464,16 +464,26 @@ type SectorReport = Omit<
 > & {
   readonly module: string;
   readonly no: string;
+  /** What its box in Raporlar says, in two short lines; the description's first words if left out. */
+  readonly summary?: string;
+  /** All of it, on the report's own page. */
   readonly description: string;
   readonly keywords: string;
+};
+/** A report as Raporlar lists it: of a module, said in a few words. */
+type ListedReport = ReportDefinition & {
+  readonly module: string;
+  readonly summary: string;
+  /** Listed only in a program that keeps tyre sets (`safekeeping.kind`). */
+  readonly tyresOnly?: true;
 };
 
 /** A report of a module: its id from its code, guarded by its module's read key. */
 const report = (
   module: string,
   no: string,
-  definition: Omit<SectorReport, "module" | "no">
-): ReportDefinition & { readonly module: string } => ({
+  { summary, ...definition }: Omit<SectorReport, "module" | "no">
+): ListedReport => ({
   ...defineReport({
     ...definition,
     id: `service.${no.toLowerCase()}`,
@@ -481,6 +491,7 @@ const report = (
     restricted: `service.${module}.read`,
     keywords: `${no} ${definition.keywords}`,
   }),
+  summary: summary ?? `${definition.description.split(/[.:;]/u)[0] as string}.`,
   module,
 });
 
@@ -504,14 +515,11 @@ const serviceReports = ({
   readonly settlePlans: () => void;
   /** The tread a tyre set is worn at (`safekeeping.treadMin`, `Qty4` mm). */
   readonly treadMin: () => number;
-}): readonly (ReportDefinition & {
-  readonly module: string;
-  /** Listed only in a program that keeps tyre sets (`safekeeping.kind`). */
-  readonly tyresOnly?: true;
-})[] => {
+}): readonly ListedReport[] => {
   return [
     report("workorder", "R01", {
       title: "Günlük iş özeti",
+      summary: "Gün gün giren, biten ve bekleyen işler.",
       description: `Gün gün giren, tamamlanan, teslim edilen ve gün sonunda bekleyen işler; kasaya giren tahsilat.${REOPENED_NOTE}`,
       keywords: "kabul teslim kasa",
       source: (values) => {
@@ -592,6 +600,7 @@ const serviceReports = ({
     }),
     report("workorder", "R02", {
       title: "Açık işler",
+      summary: "Bitmemiş işler ve bekledikleri gün.",
       description: `Bitmemiş ${WORK_ORDERS_LOWER}; durum ve bekleme günü.`,
       keywords: "durum bekleme",
       source: (values) => {
@@ -637,6 +646,7 @@ const serviceReports = ({
     }),
     report("parts", "R04", {
       title: `${PART_WAITERS} ve bekleme süresi`,
+      summary: "Beklenenler, tedarikçi ve geçen süre.",
       description: `Sipariş edilen ya da beklenen ${PARTS_LOWER}, tedarikçi, beklenen gün ve geçen süre.`,
       keywords: "tedarikçi sipariş",
       source: (values) => {
@@ -709,6 +719,7 @@ const serviceReports = ({
     }),
     report("planning", "R05", {
       title: `${RESOURCE_TERM} iş yükü ve tamamlanan iş`,
+      summary: "Kişi başına doluluk ve biten işler.",
       description: `Dönemde her ${RESOURCE_LOWER} için planlı süre, günlük kapasiteye göre doluluk ve tamamlanan ${WORK_ORDERS_LOWER}.`,
       keywords: "doluluk usta personel",
       source: (values) => {
@@ -779,6 +790,7 @@ const serviceReports = ({
     }),
     report("workorder", "R08", {
       title: "Tekrarlayan arızalar",
+      summary: "Tekrar gelen işler ve aradaki gün.",
       description: "Önceki işe bağlanan tekrar işleri ve aradaki gün.",
       keywords: "geri dönüş tekrar arıza",
       source: (values) => {
@@ -815,6 +827,7 @@ const serviceReports = ({
     // The plans' reminders (maintenance, inspection) are the programs' with reminders.
     report("recall", "R10", {
       title: "Yaklaşan periyodik işler",
+      summary: "Günü gelen ve geçen bakımlar.",
       description:
         "Bakım, muayene ve sigorta gibi periyodik işlerin gelen ve geçen günleri.",
       keywords: "bakım muayene sigorta süresi geçen",
@@ -866,6 +879,7 @@ const serviceReports = ({
     }),
     report("recall", "R11", {
       title: "Hatırlatma dönüşümü",
+      summary: "Hatırlatılanların kaçı işe dönüştü.",
       description: `Hatırlatma listesine girenlerden davet edilen, randevu alan ve ${WORK_ORDER_DAT} dönüşenler.`,
       keywords: "hatırlatma davet randevu bakım",
       source: `SELECT r.id AS id, r.due_on AS due_on, strftime('%Y-%m', r.due_on) AS month,
@@ -910,6 +924,7 @@ const serviceReports = ({
     }),
     report("workorder", "R16", {
       title: `${WORK_ORDER} kârlılığı`,
+      summary: "Alınan, maliyet ve size kalan.",
       description: `Tamamlanan işlerde işçilik ve ${PART_ABL} alınan, ${PART_GEN} maliyeti ve size kalan (KDV'siz).${REOPENED_NOTE}`,
       keywords: "kâr maliyet marj",
       source: (values) => {
@@ -945,6 +960,7 @@ const serviceReports = ({
     }),
     report("billing", "R20", {
       title: "Ödeme şekline göre iş dağılımı",
+      summary: "Ücretli, sigorta, filo ve güvence işleri.",
       description: `Tamamlanan işlerin ücretli, filo, sigorta, güvence ve sözleşme kapsamına dağılımı.${REOPENED_NOTE}`,
       keywords: "kapsam ödeyen sigorta filo",
       source: (values) => {
@@ -985,6 +1001,7 @@ const serviceReports = ({
     }),
     report("safekeeping", "R22", {
       title: `${CUSTODY_PLURAL}: doluluk, teslim alınmayanlar ve bildirimler`,
+      summary: "Raf doluluğu ve bekleyen takımlar.",
       description:
         "Raftakiler ve raf gözleri, teslim alınmayanların bekleme günü ve yapılan bildirimler.",
       keywords: "lastik oteli raf göz bildirim",
@@ -1046,6 +1063,7 @@ const serviceReports = ({
     {
       ...report("safekeeping", "R41", {
         title: "Diş derinliği geçmişi",
+        summary: "Araç araç, sezon sezon diş derinliği.",
         description:
           "Her aracın lastik takımlarının girişteki diş derinliği, sezon sezon; eşiğin altındakiler.",
         keywords: "lastik diş derinliği sezon",
@@ -1101,6 +1119,7 @@ const serviceReports = ({
     },
     report("planning", "R24", {
       title: `${RESOURCE_TERM} performansı`,
+      summary: "Biten işler, işçilik ve geri dönüşler.",
       description: `Dönemde her ${RESOURCE_LOWER} için tamamlanan işler, işçilik saati, işçiliğin KDV'siz tutarı, geri dönüşler.${REOPENED_NOTE} ${RESOURCE_TERM} primi Personel'dedir.`,
       keywords: "usta teknisyen performans işçilik",
       source: (values) => {
@@ -1170,6 +1189,7 @@ const serviceReports = ({
     }),
     report("personnel", "R40", {
       title: "Personel maliyeti",
+      summary: "Ay ay maaş, prim, masraf ve ödenen.",
       description: `Ay ve kişi başına net maaş, ${RESOURCE_LOWER} primi, masraflar, düzeltmeler, ödenen ve personelin işletmeye maliyeti.`,
       keywords: "personel maaş prim masraf avans ödeme maliyet",
       source: (values) => {
@@ -1249,6 +1269,7 @@ const serviceReports = ({
     }),
     report("billing", "R26", {
       title: "Kapora ve kalan tahsilat",
+      summary: "Alınan kapora ve işin ödenmemiş kısmı.",
       description:
         "İşlerde alınan kapora, müşterinin sizde duran parası (iptal edilen işlerinki de), kesilen fatura ve işin ödenmemiş kısmı.",
       keywords: "kapora avans alacak",
@@ -1308,6 +1329,7 @@ const serviceReports = ({
     }),
     report("billing", "R31", {
       title: "Gün sonu kasa özeti",
+      summary: "Gün gün tahsilat, ödeme türüne göre.",
       description:
         "Kasaya ve bankaya giren tahsilat ve kaporalar, ödeme türüne göre; sonradan iptal edilen tahsilat, iptal edildiği günün toplamından düşülür.",
       keywords: "kasa nakit kart havale gün sonu",
@@ -1357,9 +1379,10 @@ const serviceReports = ({
       sort: { key: "day", direction: "desc" },
     }),
     report("billing", "R33", {
-      title: "Ürün ve işçilik bazında ciro",
+      title: `İşçilik ve ${PART_LOWER} cirosu`,
+      summary: "Faturalarda ne kadar satıldığı (KDV'siz).",
       description: `Kesilen faturalarda hangi işten ve ${PART_ABL} ne kadar satıldığı (KDV'siz). Sonradan iptal edilen fatura, iptal edildiği günün toplamından düşülür.`,
-      keywords: "ciro satış hizmet ürün",
+      keywords: "ciro satış işçilik ürün",
       source: `SELECT l.id || CASE WHEN e.step = 1 THEN '' ELSE ':iptal' END AS id, e.day AS day,
           COALESCE(d.number, '') || CASE WHEN e.step = 1 THEN '' ELSE ' (iptal)' END AS number,
           COALESCE(d.party_name, '') AS account, COALESCE(a.search, '') AS account_search,
@@ -1410,7 +1433,8 @@ const serviceReports = ({
       sort: { key: "day", direction: "desc" },
     }),
     report("parts", "R37", {
-      title: `Stok düzeltmesi, eksi stok ve eksik ${PART_LOWER} kullanılan ${WORK_ORDERS_LOWER}`,
+      title: "Stok düzeltmeleri ve eksi stok",
+      summary: "Stok düzeltmeleri ve eksiye düşenler.",
       description: `Dönemin stok düzeltmeleri; şu an eksiye düşmüş kalemler ve bu kalemlerin çıktığı ${WORK_ORDERS_LOWER}. Sonradan geri alınan düzeltme kendi gününde kalır, geri alındığı gün toplamdan düşülür.`,
       keywords: "düzeltme sayım eksi stok eksik parça",
       source: `SELECT 'c:' || m.id AS id, 'correction' AS kind,
@@ -1469,6 +1493,7 @@ const serviceReports = ({
     }),
     report("forms", "R39", {
       title: "Ölçüm karşılaştırması",
+      summary: "Yıl yıl ölçümler, aralık dışı kalanlar.",
       description: `Formların ölçüm alanları, ${OBJECT_LOWER} ve yıla göre; normal aralığın dışında kalanlar işaretli.`,
       keywords: "ölçüm form sınır",
       source: `SELECT an.id AS id, COALESCE(service_object_code(o.id, o.code), '') AS object, ${OBJECT_NAME_SQL} AS object_name,
@@ -1528,6 +1553,7 @@ const serviceReports = ({
     // The contract module's (section 6.5): the renewals, the visits kept, the fee's accruals.
     report("contract", "R12", {
       title: "Sözleşme yenileme takvimi",
+      summary: "Dönemde biten sözleşmeler ve durumu.",
       description:
         "Bitişi dönemde olan sözleşmeler: kalan gün, durum; yenilenmeyenin ve feshedilenin nedeni.",
       keywords: "sözleşme yenileme bitiş kayıp neden fesih",
@@ -1565,6 +1591,7 @@ const serviceReports = ({
     }),
     report("contract", "R13", {
       title: "Ziyaret uyumu",
+      summary: "Planlanan, yapılan ve geciken ziyaretler.",
       description: `Sözleşme ziyaretleri: planlanan gün, yapıldığı gün ve gecikmesi, yapılmayanlar, ${WORK_ORDER_LOWER}.`,
       keywords: "sözleşme ziyaret plan yapılan bakım",
       source: () => ({
@@ -1609,6 +1636,7 @@ const serviceReports = ({
     }),
     report("contract", "R25", {
       title: "Sözleşme bedelleri ve tahsilatı",
+      summary: "Sözleşme bedelleri, ödenen ve kalan.",
       description:
         "Sözleşme bedelinin dönem satırları: tutar, ödenen, kalan; vadesi geçenler gecikme gününe göre.",
       keywords: "sözleşme tahakkuk tahsilat geciken yaşlandırma borç",
@@ -1671,7 +1699,7 @@ const viewOf = (
 ): Omit<ReportDefinition, "source"> =>
   Object.fromEntries(
     Object.entries(definition).filter(
-      ([key]) => key !== "source" && key !== "module"
+      ([key]) => !["source", "module", "summary"].includes(key)
     )
   ) as Omit<ReportDefinition, "source">;
 
@@ -1816,10 +1844,7 @@ const reportOperations = (
   db.exec(`UPDATE service_job_finish AS f SET cost = f.step * service_order_cost(f.work_order_id)
     WHERE f.cost IS NULL AND f.deleted_at IS NULL AND EXISTS (SELECT 1 FROM workorder_work_order w
       WHERE w.id = f.work_order_id AND w.deleted_at IS NULL AND w.currency = 'TRY')`);
-  const definitions: readonly (ReportDefinition & {
-    readonly module: string;
-    readonly tyresOnly?: true;
-  })[] = [
+  const definitions: readonly ListedReport[] = [
     ...serviceReports({
       forgetNames: () => {
         names.clear();
@@ -1952,6 +1977,7 @@ const reportOperations = (
       input: z.object({ query: z.string().optional() }).optional(),
       run: (input) => {
         const keys = granted();
+        const summaries = new Map(on().map((each) => [each.id, each.summary]));
         const shown = registry()
           .catalogue(input?.query ?? "", keys)
           .flatMap((group) => group.reports)
@@ -1976,7 +2002,7 @@ const reportOperations = (
                   reports: reports.map((each) => ({
                     id: each.id,
                     title: each.title,
-                    description: each.description as string,
+                    description: summaries.get(each.id) as string,
                     code: (each.keywords as string).split(" ")[0] as string,
                   })),
                 },
