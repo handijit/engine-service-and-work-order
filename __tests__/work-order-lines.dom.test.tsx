@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ServiceProvider } from "../lib/react/kit";
 import { CustomerPage } from "../lib/react/pages/customers";
 import { WorkOrderPage } from "../lib/react/pages/work-order";
+import { NO_OBJECT_CODE } from "../lib/shared/records/asset";
 import { orderSetup, partCard, partLine } from "./support/parts";
 import {
   deliver,
@@ -230,6 +231,43 @@ const menu = async (item: string): Promise<void> => {
   const row = await screen.findByRole("menuitem", { name: item });
   await settle(() => fireEvent.click(row));
 };
+
+describe("a job's device without a number", () => {
+  it(
+    "is known by its name over the job, on its tab and in the window it is changed in",
+    async () => {
+      const [job] = world.read<{ type: string; account: string }>(
+        "SELECT type_id AS type, customer_account_id AS account FROM workorder_work_order"
+      ) as [{ type: string; account: string }];
+      const kind = save(world, "asset.type", { code: "BEYAZ", name: "Beyaz" });
+      const device = save(world, "asset.object", {
+        type: kind.id,
+        code: NO_OBJECT_CODE,
+        name: "Vestel buzdolabı",
+        owner: job.account,
+      });
+      order = save(world, "workorder.work-order", {
+        ...job,
+        object: device.id,
+      }).id;
+      show(<WorkOrderPage id={order} tab="work" />);
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Vestel buzdolabı",
+      });
+      await settle(() =>
+        fireEvent.click(screen.getByRole("button", { name: "Düzenle" }))
+      );
+      const window_ = await screen.findByRole("dialog");
+      const shown = within(window_)
+        .getAllByRole("combobox")
+        .map((each) => (each as HTMLInputElement).value ?? each.textContent);
+      expect(shown).toContain("Vestel buzdolabı");
+      expect(document.body.textContent).not.toContain(NO_OBJECT_CODE);
+    },
+    SLOW
+  );
+});
 
 describe("a work order's parts and labour", () => {
   it(

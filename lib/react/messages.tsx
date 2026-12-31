@@ -15,6 +15,7 @@ import { useEffect } from "react";
 import { Whatsapp } from "react-bootstrap-icons";
 
 import { sayError, useLoad, useService, wallText } from "./kit";
+import { objectLead } from "./views";
 
 // "WhatsApp'ı metinle aç" in the engine's screens (ORTAK §13: the program sends nothing): a
 // record's ready texts (Ayarlar › Mesaj metinleri) filled with the record's values and handed to
@@ -55,7 +56,7 @@ const objectValues = (
   code: string | null | undefined,
   name: string | null | undefined
 ): { readonly plaka: string; readonly cihaz: string } => ({
-  plaka: code ?? "",
+  plaka: objectLead(code ?? "", name ?? ""),
   cihaz:
     name === null || name === undefined || name === "" ? (code ?? "") : name,
 });

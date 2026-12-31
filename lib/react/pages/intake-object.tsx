@@ -26,7 +26,7 @@ import {
 import type { Load, Page } from "../kit";
 import { typedPlate } from "../plate";
 import type { ServiceRoute } from "../routes";
-import { phoneText } from "../views";
+import { objectLead, objectText, phoneText } from "../views";
 import type { IntakeCell } from "./intake-cells";
 import { KnownField, useKnown } from "./known";
 import type { KnownCustomer } from "./known";
@@ -552,7 +552,10 @@ const useIntakeObject = (
             options={[
               ...own.map((row) => ({
                 value: row.id,
-                label: [row.code, row.name].filter(Boolean).join(" · "),
+                label: objectText({
+                  objectCode: row.code,
+                  objectName: row.name,
+                }),
               })),
               { value: NEW_OBJECT, label: `Yeni ${lower("object")}` },
             ]}
@@ -575,6 +578,11 @@ const useIntakeObject = (
       </Field>
     ),
   };
+  /** What the one found is known by: its number, else its name. */
+  const foundLead =
+    found === null
+      ? ""
+      : objectLead(found.object.code, found.object.name ?? "");
   const codeCell: IntakeCell = {
     key: "code",
     node: (
@@ -655,7 +663,7 @@ const useIntakeObject = (
           error={missing.owner}
           hint={
             isOther
-              ? `${found.object.code} ${found.ownerName ?? ""} adına kayıtlı.`
+              ? `${foundLead} ${found.ownerName ?? ""} adına kayıtlı.`
               : undefined
           }
           value={values.name}
@@ -765,9 +773,7 @@ const useIntakeObject = (
       <>
         <div className="hd-service-wide">
           <Alert tone="info">
-            {[`${found.object.code || term("object")} kayıtlı`, ...facts].join(
-              " · "
-            )}
+            {[`${foundLead || term("object")} kayıtlı`, ...facts].join(" · ")}
             {isLocked
               ? null
               : found.openWorkOrders.map(({ id, code: jobCode }) => (

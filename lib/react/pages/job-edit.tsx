@@ -20,6 +20,7 @@ import { useCallback, useEffect, useState } from "react";
 import { sayError, useService, WholeNumberInput } from "../kit";
 import type { Page } from "../kit";
 import { useSearch } from "../use-search";
+import { objectText } from "../views";
 import { CustomerField } from "./customer-field";
 import { DeviceDialog } from "./devices";
 import { FaultCodeField } from "./faults";
@@ -108,13 +109,13 @@ const JobEditDialog = ({
       ? null
       : {
           value: head.object.id,
-          label: [head.object.code, objectName].filter(Boolean).join(" · "),
+          label: objectText({ objectCode: head.object.code, objectName }),
           description: "",
         }
   );
   const found = objects.rows.map((row) => ({
     value: row.id,
-    label: [row.code, row.name].filter(Boolean).join(" · "),
+    label: objectText({ objectCode: row.code, objectName: row.name }),
     description: row.owner,
   }));
   const objectOptions =

@@ -62,7 +62,7 @@ import { invoiceBadge } from "./invoice-badge";
 import { InvoiceDialog } from "./invoice-recipients";
 import { MeasurementsTab, useMeasurementFormCount } from "./measurements";
 import { DeliveryDialog, PlanDialog } from "./work-order-dialogs";
-import { phoneText } from "../views";
+import { objectLead, objectText, phoneText } from "../views";
 import { JobEditDialog } from "./job-edit";
 import { JobFacts } from "./job-facts";
 import type { JobAbout, JobHead, JobOrder } from "./job-facts";
@@ -788,14 +788,16 @@ const WorkOrderPage = ({
   const title =
     order === null
       ? term("workOrder")
-      : [head?.object?.code ?? "", objectName]
-          .filter((part) => part !== "")
-          .join(" · ") || order.code;
+      : objectText({ objectCode: head?.object?.code ?? "", objectName }) ||
+        order.code;
   // The open tab has room for the plate and whose it is, not for the model between them.
   useTabTitle(
     order === null
       ? null
-      : [head?.object?.code || objectName, head?.customer?.name ?? ""]
+      : [
+          objectLead(head?.object?.code ?? "", objectName),
+          head?.customer?.name ?? "",
+        ]
           .filter(Boolean)
           .join(" · ") || order.code
   );
