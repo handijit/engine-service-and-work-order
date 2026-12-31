@@ -5,6 +5,12 @@ All notable changes to this package are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The `service_` schema is frozen since
 1.0.0: every later change is a new migration step (ORTAK §8).
 
+## [18.0.0] - unreleased
+
+### Changed
+
+- The discount's box on a job stands at the right edge, in line with the amounts; what a percent comes to is before it.
+
 ## [17.0.2] - 2026-12-31
 
 ### Fixed

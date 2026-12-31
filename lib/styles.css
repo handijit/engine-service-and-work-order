@@ -357,13 +357,19 @@ td:last-child > .hd-service-actions {
   margin-inline-start: auto;
 }
 
-/* The discount is typed on its own row, what it comes to beside it. */
+/* The discount is typed on its own row, its box at the right edge as every amount; what a percent comes to is
+   said before it. */
 .hd-service-discount {
   display: grid;
-  grid-template-columns: 9rem minmax(6.5rem, auto);
+  grid-template-columns: auto 9rem;
   align-items: center;
+  justify-content: end;
   gap: var(--hd-space-3);
   white-space: normal;
+}
+
+.hd-service-discount input {
+  text-align: end;
 }
 
 .hd-service-job--words + * {

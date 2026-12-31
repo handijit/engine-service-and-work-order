@@ -67,6 +67,9 @@ const JobTotals = ({
     term: typed.value === null ? "İskonto" : amount.discountName,
     description: (
       <div className="hd-service-discount">
+        <span>
+          {amount.discount === 0 ? "" : formatMoney(-amount.discount)}
+        </span>
         <div
           onBlur={({ target }) => {
             // A text that is neither an amount nor a percent says so itself and saves nothing.
@@ -89,9 +92,6 @@ const JobTotals = ({
             )}
           </Field>
         </div>
-        <span>
-          {amount.discount === 0 ? "" : formatMoney(-amount.discount)}
-        </span>
       </div>
     ),
   };
