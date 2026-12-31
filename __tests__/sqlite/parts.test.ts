@@ -621,7 +621,7 @@ describe("parts: waits, purchase orders and goods receipts", () => {
   );
 
   it(
-    "gives a stocked card's line no warehouse when parts is off",
+    "answers empty views with vehicle and billing off, and gives a stocked card's line no warehouse without parts",
     () => {
       const off = createTestWorld({
         modules: [
@@ -637,6 +637,10 @@ describe("parts: waits, purchase orders and goods receipts", () => {
         ],
       });
       try {
+        for (const view of ["objects", "collections"])
+          expect(
+            valueOf<unknown>(off.call(`workorder.view.${view}`, {}))
+          ).toMatchObject({ rows: [], total: 0 });
         const { type, account } = orderSetup(off);
         const card = partCard(off, "P4");
         const opened = save(off, "workorder.work-order", {

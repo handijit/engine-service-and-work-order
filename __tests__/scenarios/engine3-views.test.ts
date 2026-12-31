@@ -573,32 +573,6 @@ describe("engine 3.0: the screens' views", () => {
     SLOW
   );
 
-  it("answers empty views where the vehicle and billing modules are off", () => {
-    const world = createTestWorld({
-      modules: [
-        "core",
-        "party",
-        "attachments",
-        "messaging",
-        "catalog",
-        "staff",
-        "asset",
-        "forms",
-        "workorder",
-      ],
-    });
-    try {
-      expect(
-        valueOf<Page<unknown>>(world.call("workorder.view.objects", {})).total
-      ).toBe(0);
-      expect(
-        valueOf<Page<unknown>>(world.call("workorder.view.collections", {}))
-      ).toEqual({ rows: [], total: 0 });
-    } finally {
-      world.close();
-    }
-  });
-
   it(
     "reads a work order's head, a form's fields and a part line's stock; makes the company of a new file",
     () => {

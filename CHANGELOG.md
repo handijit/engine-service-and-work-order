@@ -5,12 +5,6 @@ All notable changes to this package are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The `service_` schema is frozen since
 1.0.0: every later change is a new migration step (ORTAK §8).
 
-## [18.0.1] - unreleased
-
-### Fixed
-
-- The head of a vehicle's or a device's page keeps its total and "TL" on one line.
-
 ## [18.0.0] - 2026-12-31
 
 ### Changed
@@ -77,6 +71,12 @@ All notable changes to this package are documented here. The format follows
 
 - `jobLabour`: a job's labour as it is shown, one amount and its names.
 - `programTerms` (every word of a program) and `atHead` (a word at the head of a sentence).
+
+### Fixed
+
+- The head of a vehicle's or a device's page keeps its total and "TL" on one line.
+- Gün sonu says the expenses as a share of what went out ("Bunun masrafı"), not as money taken a second time; the question
+  before a till falls below nothing calls it by its name (domain-treasury 3.21.2).
 
 ## [17.0.2] - 2026-12-31
 
