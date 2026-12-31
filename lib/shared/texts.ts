@@ -287,8 +287,8 @@ const SERVICE_TEXTS = Object.freeze({
   packageIncluded: "(pakete dahil)",
   /** The part a model's repair price includes. */
   priceIncluded: "(fiyata dahil)",
-  /** What a job uses of a part beyond its package, a line among the services. */
-  packageOver: "Paket aşımı: {part}",
+  /** What a job uses of a part beyond its package, a line of its own among the parts. */
+  packageOver: "{part} (paket aşımı)",
 });
 
 type ServiceTexts = { -readonly [K in keyof typeof SERVICE_TEXTS]: string };

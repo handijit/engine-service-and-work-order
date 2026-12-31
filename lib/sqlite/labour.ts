@@ -18,6 +18,8 @@ const placeOf = ({ kind }: { readonly kind: string }): number =>
 /** What a job's labour is set to; what is left out stays as it is. */
 type LabourChange = {
   readonly unitPrice?: number | undefined;
+  /** What the whole labour comes to, in kuruş: the rows picked from cards and the labour itself. */
+  readonly total?: number | undefined;
   /** What the work was ("motor indirme"); empty is the plain "İşçilik". */
   readonly name?: string | undefined;
   readonly employee?: string | null | undefined;
@@ -47,9 +49,45 @@ const labourOf = (world: ServiceWorld): Labour => {
     workOrders
       .listLines({ workOrderId: orderId })
       .find((line) => line.kind === "labour");
+  const employeeOf = (orderId: string): string | null => {
+    const [first, ...others] = new Set(
+      workOrders
+        .listLines({ workOrderId: orderId })
+        .filter((line) => line.kind !== "part" && line.employeeId !== null)
+        .map((line) => line.employeeId)
+    );
+    return others.length === 0 ? (first ?? null) : null;
+  };
+  /**
+   * Spreads the whole labour's amount over its rows, each kept with its name and its support: what
+   * is over them is the labour line's (answered, in kuruş), what is under them goes off the last
+   * ones first. A row of several, of hours or with a discount may not come to it exactly: it is
+   * emptied, and the labour line takes what is left.
+   */
+  const spread = (orderId: string, total: number): number => {
+    const rows = workOrders
+      .listLines({ workOrderId: orderId })
+      .filter((line) => line.kind === "service");
+    let over = rows.reduce((sum, { net }) => sum + net, 0) - total;
+    for (const row of rows.toReversed()) {
+      if (over <= 0) break;
+      const isExact = row.quantity === ONE && row.discountRate === 0;
+      const left = isExact ? Math.max(0, row.net - over) : 0;
+      over -= row.net - left;
+      workOrders.updateLine({
+        id: row.id,
+        version: row.version,
+        unitPrice: left * 100,
+      } as never);
+    }
+    return Math.max(0, -over);
+  };
   const set: Labour["set"] = (orderId, change) => {
+    const own =
+      change.total === undefined ? null : spread(orderId, change.total);
     const line = of(orderId);
-    const unitPrice = change.unitPrice ?? line?.unitPrice ?? 0;
+    const unitPrice =
+      own === null ? (change.unitPrice ?? line?.unitPrice ?? 0) : own * 100;
     const plain = world.texts.labour;
     const description =
       change.name === undefined
@@ -57,7 +95,7 @@ const labourOf = (world: ServiceWorld): Labour => {
         : change.name.trim() || plain;
     const employeeId =
       change.employee === undefined
-        ? (line?.employeeId ?? null)
+        ? (line?.employeeId ?? employeeOf(orderId))
         : change.employee;
     if (change.employee !== undefined)
       for (const service of workOrders
@@ -70,7 +108,11 @@ const labourOf = (world: ServiceWorld): Labour => {
           version: service.version,
           employeeId,
         } as never);
-    if (unitPrice === 0 && employeeId === null && description === plain) {
+    // One of no name and no amount is there for its staff member alone; the rows say theirs.
+    const isNobodys =
+      employeeId === null ||
+      (line === undefined && change.employee === undefined);
+    if (unitPrice === 0 && isNobodys && description === plain) {
       if (line !== undefined) {
         workOrders.removeLine({ id: line.id, version: line.version });
         world.registry.settle.order?.(orderId);
@@ -83,6 +125,10 @@ const labourOf = (world: ServiceWorld): Labour => {
       // The company's rate as the labour is first written; it stays the line's own.
       vatRate: line?.vatRate ?? world.vatRate(),
       employeeId,
+      // The amount typed is the labour's whole: an earlier version's hours or discount are in it.
+      ...(own === null
+        ? {}
+        : { quantity: ONE, unitCode: "C62", discountRate: 0 }),
     };
     return line === undefined
       ? workOrders.addLine({
@@ -115,15 +161,7 @@ const labourOf = (world: ServiceWorld): Labour => {
           )
           .all(world.texts.labour, NAMES_OFFERED) as { name: string }[]
       ).map(({ name }) => name),
-    employeeOf: (orderId) => {
-      const [first, ...others] = new Set(
-        workOrders
-          .listLines({ workOrderId: orderId })
-          .filter((line) => line.kind !== "part" && line.employeeId !== null)
-          .map((line) => line.employeeId)
-      );
-      return others.length === 0 ? (first ?? null) : null;
-    },
+    employeeOf,
   };
 };
 

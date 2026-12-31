@@ -2,7 +2,6 @@ import { createStore } from "@handijitcom/data/sqlite";
 import type { WorkOrderEvent } from "@handijitcom/domain-work-order";
 import { withoutVat } from "@handijitcom/engine-service-and-work-order";
 
-import { labourOf } from "../labour";
 import { orderAmounts } from "../order-amount";
 import { SERVICE_TABLE } from "../schema";
 import type { ServiceWorld } from "../world";
@@ -35,7 +34,7 @@ type PackageUse = {
 
 /** What the work order's lines ask of the installation packages. */
 type PackagePort = {
-  /** Whether a Hizmet card is a montaj paketi. */
+  /** Whether a card is a montaj paketi. */
   readonly isPackage: (service: string) => boolean;
   /** A package was picked on a work order: its parts' lines are kept with what it includes. */
   readonly added: (use: PackageUse) => void;
@@ -48,19 +47,18 @@ type PackagePort = {
 };
 
 /**
- * Montaj paketleri (kombi servis, engine document sections 1.1 and 5.2). A package is a Hizmet
+ * Montaj paketleri (kombi servis, engine document sections 1.1 and 5.2). A package is a
  * card whose price includes its parts up to their quantities (`service_package`,
  * `catalog.service.save` `isPackage`). Picked on a work order (`workorder.line.addService`), its
  * parts come as lines at no price, each kept with what the package includes
  * (`service_package_use`). What a part line uses beyond it is a line of its own among the
- * services, "Paket aşımı: <part>", at the part's own price: its quantity follows the part's, a
+ * parts, "<part> (paket aşımı)", at the part's own price: its quantity follows the part's, a
  * price the user typed stays, and it goes when the quantity falls back or the part is removed.
  * Two of a package include twice of its parts; a package removed takes its parts with it.
  */
 const registerPackages = (world: ServiceWorld): void => {
   const { workOrders } = world.services;
   const db = world.engine.context.db;
-  const labour = labourOf(world);
   const amounts = orderAmounts(world);
   const uses = createStore<UseRow>(
     world.engine.context.data,
@@ -105,7 +103,8 @@ const registerPackages = (world: ServiceWorld): void => {
     const vatRate = world.vatRate();
     const added = workOrders.addLine({
       workOrderId: use.work_order_id,
-      kind: "service",
+      // Of no card: the part's own line takes the whole quantity off the stock.
+      kind: "part",
       description: world.texts.packageOver.replace("{part}", part.name),
       quantity: over,
       unitCode: cardUnitCode(world, part.unit),
@@ -113,7 +112,6 @@ const registerPackages = (world: ServiceWorld): void => {
         ? part.price
         : withoutVat(part.price, vatRate),
       vatRate,
-      employeeId: labour.employeeOf(use.work_order_id),
     } as never).id;
     uses.update(use.id, use.version, { over, over_line_id: added });
   };

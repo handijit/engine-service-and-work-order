@@ -860,6 +860,8 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
       input: z.object({
         workOrder: id,
         unitPrice: z.number().int().min(0).optional(),
+        /** The whole labour as the screen shows it, in kuruş. */
+        total: z.number().int().min(0).optional(),
         name: z.string().trim().max(200).optional(),
         employee: id.nullable().optional(),
         workDone: z.string().optional(),

@@ -45,7 +45,7 @@ const setQuantity = (order: string, id: string, quantity: number): void => {
 // Engine document section 1.1, kombi servis: "klima montaj paketleri ve dahil miktarları",
 // what is used beyond them is charged.
 describe("Montaj paketleri", () => {
-  it("keeps a package as a service card of its own code, listed apart from the services", () => {
+  it("keeps a package as a service card of its own code, listed apart from the others", () => {
     const pipe = partCard(world, "BORU");
     const service = valueOf<string>(
       world.call("catalog.service.save", {
@@ -111,9 +111,10 @@ describe("Montaj paketleri", () => {
       type: type.id,
       account: account.id,
     }).id;
-    const services = () =>
+    const charged = () =>
       lines(order)
-        .filter((line) => line.kind === "service")
+        .filter((line) => line.unitPrice !== 0)
+        .sort((one, two) => two.kind.localeCompare(one.kind))
         .map(({ description, quantity, unitPrice }) => [
           description,
           quantity,
@@ -121,7 +122,7 @@ describe("Montaj paketleri", () => {
         ]);
     const PACK = ["Split klima montajı", 10_000, 300_000_000];
     const over = (quantity: number, price = 6_000_000) => [
-      "Paket aşımı: Parça BORU",
+      "Parça BORU (paket aşımı)",
       quantity,
       price,
     ];
@@ -132,7 +133,7 @@ describe("Montaj paketleri", () => {
       })
     );
     const [pipeLine, bracketLine] = added.parts;
-    expect(services()).toEqual([PACK]);
+    expect(charged()).toEqual([PACK]);
     expect(lineOf(order, pipeLine)).toMatchObject({
       kind: "part",
       description: "Parça BORU (pakete dahil)",
@@ -140,16 +141,21 @@ describe("Montaj paketleri", () => {
       unitPrice: 0,
       included: 30_000,
     });
-    // Five metres used of the three included: two charged at the part's own price, 600,00 each.
-    setQuantity(order, pipeLine, 50_000);
-    expect(services()).toEqual([PACK, over(20_000)]);
-    setQuantity(order, pipeLine, 60_000);
-    expect(services()).toEqual([PACK, over(30_000)]);
-    // The price the user changed stays; only the quantity follows the part.
     const overLine = () =>
       lines(order).find((line) =>
-        line.description.startsWith("Paket aşımı")
+        line.description.endsWith("(paket aşımı)")
       ) as ReturnType<typeof lines>[number];
+    // Five metres used of the three included: two charged at the part's own price, 600,00 each.
+    setQuantity(order, pipeLine, 50_000);
+    expect(charged()).toEqual([PACK, over(20_000)]);
+    setQuantity(order, pipeLine, 60_000);
+    expect(charged()).toEqual([PACK, over(30_000)]);
+    expect(lineOf(order, overLine().id)).toMatchObject({
+      kind: "part",
+      // The part's own line takes the six metres off the stock.
+      stock: null,
+    });
+    // The price the user changed stays; only the quantity follows the part.
     valueOf(
       world.call("workorder.line.update", {
         id: overLine().id,
@@ -158,12 +164,12 @@ describe("Montaj paketleri", () => {
       })
     );
     setQuantity(order, pipeLine, 50_000);
-    expect(services()).toEqual([PACK, over(20_000, 5_000_000)]);
+    expect(charged()).toEqual([PACK, over(20_000, 5_000_000)]);
     // Within the package again.
     setQuantity(order, pipeLine, 20_000);
-    expect(services()).toEqual([PACK]);
+    expect(charged()).toEqual([PACK]);
     setQuantity(order, pipeLine, 40_000);
-    expect(services()).toEqual([PACK, over(10_000)]);
+    expect(charged()).toEqual([PACK, over(10_000)]);
     // Given up by the user, it stays away until the quantity changes; then it goes with the part.
     const remove = (id: string): void => {
       valueOf(
@@ -181,26 +187,26 @@ describe("Montaj paketleri", () => {
         unitPrice: 0,
       })
     );
-    expect(services()).toEqual([PACK]);
+    expect(charged()).toEqual([PACK]);
     setQuantity(order, pipeLine, 30_000);
     setQuantity(order, pipeLine, 50_000);
-    expect(services()).toEqual([PACK, over(20_000)]);
+    expect(charged()).toEqual([PACK, over(20_000)]);
     // Two packages include twice of their parts; a quantity typed stays as it is.
     const packLine = (): string =>
       (lines(order).find((line) => line.kind === "service") as { id: string })
         .id;
     setQuantity(order, packLine(), 20_000);
-    expect(services()).toEqual([[PACK[0], 20_000, PACK[2]]]);
+    expect(charged()).toEqual([[PACK[0], 20_000, PACK[2]]]);
     expect(lineOf(order, pipeLine)).toMatchObject({
       quantity: 50_000,
       included: 60_000,
     });
     expect(lineOf(order, bracketLine).quantity).toBe(20_000);
     setQuantity(order, packLine(), 10_000);
-    expect(services()).toEqual([PACK, over(20_000)]);
+    expect(charged()).toEqual([PACK, over(20_000)]);
     expect(lineOf(order, bracketLine).quantity).toBe(10_000);
     remove(pipeLine);
-    expect(services()).toEqual([PACK]);
+    expect(charged()).toEqual([PACK]);
     // The package removed takes its parts and what went over it along.
     remove(packLine());
     expect(lines(order)).toEqual([]);

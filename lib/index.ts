@@ -196,6 +196,8 @@ export {
   termLookupOf,
   termOf,
 } from "./shared/terms";
+export type { JobLabour, LabourLine } from "./shared/job-labour";
+export { jobLabour } from "./shared/job-labour";
 export type { ServiceTexts } from "./shared/texts";
 export { SERVICE_TEXTS, serviceTexts } from "./shared/texts";
 export type {
