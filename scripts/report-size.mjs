@@ -10,8 +10,9 @@ const BUDGETS = {
   // template, the call's statuses, grades and triage, the contract's words, the field, external
   // service, brand claims and quote printouts, the quality classes, model prices and the work
   // order's case forms, and the profile's tiles, tabs and intake helpers, the document choices and the job's
-  // money, discount and undo words (measured 57.2 kB).
-  "build/index.mjs": 57_800,
+  // money, discount and undo words, with 18.0.0 the cases of the part's word and the labour's
+  // ready works (measured 58,558 B; one per cent over it).
+  "build/index.mjs": 59_150,
   // Every module's operations and views, the reports' SQL, the sample (a device program's too),
   // Personel, the customer account, the part page, the maintenance card, the labels, the calls,
   // the contracts, the tyre hotel's storage, rack layout and season, the field day and return,
@@ -23,9 +24,10 @@ const BUDGETS = {
   // day's reports, the stock correction, the month's prim before its approval and the move that opens
   // the file of every published version in place, what a record keeps of its customer's card, the job's own
   // money, discount, cancelling and moving, the debts by hand, the suppliers' accounts, a kept set's fee and
-  // season change, the hand-typed customers and objects and the names of the outputs' files (measured
-  // 291.8 kB; GitHub's gzip is a little larger).
-  "build/sqlite.mjs": 294_800,
+  // season change, the hand-typed customers and objects and the names of the outputs' files, with 18.0.0
+  // the services carried into the labour, the jobs by their day and the reports' short words (measured
+  // 296,074 B; one per cent over it).
+  "build/sqlite.mjs": 299_050,
   // The screens on app-kit's templates: work orders, parts and purchase orders, the
   // printouts, the reports, the commission and Personel screens, the cari kart and Borçlular, the
   // part page, Bakımı gelenler, the intake's photo zone, Hizmetler, Çağrılar, the contracts' list
@@ -40,8 +42,10 @@ const BUDGETS = {
   // month's prim on one screen, the measurement's forms in one window, the rows of Hizmetler and the
   // question about an earlier file beside the open one, the exemption code of a sale without VAT, the work
   // order on one screen with its payments and history, the suppliers, the goods come without an order, the
-  // debts by hand, the figures bar and the tabs' states (measured 223.8 kB; GitHub's gzip is a little larger).
-  "build/react.mjs": 226_100,
+  // debts by hand, the figures bar and the tabs' states, with 18.0.0 the
+  // work order's head and labour, a customer's last jobs and movements and the lists' second lines
+  // (measured 226,891 B; one per cent over it).
+  "build/react.mjs": 229_150,
   "build/testing.mjs": 3_000,
   // The engine's part of startProgram only (measured 6.8 kB).
   "build/main.mjs": 8_000,
