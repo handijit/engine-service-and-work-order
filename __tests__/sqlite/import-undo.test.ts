@@ -395,7 +395,7 @@ it(
       const { done, skipped } = undo(used.batchId);
       expect(done).toBe(1);
       expect(skipped.map(({ reason }) => reason).sort()).toEqual([
-        expect.stringContaining("iş emrinde"),
+        expect.stringContaining("bir işte"),
         expect.stringContaining("Hesabında hareket"),
       ]);
     } finally {
