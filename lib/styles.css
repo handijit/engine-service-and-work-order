@@ -398,7 +398,7 @@ td:last-child > .hd-service-actions {
 .hd-service-one-line {
   display: flex;
   gap: var(--hd-space-1);
-  max-width: 11.5rem;
+  max-width: 10rem;
   white-space: nowrap;
 }
 
@@ -411,7 +411,7 @@ td:last-child > .hd-service-actions {
   min-width: 9rem;
 }
 
-/* Whose or what a row is, on one line beside the columns it is read with: a long one is cut. */
+/* Whose a row is, on one line beside the columns it is read with: a long one is cut. */
 .hd-service-who {
   min-width: 9rem;
   max-width: 14rem;

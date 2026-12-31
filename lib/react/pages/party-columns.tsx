@@ -317,7 +317,7 @@ const useObjectColumns = ({
     {
       key: "name",
       label: objectNameLabel(identity.isVehicle),
-      className: "hd-service-who",
+      className: "hd-service-nowrap",
       isAlwaysVisible: true,
       // A vehicle's make and model are its card's fields, changed on its page.
       ...(identity.isVehicle
@@ -376,17 +376,6 @@ const useObjectColumns = ({
       render: ({ remaining }: ObjectRow) => amountText(remaining),
     },
     lastVisitColumn<ObjectRow>(isField),
-    // After the money, which is read whole at 1280 pixels.
-    ...(isField
-      ? [
-          {
-            key: "type",
-            label: "Tür",
-            isAlwaysVisible: true,
-            render: (row: ObjectRow) => row.type,
-          },
-        ]
-      : []),
     ...(isOfOwner
       ? []
       : [
@@ -416,6 +405,17 @@ const useObjectColumns = ({
                 }),
           },
         ]),
+    // After the money and the phone, which are read whole.
+    ...(isField
+      ? [
+          {
+            key: "type",
+            label: "Tür",
+            isAlwaysVisible: true,
+            render: (row: ObjectRow) => row.type,
+          },
+        ]
+      : []),
     ...(isOfOwner ? [] : [meter]),
     {
       key: "warranty",

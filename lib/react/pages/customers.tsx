@@ -857,7 +857,7 @@ const MOVEMENT_COLUMNS: DataTableColumn<Movement>[] = [
   },
   {
     key: "balance",
-    label: "Bakiye",
+    label: "Kalan borç",
     isNumeric: true,
     readOnly: "computed",
     render: (row) => formatBalance(row.balance),
