@@ -5,6 +5,7 @@ import { createTestWorld } from "@handijitcom/engine-service-and-work-order/test
 import type { TestWorld } from "@handijitcom/engine-service-and-work-order/testing";
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -201,6 +202,23 @@ describe("the lists of customers and vehicles", () => {
 });
 
 describe("a customer's page", () => {
+  it(
+    "gives what was done the room its customer's column leaves, which the list of all has not",
+    async () => {
+      const roomy = (): (string | null)[] =>
+        [...document.querySelectorAll(".hd-service-one-line--roomy")].map(
+          (each) => each.textContent
+        );
+      show(<CustomersPage tab="customers" />);
+      await screen.findByText("Motor indirme");
+      expect(roomy()).toEqual([]);
+      cleanup();
+      show(<CustomerPage id={ali} tab="summary" />);
+      await waitFor(() => expect(roomy()).toEqual(["Motor indirme"]));
+    },
+    SLOW
+  );
+
   it(
     "writes a debt by hand, corrects it, deletes it and puts it back, each from the statement",
     async () => {

@@ -452,6 +452,17 @@ td:last-child > .hd-service-actions {
   }
 }
 
+/* A customer's own jobs have no column of names: what was done takes its room. */
+.hd-service-one-line--roomy {
+  max-width: 14rem;
+}
+
+@media (min-width: 1400px) {
+  .hd-service-one-line--roomy {
+    max-width: 22rem;
+  }
+}
+
 /* The device's name under its number, the phone under a name. */
 .hd-service-under {
   max-width: 10rem;

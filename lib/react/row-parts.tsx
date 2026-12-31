@@ -14,14 +14,20 @@ import { phoneText } from "./views";
 const OneLine = ({
   text,
   all,
+  isRoomy = false,
 }: {
   readonly text: string | null;
   readonly all: string | null;
+  /** The table has room to spare, so more of the words stand. */
+  readonly isRoomy?: boolean;
 }): ReactElement => {
   if (text === null) return <>–</>;
   const more = / \+\d+$/.exec(text)?.[0] ?? "";
   return (
-    <span className="hd-service-one-line" title={all ?? text}>
+    <span
+      className={`hd-service-one-line${isRoomy ? " hd-service-one-line--roomy" : ""}`}
+      title={all ?? text}
+    >
       <span>{text.slice(0, text.length - more.length)}</span>
       {more === "" ? null : <span>{more.trim()}</span>}
     </span>

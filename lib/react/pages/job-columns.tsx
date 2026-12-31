@@ -193,7 +193,11 @@ const useJobColumns = ({
           </>
         ) : (
           <>
-            <OneLine text={row.work} all={row.workAll} />
+            <OneLine
+              text={row.work}
+              all={row.workAll}
+              isRoomy={without.includes("customer")}
+            />
             <Note>
               {isField ? `${row.code} · ${row.typeName}` : row.typeName}
             </Note>
