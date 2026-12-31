@@ -1,6 +1,7 @@
 import { createStore } from "@handijitcom/data/sqlite";
 import { z } from "zod";
 
+import { jobLock } from "../job-lock";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { SERVICE_TABLE } from "../schema";
@@ -31,6 +32,7 @@ const workOrderFieldOperations = (world: ServiceWorld): ModuleOps => {
     world.engine.context.data,
     SERVICE_TABLE.service_work_order_field
   );
+  const refuseLocked = jobLock(world);
   const requiredOrder = (orderId: string): string =>
     workOrders.getWorkOrder({ id: orderId })?.id ??
     notFound(world, "workOrder", "workOrderNotFound");
@@ -56,6 +58,7 @@ const workOrderFieldOperations = (world: ServiceWorld): ModuleOps => {
       undo: "Kabul bilgileri kaydedildi",
       run: ({ workOrder, fields }) => {
         const orderId = requiredOrder(workOrder);
+        refuseLocked(orderId);
         const rows = new Map(rowsOf(orderId).map((row) => [row.key, row]));
         for (const [field, given] of Object.entries(fields)) {
           const value = given.trim();

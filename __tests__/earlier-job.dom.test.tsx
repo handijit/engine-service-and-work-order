@@ -157,8 +157,7 @@ describe("a job of an earlier version on the screen", () => {
       show(<WorkOrderPage id={job("ready")} />);
       await screen.findByRole("button", { name: "Teslim et" });
       expect(screen.queryByTestId("add-part")).toBeNull();
-      await press("button", "Diğer işlemler");
-      await screen.findByRole("menuitem", { name: "Yeniden aç" });
+      screen.getByRole("button", { name: "Yeniden aç" });
     },
     SLOW
   );

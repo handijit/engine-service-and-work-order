@@ -419,10 +419,10 @@ describe("a work order's parts and labour", () => {
       await screen.findByRole("cell", { name: /Parça BALATA/ });
       expect(screen.queryByTestId("add-part")).toBeNull();
       expect(screen.queryByRole("button", { name: /^Miktar/ })).toBeNull();
-      expect(
-        screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Şikâyet" })
-          .value
-      ).toBe("Fren sesi");
+      // Nothing of it is typed in; it is corrected by opening it again, in sight.
+      expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+      screen.getByText("Fren sesi");
+      screen.getByRole("button", { name: "Yeniden aç" });
       await settle(() =>
         fireEvent.click(screen.getByRole("tab", { name: "Bilgiler" }))
       );

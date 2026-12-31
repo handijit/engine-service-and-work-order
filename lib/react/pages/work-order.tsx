@@ -765,15 +765,6 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
-          ...(isOver || isReady
-            ? [
-                {
-                  id: "reopen",
-                  label: "Yeniden aç",
-                  onSelect: () => step("reopen"),
-                },
-              ]
-            : []),
         ];
 
   const title =
@@ -943,6 +934,24 @@ const WorkOrderPage = ({
                       {`Kesilen fatura ${formatMoney(data.oldInvoice.payable)}, iş şimdi ${formatMoney(work.data.amount.gross)}.`}
                     </Alert>
                   )}
+                  {/* Corrected in this one way. */}
+                  {(isOver || isReady) && isLocked ? (
+                    <Alert
+                      tone="info"
+                      action={
+                        <WriteButton
+                          type="button"
+                          variant={UIVariant.SECONDARY}
+                          isLoading={isBusy}
+                          onClick={() => step("reopen")}
+                        >
+                          Yeniden aç
+                        </WriteButton>
+                      }
+                    >
+                      {`${isField || !isOver ? "İş bitti" : "Teslim edildi"}, değiştirilemez. Düzeltmek için yeniden açın.`}
+                    </Alert>
+                  ) : null}
                   <JobCard
                     order={order}
                     head={head}
@@ -956,7 +965,7 @@ const WorkOrderPage = ({
                     {has("faults") ? (
                       <WorkOrderFault
                         workOrder={order.id}
-                        isLocked={isCancelled}
+                        isLocked={isLocked}
                       />
                     ) : null}
                   </JobCard>
@@ -1000,7 +1009,7 @@ const WorkOrderPage = ({
                     {measurementForms > 0 ? (
                       <MeasurementsTab
                         workOrder={order.id}
-                        isLocked={order.status === "cancelled"}
+                        isLocked={isLocked}
                       />
                     ) : null}
                     {listed.length + proformas.length === 0 ? (

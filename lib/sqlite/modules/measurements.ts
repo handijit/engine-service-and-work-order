@@ -9,6 +9,7 @@ import { WORK_ORDER_TYPE } from "@handijitcom/domain-work-order";
 import { serviceError } from "@handijitcom/engine-service-and-work-order";
 import { z } from "zod";
 
+import { jobLock } from "../job-lock";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { notFound } from "../world";
@@ -55,6 +56,7 @@ const id = z.string().min(1);
  * kombi's leak suspicion).
  */
 const measurementOperations = (world: ServiceWorld): ModuleOps => {
+  const refuseLocked = jobLock(world);
   const { forms } = world.services;
   const db = world.engine.context.db;
 
@@ -227,6 +229,7 @@ const measurementOperations = (world: ServiceWorld): ModuleOps => {
           throw serviceError("WRONG_STATUS", world.texts.measurementObject, {
             details: { reason: "measurementObject" },
           });
+        refuseLocked(workOrder);
         const object = order.object;
         const owner = { type: WORK_ORDER_TYPE, id: workOrder };
         const existing = forms.responses

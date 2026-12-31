@@ -127,7 +127,6 @@ const JobCard = ({
   const open = useOpen();
   const { write } = work;
   const objects = useObjectSearch();
-  const isCancelled = order.status === "cancelled";
   const identity = objectIdentity(profile);
   /** Writes one change of the job; a question the user answers no leaves it as it was. */
   const change = (input: Readonly<Record<string, unknown>>) =>
@@ -159,7 +158,7 @@ const JobCard = ({
     description: row.owner,
   }));
   const area = (label: string, typed: Typed<string>) =>
-    isCancelled ? (
+    isLocked ? (
       <ReadOnlyValue label={label} value={typed.value || "Yazılmadı."} />
     ) : (
       <Field label={label} {...typed.field}>
@@ -261,7 +260,7 @@ const JobCard = ({
         </div>
         {head.meterLabel === null ? null : (
           <div>
-            {isCancelled ? (
+            {isLocked ? (
               <ReadOnlyValue
                 label={head.meterLabel}
                 value={
@@ -356,7 +355,7 @@ const JobCard = ({
               label={each.label}
               placeholder={each.placeholder}
               saved={fields[each.key] ?? ""}
-              isLocked={isCancelled}
+              isLocked={isLocked}
               onSave={(value) =>
                 write(() =>
                   call("workorder.fields.save", {

@@ -1,6 +1,7 @@
 import { createStore } from "@handijitcom/data/sqlite";
 import { z } from "zod";
 
+import { jobLock } from "../job-lock";
 import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { searchClause } from "@handijitcom/engine-kit/sqlite";
@@ -50,6 +51,7 @@ const id = z.string().min(1);
  * fault and part frequency report.
  */
 const faultOperations = (world: ServiceWorld): ModuleOps => {
+  const refuseLocked = jobLock(world);
   const db = world.engine.context.db;
   const faults = createStore<{
     id: string;
@@ -122,6 +124,7 @@ const faultOperations = (world: ServiceWorld): ModuleOps => {
               .get(workOrder) === undefined
           )
             notFound(world, "workOrder", "workOrderNotFound");
+          refuseLocked(workOrder);
           if (faultCode !== null) faultOf(faultCode);
           const row = rowOf(workOrder);
           if (faultCode === null) {

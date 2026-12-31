@@ -122,14 +122,22 @@ describe("fault codes", () => {
           })
         )
       ).toMatchObject({ code: "NOT_FOUND", reason: "workOrderNotFound" });
-      // Written once the job has ended, it is one of its end too.
-      deliver(world, order.id);
+      // The job's end keeps it; once over, the job is opened again to change it.
       valueOf(
         world.call("workorder.fault.set", {
           workOrder: order.id,
           faultCode: f28.id,
         })
       );
+      deliver(world, order.id);
+      expect(
+        refusalOf(
+          world.call("workorder.fault.set", {
+            workOrder: order.id,
+            faultCode: null,
+          })
+        )
+      ).toMatchObject({ code: "WRONG_STATUS", reason: "jobLocked" });
       expect(
         world.read(
           "SELECT step, faults_json FROM service_job_finish WHERE deleted_at IS NULL"

@@ -241,8 +241,24 @@ describe("a job corrected on its own screen", () => {
       expect(
         (change(job, { complaint: "Başka" }) as { message: string }).message
       ).toContain("Yeniden aç");
-      // The kilometres are the vehicle's: corrected on a job handed over too.
+      // Its kilometres and the program's own fields too: opened again, they are written.
+      const fields = () =>
+        world.call("workorder.fields.save", {
+          workOrder: job,
+          fields: { aksesuar: "Kumanda" },
+        });
+      for (const refused of [change(job, { meter: 60_000 }), fields()])
+        expect(refusalOf(refused)).toMatchObject({ reason: "jobLocked" });
+      const { version } = rowOf(world.call("workorder.work-order:get", job));
+      valueOf(
+        world.call("workorder.transition", {
+          id: job,
+          version,
+          transition: "reopen",
+        })
+      );
       valueOf(change(job, { meter: 60_000 }));
+      valueOf(fields());
       expect(headOf(job).meter?.value).toBe(60_000);
     },
     SLOW
