@@ -1700,9 +1700,10 @@ const ObjectPage = ({
                     object.meter === null
                       ? null
                       : `${object.meter.toLocaleString("tr-TR")} km`,
+                    // No line of the head ends between the amount and its currency.
                     object.spent === 0
                       ? null
-                      : `Toplam ${formatMoney(object.spent)}`,
+                      : `Toplam ${formatMoney(object.spent).replaceAll(" ", "\u00a0")}`,
                     support?.isActive === true
                       ? `Destek süresi: ${String(support.daysLeft)} gün kaldı`
                       : null,

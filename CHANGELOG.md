@@ -5,6 +5,12 @@ All notable changes to this package are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The `service_` schema is frozen since
 1.0.0: every later change is a new migration step (ORTAK §8).
 
+## [18.0.1] - unreleased
+
+### Fixed
+
+- The head of a vehicle's or a device's page keeps its total and "TL" on one line.
+
 ## [18.0.0] - 2026-12-31
 
 ### Changed

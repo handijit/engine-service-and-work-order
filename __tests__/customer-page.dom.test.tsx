@@ -202,6 +202,20 @@ describe("the lists of customers and vehicles", () => {
   );
 });
 
+describe("a vehicle's head", () => {
+  it(
+    "keeps what was spent on it and its currency on one line",
+    async () => {
+      show(<ObjectPage id={car} />);
+      await waitFor(() =>
+        expect(document.body.textContent).toMatch(/Toplam 2\.000,00\sTL/)
+      );
+      expect(document.body.textContent).toContain("Toplam 2.000,00\u00a0TL");
+    },
+    SLOW
+  );
+});
+
 describe("a device's support period", () => {
   it(
     "is left out where nothing was repaired with a supported part",
