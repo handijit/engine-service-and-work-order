@@ -108,7 +108,10 @@ type LineView = WorkOrderLine & { readonly stock: unknown };
  * the repeat fault, the free revisit, the coverage and the timeline (section
  * 5.2), and the `work-order` printout's data (section 6.4).
  */
-const workorderOperations = (world: ServiceWorld): ModuleOps => {
+const workorderOperations = (
+  world: ServiceWorld,
+  ops: ModuleOps
+): ModuleOps => {
   const past = pastJobs(world);
   const flow = orderFlow(world);
   const labour = labourOf(world);
@@ -1061,7 +1064,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
         /** How many of it (`Qty4`, one unless said); its parts come for whole ones. */
         quantity: z.number().int().positive().optional(),
       }),
-      undo: "Hizmet eklendi",
+      undo: "İşçilik eklendi",
       run: ({
         workOrder,
         service: serviceId,
@@ -1347,7 +1350,7 @@ const workorderOperations = (world: ServiceWorld): ModuleOps => {
     ...typeOps,
     ...orderOps,
     ...handwritten,
-    ...jobChangeOperations(world),
+    ...jobChangeOperations(world, ops),
     ...viewsOperations(world),
   };
 };

@@ -13,6 +13,8 @@ type Typed<Value> = {
   readonly settle: () => void;
   /** Chosen at once (a list): saved as it is picked. */
   readonly pick: (value: Value) => void;
+  /** What was typed is taken back: the field says what is saved. */
+  readonly drop: () => void;
   /** Its field's error, when the last save was refused. */
   readonly field: { readonly error?: string };
 };
@@ -71,6 +73,10 @@ const useTyped = <Value>(
     pick: (value: Value): void => {
       setTyped({ value });
       void commit(value);
+    },
+    drop: (): void => {
+      setTyped(null);
+      setError(null);
     },
     field: error === null ? {} : { error },
   };

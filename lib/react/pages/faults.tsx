@@ -1,23 +1,13 @@
-import { TableCard, WriteFormDialog } from "@handijitcom/app-kit/react";
-import {
-  Button,
-  Combobox,
-  DataTable,
-  Field,
-  FormGrid,
-  FormGridItem,
-  ReadOnlyValue,
-  toast,
-  UIVariant,
-} from "@handijitcom/ui";
+import { TableCard } from "@handijitcom/app-kit/react";
+import { Button, Combobox, DataTable, Field, UIVariant } from "@handijitcom/ui";
 import { numberCell, selectCell, textCell } from "@handijitcom/ui/table-cells";
 import type { ReactElement } from "react";
 import { useState } from "react";
 
-import { sayError, useCellSave, useLoad, useService } from "../kit";
+import { useCellSave, useLoad, useService } from "../kit";
 import { PanelAdd } from "../panels";
 import { useSearch } from "../use-search";
-import type { Load, Page } from "../kit";
+import type { Page } from "../kit";
 import { ServiceRecordDialog } from "../record-dialog";
 
 /** A fault code of no one brand, as its cell's list names it. */
@@ -242,93 +232,25 @@ const FaultCodesSection = (): ReactElement => {
   );
 };
 
-/**
- * A work order's Arıza kodu (the `faults` module) on its card, in one line: the code the technician
- * found and what it means, "Arıza kodu seç" to choose it from the library.
- */
-const WorkOrderFault = ({
-  workOrder,
-  isLocked,
-}: {
-  readonly workOrder: string;
-  readonly isLocked: boolean;
-}): ReactElement => {
-  const { call } = useService();
-  const [round, setRound] = useState(0);
-  const [isChoosing, setChoosing] = useState(false);
-  const load = useLoad(
-    () =>
-      call<{ faultCode: Fault | null }>("workorder.fault.get", { workOrder }),
-    [workOrder, round]
-  );
-  const fault = load.data?.faultCode ?? null;
-  return (
-    <>
-      <FormGridItem span={isLocked ? 12 : 6}>
-        <ReadOnlyValue
-          label="Arıza kodu"
-          value={
-            fault === null
-              ? "Seçilmedi."
-              : fault.causes.length === 0
-                ? faultText(fault)
-                : `${faultText(fault)} Olası nedenler: ${fault.causes.join(", ")}.`
-          }
-        />
-      </FormGridItem>
-      {isLocked ? null : (
-        <FormGridItem span={6}>
-          <Button
-            type="button"
-            variant={UIVariant.SECONDARY}
-            onClick={() => setChoosing(true)}
-          >
-            Arıza kodu seç
-          </Button>
-        </FormGridItem>
-      )}
-      {isChoosing ? (
-        <FaultCodeDialog
-          workOrder={workOrder}
-          current={fault}
-          read={load}
-          onClose={() => setChoosing(false)}
-          onSaved={() => {
-            setChoosing(false);
-            setRound((value) => value + 1);
-          }}
-        />
-      ) : null}
-    </>
-  );
-};
-
-/** Arıza kodu seç (FormDialog 480): the library searched by brand, code or words. */
-const FaultCodeDialog = ({
-  workOrder,
+/** Arıza kodu, chosen on a job (the `faults` module): the library searched by brand, code or words. */
+const FaultCodeField = ({
   current,
-  read,
-  onClose,
-  onSaved,
+  value,
+  onChange,
 }: {
-  readonly workOrder: string;
+  /** The job's own code, shown while it is not among the ones found. */
   readonly current: Fault | null;
-  /** The read `current` comes of. */
-  readonly read: Load<unknown>;
-  readonly onClose: () => void;
-  readonly onSaved: () => void;
+  readonly value: string | null;
+  readonly onChange: (value: string | null) => void;
 }): ReactElement => {
   const { call } = useService();
-  // The job's own code until another is chosen or it is cleared.
-  const [pick, setPick] = useState<{ readonly id: string | null }>();
-  const chosen = pick === undefined ? (current?.id ?? null) : pick.id;
   const [results, setResults] = useState<readonly Fault[]>([]);
+  // The one chosen stays on the field while another text is searched.
+  const [picked, setPicked] = useState(current);
   const found =
-    current === null || results.some((fault) => fault.id === current.id)
+    picked === null || results.some((fault) => fault.id === picked.id)
       ? results
-      : [current, ...results];
-  const [error, setError] = useState<string | null>(null);
-  const [isSaving, setSaving] = useState(false);
+      : [picked, ...results];
   const asking = useSearch<readonly Fault[]>();
   const search = (text: string): void => {
     asking.run(
@@ -339,68 +261,44 @@ const FaultCodeDialog = ({
       (rows) => setResults(rows ?? [])
     );
   };
-  const picked = found.find((fault) => fault.id === chosen) ?? null;
-  const submit = async (): Promise<void> => {
-    setSaving(true);
-    try {
-      await call("workorder.fault.set", { workOrder, faultCode: chosen });
-      toast.success(
-        chosen === null ? "Arıza kodu kaldırıldı." : "Arıza kodu kaydedildi."
-      );
-      onSaved();
-    } catch (cause) {
-      setError(sayError(cause));
-      setSaving(false);
-    }
-  };
+  const causes = found.find(({ id }) => id === value)?.causes ?? [];
   return (
-    <WriteFormDialog
-      isOpen
-      onClose={onClose}
-      title="Arıza kodu seç"
-      submitLabel="Kaydet"
-      onSubmit={submit}
-      isSubmitting={isSaving}
-      error={error}
-      reads={[read]}
-      testId="fault-code-dialog"
+    <Field
+      label="Arıza kodu"
+      {...(causes.length === 0
+        ? {}
+        : { hint: `Olası nedenler: ${causes.join(", ")}.` })}
     >
-      <FormGrid>
-        <FormGridItem span={12}>
-          <Field
-            label="Arıza kodu"
-            {...(picked === null || picked.causes.length === 0
-              ? {}
-              : { hint: `Olası nedenler: ${picked.causes.join(", ")}.` })}
-          >
-            {(props) => (
-              <Combobox<string>
-                id={props.id}
-                label="Arıza kodu"
-                options={found.map((fault) => ({
-                  value: fault.id,
-                  label: fault.description,
-                  description: [fault.brand?.name, `kod ${fault.code}`]
-                    .filter(Boolean)
-                    .join(", "),
-                }))}
-                value={chosen}
-                onChange={(id) => setPick({ id })}
-                onSearch={search}
-                isLoading={asking.isLoading}
-                labels={{
-                  placeholder: "Marka, kod ya da arızayı yazın",
-                  searchPlaceholder: "Marka, kod ya da arıza",
-                  emptyMessage: "Bulunamadı.",
-                  clearLabel: "Seçimi kaldır",
-                }}
-              />
-            )}
-          </Field>
-        </FormGridItem>
-      </FormGrid>
-    </WriteFormDialog>
+      {(props) => (
+        <Combobox<string>
+          id={props.id}
+          label="Arıza kodu"
+          options={found.map((fault) => ({
+            value: fault.id,
+            label: fault.description,
+            description: [fault.brand?.name, `kod ${fault.code}`]
+              .filter(Boolean)
+              .join(", "),
+          }))}
+          value={value}
+          onChange={(id) => {
+            setPicked(found.find((fault) => fault.id === id) ?? null);
+            onChange(id);
+          }}
+          onSearch={search}
+          isLoading={asking.isLoading}
+          isClearable
+          labels={{
+            placeholder: "Marka, kod ya da arızayı yazın",
+            searchPlaceholder: "Marka, kod ya da arıza",
+            emptyMessage: "Bulunamadı.",
+            clearLabel: "Seçimi kaldır",
+          }}
+        />
+      )}
+    </Field>
   );
 };
 
-export { FaultCodesSection, WorkOrderFault };
+export type { Fault };
+export { FaultCodeField, FaultCodesSection, faultText };

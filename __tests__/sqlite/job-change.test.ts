@@ -1138,4 +1138,40 @@ describe("a vehicle's history", () => {
     },
     SLOW
   );
+
+  it("takes the words, the program's own fields and the fault code at once, or none of them", () => {
+    const owner = customer("Ayşe Yılmaz");
+    const job = intake(car("34 ABC 1", owner.id).id, {});
+    const code = save(world, "catalog.fault-code", {
+      code: "F.77",
+      description: "Fan dönmüyor",
+    }).id;
+    const read = () => [
+      rowOf(world.call("workorder.work-order:get", job)).finding,
+      valueOf(world.call("workorder.fields.get", { workOrder: job })),
+      valueOf<{ faultCode: { code: string } | null }>(
+        world.call("workorder.fault.get", { workOrder: job })
+      ).faultCode?.code ?? null,
+    ];
+    expect(
+      refusalOf(
+        change(job, {
+          finding: "Fan yanık",
+          fields: { lock: "1234" },
+          faultCode: "gone",
+        })
+      ).code
+    ).toBe("NOT_FOUND");
+    expect(read()).toEqual([null, {}, null]);
+    valueOf(
+      change(job, {
+        finding: "Fan yanık",
+        fields: { lock: "1234" },
+        faultCode: code,
+      })
+    );
+    expect(read()).toEqual(["Fan yanık", { lock: "1234" }, "F.77"]);
+    valueOf(change(job, { faultCode: null }));
+    expect(read()).toEqual(["Fan yanık", { lock: "1234" }, null]);
+  });
 });

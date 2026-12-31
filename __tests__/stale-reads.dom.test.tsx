@@ -16,7 +16,6 @@ import { ServiceProvider } from "../lib/react/kit";
 import { CallsPage } from "../lib/react/pages/calls";
 import { ContractDialog, ContractsTab } from "../lib/react/pages/contracts";
 import { DayPlanPage } from "../lib/react/pages/day-plan";
-import { WorkOrderFault } from "../lib/react/pages/faults";
 import { InvoiceDialog } from "../lib/react/pages/invoice-recipients";
 import { PersonnelPage } from "../lib/react/pages/personnel";
 import { QuotePage } from "../lib/react/pages/quotes";
@@ -611,23 +610,6 @@ describe("a form whose read is on its way or failed", () => {
       type: save(world, "workorder.type", { code: "ONR", name: "Onarım" }).id,
       account,
     }).id;
-
-  it(
-    "keeps the job's fault code when it could not be read",
-    async () => {
-      const order = jobOf(customer("Ayşe Yılmaz"));
-      fails("workorder.fault.get");
-      await show(<WorkOrderFault workOrder={order} isLocked={false} />);
-      await click(screen.getByRole("button", { name: "Arıza kodu seç" }));
-      await rest();
-      await enter();
-      expect(
-        within(dialog()).getByRole("button", { name: /Yeniden dene/u })
-      ).toBeTruthy();
-      expect(sent("workorder.fault.set")).toEqual([]);
-    },
-    SLOW
-  );
 
   it(
     "covers no object of the customer chosen before",

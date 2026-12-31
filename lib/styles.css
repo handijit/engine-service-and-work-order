@@ -251,8 +251,32 @@ td:last-child > .hd-service-actions {
   padding: var(--hd-space-5);
 }
 
-.hd-service-labour__done {
+.hd-service-labour__wide {
   grid-column: 1 / -1;
+}
+
+/* The works in the amount, each with its price and the way to take it out. */
+.hd-service-labour__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hd-service-labour__rows li {
+  display: flex;
+  align-items: center;
+  gap: var(--hd-space-3);
+  padding-block: var(--hd-space-1);
+  border-block-start: 1px solid var(--hd-border);
+}
+
+.hd-service-labour__rows li > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.hd-service-labour__rows .is-amount {
+  font-variant-numeric: tabular-nums;
 }
 
 .hd-service-parts-note {
@@ -286,94 +310,65 @@ td:last-child > .hd-service-actions {
   }
 }
 
-/* A job's own fields, five of them on a row at 1280, each wide enough for "KDV dahil / KDV hariç"; its
-   words under them, side by side. */
-.hd-service-job {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  align-items: start;
-  gap: var(--hd-space-3) var(--hd-space-4);
-}
-
-/* The job's money, kept in sight at the foot of the page. */
-.hd-service-bar {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
+/* What a job was opened with, only to be read: figures as wide as they are, words over the room left. */
+.hd-service-facts {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--hd-space-3) var(--hd-space-5);
-  padding: var(--hd-space-5);
-  background: var(--hd-bg-raised);
-  border: 1px solid var(--hd-border);
-  border-radius: var(--hd-radius-lg);
-}
-
-.hd-service-bar dl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--hd-space-2) var(--hd-space-6);
+  gap: var(--hd-space-3) var(--hd-space-6);
   margin: 0;
 }
 
-.hd-service-bar dt {
+.hd-service-facts .is-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.hd-service-facts dt {
   color: var(--hd-text-2);
   font-size: var(--hd-type-caption-size);
 }
 
-.hd-service-bar dd {
+.hd-service-facts dd {
   margin: 0;
-  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+  overflow-wrap: break-word;
 }
 
-.hd-service-bar .is-strong {
-  font-weight: 600;
-}
-
-/* A short window keeps the rows in sight: each amount beside its name, on one line. */
-@media (max-height: 799.98px) {
-  .hd-service-bar {
-    min-height: 44px;
-    padding-block: 1px;
-  }
-
-  .hd-service-bar dl > div {
-    display: flex;
-    align-items: baseline;
-    gap: var(--hd-space-2);
-  }
-}
-
-/* A line high until more is written. */
-.hd-service-job--words textarea,
-.hd-service-labour__done textarea {
-  min-height: 2.5rem;
-}
-
-/* What a job comes to stands at the right, as on its papers. */
-.hd-service-totals {
-  width: min(100%, 26rem);
-  margin-inline-start: auto;
-}
-
-/* The discount is typed on its own row, its box at the right edge as every amount; what a percent comes to is
-   said before it. */
-.hd-service-discount {
+/* A job's work, its money standing beside it; under it where there is no room for both. */
+.hd-service-work {
   display: grid;
-  grid-template-columns: auto 9rem;
-  align-items: center;
-  justify-content: end;
-  gap: var(--hd-space-3);
-  white-space: normal;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  align-items: start;
+  gap: var(--hd-space-4);
 }
 
-.hd-service-discount input {
+.hd-service-work__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-4);
+  min-width: 0;
+}
+
+@container (max-width: 899.98px) {
+  .hd-service-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* What a job comes to, one amount under the other. */
+.hd-service-sum {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hd-space-4);
+}
+
+/* The discount is typed on its own row, its box at the right edge as every amount. */
+.hd-service-sum__discount {
+  width: 9rem;
+}
+
+.hd-service-sum__discount input {
   text-align: end;
-}
-
-.hd-service-job--words + * {
-  margin-top: var(--hd-space-3);
 }
 
 /* The filter a list was opened with, over its table in the list's card. */

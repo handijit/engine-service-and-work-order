@@ -202,17 +202,26 @@ type Saved = {
   quantity: number;
   unitPrice: number;
 };
+/** Types in İşçilik adı and takes the row of that name from what it offers. */
+const pickLabour = async (text: string, name: RegExp): Promise<void> => {
+  const box = await screen.findByRole("combobox", { name: "İşçilik adı" });
+  await settle(() => box.focus());
+  await settle(() => fireEvent.click(box));
+  await settle(() => fireEvent.change(box, { target: { value: text } }));
+  const option = await screen.findByRole("option", { name, hidden: true });
+  await settle(() => fireEvent.click(option));
+};
 const lines = (): readonly Saved[] =>
   valueOf<{ lines: Saved[] }>(
     world.call("workorder.line.list", { workOrder: order })
   ).lines;
-const add = async (kind: "part" | "service" = "part"): Promise<void> => {
-  const button = await screen.findByTestId(`add-${kind}`);
+const add = async (): Promise<void> => {
+  const button = await screen.findByTestId("add-part");
   await settle(() => fireEvent.click(button));
 };
 
-/** What the bar in sight says of the job's money. */
-const bar = (): string => screen.getByTestId("job-bar").textContent;
+/** What Tutar says of the job's money. */
+const bar = (): string => screen.getByTestId("job-sum").textContent;
 
 /** Takes a step of Diğer işlemler. */
 const menu = async (item: string): Promise<void> => {
@@ -309,76 +318,143 @@ describe("a work order's parts and labour", () => {
   );
 
   it(
-    "has each picked service as a row of Hizmetler, changed in its cell and removed after a question",
+    "has the parts and one labour alone: no services",
+    async () => {
+      show(<WorkOrderPage id={order} />);
+      await screen.findByTestId("job-labour");
+      expect(
+        screen
+          .getAllByRole("heading", { level: 2 })
+          .map((each) => each.textContent)
+      ).toEqual(["Parçalar", "İşçilik", "Tutar"]);
+      expect(document.body.textContent).not.toMatch(/hizmet/i);
+    },
+    SLOW
+  );
+
+  it(
+    "adds the works picked from the cards up in one amount, and takes one out again",
     async () => {
       for (const [name, price] of [
         ["Fren bakımı", 12_000_000],
-        ["Rot ayarı", 0],
+        ["Rot ayarı", 3_000_000],
       ] as const)
         valueOf(
           world.call("catalog.service.save", { name, price, vatRate: 2000 })
         );
       show(<WorkOrderPage id={order} />);
-      const pick = async (text: string, name: RegExp): Promise<void> => {
-        await add("service");
-        await choose(text, name, "Hizmet seçin ya da yazın");
-        await leave();
-      };
-      await pick("Fren", /Fren bakımı/);
-      await cell(/^Fiyat.*1\.200,00/);
-      await pick("Rot", /Rot ayarı/);
-      // One of no price is a row too; nothing is added to the labour.
+      await pickLabour("Fren", /Fren bakımı/);
+      await waitFor(() => expect(bar()).toMatch(/İşçilik1\.200,00/));
+      await pickLabour("Rot", /Rot ayarı/);
+      await waitFor(() => expect(bar()).toMatch(/İşçilik1\.500,00/));
+      // The name is free for another one; the works stand under it.
+      expect(
+        screen.getByRole<HTMLInputElement>("combobox", { name: "İşçilik adı" })
+          .value
+      ).toBe("");
+      const amount = screen.getByTestId<HTMLInputElement>("labour-amount");
+      expect(amount.value).toBe("1.500,00");
+      // The whole typed over them.
+      await settle(() => amount.focus());
+      await settle(() =>
+        fireEvent.change(amount, { target: { value: "1750" } })
+      );
+      await leave();
       await waitFor(() =>
         expect(lines()).toMatchObject([
           { kind: "service", description: "Fren bakımı" },
-          { kind: "service", description: "Rot ayarı", unitPrice: 0 },
+          { kind: "service", description: "Rot ayarı" },
+          { kind: "labour", unitPrice: 2_500_000 },
         ])
       );
-      screen.getByRole("heading", { name: "Hizmetler" });
-      await fill(/^Fiyat.*1\.200,00/, "Fiyat", "1500");
-      await waitFor(() => expect(lines()[0]?.unitPrice).toBe(15_000_000));
-      const remove = await screen.findByRole("button", {
-        name: "Sil: Rot ayarı",
-      });
-      await settle(() => fireEvent.click(remove));
-      const confirm = await screen.findByRole("button", {
-        name: "Hizmeti sil",
-      });
-      await settle(() => fireEvent.click(confirm));
+      await settle(() =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Çıkar: Rot ayarı" })
+        )
+      );
+      await settle(() =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Çıkar", hidden: true })
+        )
+      );
+      await waitFor(() => expect(bar()).toMatch(/İşçilik1\.450,00/));
+    },
+    SLOW
+  );
+
+  it(
+    "brings the parts of the work picked, and asks whether they go with it",
+    async () => {
+      valueOf(
+        world.call("catalog.service.save", {
+          name: "Balata değişimi",
+          price: 5_000_000,
+          vatRate: 2000,
+          parts: [{ product: part, quantity: 10_000 }],
+        })
+      );
+      show(<WorkOrderPage id={order} />);
+      await pickLabour("Balata", /Balata değişimi.*1 parça ile gelir/);
+      await waitFor(() => expect(lines()).toHaveLength(2));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Çıkar: Balata değişimi" })
+      );
+      const dialog = screen.getByTestId("remove-labour-row");
+      expect(dialog.textContent).toContain("Parça BALATA");
+      await settle(() =>
+        fireEvent.click(
+          within(dialog).getByRole("button", {
+            name: "Balata değişimi çıksın, parça kalsın",
+            hidden: true,
+          })
+        )
+      );
+      await waitFor(() => expect(lines()).toMatchObject([{ kind: "part" }]));
+      await pickLabour("Balata", /Balata değişimi/);
+      await waitFor(() => expect(lines()).toHaveLength(3));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Çıkar: Balata değişimi" })
+      );
+      await settle(() =>
+        fireEvent.click(
+          within(screen.getByTestId("remove-labour-row")).getByRole("button", {
+            name: "Hepsini çıkar",
+            hidden: true,
+          })
+        )
+      );
       await waitFor(() => expect(lines()).toHaveLength(1));
     },
     SLOW
   );
 
   it(
-    "takes a service of no list as it is written, its name changed later",
+    "takes a labour's name as it is written, and offers it on the next job",
     async () => {
+      setLabour(world, order, { unitPrice: 0, name: "Kaput boyama" });
+      const next = save(world, "workorder.work-order", {
+        type: rowOf(world.call("workorder.work-order:get", order)).type,
+        account: rowOf(world.call("workorder.work-order:get", order)).account,
+      }).id;
+      order = next;
       show(<WorkOrderPage id={order} />);
-      await add("service");
-      await choose(
-        "Kaput boyama",
-        /Yazdığınız gibi/,
-        "Hizmet seçin ya da yazın"
+      const box = await screen.findByRole("combobox", { name: "İşçilik adı" });
+      await settle(() => box.focus());
+      await settle(() =>
+        fireEvent.change(box, { target: { value: "Motor indirme" } })
       );
-      await fill(/^Fiyat/, "Fiyat", "1,500");
       await leave();
       await waitFor(() =>
         expect(lines()).toMatchObject([
-          {
-            kind: "service",
-            description: "Kaput boyama",
-            unitPrice: 15_000_000,
-          },
+          { kind: "labour", description: "Motor indirme" },
         ])
       );
-      await fill(/^Hizmet.*Kaput boyama/, "Hizmet", "Kaput boyası");
-      await waitFor(() => expect(lines()[0]?.description).toBe("Kaput boyası"));
-      // No list was written to on the way.
-      expect(
-        valueOf<{ rows: { name: string }[] }>(
-          world.call("catalog.service.list", { search: "Kaput" })
-        ).rows
-      ).toEqual([]);
+      await pickLabour("kaput", /Kaput boyama/);
+      await waitFor(() =>
+        expect(lines()).toMatchObject([
+          { kind: "labour", description: "Kaput boyama" },
+        ])
+      );
     },
     SLOW
   );
@@ -511,7 +587,7 @@ describe("a job's papers and its customer", () => {
         // The press on the button is what takes the focus from the field.
         amount.blur();
       };
-      await type("450");
+      await type("1950");
       const button = screen.getByRole("button", { name: "İş emri yazdır" });
       await settle(() => fireEvent.click(button));
       await waitFor(() => expect(printed).toHaveLength(1));
@@ -520,15 +596,11 @@ describe("a job's papers and its customer", () => {
         /Parça BALATA .*600,00 TL .*Fren bakımı .*1\.200,00 TL .*Rot ayarı .*300,00 TL .*İşçilik .*450,00 TL .*Toplam 2\.550,00 TL/
       );
       // On the screen too: what each kind comes to, and their sum.
-      const totals = screen.getByText("Parçalar", { selector: "dt" })
-        .parentElement?.parentElement as HTMLElement;
-      expect(totals.textContent).toMatch(
-        /Parçalar600,00.*Hizmetler1\.500,00.*İşçilik450,00/
-      );
+      expect(bar()).toMatch(/Parçalar600,00.*İşçilik1\.950,00/);
       expect(bar()).toMatch(/Toplam2\.550,00/);
       cleanup();
       show(<WorkOrderPage id={order} />);
-      await type("900");
+      await type("2400");
       await papers();
       await settle(() =>
         fireEvent.click(
@@ -664,8 +736,8 @@ describe("a job's one screen", () => {
     "saves what is still being typed when the page is left through its question",
     async () => {
       show(<WorkOrderPage id={order} />);
-      await screen.findByTestId("job-bar");
-      const field = screen.getByRole("textbox", { name: "İşçilik" });
+      await screen.findByTestId("job-sum");
+      const field = screen.getByTestId("labour-amount");
       await settle(() => field.focus());
       await settle(() => fireEvent.change(field, { target: { value: "750" } }));
       // The sum says what is on the screen, before it is saved.
@@ -695,7 +767,7 @@ describe("a job's one screen", () => {
       priced();
       deposit(30_000);
       show(<WorkOrderPage id={order} />);
-      await screen.findByTestId("job-bar");
+      await screen.findByTestId("job-sum");
       expect(bar()).toMatch(/Toplam1\.000,00.*Alınan300,00.*Kalan700,00/);
       // The badge says where the job is: no steps are drawn beside it.
       expect(screen.queryByRole("list", { name: /aşama/i })).toBeNull();
@@ -704,7 +776,9 @@ describe("a job's one screen", () => {
           ?.textContent ?? "";
       await write(screen.getByTestId("job-discount"), "100");
       await waitFor(() => expect(bar()).toMatch(/Toplam900,00.*Kalan600,00/));
-      expect(totals("İskonto")).toMatch(/100,00/);
+      expect(
+        screen.getByTestId<HTMLInputElement>("job-discount").value
+      ).toMatch(/^100/);
       // Less than nothing is no discount: the field says so and nothing is saved.
       await write(screen.getByTestId("job-discount"), "-100");
       expect(
@@ -726,7 +800,7 @@ describe("a job's one screen", () => {
   );
 
   it(
-    "puts its words, its type and its customer right where they stand",
+    "changes its words, its type and its customer in one window, in one step",
     async () => {
       priced();
       deposit(30_000);
@@ -739,45 +813,69 @@ describe("a job's one screen", () => {
         kind: "individual",
       }).id;
       show(<WorkOrderPage id={order} />);
+      const facts = await screen.findByTestId("job-facts");
+      expect(facts.textContent).toMatch(/İş türüOnarım.*ŞikâyetFren sesi/);
+      expect(facts.textContent).not.toContain("Tespit");
+      await press("Düzenle");
+      const dialog = await openDialog("job-edit");
+      const inside = within(dialog);
       await write(
-        await screen.findByRole("textbox", { name: "Tespit" }),
+        inside.getByRole("textbox", { name: "Tespit", hidden: true }),
         "Disk çizik"
       );
-      await waitFor(() =>
-        expect(
-          rowOf(world.call("workorder.work-order:get", order)).finding
-        ).toBe("Disk çizik")
-      );
       await settle(() =>
-        fireEvent.click(screen.getByRole("combobox", { name: "İş türü" }))
-      );
-      await settle(() =>
-        fireEvent.click(screen.getByRole("option", { name: "Kaporta" }))
-      );
-      await waitFor(() =>
-        expect(rowOf(world.call("workorder.work-order:get", order)).type).toBe(
-          type
+        fireEvent.click(
+          inside.getByRole("combobox", { name: "İş türü", hidden: true })
         )
       );
       await settle(() =>
-        fireEvent.click(screen.getByRole("combobox", { name: /Müşteri/ }))
+        fireEvent.click(
+          screen.getByRole("option", { name: "Kaporta", hidden: true })
+        )
+      );
+      await settle(() =>
+        fireEvent.click(
+          inside.getByRole("combobox", { name: /Müşteri/, hidden: true })
+        )
       );
       const option = await screen.findByRole("option", {
         name: /Elif Ak/,
         hidden: true,
       });
       await settle(() => fireEvent.click(option));
-      const dialog = await openDialog("move-job");
-      await waitFor(() =>
-        expect(dialog.textContent).toMatch(/Elif Ak adına.*300,00 TL/)
+      expect(inside.getByTestId("job-moves").textContent).toContain(
+        "300,00 TL"
       );
-      await press("Müşteriyi değiştir", dialog);
+      // Nothing is written before Kaydet.
+      expect(
+        rowOf(world.call("workorder.work-order:get", order)).finding
+      ).toBeNull();
+      await press("Kaydet", dialog);
       await waitFor(() =>
         expect(
-          rowOf(world.call("workorder.work-order:get", order)).account
-        ).toBe(right)
+          rowOf(world.call("workorder.work-order:get", order))
+        ).toMatchObject({ finding: "Disk çizik", type, account: right })
       );
       expect(moneyOf().received).toBe(30_000);
+      await waitFor(() =>
+        expect(screen.getByTestId("job-facts").textContent).toMatch(
+          /İş türüKaporta.*TespitDisk çizik/
+        )
+      );
+    },
+    SLOW
+  );
+
+  it(
+    "is put right only once it is opened again when it is handed over",
+    async () => {
+      priced();
+      deliver(world, order);
+      show(<WorkOrderPage id={order} />);
+      await screen.findByText(
+        "Teslim edildi. Düzeltmek için Yeniden aç'a basın."
+      );
+      expect(screen.queryByRole("button", { name: "Düzenle" })).toBeNull();
     },
     SLOW
   );
@@ -815,7 +913,7 @@ describe("a job's one screen", () => {
       const before = lines().length;
       show(<WorkOrderPage id={order} />);
       await add();
-      await settle(() => fireEvent.click(screen.getByTestId("add-service")));
+      await add();
       await leave();
       expect(
         screen.getAllByRole("button", { name: "Satırı kaldır" })
@@ -860,7 +958,7 @@ describe("a job's one screen", () => {
       );
       setLabour(world, order, { unitPrice: 15_000_000 });
       show(<WorkOrderPage id={order} />);
-      await screen.findByTestId("job-bar");
+      await screen.findByTestId("job-sum");
       await press("Teslim et");
       const dialog = await openDialog("delivery-dialog");
       expect(dialog.textContent).toMatch(/Eski fatura 1\.000,00/);
@@ -882,7 +980,7 @@ describe("a job's one screen", () => {
       });
       show(<WorkOrderPage id={order} />);
       await screen.findByRole("button", { name: "Tahsil et" });
-      await press("İptal et");
+      await menu("İptal et");
       const dialog = await openDialog("cancel-job");
       expect(dialog.textContent).toMatch(
         /400,00 TL alındı.*Kesilen fatura da iptal olur/
@@ -1056,7 +1154,7 @@ describe("a job's one screen", () => {
         })
       );
       show(<WorkOrderPage id={order} />);
-      await screen.findByTestId("job-bar");
+      await screen.findByTestId("job-sum");
       expect(screen.queryByText("Diğer ödeyenin payı")).toBeNull();
       expect(bar()).not.toMatch(/Kalan|Alınan/);
     },

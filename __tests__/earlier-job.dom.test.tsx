@@ -166,10 +166,8 @@ describe("a job of an earlier version on the screen", () => {
     "says its note among its particulars",
     async () => {
       show(<WorkOrderPage id={job("answered")} />);
-      const note = await screen.findByRole<HTMLTextAreaElement>("textbox", {
-        name: "İş notu",
-      });
-      expect(note.value).toMatch(/Pahalı/u);
+      const facts = await screen.findByTestId("job-facts");
+      expect(facts.textContent).toMatch(/İş notu[\s\S]*Pahalı/u);
     },
     SLOW
   );
@@ -196,7 +194,7 @@ describe("a job of an earlier version on the screen", () => {
   );
 
   it(
-    "names every staff member, and asks before one takes all the rows",
+    "names every staff member, and asks before one takes the whole labour",
     async () => {
       const workOrder = job("many");
       show(<WorkOrderPage id={workOrder} />);
@@ -208,13 +206,13 @@ describe("a job of an earlier version on the screen", () => {
       const choose = async (): Promise<void> => {
         await press("combobox", /Usta|Personel/u);
         await press("option", "Veli Usta");
-        await screen.findByText(/satırları ayrı kişilerde/u);
+        await screen.findByText(/işçiliği ayrı kişilerde/u);
       };
       await choose();
       await press("button", "Vazgeç");
       expect(staffOf(workOrder).size).toBe(3);
       await choose();
-      await press("button", "Satırları geçir");
+      await press("button", "Tek kişiye geçir");
       await waitFor(() => expect(staffOf(workOrder).size).toBe(1));
     },
     SLOW

@@ -12,6 +12,7 @@ import { operation, operationTable } from "../operation";
 import type { ModuleOps } from "../operation";
 import { orderAmounts } from "../order-amount";
 import { ownerSetter } from "../ownership";
+import { callOf } from "../typed-customer";
 import { notFound } from "../world";
 import type { ServiceWorld } from "../world";
 
@@ -22,12 +23,16 @@ const REFUNDED = "money_refunded";
 const KEPT = "money_kept";
 
 /**
- * What a job's screen changes of the job itself, a field at a time as it is typed
- * (ux/oto-servis.md 1.2): whose it is, which vehicle, its kilometres, its type, whether its prices
+ * What a job's screen changes of the job itself, "Düzenle"'s fields at once and the money's own as
+ * they are typed (ux/oto-servis.md 1.2): whose it is, which vehicle, its kilometres, its type, whether its prices
  * have their VAT in them, what the customer is let off, what was said and found. One step back
  * undoes each.
  */
-const jobChangeOperations = (world: ServiceWorld): ModuleOps => {
+const jobChangeOperations = (
+  world: ServiceWorld,
+  ops: ModuleOps
+): ModuleOps => {
+  const call = callOf(ops);
   const { workOrders, asset, party } = world.services;
   const refuseLocked = jobLock(world);
   const amounts = orderAmounts(world);
@@ -91,6 +96,10 @@ const jobChangeOperations = (world: ServiceWorld): ModuleOps => {
         complaint: z.string().optional(),
         finding: z.string().optional(),
         note: z.string().optional(),
+        /** The program's own fields that changed ("Ekran kilidi"), by their keys. */
+        fields: z.record(z.string(), z.string()).optional(),
+        /** The code of the library; null takes it off. */
+        faultCode: id.nullable().optional(),
       }),
       undo: "Değişiklik kaydedildi",
       run: ({
@@ -103,6 +112,8 @@ const jobChangeOperations = (world: ServiceWorld): ModuleOps => {
         type,
         vatIncluded,
         discount,
+        fields,
+        faultCode,
         ...words
       }) => {
         // The kilometres are the vehicle's: written alone, the job itself is not touched.
@@ -112,6 +123,8 @@ const jobChangeOperations = (world: ServiceWorld): ModuleOps => {
           type === undefined &&
           vatIncluded === undefined &&
           discount === undefined &&
+          fields === undefined &&
+          faultCode === undefined &&
           Object.values(words).every((value) => value === undefined);
         const work = (): void => {
           const before = requiredOrder(workOrder);
@@ -203,6 +216,10 @@ const jobChangeOperations = (world: ServiceWorld): ModuleOps => {
         };
         refuseLocked(workOrder);
         work();
+        if (fields !== undefined)
+          call("workorder.fields.save", { workOrder, fields });
+        if (faultCode !== undefined)
+          call("workorder.fault.set", { workOrder, faultCode });
         return { version: requiredOrder(workOrder).version };
       },
     }),

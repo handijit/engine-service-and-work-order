@@ -36,7 +36,7 @@ import {
 import type { RecordAction, RecordNextStep } from "@handijitcom/app-kit/react";
 import type { DataTableColumn } from "@handijitcom/ui";
 import type { ComponentProps, ReactElement } from "react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import {
   usePageTab,
@@ -46,7 +46,6 @@ import {
   useLoad,
   useOpen,
   useService,
-  wallText,
 } from "../kit";
 import { savedWork } from "../saved-work";
 import { MessageDialog, momentValues, objectValues } from "../messages";
@@ -58,39 +57,32 @@ import { CollectFor } from "./account";
 import { WarrantyDialog } from "./brand-claims";
 import { ExternalReturnDialog, ExternalSendDialog } from "./external";
 import type { External } from "./external";
-import { WorkOrderFault } from "./faults";
+import type { Fault } from "./faults";
 import { invoiceBadge } from "./invoice-badge";
 import { InvoiceDialog } from "./invoice-recipients";
 import { MeasurementsTab, useMeasurementFormCount } from "./measurements";
 import { DeliveryDialog, PlanDialog } from "./work-order-dialogs";
-import { JobBar } from "./job-bar";
 import { phoneText } from "../views";
-import { JobCard } from "./job-card";
-import type { JobHead } from "./job-card";
+import { JobEditDialog } from "./job-edit";
+import { JobFacts } from "./job-facts";
+import type { JobAbout, JobHead, JobOrder } from "./job-facts";
+import { JobLabourCard } from "./job-labour";
 import {
   CancelJobDialog,
   eDocumentNote,
   RefundDialog,
   RestoreJobDialog,
 } from "./job-money-dialogs";
+import { JobSum } from "./job-sum";
 import { PapersDialog } from "./papers-dialog";
 import type { Paper } from "./papers-dialog";
 import type { Delivery } from "./work-order-dialogs";
-import { useJobWork, WorkOrderLines } from "./work-order-lines";
+import { JobPartsCard, useJobWork } from "./work-order-lines";
 
-type Order = {
-  readonly id: string;
+type Order = JobOrder & {
   readonly version: number;
   readonly code: string;
-  readonly status: string;
-  readonly type: string;
-  readonly complaint: string | null;
-  readonly finding: string | null;
-  readonly note: string | null;
   readonly work_done: string | null;
-  readonly coverage_type: string;
-  readonly opened_on: string;
-  readonly planned_start: string | null;
 };
 
 type Head = JobHead & {
@@ -187,10 +179,10 @@ const refundAction = (onSelect: () => Promise<void>): RecordAction => ({
 });
 
 /**
- * A work order (RecordPage): the one step that ends it (Teslim et, "İşi bitir" at
- * the customer's), İptal et beside it, every other step in Diğer işlemler, and its two tabs: İş,
- * whose it is and on what, its parts, its services, its labour and its money, each put right where
- * it stands; and Bilgiler, what is kept of it (the photos, the invoices, its past).
+ * A work order (RecordPage): the one step that ends it (Teslim et, "İşi bitir" at the customer's),
+ * Düzenle beside it, every other step in Diğer işlemler, and its two tabs: İş, what it was opened
+ * with to be read, its parts and its labour typed where they stand, its money beside them; and
+ * Bilgiler, what is kept of it (the photos, the invoices, its past).
  */
 const WorkOrderPage = ({
   id,
@@ -212,6 +204,7 @@ const WorkOrderPage = ({
   const [round, setRound] = useState(0);
   const [pageRound, setPageRound] = useState(0);
   const [dialog, setDialog] = useState<
+    | { kind: "edit" }
     | { kind: "collect" }
     | { kind: "invoice" }
     | { kind: "waiting" }
@@ -246,6 +239,7 @@ const WorkOrderPage = ({
       payers,
       types,
       payments,
+      { faultCode },
     ] = await Promise.all([
       call<Head>("workorder.head", { id }),
       call<{ history: readonly Step[] }>("workorder.timeline", { id }),
@@ -276,6 +270,11 @@ const WorkOrderPage = ({
         limit: 200,
       }),
       call<JobPayments>("workorder.money", { workOrder: id }),
+      has("faults")
+        ? call<{ faultCode: Fault | null }>("workorder.fault.get", {
+            workOrder: id,
+          })
+        : { faultCode: null },
     ]);
     // An issued invoice that no longer says what the job comes to.
     const oldInvoice =
@@ -283,7 +282,7 @@ const WorkOrderPage = ({
         ? (await call<Delivery>("workorder.delivery", { workOrder: id }))
             .oldInvoice
         : null;
-    // The program's own intake fields (a phone's screen lock), shown on Özet.
+    // The program's own intake fields (a phone's screen lock).
     const fields =
       (profile.intake?.fields ?? []).length === 0
         ? {}
@@ -304,6 +303,7 @@ const WorkOrderPage = ({
       isCompared: isCompared(pairs),
       isUninvoiced: payers.length > 0,
       fields,
+      fault: faultCode,
       // The moment the page was read: a planned start after it is still ahead.
       readAt: Date.now(),
     };
@@ -312,12 +312,18 @@ const WorkOrderPage = ({
     setDialog(null);
     setRound((value) => value + 1);
   };
-  const work = useJobWork(id, round, () => setPageRound((value) => value + 1));
+  const fieldsRef = useRef<HTMLDivElement>(null);
+  const work = useJobWork(
+    id,
+    round,
+    () => setPageRound((value) => value + 1),
+    fieldsRef
+  );
   const data = load.data;
   const order = data?.order ?? null;
   const { parts, services } = work;
   const hasWork =
-    parts.length > 0 || services.length > 0 || work.labour !== undefined;
+    parts.length > 0 || services.length > 0 || work.labourLine !== undefined;
   const isField = data?.type.flow === "field";
   // Who pays is not the customer: a warranty, a contract, a free return.
   const free = FREE.includes(order?.coverage_type ?? "")
@@ -389,7 +395,7 @@ const WorkOrderPage = ({
   };
   /** A window that says what the job comes to, or writes of it: once it is saved. */
   const openSaved = async (
-    kind: "collect" | "invoice" | "message" | "cancel" | "refund"
+    kind: "edit" | "collect" | "invoice" | "message" | "cancel" | "refund"
   ): Promise<void> => {
     if (await isSaved()) setDialog({ kind });
   };
@@ -639,7 +645,7 @@ const WorkOrderPage = ({
         ];
 
   const { received = 0, toReturn = 0 } = work.data?.money ?? {};
-  /** On the bar: a part of the money before the job is handed over, or what is given back. */
+  /** Under the amounts: a part of the money before the job is handed over, or what is given back. */
   const moneyAction: RecordAction | null =
     toReturn > 0
       ? refundAction(() => openSaved("refund"))
@@ -650,16 +656,16 @@ const WorkOrderPage = ({
             label: "Tahsil et",
             onSelect: () => openSaved("collect"),
           };
+  const isLocked = order !== null && (isOver || isReady || isCancelled);
   /** Beside the next step, in sight. */
   const besides: RecordAction[] =
-    order === null || isCancelled
+    order === null || isLocked
       ? []
       : [
           {
-            id: "cancel",
-            label: "İptal et",
-            isDanger: true,
-            onSelect: () => openSaved("cancel"),
+            id: "edit",
+            label: "Düzenle",
+            onSelect: () => openSaved("edit"),
           },
         ];
 
@@ -767,6 +773,16 @@ const WorkOrderPage = ({
                 },
               ]
             : []),
+          ...(isCancelled
+            ? []
+            : [
+                {
+                  id: "cancel",
+                  label: "İptal et",
+                  isDanger: true,
+                  onSelect: () => openSaved("cancel"),
+                },
+              ]),
         ];
 
   const title =
@@ -783,10 +799,19 @@ const WorkOrderPage = ({
           .filter(Boolean)
           .join(" · ") || order.code
   );
-  const isLocked = order !== null && (isOver || isReady || isCancelled);
   const lockedText = isCancelled
-    ? "İptal edildi, değiştirilemez. Düzeltmek için iptali geri alın."
-    : `${isField || !isOver ? "İş bitti" : "Teslim edildi"}, değiştirilemez. Düzeltmek için yeniden açın.`;
+    ? "İptal edildi. Düzeltmek için İptali geri al'a basın."
+    : `${isField || !isOver ? "İş bitti" : "Teslim edildi"}. Düzeltmek için Yeniden aç'a basın.`;
+  const about: JobAbout | null =
+    order === null || head === null || data === null
+      ? null
+      : {
+          order,
+          head,
+          types: data.types,
+          fields: data.fields,
+          fault: data.fault,
+        };
 
   const measurementForms = useMeasurementFormCount(order?.id ?? null);
 
@@ -872,19 +897,13 @@ const WorkOrderPage = ({
                   )}
                   {head.object === null ? null : (
                     <>
-                      {/* Its page opens at what was done to it; its card is beside it. */}
+                      {/* Its page opens at what was done to it. */}
                       <Reference
                         text={`${term("object")} geçmişi`}
                         onOpen={open("object", head.object.id)}
                       />
-                      {" · "}
                     </>
                   )}
-                  {`Açılış ${formatDate(order.opened_on)}`}
-                  {free === null ? "" : ` · ${free}`}
-                  {order.planned_start === null || isOver || isCancelled
-                    ? ""
-                    : ` · Plan ${wallText(order.planned_start)}`}
                   {head.past === null
                     ? ""
                     : ` · ${formatDate(head.past.enteredOn)} tarihinde girildi`}
@@ -959,49 +978,48 @@ const WorkOrderPage = ({
                       {`${isField ? "Tamamlanma" : "Teslim"} tarihi ${formatDate(head.past.deliveredOn)}. ${service.head("part.plural.acc")} ve işçiliği yazın, sonra ${isField ? "İşi bitir'e" : "Teslim et'e"} basın; iş bu tarihle kapanır.`}
                     </Alert>
                   )}
-                  <JobCard
-                    order={order}
-                    head={head}
-                    objectName={objectName}
-                    types={data?.types ?? []}
-                    fields={data?.fields ?? {}}
-                    work={work}
-                    isLocked={isLocked}
-                  >
-                    {/* The fault code library on the job (the `faults` module). */}
-                    {has("faults") ? (
-                      <WorkOrderFault
+                  <ContentCard>
+                    <JobFacts
+                      {...(about as JobAbout)}
+                      isPlanned={!isOver && !isCancelled}
+                    />
+                  </ContentCard>
+                  <div className="hd-service-work" ref={fieldsRef}>
+                    <div className="hd-service-work__main">
+                      <JobPartsCard
                         workOrder={order.id}
+                        work={work}
                         isLocked={isLocked}
                       />
-                    ) : null}
-                  </JobCard>
-                  <WorkOrderLines
-                    workOrder={order.id}
-                    workDone={order.work_done ?? ""}
-                    device={objectName}
-                    work={work}
-                    isLocked={isLocked}
-                    isCancelled={isCancelled}
-                  />
-                  <JobBar
-                    data={work.data}
-                    isCancelled={isCancelled}
-                    payments={data?.payments.payments ?? []}
-                    customer={head.customer.name}
-                    onChanged={reload}
-                    action={
-                      moneyAction === null ? null : (
-                        <WriteButton
-                          type="button"
-                          variant={UIVariant.SECONDARY}
-                          onClick={() => moneyAction.onSelect()}
-                        >
-                          {moneyAction.label}
-                        </WriteButton>
-                      )
-                    }
-                  />
+                      <JobLabourCard
+                        workOrder={order.id}
+                        workDone={order.work_done ?? ""}
+                        device={objectName}
+                        work={work}
+                        isLocked={isLocked}
+                      />
+                    </div>
+                    <JobSum
+                      workOrder={order.id}
+                      work={work}
+                      isLocked={isLocked}
+                      isCancelled={isCancelled}
+                      payments={data?.payments.payments ?? []}
+                      customer={head.customer.name}
+                      onChanged={reload}
+                      action={
+                        moneyAction === null ? null : (
+                          <WriteButton
+                            type="button"
+                            variant={UIVariant.SECONDARY}
+                            onClick={() => moneyAction.onSelect()}
+                          >
+                            {moneyAction.label}
+                          </WriteButton>
+                        )
+                      }
+                    />
+                  </div>
                 </>
               ),
           },
@@ -1134,6 +1152,15 @@ const WorkOrderPage = ({
       />
       {order === null ? null : (
         <>
+          {dialog?.kind === "edit" && about !== null ? (
+            <JobEditDialog
+              {...about}
+              objectName={objectName}
+              received={received}
+              onClose={() => setDialog(null)}
+              onSaved={reload}
+            />
+          ) : null}
           {dialog?.kind === "collect" && head !== null ? (
             <CollectFor
               target={{ workOrder: order.id }}
