@@ -123,10 +123,11 @@ describe("Personel: the staff ledger's screens and contract", () => {
     );
   });
 
-  it("shows the staff's money in Kasa: the movements tab and the cash close's line", () => {
+  it("shows the staff's money in Kasa: the movements tab, and once in the cash close", () => {
     const billing = source("react/pages/billing.tsx");
     expect(billing).toContain('{ id: "money", label: "Kasa ve banka" }');
     expect(billing).toContain('"billing.movements"');
-    expect(billing).toContain("Personel ve giderler");
+    // Gün sonu's own "Masraflar" is that money already; a line beside it said it twice.
+    expect(billing).not.toContain("Personel ve giderler");
   });
 });

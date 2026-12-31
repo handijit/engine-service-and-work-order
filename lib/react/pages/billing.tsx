@@ -16,7 +16,6 @@ import {
   WriteFormDialog,
   useTabState,
 } from "@handijitcom/app-kit/react";
-import type { Kurus } from "@handijitcom/decimal";
 import { formatCashDifference } from "@handijitcom/domain-treasury";
 import type { SessionSummary } from "@handijitcom/domain-treasury";
 import { CashCloseWizard } from "@handijitcom/domain-treasury/react";
@@ -1015,16 +1014,6 @@ const CashCloseScreen = ({
             {
               accountId: summary.account.id,
               summary,
-              // The staff's money out of the till (Personel's payments and the business's staff
-              // costs), part of what went out.
-              lines: [
-                {
-                  label: "Personel ve giderler",
-                  amount: summary.byKind
-                    .filter((row) => row.kind === "expense")
-                    .reduce((sum, row) => sum + row.out - row.in, 0) as Kurus,
-                },
-              ],
             },
           ],
         };
