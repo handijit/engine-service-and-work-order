@@ -18,7 +18,7 @@ import { IntakeCells } from "../lib/react/pages/intake-cells";
 import type { IntakeCell } from "../lib/react/pages/intake-cells";
 import { PartPage } from "../lib/react/pages/part";
 import { releaseClock, setClock } from "./support/clock";
-import { deliver, save, setLabour, SLOW } from "./support/world";
+import { deliver, save, setLabour, SLOW, valueOf } from "./support/world";
 
 vi.mock("@handijitcom/electron/renderer", () => ({
   syncTheme: () => () => undefined,
@@ -168,6 +168,51 @@ describe("a record's summary", () => {
       expect(screen.getByText("Güncel borç")).toBeDefined();
       // What the tables say is not said again among the facts.
       expect(facts()).toEqual(["Araç", "Toplam ciro"]);
+    },
+    SLOW
+  );
+
+  it(
+    "writes the last movements as the statement does: a collection with its sign, what is owed in words",
+    async () => {
+      const type = save(world, "workorder.type", { code: "B", name: "Bakım" });
+      const job = save(world, "workorder.work-order", {
+        type: type.id,
+        account: ali,
+        object: car,
+      }).id;
+      setLabour(world, job, { unitPrice: 20_000_000, name: "Bakım" });
+      deliver(world, job);
+      valueOf(
+        world.call("billing.payment.collect", {
+          account: ali,
+          amount: 150_000,
+          method: "cash",
+          accept: [],
+        })
+      );
+      show(<CustomerPage id={ali} />);
+      const moves = await screen.findByTestId("customer-last-movements");
+      await within(moves).findByText("Tahsilat");
+      expect(
+        within(moves).getByRole("heading", { name: "Son hareketler" })
+      ).toBeDefined();
+      const heads = [...moves.querySelectorAll("thead th")].map(
+        ({ textContent }) => textContent?.trim()
+      );
+      const rows = [...moves.querySelectorAll("tbody tr")].map((row) =>
+        Object.fromEntries(
+          [...row.querySelectorAll("td")].map(({ textContent }, at) => [
+            heads[at],
+            textContent?.trim(),
+          ])
+        )
+      );
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row["Bakiye"]).toMatch(/borçlu$/u);
+        expect(row["Tutar"]?.startsWith("−")).toBe(row["Tür"] === "Tahsilat");
+      }
     },
     SLOW
   );

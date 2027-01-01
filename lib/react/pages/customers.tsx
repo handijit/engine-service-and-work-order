@@ -854,8 +854,9 @@ const MOVEMENT_COLUMNS: DataTableColumn<Movement>[] = [
     render: ({ debit, credit }) => formatMoney(debit - credit),
   },
   {
+    // Headed as on Hesap: the running debt in words, beside collections written with their sign.
     key: "balance",
-    label: "Kalan borç",
+    label: "Bakiye",
     isNumeric: true,
     readOnly: "computed",
     render: (row) => formatBalance(row.balance),
@@ -1335,11 +1336,11 @@ const CustomerPage = ({
                   )}
                   {lastLines.length === 0 ? null : (
                     <TableCard
-                      title="Son hesap hareketleri"
+                      title="Son hareketler"
                       testId="customer-last-movements"
                     >
                       <DataTable<Movement>
-                        label="Son hesap hareketleri"
+                        label="Son hareketler"
                         rows={lastLines}
                         getRowKey={(row) => row.id}
                         onRowActivate={(row) => row.document.onOpen?.()}
