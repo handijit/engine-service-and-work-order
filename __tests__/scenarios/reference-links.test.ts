@@ -172,7 +172,10 @@ describe("the crumbs and the balance (7.2)", () => {
       screen("pages/intake.tsx").match(/navigation\.back\(\)/gu)
     ).toHaveLength(1);
     const customers = screen("pages/customers.tsx");
-    expect(customers).not.toMatch(/"Bakiye"|`Bakiye /u);
+    // "Bakiye" heads the running debt beside a customer's movements alone, as on Hesap.
+    expect(customers).not.toMatch(/`Bakiye /u);
+    expect(customers.match(/"Bakiye"/gu)).toHaveLength(1);
+    expect(customers).toMatch(/key: "balance",[^}]*?label: "Bakiye"/u);
     // The list's debt in words.
     const people = screen("pages/party-columns.tsx");
     expect(people).toMatch(/formatBalance\(row\.balance/u);
