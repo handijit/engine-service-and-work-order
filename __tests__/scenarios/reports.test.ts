@@ -410,6 +410,34 @@ describe("reports: the Reports screen's registry, pages, printouts and files", (
   );
 
   it(
+    "offers the month and the year before in every report's period",
+    () => {
+      const world = createTestWorld();
+      try {
+        const without = valueOf<Catalogue>(world.call("dashboard.report.list"))
+          .flatMap((group) => group.reports)
+          .filter(({ id }) =>
+            valueOf<Opened>(
+              world.call("dashboard.report.get", { id })
+            ).definition.filters?.some(
+              (filter) =>
+                filter.type === "dateRange" &&
+                filter.quickRanges !== undefined &&
+                !["lastMonth", "lastYear"].every((range) =>
+                  (filter.quickRanges as readonly string[]).includes(range)
+                )
+            )
+          )
+          .map(({ code }) => code);
+        expect(without).toEqual([]);
+      } finally {
+        world.close();
+      }
+    },
+    SLOW
+  );
+
+  it(
     "leaves out the reports of a module that is off",
     () => {
       const world = createTestWorld({

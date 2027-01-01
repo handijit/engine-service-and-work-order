@@ -186,7 +186,16 @@ const period = (
         type: "dateRange",
         required: true,
         default: "month",
-        quickRanges: ["today", "last7", "last30", "month", "year", "custom"],
+        quickRanges: [
+          "today",
+          "last7",
+          "last30",
+          "month",
+          "lastMonth",
+          "year",
+          "lastYear",
+          "custom",
+        ],
       };
 /** A period that opens on this month: a report too heavy over the whole history (S28). */
 const monthly = (column: string, label: string): ReportFilter => ({
