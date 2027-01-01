@@ -352,7 +352,10 @@ const useMoneyColumns = (
     },
     { key: "date", label: "Tarih", render: (row) => formatDate(row.date) },
     {
+      // A long name takes a second line: the amounts after it stay in sight at 1280 pixels.
       key: "party",
+      isWrapped: true,
+      className: "hd-service-name",
       label: "Müşteri ya da kişi",
       isFilled: (row) => row.party !== "",
       render: (row) => (
