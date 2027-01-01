@@ -633,8 +633,8 @@ const PartsPage = ({
       render: (row: PurchaseOrder) => formatMoney(row.payable),
     },
     {
-      key: "receive",
-      label: "İşlem",
+      key: "actions",
+      srLabel: "İşlemler",
       render: (row: PurchaseOrder) =>
         // Its goods are still to come.
         row.status === "final" || row.status === "approved" ? (

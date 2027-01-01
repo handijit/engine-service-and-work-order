@@ -13,6 +13,7 @@ All notable changes to this package are documented here. The format follows
   supplier takes a second line.
 - A customer's summary names its last movements "Son hareketler" and heads what is owed after each "Bakiye", as Hesap does.
 - The reports that always ask for a period (R01, R05, R24, R40) offer "Geçen ay" and "Geçen yıl" too, as the others do.
+- "Teslim al" on the supplier orders stands at the end of its row, as the buttons of every other list do.
 
 ## [18.0.0] - 2026-12-31
 

@@ -214,6 +214,13 @@ describe("goods received", () => {
       );
       await show(<PartsPage tab="orders" />);
       await screen.findByText("Şen Yedek");
+      // The heading of the buttons stands at the end, above them.
+      const heading = screen.getByRole("columnheader", { name: "İşlemler" });
+      const cell = screen
+        .getByRole("button", { name: "Teslim al" })
+        .closest("td");
+      for (const part of [heading, cell])
+        expect(part?.className).toMatch(/cell--end/);
       await press("Teslim al");
       // The part's own page is opened without the window left over the list.
       await press("Parça BALATA", await screen.findByTestId("receive-dialog"));
