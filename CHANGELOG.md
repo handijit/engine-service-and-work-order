@@ -5,6 +5,14 @@ All notable changes to this package are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The `service_` schema is frozen since
 1.0.0: every later change is a new migration step (ORTAK §8).
 
+## [18.0.1] - 2027-01-01
+
+### Fixed
+
+- Kasa ve banka keeps "Hesapta kalan" in sight at 1280 pixels whatever its rows say: a long name of a customer or a
+  supplier takes a second line.
+- The reports that always ask for a period (R01, R05, R24, R40) offer "Geçen ay" and "Geçen yıl" too, as the others do.
+
 ## [18.0.0] - 2026-12-31
 
 ### Changed
